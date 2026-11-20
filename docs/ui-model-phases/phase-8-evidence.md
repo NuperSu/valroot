@@ -1,12 +1,12 @@
 # Phase 8 evidence — product acceptance and release validation
 
-Recorded 2026-11-20 against code candidate `b15f250` on `main` (not pushed). Acceptance criteria: [Phase 8](8-product-acceptance-and-release.md). Gate D is audited separately in [Gate D audit](../gate-d-audit.md); this record does not certify it.
+Baseline recorded 2026-11-20 against `b15f250`. The current release candidate is `0f8a89d`. [Phase 8 criteria](8-product-acceptance-and-release.md) · [Gate D audit](../gate-d-audit.md)
 
 **Status: pending.** The checks and packaged journeys below were run at the candidate. The remaining acceptance checks are listed at the end.
 
-## Candidate and artifacts
+## Baseline candidate and artifacts
 
-- **Revision:** `b15f250`. Later commits on `main` change only documentation.
+- **Revision:** `b15f250`.
 - **Android:** `:androidApp:assembleRelease`, R8, signed with the release key (certificate SHA-256 `626b817bbd745503cb622c7de4cf5746667938c9b45b0d829bdc1370a5dccaf4`). APK SHA-256 `dcc99ce05ad711c579d479798ad279ff5a1c42d3c5c470051622b1f11fc1d15d`.
 - **Desktop:** `:desktopApp:createDistributable` (bundled runtime, JDK 25 `jlink`) and `:desktopApp:packageUberJarForCurrentOS`. Uber JAR `Valroot-linux-x64-1.0.0.jar` SHA-256 `b909d685a61eaae24419bfc7d86f91d3e9016ee6151f314a4debe72d9e15185d`.
 - **Build host:** EndeavourOS x86_64, JDK 25.0.5 (`JAVA_HOME=/usr/lib/jvm/java-25-openjdk`), Gradle wrapper.
@@ -112,10 +112,18 @@ Recorded, not release blockers:
 - The kind chooser's options are centred with uneven indents; the desktop "already open" window is unstyled text.
 - An account refresh that finds no new history leaves "Last synced" at the previous accepted scan.
 
+## Unified wallet import candidate — 2026-11-21
+
+- **Revision and artifacts:** `0f8a89d`. The release-signed APK is `~/.cache/valroot-p8/valroot-release-0f8a89d.apk` (SHA-256 `b9f5b207145cbb48fb5289a2c1864cf2d6d0522940567575b6f355b63374e360`, certificate SHA-256 `626b817bbd745503cb622c7de4cf5746667938c9b45b0d829bdc1370a5dccaf4`). The desktop distribution and uber JAR were rebuilt. The JAR SHA-256 is `532135adcbb4ed1ea2297d8128ee888795f1dd574888e99fb87c794a6032eacf`.
+- **Local verification:** JDK 25 lint, file sizes, all APK and desktop packages, and four iOS compiles passed. Test counts were 706 core JVM, 63 Android host, 195 shared UI, 19 desktop and 1 uiModel, with zero failures, errors or skips. The updated native harness passed 25 checks on the Android 15 emulator.
+- **Packaged wallet import:** the Android release exchange chooser showed Bybit, Binance and MEXC. Connecting a public EVM address without an Alchemy key discovered and synced HyperCore on the same wallet. Its details showed EVM chain selections awaiting sync and a successful HyperCore sync with saved spot holdings. Exactly one connection remained after restart. The connection list still said “Not synced yet” while source details showed the completed HyperCore sync.
+- **Visual review:** both capture tests passed on `0f8a89d`. The candidate's 210 images are grouped by workflow and state in `~/.cache/valroot-p8/review-0f8a89d/index.html` and `valroot-phase8-review-0f8a89d.zip`.
+- **Phone baseline:** the Android test phone running Android 17 had the exact `b15f250` release installed in the active Android profile and launched it successfully. A portfolio chart exposed no amounts with Hide amounts active. TalkBack bound and moved accessibility focus into Valroot, and the original settings were restored. The naturally scheduled `RefreshWorker` started and returned `RETRY`. Its eventual outcome and a spoken walkthrough remain unverified. The phone disconnected before the rebuilt candidate could be installed.
+
 ## Remaining before acceptance
 
-- Maintainer visual sign-off on the review bundle.
-- On a phone in its current Android user: install the release APK over the existing app, a TalkBack walk-through, and a scheduled refresh.
+- Maintainer visual sign-off on the current candidate's review bundle.
+- On the phone in its current Android user, install the current candidate in place, complete a spoken TalkBack walkthrough, and observe a scheduled history refresh through completion.
 - Live packaged journeys for EVM/HyperEVM (Alchemy), Solana (Helius), and the exchange APIs with authorized read-only keys. Binance still needs a key.
 - Resolve the packaged HyperCore holdings and coverage failure with unread history. Verify the resulting presentation across Portfolio, Accounts, Transactions and Insights and on a device. API and file overlap and supporting exports also need packaged coverage.
 - Remaining desktop journeys in the phase criteria include live sources, manual sell and transfer, and privacy lock. Packaged Android evidence also needs the full manual sell and transfer journeys.
