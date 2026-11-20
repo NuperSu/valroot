@@ -215,7 +215,7 @@ Every request is a POST of a JSON body to `https://api.hyperliquid.xyz/info`. On
 
 1. The account's mode, spot metadata (tokens with their token IDs, and markets) and spot balances.
 2. Fills and non-funding ledger updates, forward from where the last refresh stopped (10 minutes earlier, for records indexed late) up to one moment fixed when the refresh starts. Answers are oldest first and capped (2,000 fills; 500 or more elements are treated as possibly cut). A long answer is cut at its last moment and the next request starts at that moment again, so records sharing a moment never straddle pages.
-3. **Gaps** (`StreamEndReason.GAP`, coverage incomplete, never retried): a page whose records all share one moment cannot be cut, and Hyperliquid lists only an account's 10,000 most recent fills, so reading that many in one pass may have missed older ones.
+3. **Gaps** (`StreamEndReason.GAP`, coverage incomplete, never retried): a page whose records all share one moment cannot be cut, and Hyperliquid lists only an account's 10,000 most recent fills, so reading that many in one pass may have missed older ones. Each fill counts once: records read again at a page boundary or in the overlap with the last refresh do not count.
 
 Records are saved as received: spot fills keyed by market, trade ID and side (a self-trade gives both sides one trade ID); ledger updates keyed by moment, hash and a digest of the delta, numbered when identical updates repeat. Perpetual fills are not saved.
 
@@ -239,7 +239,7 @@ Activity IDs are `hyperliquid:<address>:fill:<market>:<trade ID>:<side>` and `hy
 - **HYPE staking transfers** (`cStakingTransfer`) leave or return to spot; **genesis distributions** (`spotGenesis`) are rewards.
 - **Not spot:** bridge deposits and withdrawals, USDC transfers between perp balances, vault deposits and withdrawals, liquidations and unknown types are kept as records but move nothing in spot. Perpetual positions, trading results, funding and liquidations are not modeled.
 
-**Balance check:** each coin's running balance is filled 1 ms before it would fall below zero. In standard mode, the rest of the difference to Hyperliquid's spot total is one adjustment after the latest record (or at the first available fill after a fill gap). In other modes nothing is adjusted.
+**Balance check:** only after a refresh has read the whole history of an account in standard mode is anything inferred: each coin's running balance is filled 1 ms before it would fall below zero, and the rest of the difference to Hyperliquid's spot total is one adjustment after the latest record (or at the first available fill after a fill gap). While older history is still being read, and in pooled or unknown modes, nothing is inferred, so a missing page or a collateral movement no record shows never appears as money entering or leaving.
 
 ## Coins
 
