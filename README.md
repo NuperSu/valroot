@@ -2,7 +2,7 @@
 
 A Kotlin Multiplatform, watch-only portfolio tracker for Android and desktop. Its shared interface uses Main, Portfolio and Insights, with account, public Bitcoin address, activity, reporting and settings workflows available from the menu. The shared core provides exact amounts, ownership scopes, SQLite persistence, raw provenance, a versioned activity ledger, Esplora history, historical holdings, asset prices, FIFO accounting, user corrections, reconciliation and encrypted portable backup. Public descriptors and xpub wallets support bounded address discovery; see [supported wallet imports](docs/bitcoin-wallets.md). EVM addresses are read through Alchemy ([EVM](docs/evm.md)), and Bybit, Binance and MEXC accounts through read-only API keys ([exchanges](docs/exchanges.md)). Valroot does not sign transactions or accept private keys. Release 1.0.0 limits, builds and recovery steps are in [release](docs/release.md); the [Gate D audit](docs/gate-d-audit.md) lists what remains.
 
-See the [product roadmap status](docs/roadmap-status.md) for the current direction and open gates.
+Solana mainnet addresses support SOL, fungible tokens and native staking through Helius. See [Solana wallets](docs/solana.md) for setup and coverage. The [product roadmap status](docs/roadmap-status.md) tracks the remaining gates.
 
 ## Build and run
 

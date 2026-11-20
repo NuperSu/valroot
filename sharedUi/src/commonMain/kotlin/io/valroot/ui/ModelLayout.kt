@@ -51,6 +51,8 @@ internal fun ModelLayout(
     setLockDelay: (Long) -> Unit,
     hasCoingeckoKey: Boolean,
     setHasCoingeckoKey: (Boolean) -> Unit,
+    hasHeliusKey: Boolean,
+    setHasHeliusKey: (Boolean) -> Unit,
     hasAlchemyKey: Boolean,
     setHasAlchemyKey: (Boolean) -> Unit,
     hasOneInchKey: Boolean,
@@ -272,6 +274,14 @@ internal fun ModelLayout(
                                 },
                             ) { app.market.setCoingeckoApiKey(key) }
                         },
+                        onHeliusKey = { key ->
+                            val problem = withContext(host.dispatcher) { saveHeliusKey(app, key) }
+                            if (problem == null) {
+                                setHasHeliusKey(key != null)
+                                presenter.notify(if (key == null) "Helius key removed" else "Helius key saved")
+                            }
+                            problem
+                        },
                         onAlchemyKey = { key ->
                             val problem = withContext(host.dispatcher) { saveAlchemyKey(app, key) }
                             if (problem == null) {
@@ -302,6 +312,7 @@ internal fun ModelLayout(
                             biometric,
                             hasCoingeckoKey,
                             lockDelay,
+                            hasHeliusKey = hasHeliusKey,
                             hasAlchemyKey = hasAlchemyKey,
                             hasOneInchKey = hasOneInchKey,
                         ),

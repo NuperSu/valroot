@@ -59,6 +59,7 @@ internal class SettingsActions(
     /** Null removes the key. Returns the rejection message, or null when the key was saved or removed. */
     val onAlchemyKey: suspend (String?) -> String? = { null },
     /** Null removes the key. Returns the rejection message, or null when the key was saved or removed. */
+    val onHeliusKey: suspend (String?) -> String? = { null },
     val onOneInchKey: suspend (String?) -> String? = { null },
     val onLockDelay: (Long) -> Unit = {},
 )
@@ -70,6 +71,7 @@ internal data class SettingsDevice(
     val hasCoingeckoKey: Boolean = false,
     val lockDelayMillis: Long = io.valroot.core.application.DEFAULT_LOCK_DELAY_MILLIS,
     val hasAlchemyKey: Boolean = false,
+    val hasHeliusKey: Boolean = false,
     val hasOneInchKey: Boolean = false,
 )
 
@@ -283,6 +285,12 @@ internal fun ColumnScope.ProductSettings(
             SettingsNote(ALCHEMY_KEY_HELP)
             if (editingAlchemy) {
                 AlchemyKeyDialog(device.hasAlchemyKey, actions.onAlchemyKey) { editingAlchemy = false }
+            }
+            var editingHelius by remember { mutableStateOf(false) }
+            SettingsValueRow("Helius", if (device.hasHeliusKey) "Set" else "Not set", tag = "settings-helius-key") { editingHelius = true }
+            SettingsNote(HELIUS_KEY_HELP)
+            if (editingHelius) {
+                AlchemyKeyDialog(device.hasHeliusKey, actions.onHeliusKey, "Helius", HELIUS_KEY_HELP, "helius") { editingHelius = false }
             }
             var editingOneInch by remember { mutableStateOf(false) }
             SettingsValueRow(

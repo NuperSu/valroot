@@ -40,6 +40,7 @@ import io.valroot.core.evm.EVM_FAMILY
 import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.model.PortfolioId
 import io.valroot.core.ownership.TargetRole
+import io.valroot.core.solana.SolanaIds
 import io.valroot.ui.model.ModelAccountRow
 import io.valroot.ui.model.ModelAccounts
 import io.valroot.ui.model.ModelAccountsState
@@ -141,6 +142,7 @@ internal fun AccountsWorkspace(
                             account.id.value,
                             summary.sources.map { target ->
                                 val identity = target.identity.canonicalKey
+                                if (target.identity.networkId == SolanaIds.NETWORK_ID) return@map "Solana · ${shortSolanaAddress(identity)}"
                                 if (target.identity.networkId == EVM_FAMILY) return@map "EVM address · ${shortEvmAddress(identity)}"
                                 "Bitcoin ${if (target.role == TargetRole.WALLET) "wallet" else "address"} · ${if (identity.length > 44) {
                                     identity.take(
@@ -184,6 +186,7 @@ internal fun AccountsWorkspace(
                         detail.sources
                             .filter {
                                 it.identity.networkId != EVM_FAMILY &&
+                                    it.identity.networkId != SolanaIds.NETWORK_ID &&
                                     ExchangeKind.ofNetwork(
                                         it.identity.networkId,
                                     ) == null
@@ -193,6 +196,9 @@ internal fun AccountsWorkspace(
                                 )
                             }
                     }
+                }
+                detail.sources.filter { it.identity.networkId == SolanaIds.NETWORK_ID }.forEach {
+                    SolanaAddressDetails(app, host, it.accountId, it.identity.canonicalKey, revision, onChanged)
                 }
                 detail.sources.filter { it.identity.networkId == EVM_FAMILY }.forEach {
                     EvmAddressDetails(app, host, it.identity.canonicalKey, revision, onChanged)
@@ -416,6 +422,7 @@ internal fun accountProviderLabels(
         .map { target ->
             when (target.identity.networkId) {
                 BITCOIN_MAINNET -> bitcoinEndpoint
+                SolanaIds.NETWORK_ID -> "Helius"
                 EVM_FAMILY -> "Alchemy"
                 else -> ExchangeKind.ofNetwork(target.identity.networkId)?.label ?: target.identity.networkId.value
             }

@@ -213,6 +213,7 @@ internal fun WalletKindDialog(
     onEvm: () -> Unit,
     onDismiss: () -> Unit,
     onExchange: ((io.valroot.core.exchange.ExchangeKind) -> Unit)? = null,
+    onSolana: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -229,6 +230,17 @@ internal fun WalletKindDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("EVM address (Ethereum and other chains)", style = MaterialTheme.typography.titleSmall)
                         Text("One public address on Ethereum, Base, Arbitrum and other chains", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                onSolana?.let { open ->
+                    OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().testTag("connect-kind-solana")) {
+                        Column {
+                            Text("Solana", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "SOL, fungible tokens and native staking · public address only",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 }
                 onExchange?.let { open ->

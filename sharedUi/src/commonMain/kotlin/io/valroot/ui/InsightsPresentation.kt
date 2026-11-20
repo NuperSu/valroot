@@ -54,10 +54,18 @@ internal fun returnState(
         result.leftOutAssets.takeIf { it > 0 }?.let { count ->
             "Leaves out $count ${if (count == 1) "coin" else "coins"} without a saved price at the start, end or a transfer."
         }
+    val incomplete =
+        result.incompleteHistoryAssets.takeIf { it > 0 }?.let { count ->
+            "Excludes affected holdings in $count ${if (count == 1) "coin" else "coins"} with incomplete Solana history."
+        }
     val status =
         when (result.status) {
             ReturnStatus.OK -> leftOut
-            ReturnStatus.NO_INVESTMENT -> listOfNotNull("Nothing was invested during this period.", leftOut).joinToString(" ")
+            ReturnStatus.NO_INVESTMENT ->
+                listOfNotNull(
+                    if (incomplete == null) "Nothing was invested during this period." else "No measured investment during this period.",
+                    leftOut,
+                ).joinToString(" ")
             ReturnStatus.MISSING_PRICES -> "No rate: no coin has a saved price at every point this period needs."
             ReturnStatus.NO_UNIQUE_RATE -> listOfNotNull("No single rate fits these deposits and withdrawals.", leftOut).joinToString(" ")
             ReturnStatus.UNVERIFIED_RATE, ReturnStatus.NO_CONVERGENCE ->
@@ -77,7 +85,7 @@ internal fun returnState(
                 else -> ModelChangeTone.NEGATIVE
             },
         rows = rows,
-        status = status,
+        status = listOfNotNull(status, incomplete).joinToString(" ").ifEmpty { null },
     )
 }
 

@@ -49,3 +49,5 @@ No Kotlin file may exceed 800 lines (`checkFileSizes`, run by `ktlintCheck`). Ke
 2. Add a service in its feature package, exposed as a property of `PortfolioApplication`, for its settings and history writes.
 3. Add the transport in `jvmSharedMain`, and add its connector and consent gate to `HostRefresh`.
 4. Add a connect flow in `sharedUi`, offered from `SupportedSourceDialog`.
+
+[Solana](solana.md) stores finalized Helius responses as raw observations, then replays wallet ownership and activity in block order. Per-stream progress, stake reward evidence, and compact replay checkpoints are durable. Balance comparisons use the context slot of each account batch.

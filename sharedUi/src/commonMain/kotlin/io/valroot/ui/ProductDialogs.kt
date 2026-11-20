@@ -68,6 +68,8 @@ internal fun ProductDialogs(
     setConnectChooser: (Boolean) -> Unit,
     modelConnect: Boolean,
     setModelConnect: (Boolean) -> Unit,
+    modelSolanaConnect: Boolean,
+    setModelSolanaConnect: (Boolean) -> Unit,
     modelEvmConnect: Boolean,
     setModelEvmConnect: (Boolean) -> Unit,
     exchangeConnect: String?,
@@ -106,6 +108,10 @@ internal fun ProductDialogs(
                 setConnectChooser(false)
                 setModelConnect(true)
             },
+            onSolana = {
+                setConnectChooser(false)
+                setModelSolanaConnect(true)
+            },
             onEvm = {
                 setConnectChooser(false)
                 setModelEvmConnect(true)
@@ -128,6 +134,23 @@ internal fun ProductDialogs(
                 close = { setExchangeConnect(null) },
                 onSaved = { execute("${kind.label} account saved") {} },
                 notify = { presenter.notify(it) },
+            )
+        }
+    }
+    if (modelSolanaConnect && snapshot != null) {
+        sourceFlowState.SaveableStateProvider("solana-connect") {
+            SolanaConnectDialog(
+                app,
+                host,
+                snapshot,
+                selectedPortfolio,
+                close = { setModelSolanaConnect(false) },
+                onSaved = {
+                    sourceFlowState.removeState("solana-connect")
+                    execute("Solana address saved") {}
+                },
+                notify = { presenter.notify(it) },
+                syncStatus = syncStatus,
             )
         }
     }

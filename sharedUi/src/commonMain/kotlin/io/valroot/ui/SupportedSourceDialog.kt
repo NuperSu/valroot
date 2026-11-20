@@ -33,6 +33,7 @@ internal fun SupportedSourceDialog(
     onDismiss: () -> Unit,
     /** Opens the EVM address flow; null hides the choice. */
     onEvm: (() -> Unit)? = null,
+    onSolana: (() -> Unit)? = null,
     /** Opens an exchange account flow; null hides the choices. */
     onExchange: ((io.valroot.core.exchange.ExchangeKind) -> Unit)? = null,
 ) {
@@ -53,6 +54,13 @@ internal fun SupportedSourceDialog(
                             if (choice.requiresQueryConsent) {
                                 Text("Provider queries require your consent.", style = MaterialTheme.typography.bodySmall)
                             }
+                        }
+                    }
+                }
+                onSolana?.let { open ->
+                    item {
+                        OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().testTag("source-choice-solana")) {
+                            Text("Solana · SOL, fungible tokens and native staking")
                         }
                     }
                 }

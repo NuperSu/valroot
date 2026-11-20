@@ -99,9 +99,10 @@ internal fun Product(
     val presenter = rememberProductPresenter(app, host)
     var manualAsset by remember { mutableStateOf<AssetId?>(null) }
     var advancedMode by rememberSaveable { mutableStateOf(false) }
-    // Connect Wallet asks which kind of source to track, then opens the Bitcoin or the EVM flow.
+    // Connect Wallet asks which kind of source to track, then opens the Bitcoin, EVM or Solana flow.
     var connectChooser by rememberSaveable { mutableStateOf(false) }
     var modelConnect by rememberSaveable { mutableStateOf(false) }
+    var modelSolanaConnect by rememberSaveable { mutableStateOf(false) }
     var modelEvmConnect by rememberSaveable { mutableStateOf(false) }
 
     /** The exchange whose connect flow is open, by ID. */
@@ -150,6 +151,7 @@ internal fun Product(
     var generalPreferences by remember(app) { mutableStateOf(GeneralPreferences()) }
     var biometric by remember(host) { mutableStateOf(host.biometricUnlock()) }
     var hasCoingeckoKey by remember(app) { mutableStateOf(false) }
+    var hasHeliusKey by remember(app) { mutableStateOf(false) }
     var hasAlchemyKey by remember(app) { mutableStateOf(false) }
     var hasOneInchKey by remember(app) { mutableStateOf(false) }
     var lockDelay by remember(app, host) { mutableStateOf(host.lockDelayMillis) }
@@ -158,6 +160,7 @@ internal fun Product(
         marketFavorites = withContext(host.dispatcher) { app.market.favorites() }
         generalPreferences = withContext(host.dispatcher) { app.settings.general() }
         hasCoingeckoKey = withContext(host.dispatcher) { app.market.coingeckoApiKey() != null }
+        hasHeliusKey = withContext(host.dispatcher) { app.solana.heliusApiKey() != null }
         hasAlchemyKey = withContext(host.dispatcher) { app.evm.alchemyApiKey() != null }
         hasOneInchKey = withContext(host.dispatcher) { app.evm.oneInchApiKey() != null }
         biometric = host.biometricUnlock()
@@ -464,6 +467,10 @@ internal fun Product(
                 dialog = null
                 csvImport = true
             },
+            onSolana = {
+                dialog = null
+                modelSolanaConnect = true
+            },
             onEvm = {
                 dialog = null
                 modelEvmConnect = true
@@ -525,6 +532,7 @@ internal fun Product(
             modelAdd ||
             connectChooser ||
             modelConnect ||
+            modelSolanaConnect ||
             modelEvmConnect ||
             modelHistory ||
             selectedActivity != null ||
@@ -582,6 +590,8 @@ internal fun Product(
                     setLockDelay = { lockDelay = it },
                     hasCoingeckoKey = hasCoingeckoKey,
                     setHasCoingeckoKey = { hasCoingeckoKey = it },
+                    hasHeliusKey = hasHeliusKey,
+                    setHasHeliusKey = { hasHeliusKey = it },
                     hasAlchemyKey = hasAlchemyKey,
                     setHasAlchemyKey = { hasAlchemyKey = it },
                     hasOneInchKey = hasOneInchKey,
@@ -727,6 +737,8 @@ internal fun Product(
                 setConnectChooser = { connectChooser = it },
                 modelConnect = modelConnect,
                 setModelConnect = { modelConnect = it },
+                modelSolanaConnect = modelSolanaConnect,
+                setModelSolanaConnect = { modelSolanaConnect = it },
                 modelEvmConnect = modelEvmConnect,
                 setModelEvmConnect = { modelEvmConnect = it },
                 exchangeConnect = exchangeConnect,
