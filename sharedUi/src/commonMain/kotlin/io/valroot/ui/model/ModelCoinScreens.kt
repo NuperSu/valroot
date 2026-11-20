@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,11 +37,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -176,28 +182,38 @@ private fun DetailMetric(
     val c = MaterialTheme.colorScheme
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(metric.label, color = c.onSurfaceVariant, fontSize = 11.sp)
-        Text(
+        // One line that shrinks to fit: a figure never breaks in the middle of its digits.
+        BasicText(
             metric.value,
-            color =
-                when (metric.tone) {
-                    ModelChangeTone.POSITIVE -> c.primary
-                    ModelChangeTone.NEGATIVE -> c.error
-                    else -> c.onSurface
-                },
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            style =
+                TextStyle(
+                    color =
+                        when (metric.tone) {
+                            ModelChangeTone.POSITIVE -> c.primary
+                            ModelChangeTone.NEGATIVE -> c.error
+                            else -> c.onSurface
+                        },
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 15.sp),
         )
     }
 }
 
 @Composable
 private fun MetricRows(metrics: List<ModelMetric>) {
-    metrics.chunked(3).forEach { row ->
-        Row(Modifier.fillMaxWidth()) {
-            row.forEach { DetailMetric(it, Modifier.weight(1f)) }
-            repeat(
-                3 - row.size,
-            ) { Spacer(Modifier.weight(1f)) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Three figures per row, or two where enlarged text leaves less than about 100 dp for each.
+        val columns = if (maxWidth >= 300.dp * LocalDensity.current.fontScale) 3 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            metrics.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { DetailMetric(it, Modifier.weight(1f)) }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }

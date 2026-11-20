@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,12 +128,21 @@ fun ModelPortfolioSummary(
                     .padding(horizontal = 13.dp, vertical = 9.dp),
         )
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(state.balance, fontSize = 48.sp, fontWeight = FontWeight.Bold, color = colors.foreground, letterSpacing = (-1).sp)
+            // One line that shrinks to fit, so a long balance or enlarged text never wraps into itself.
+            BasicText(
+                state.balance,
+                modifier = Modifier.weight(1f, fill = false),
+                style = TextStyle(fontWeight = FontWeight.Bold, color = colors.foreground, letterSpacing = (-1).sp),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 48.sp),
+            )
             Box {
                 Text(
                     state.currency,
                     color = colors.muted,
                     fontSize = 17.sp,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier =
                         Modifier
                             .then(

@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -148,8 +149,11 @@ fun ModelShell(
             BoxWithConstraints {
                 val wide = maxWidth >= 850.dp
                 val short = maxHeight < 850.dp
+                // A phone in landscape is too short for a bottom bar: destinations move to a narrow rail at the side.
+                val rail = !wide && maxHeight < 480.dp && maxWidth > maxHeight
                 Row(Modifier.fillMaxSize()) {
                     if (wide) SideNavigation(state.page, onPage, state.sidebarFooter)
+                    if (rail) RailNavigation(state.page, onPage)
                     Column(Modifier.weight(1f)) {
                         ModelHeader(
                             state.title,
@@ -199,7 +203,7 @@ fun ModelShell(
                             }
                         }
                         statusContent()
-                        if (!wide) BottomNavigation(state.page, onPage)
+                        if (!wide && !rail) BottomNavigation(state.page, onPage)
                     }
                 }
             }
@@ -246,9 +250,10 @@ private fun ModelHeader(
             ) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     if (back) {
+                        // An icon, not text: it keeps its size when the system text size is enlarged.
                         Text(
                             "‹",
-                            fontSize = 32.sp,
+                            fontSize = (32 / LocalDensity.current.fontScale).sp,
                         )
                     } else {
                         ModelIcon("settings", Modifier.size(24.dp), MaterialTheme.colorScheme.onSurface)
@@ -291,28 +296,48 @@ private fun ModelHeader(
 }
 
 @Composable
+private fun NavigationItem(
+    item: ModelPage,
+    page: ModelPage,
+    select: (ModelPage) -> Unit,
+    modifier: Modifier,
+) {
+    val tint = if (page == item) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier
+            .selectable(selected = page == item, role = Role.Tab) {
+                select(item)
+            }.testTag(
+                "model-${item.name}",
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        ModelIcon(item.name.lowercase(), Modifier.size(26.dp), tint)
+        Text(item.label, color = tint, fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+@Composable
 private fun BottomNavigation(
     page: ModelPage,
     select: (ModelPage) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(top = 12.dp, bottom = 18.dp)) {
-        ModelPage.entries.forEach { item ->
-            val tint = if (page == item) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(
-                Modifier
-                    .weight(1f)
-                    .selectable(selected = page == item, role = Role.Tab) {
-                        select(item)
-                    }.testTag(
-                        "model-${item.name}",
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                ModelIcon(item.name.lowercase(), Modifier.size(26.dp), tint)
-                Text(item.label, color = tint, fontSize = 10.sp, maxLines = 1)
-            }
-        }
+        ModelPage.entries.forEach { item -> NavigationItem(item, page, select, Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun RailNavigation(
+    page: ModelPage,
+    select: (ModelPage) -> Unit,
+) {
+    Column(
+        Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.background),
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+    ) {
+        ModelPage.entries.forEach { item -> NavigationItem(item, page, select, Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
     }
 }
 
