@@ -172,7 +172,16 @@ internal fun ColumnScope.ModelPortfolioPages(
             val labels = mapOf(-1 to "1H", 1 to "1D", 7 to "1W", 30 to "1M", 90 to "3M", -2 to "YTD", 365 to "1Y", 0 to "ALL")
             val firstTotal = chart.firstOrNull()?.let(::historyTotal)
             val lastTotal = chart.lastOrNull()?.let(::historyTotal)
-            val delta = if (chart.size >= 2 && firstTotal != null && lastTotal != null) lastTotal - firstTotal else null
+            val delta =
+                if (!historyBoundariesDiffer(chart) &&
+                    chart.size >= 2 &&
+                    firstTotal != null &&
+                    lastTotal != null
+                ) {
+                    lastTotal - firstTotal
+                } else {
+                    null
+                }
             ModelPortfolioSummary(
                 ModelPortfolioSummaryState(
                     balance = (summary.total?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
@@ -312,14 +321,16 @@ internal fun ColumnScope.ModelPortfolioPages(
                         val quantity =
                             asset.metadata?.let { formatUnits(asset.amount.atomicUnits, it.decimals) }
                                 ?: "${asset.amount.atomicUnits} atomic units"
+                        // A row's change is unavailable only when its own asset's reported and recorded quantities differ.
                         val assetHistory =
                             chart.map { point ->
                                 point.copy(
-                                    valuations =
-                                        point.valuations.filter {
-                                            it.asset ==
-                                                asset.asset
-                                        },
+                                    valuations = point.valuations.filter { it.asset == asset.asset },
+                                    reportedBalanceDifferences =
+                                        point.reportedBalanceDifferences
+                                            .filter {
+                                                it.asset == asset.asset
+                                            }.toSet(),
                                 )
                             }
                         ModelHoldingRow(
