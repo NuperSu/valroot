@@ -46,16 +46,7 @@ class ExactInteger private constructor(
 
     operator fun times(other: ExactInteger): ExactInteger {
         if (sign == 0 || other.sign == 0) return ZERO
-        val out = IntArray(magnitude.length + other.magnitude.length)
-        for (i in magnitude.indices.reversed()) {
-            for (j in other.magnitude.indices.reversed()) {
-                val k = i + j + 1
-                val n = (magnitude[i] - '0') * (other.magnitude[j] - '0') + out[k]
-                out[k] = n % 10
-                out[k - 1] += n / 10
-            }
-        }
-        return signed(sign * other.sign, out.joinToString(""))
+        return parse(IntegerArithmetic.multiply(canonical, other.canonical))
     }
 
     fun timesPowerOfTen(power: Int): ExactInteger {

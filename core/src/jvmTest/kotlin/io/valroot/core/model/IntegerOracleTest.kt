@@ -30,4 +30,35 @@ class IntegerOracleTest {
             assertEquals(ax.compareTo(by), x.compareTo(y).coerceIn(-1, 1))
         }
     }
+
+    /** The decimal reference (used on iOS) and the platform arithmetic (JVM hosts) agree, including zero and signs. */
+    @Test
+    fun decimalReferenceAndPlatformArithmeticAgree() {
+        val rng = Random(90210)
+
+        fun number(signed: Boolean): String {
+            if (rng.nextInt(12) == 0) return "0"
+            val digits =
+                buildString {
+                    append(rng.nextInt(1, 10))
+                    repeat(rng.nextInt(0, 60)) { append(rng.nextInt(10)) }
+                }
+            return if (signed && rng.nextBoolean()) "-$digits" else digits
+        }
+        repeat(400) {
+            val a = number(signed = true)
+            val b = number(signed = true)
+            assertEquals(DecimalStringArithmetic.multiply(a, b), IntegerArithmetic.multiply(a, b))
+            // Shared factors make reduction do real work.
+            val factor = number(signed = false).takeIf { it != "0" } ?: "7"
+            val numerator = IntegerArithmetic.multiply(a, factor)
+            val denominator = IntegerArithmetic.multiply(number(signed = false).takeIf { it != "0" } ?: "3", factor)
+            assertEquals(DecimalStringArithmetic.reduce(numerator, denominator), IntegerArithmetic.reduce(numerator, denominator))
+            val reduced = Rational(ExactInteger.parse(numerator), ExactInteger.parse(denominator))
+            val gcd = BigInteger(numerator).gcd(BigInteger(denominator))
+            assertEquals(BigInteger(numerator).divide(gcd).toString(), reduced.numerator.toString())
+            assertEquals(BigInteger(denominator).divide(gcd).toString(), reduced.denominator.toString())
+        }
+        assertEquals("0" to "1", IntegerArithmetic.reduce("0", "250"))
+    }
 }
