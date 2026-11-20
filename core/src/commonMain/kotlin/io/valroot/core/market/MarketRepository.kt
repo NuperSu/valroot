@@ -135,7 +135,10 @@ class MarketRepository(
             )
         }
 
-    /** Candidate non-fiat bases with saved quotes visible at the requested market/knowledge time. */
+    /**
+     * Candidate non-fiat bases with saved quotes visible at the requested market/knowledge time. Assets are far fewer
+     * than prices, so each asset is checked for one usable price instead of reading every price.
+     */
     fun savedPricedAssets(
         quote: AssetId,
         atMillis: Long,
@@ -143,9 +146,9 @@ class MarketRepository(
     ): List<AssetId> =
         db
             .query(
-                "SELECT DISTINCT p.base_asset FROM market_prices p JOIN market_assets a ON a.id=p.base_asset " +
-                    "WHERE p.quote_asset=? AND p.valid_at<=? AND p.observed_at<=? AND a.kind<>? ORDER BY p.base_asset",
-                listOf(quote.value, atMillis.toString(), knownAtMillis.toString(), AssetKind.FIAT.name),
+                "SELECT a.id FROM market_assets a WHERE a.kind<>? AND EXISTS (SELECT 1 FROM market_prices p " +
+                    "WHERE p.base_asset=a.id AND p.quote_asset=? AND p.valid_at<=? AND p.observed_at<=?) ORDER BY a.id",
+                listOf(AssetKind.FIAT.name, quote.value, atMillis.toString(), knownAtMillis.toString()),
             ).map { AssetId(requireNotNull(it.single())) }
 
     fun metadataAt(
@@ -158,6 +161,41 @@ class MarketRepository(
                 listOf(asset.value, atMillis.toString()),
             ).singleOrNull()
             ?.let { AssetMetadata(it[0]!!, it[1]!!, it[2]!!.toInt(), it[3]!!.toLong()) }
+
+    /** [metadataHistory] of each of [assets] that has metadata, read in one query per few hundred assets. */
+    fun metadataHistories(assets: Collection<AssetId>): Map<AssetId, List<AssetMetadata>> =
+        assets
+            .distinct()
+            .chunked(BULK_CHUNK)
+            .flatMap { chunk ->
+                db.query(
+                    "SELECT asset_id, symbol, name, decimals, effective_at FROM market_metadata WHERE asset_id IN (${chunk.joinToString(
+                        ",",
+                    ) { "?" }}) " +
+                        "ORDER BY asset_id, effective_at DESC",
+                    chunk.map { it.value },
+                )
+            }.groupBy({ AssetId(it[0]!!) }, { AssetMetadata(it[1]!!, it[2]!!, it[3]!!.toInt(), it[4]!!.toLong()) })
+
+    /**
+     * The assets among [bases] with at least one saved price in [quote]. [lookup] and [lookupSeries] find nothing for the
+     * others at any instant, so callers valuing many assets skip their per-source queries.
+     */
+    fun basesWithPrices(
+        bases: Collection<AssetId>,
+        quote: AssetId,
+    ): Set<AssetId> =
+        bases
+            .distinct()
+            .chunked(BULK_CHUNK)
+            .flatMap { chunk ->
+                db.query(
+                    "SELECT a.id FROM market_assets a WHERE a.id IN (${chunk.joinToString(",") { "?" }}) " +
+                        "AND EXISTS (SELECT 1 FROM market_prices p WHERE p.base_asset=a.id AND p.quote_asset=?)",
+                    chunk.map { it.value } + quote.value,
+                )
+            }.map { AssetId(it.single()!!) }
+            .toSet()
 
     /** Every metadata version of [asset], newest first, for resolving many instants without one query each. */
     fun metadataHistory(asset: AssetId): List<AssetMetadata> =
@@ -330,7 +368,8 @@ class MarketRepository(
         knownAtMillis: Long,
         provider: ProviderId?,
     ): PriceObservation? {
-        val filter = if (provider == null) "p.manual=1" else "p.manual=0 AND p.provider=?"
+        // Manual rows never have a provider ([PriceObservation]); saying so lets SQLite seek the source index.
+        val filter = if (provider == null) "p.manual=1 AND p.provider IS NULL" else "p.manual=0 AND p.provider=?"
         val args =
             listOf(
                 base.value,
@@ -460,7 +499,7 @@ class MarketRepository(
     ): Map<ProviderId?, Map<Long, PriceObservation>> {
         val distinct = times.distinct()
         return sources.associateWith { source ->
-            val filter = if (source == null) "q.manual=1" else "q.manual=0 AND q.provider=?"
+            val filter = if (source == null) "q.manual=1 AND q.provider IS NULL" else "q.manual=0 AND q.provider=?"
             val found = mutableMapOf<Long, PriceObservation>()
             // SQLite limits bound parameters, so long series are asked for in chunks.
             distinct.chunked(400).forEach { chunk ->
@@ -512,10 +551,11 @@ class MarketRepository(
                         "AND valid_at>=CAST(? AS INTEGER) AND valid_at<=CAST(? AS INTEGER) AND observed_at<=CAST(? AS INTEGER)",
                     listOf(base.value, quote.value, low.toString(), high.toString(), knownAtMillis.toString()),
                 ).map { WindowRow(it[0]!!, it[1]!!, it[2]?.let(::ProviderId), it[3]!!.toLong(), it[4]!!.toLong(), it[5] == "1") }
+        // Withdrawals are few, so SQLite reads them first (CROSS JOIN keeps that order) instead of every price of the pair.
         val withdrawals =
             db
                 .query(
-                    "SELECT w.price_id, w.effective_at FROM market_override_withdrawals w JOIN market_prices p ON p.id=w.price_id " +
+                    "SELECT w.price_id, w.effective_at FROM market_override_withdrawals w CROSS JOIN market_prices p ON p.id=w.price_id " +
                         "WHERE p.base_asset=? AND p.quote_asset=? AND w.observed_at<=CAST(? AS INTEGER)",
                     listOf(base.value, quote.value, knownAtMillis.toString()),
                 ).groupBy({ it[0]!! }, { it[1]!!.toLong() })
@@ -541,11 +581,12 @@ class MarketRepository(
                 )
             }
         val olderData = mutableMapOf<ProviderId?, Boolean>()
+        val beforeWindow = mutableMapOf<ProviderId?, PriceObservation?>()
 
         // A source with no observation before the window can never match there, so it needs no per-instant fallback.
         fun hasOlder(source: ProviderId?): Boolean =
             olderData.getOrPut(source) {
-                val filter = if (source == null) "manual=1" else "manual=0 AND provider=?"
+                val filter = if (source == null) "manual=1 AND provider IS NULL" else "manual=0 AND provider=?"
                 db
                     .query(
                         "SELECT 1 FROM market_prices WHERE base_asset=? AND quote_asset=? AND valid_at<CAST(? AS INTEGER) " +
@@ -571,7 +612,14 @@ class MarketRepository(
                 val withdrawnAt = withdrawals[candidate.id]
                 if (withdrawnAt == null || withdrawnAt > at) return observation(candidate)
             }
-            return if (hasOlder(source)) latest(base, quote, at, knownAtMillis, source) else null
+            if (!hasOlder(source)) return null
+            // Without withdrawals, an instant with nothing usable in the window gets the source's newest row before
+            // the window, whatever the instant; it is read once.
+            if (withdrawals.isEmpty()) {
+                if (source !in beforeWindow) beforeWindow[source] = latest(base, quote, at, knownAtMillis, source)
+                return beforeWindow[source]
+            }
+            return latest(base, quote, at, knownAtMillis, source)
         }
         val distinct = times.distinct()
         return sources.associateWith { source -> distinct.mapNotNull { at -> inWindow(source, at)?.let { at to it } }.toMap() }
@@ -597,3 +645,6 @@ class MarketRepository(
         require(db.query("SELECT id FROM market_assets WHERE id=?", listOf(id.value)).isNotEmpty()) { "Unknown asset" }
     }
 }
+
+/** Assets per bulk query, well under SQLite's bound-parameter limit. */
+private const val BULK_CHUNK = 500

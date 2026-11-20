@@ -82,11 +82,32 @@ class AccountingService internal constructor(
         val classifications = mutableMapOf<ActivityId, List<Treatment>>()
         // Prices saved up to now count, including historical prices downloaded after the activity.
         val priceAt = now()
+        val confirmedLedger =
+            ledger().activities.filter {
+                it.activity.status == io.valroot.core.ledger.ActivityStatus.CONFIRMED && it.activity.occurredAtEpochMillis <= priceAt
+            }
+        val savedTreatments = treatments.loadAll()
+        // Unclassified activities take their movements' market values at the time; each asset's instants resolve at once.
+        // Metadata of every asset in the ledger, and which of them have any saved price, each read at once.
+        val ledgerAssets =
+            confirmedLedger.flatMap { entry -> entry.activity.movements.map { it.amount.assetId } }.toSet()
+        val metadata by lazy { market.metadataHistories(ledgerAssets) }
+        val priced by lazy { market.basesWithPrices(ledgerAssets, quote) }
+        val historicalPrices by lazy {
+            confirmedLedger
+                .map { it.activity }
+                .filter { it.id !in savedTreatments }
+                .flatMap { activity -> activity.movements.map { it.amount.assetId to activity.occurredAtEpochMillis } }
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (asset, times) ->
+                    app.assets.unitPrices(asset, quote, times, false, priceAt, metadata[asset].orEmpty(), asset in priced)
+                }
+        }
 
         // Saved treatments, or the defaults for an unclassified activity (wallet or exchange).
         fun classified(activity: Activity): List<Treatment> =
             classifications.getOrPut(activity.id) {
-                treatments.load(activity.id).ifEmpty {
+                savedTreatments[activity.id]?.getOrThrow().orEmpty().ifEmpty {
                     automatic.add(activity.id)
                     // Arrivals and departures without a recorded amount take their market value at the time.
                     if (activity.movements.any { it.role !in RECORDED_VALUE_ROLES }) estimated.add(activity.id)
@@ -100,25 +121,23 @@ class AccountingService internal constructor(
                         },
                         { first, second -> owners[first] != null && owners[first] == owners[second] },
                     ) { movement ->
-                        app.assets
-                            .unitPrice(
-                                movement.amount.assetId,
-                                quote,
-                                activity.occurredAtEpochMillis,
-                                current = false,
-                                knownAtMillis = priceAt,
-                            )?.let {
-                                QuoteValue(
-                                    quote,
-                                    it.amount * Rational.units(movement.amount.atomicUnits.let { if (it.sign < 0) -it else it }),
-                                )
+                        val asset = movement.amount.assetId
+                        val at = activity.occurredAtEpochMillis
+                        val resolved = historicalPrices[asset]
+                        val unit =
+                            if (resolved != null && at in resolved) {
+                                resolved[at]
+                            } else {
+                                app.assets.unitPrice(asset, quote, at, current = false, knownAtMillis = priceAt)
                             }
+                        unit?.let {
+                            QuoteValue(
+                                quote,
+                                it.amount * Rational.units(movement.amount.atomicUnits.let { if (it.sign < 0) -it else it }),
+                            )
+                        }
                     }
                 }
-            }
-        val confirmedLedger =
-            ledger().activities.filter {
-                it.activity.status == io.valroot.core.ledger.ActivityStatus.CONFIRMED && it.activity.occurredAtEpochMillis <= priceAt
             }
         // Replay each owner's full inventory before selecting accounts, preserving transferred lot age and basis.
         val reports =
@@ -294,7 +313,17 @@ class AccountingService internal constructor(
                     confirmed
                         .flatMap { entry -> ownerAssets(entry.activity) }
                         .toSet()
-                        .associateWith { app.assets.unitPrice(it, quote, priceAt) }
+                        .associateWith { asset ->
+                            app.assets.unitPrices(
+                                asset,
+                                quote,
+                                listOf(priceAt),
+                                true,
+                                priceAt,
+                                metadata[asset].orEmpty(),
+                                asset in priced,
+                            )[priceAt]
+                        }
                 val calculated =
                     FifoAccounting.calculate(
                         actions.filter { action ->

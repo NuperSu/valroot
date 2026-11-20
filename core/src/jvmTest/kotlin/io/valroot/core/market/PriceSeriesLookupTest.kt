@@ -51,10 +51,14 @@ class PriceSeriesLookupTest {
                         ),
                     )
                 }
+                // Odd seeds withdraw overrides; even seeds have none, where an instant with nothing in the window reuses the
+                // source's newest older row.
                 val manualIds = db.query("SELECT id FROM market_prices WHERE manual=1").map { it.single()!! }
-                manualIds.shuffled(random).take(manualIds.size / 2).forEach { id ->
-                    val at = base + random.nextLong(-10L * 24 * hour, 2 * 24 * hour)
-                    db.execute("INSERT INTO market_override_withdrawals VALUES (?, ?, ?)", listOf(id, at.toString(), at.toString()))
+                if (seed % 2 == 1) {
+                    manualIds.shuffled(random).take(manualIds.size / 2).forEach { id ->
+                        val at = base + random.nextLong(-10L * 24 * hour, 2 * 24 * hour)
+                        db.execute("INSERT INTO market_override_withdrawals VALUES (?, ?, ?)", listOf(id, at.toString(), at.toString()))
+                    }
                 }
                 val knownAt = base + random.nextLong(0, 3 * 24 * hour)
                 val start = base - random.nextLong(0, 30L * 24 * hour)

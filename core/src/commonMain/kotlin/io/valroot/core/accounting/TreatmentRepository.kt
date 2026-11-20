@@ -81,21 +81,34 @@ class TreatmentRepository(
             .query(
                 "SELECT kind, movement, other_movement, numerator, denominator, flag, quote_asset FROM accounting_treatments WHERE activity_id=? ORDER BY position",
                 listOf(activity.value),
-            ).map { row ->
-                val value =
-                    row[3]?.let {
-                        QuoteValue(
-                            AssetId(
-                                requireNotNull(row[6]) { "Treatment amount has no quote asset" },
-                            ),
-                            Rational(ExactInteger.parse(it), ExactInteger.parse(requireNotNull(row[4]))),
-                        )
-                    }
-                when (row[0]) {
-                    "ACQUIRE" -> Treatment.Acquire(EventId(row[1]!!), value, row[5] == "1")
-                    "DISPOSE" -> Treatment.Dispose(EventId(row[1]!!), value, row[5] == "1")
-                    "TRANSFER" -> Treatment.InternalTransfer(EventId(row[1]!!), EventId(row[2]!!))
-                    else -> error("Unknown accounting treatment")
-                }
+            ).map(::treatment)
+
+    /**
+     * [load] for every activity with saved treatments, in one query. Each activity's rows are read on their own, so an
+     * unreadable row fails only its activity's result, with the exception [load] throws.
+     */
+    fun loadAll(): Map<ActivityId, Result<List<Treatment>>> =
+        db
+            .query(
+                "SELECT kind, movement, other_movement, numerator, denominator, flag, quote_asset, activity_id FROM accounting_treatments ORDER BY activity_id, position",
+            ).groupBy { ActivityId(it[7]!!) }
+            .mapValues { (_, rows) -> runCatching { rows.map(::treatment) } }
+
+    private fun treatment(row: List<String?>): Treatment {
+        val value =
+            row[3]?.let {
+                QuoteValue(
+                    AssetId(
+                        requireNotNull(row[6]) { "Treatment amount has no quote asset" },
+                    ),
+                    Rational(ExactInteger.parse(it), ExactInteger.parse(requireNotNull(row[4]))),
+                )
             }
+        return when (row[0]) {
+            "ACQUIRE" -> Treatment.Acquire(EventId(row[1]!!), value, row[5] == "1")
+            "DISPOSE" -> Treatment.Dispose(EventId(row[1]!!), value, row[5] == "1")
+            "TRANSFER" -> Treatment.InternalTransfer(EventId(row[1]!!), EventId(row[2]!!))
+            else -> error("Unknown accounting treatment")
+        }
+    }
 }

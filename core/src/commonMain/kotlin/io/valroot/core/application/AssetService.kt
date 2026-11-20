@@ -179,6 +179,51 @@ class AssetService internal constructor(
         return QuoteValue(quote, wholeUnitPrice / Rational.units(ExactInteger.parse("1").timesPowerOfTen(decimals)))
     }
 
+    /**
+     * [unitPrice] of [asset] at each of [times], all at or before [knownAtMillis], with the same results: metadata is
+     * read once and prices with one [io.valroot.core.market.MarketRepository.lookupSeries] instead of a lookup per instant.
+     */
+    internal fun unitPrices(
+        asset: AssetId,
+        quote: AssetId,
+        times: Collection<Long>,
+        current: Boolean,
+        knownAtMillis: Long,
+        // Callers resolving many assets pass [MarketRepository.metadataHistories] and [MarketRepository.basesWithPrices].
+        metadataHistory: List<AssetMetadata>? = null,
+        hasPrices: Boolean = true,
+    ): Map<Long, QuoteValue?> {
+        val instants = times.distinct().sorted()
+        require(instants.all { it <= knownAtMillis }) { "Instants must be known" }
+        // Newest first, so the first version in effect at an instant is the one [MarketRepository.metadataAt] returns.
+        val history = metadataHistory ?: market.metadataHistory(asset)
+        val decimals = instants.associateWith { at -> history.firstOrNull { it.effectiveAtMillis <= at }?.decimals }
+        val own =
+            asset == quote ||
+                io.valroot.core.exchange.ExchangeAssets
+                    .currencyOf(asset) == quote
+        val priced = instants.filter { decimals[it] != null }
+        val policy = app.prices.policy(current = current)
+        val results =
+            when {
+                own || priced.isEmpty() -> emptyMap()
+                !hasPrices -> priced.associateWith { PriceResult(PriceStatus.MISSING, null) }
+                else -> priced.zip(market.lookupSeries(asset, quote, priced, knownAtMillis, { policy })).toMap()
+            }
+        return instants.associateWith { at ->
+            val places = decimals[at] ?: return@associateWith null
+            val wholeUnitPrice =
+                if (own) {
+                    Rational.units(ExactInteger.parse("1"))
+                } else {
+                    val result = results.getValue(at)
+                    val observation = result.observation?.takeIf { result.status == PriceStatus.FRESH } ?: return@associateWith null
+                    Rational.fromDecimal(observation.price.value)
+                }
+            QuoteValue(quote, wholeUnitPrice / Rational.units(ExactInteger.parse("1").timesPowerOfTen(places)))
+        }
+    }
+
     internal fun valuations(
         balance: BalanceView,
         currency: AssetId,
@@ -191,27 +236,39 @@ class AssetService internal constructor(
         // Hidden assets (unknown tokens, NFTs) stay in the ledger but out of values and totals unless asked for.
         hidden: Boolean = false,
         solanaGaps: Map<AccountId, List<io.valroot.core.solana.SolanaCoverageGap>>? = null,
+        // [hiddenAmong] of a superset of the balance's assets, for series callers valuing many balances.
+        hiddenAssets: Set<AssetId>? = null,
     ): List<AssetValuation> {
         val hiddenSet =
-            hiddenAmong(
+            hiddenAssets ?: hiddenAmong(
                 balance.quantities.keys
                     .map { it.asset }
                     .toSet(),
             )
+        val shown =
+            balance.quantities.entries
+                .filter { (it.key.asset in hiddenSet) == hidden }
+                .groupBy { it.key.asset }
+        // Without bulk inputs, metadata is read at once and assets with no saved price skip their price queries.
+        val metadataHistories = if (metadataAt == null) market.metadataHistories(shown.keys) else null
+        val priced = if (priceAt == null) market.basesWithPrices(shown.keys, currency) else null
         val gaps =
             solanaGaps ?: if (balance.quantities.keys.any { it.asset.value.startsWith("solana:mainnet/") }) {
                 solanaCoverage.read()
             } else {
                 emptyMap()
             }
-        return balance.quantities.entries
-            .filter { (it.key.asset in hiddenSet) == hidden }
-            .groupBy { it.key.asset }
+        return shown
             .map { (asset, rows) ->
                 val verified = rows.filter { row -> gaps[row.key.account].orEmpty().none { it.excludes(asset, balance.atMillis) } }
                 val units = verified.ifEmpty { rows }.fold(io.valroot.core.model.ExactInteger.ZERO) { sum, row -> sum + row.value }
                 val amount = AtomicAmount(asset, units)
-                val metadata = if (metadataAt != null) metadataAt(asset) else market.metadataAt(asset, balance.atMillis)
+                val metadata =
+                    if (metadataAt != null) {
+                        metadataAt(asset)
+                    } else {
+                        metadataHistories?.get(asset)?.firstOrNull { it.effectiveAtMillis <= balance.atMillis }
+                    }
                 // A currency held on an exchange is worth one of the same currency.
                 val own =
                     asset == currency ||
@@ -221,7 +278,12 @@ class AssetService internal constructor(
                     if (own || verified.isEmpty()) {
                         null
                     } else {
-                        priceAt?.invoke(asset) ?: market.lookup(asset, currency, balance.atMillis, knownAt, policy)
+                        priceAt?.invoke(asset)
+                            ?: if (priced != null && asset !in priced) {
+                                PriceResult(PriceStatus.MISSING, null)
+                            } else {
+                                market.lookup(asset, currency, balance.atMillis, knownAt, policy)
+                            }
                     }
                 val value =
                     if (verified.isEmpty()) {

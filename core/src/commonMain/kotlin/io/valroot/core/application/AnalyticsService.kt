@@ -9,6 +9,7 @@ import io.valroot.core.holdings.BalanceView
 import io.valroot.core.ledger.Activity
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
+import io.valroot.core.market.PriceResult
 import io.valroot.core.market.PriceStatus
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.AssetId
@@ -96,12 +97,15 @@ class AnalyticsService internal constructor(
                 val view = if (displayReported) displayBalance(balance, knownAt) else balance
                 view.scoped { it.account in selected && included(it) }
             }
-        // Prices and metadata for every instant are read once per asset instead of once per asset and instant.
+        // Prices and metadata for every instant are read once per asset instead of once per asset and instant. Hidden
+        // assets stay out of values, and assets without any saved price have none at any instant, so neither is looked up.
         val instants = balances.map { it.atMillis }
         val assets = balances.flatMap { balance -> balance.quantities.keys.map { it.asset } }.toSet()
+        val hidden = app.assets.hiddenAmong(assets)
         val solanaGaps = if (assets.any { it.value.startsWith("solana:mainnet/") }) solanaCoverage.read() else emptyMap()
+        val priced = market.basesWithPrices(assets - hidden - quote, quote)
         val prices =
-            (assets - quote).associateWith { asset ->
+            priced.associateWith { asset ->
                 instants
                     .zip(
                         market.lookupSeries(asset, quote, instants, knownAt, { at ->
@@ -109,7 +113,7 @@ class AnalyticsService internal constructor(
                         }),
                     ).toMap()
             }
-        val metadata = assets.associateWith { market.metadataHistory(it) }
+        val metadata = market.metadataHistories(assets - hidden)
         return balances.map { balance ->
             val at = balance.atMillis
             HistoryPoint(
@@ -119,9 +123,10 @@ class AnalyticsService internal constructor(
                     quote,
                     knownAt,
                     app.prices.policy(current = isCurrent(at, knownAt)),
-                    priceAt = { asset -> prices[asset]?.get(at) },
+                    priceAt = { asset -> prices[asset]?.get(at) ?: PriceResult(PriceStatus.MISSING, null) },
                     metadataAt = { asset -> metadata[asset]?.firstOrNull { it.effectiveAtMillis <= at } },
                     solanaGaps = solanaGaps,
+                    hiddenAssets = hidden,
                 ),
                 visibleDifferences(balance),
             )
