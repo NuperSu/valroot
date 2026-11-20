@@ -39,7 +39,7 @@ class NotificationWorker(
                 if (AutomaticPriceGate.paused) {
                     Result.retry()
                 } else {
-                    PriceAlertNotifications.post(applicationContext, checkPriceAlerts(applicationContext))
+                    PriceAlertNotifications.post(applicationContext, checkPriceAlerts(applicationContext).orEmpty())
                     RefreshWorker.dataRevision.update { it + 1 }
                     Result.success()
                 }
@@ -75,15 +75,17 @@ class NotificationWorker(
 
 /**
  * One check on its own database connection, using the market refresh the core runs when the list is older than ten
- * minutes. Callers hold [AutomaticPriceGate.lock] and have checked that no restore is in progress.
+ * minutes. Callers hold [AutomaticPriceGate.lock] and have checked that no restore is in progress. Null when no alert or
+ * notification setting is on: nothing was checked and nothing was saved.
  */
-internal fun checkPriceAlerts(context: Context): List<NotificationMessage> =
+internal fun checkPriceAlerts(context: Context): List<NotificationMessage>? =
     BundledSqliteDatabase(context.applicationContext.getDatabasePath("portfolio.sqlite").path).use { db ->
-        PortfolioApplication(db, System::currentTimeMillis).notifications.runCheck(
-            MarketFeedRefresher.transport::feed,
-            LocalDate.now().toString(),
-            LocalTime.now().hour,
-        )
+        val notifications = PortfolioApplication(db, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE).notifications
+        if (!notifications.active()) {
+            null
+        } else {
+            notifications.runCheck(MarketFeedRefresher.transport::feed, LocalDate.now().toString(), LocalTime.now().hour)
+        }
     }
 
 /** Posts price alerts and updates; shared by [NotificationWorker] and the activity's on-demand checks. */

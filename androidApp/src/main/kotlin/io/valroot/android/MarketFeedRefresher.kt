@@ -53,7 +53,8 @@ internal object MarketFeedRefresher {
 
     /**
      * Runs a price alert and notification check on this executor, posts what it finds and reports how many were posted.
-     * Nothing runs while a restore is in progress or [closing] is true.
+     * Nothing runs while a restore is in progress or [closing] is true. Screens reload only after a check that ran, since
+     * only that one can save market data or alert state.
      */
     fun checkNotifications(
         context: Context,
@@ -62,15 +63,12 @@ internal object MarketFeedRefresher {
     ) {
         val app = context.applicationContext
         executor.execute {
-            val posted =
+            val messages =
                 synchronized(AutomaticPriceGate.lock) {
-                    if (AutomaticPriceGate.paused || closing()) {
-                        0
-                    } else {
-                        runCatching { PriceAlertNotifications.post(app, checkPriceAlerts(app)) }.getOrDefault(0)
-                    }
+                    if (AutomaticPriceGate.paused || closing()) null else runCatching { checkPriceAlerts(app) }.getOrNull()
                 }
-            RefreshWorker.dataRevision.update { it + 1 }
+            val posted = messages?.let { runCatching { PriceAlertNotifications.post(app, it) }.getOrDefault(0) } ?: 0
+            if (messages != null) RefreshWorker.dataRevision.update { it + 1 }
             onResult(posted)
         }
     }
@@ -116,7 +114,7 @@ internal object MarketFeedRefresher {
                 override fun <T> underGate(block: () -> T): T = synchronized(AutomaticPriceGate.lock) { block() }
 
                 override fun <T> withApplication(block: (PortfolioApplication) -> T): T =
-                    BundledSqliteDatabase(path).use { block(PortfolioApplication(it, System::currentTimeMillis)) }
+                    BundledSqliteDatabase(path).use { block(PortfolioApplication(it, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE)) }
             },
             transport::feed,
         ) { beforeRequest -> KrakenPriceTransport(beforeRequest = beforeRequest)::get }
