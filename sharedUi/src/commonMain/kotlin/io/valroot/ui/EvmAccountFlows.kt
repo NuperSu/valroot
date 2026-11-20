@@ -38,6 +38,8 @@ import io.valroot.core.evm.EVM_FAMILY
 import io.valroot.core.evm.EvmChainState
 import io.valroot.core.evm.eip55
 import io.valroot.core.evm.evmAddress
+import io.valroot.core.exchange.ExchangeCredentials
+import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.market.EvmPlatform
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.OwnerId
@@ -251,7 +253,7 @@ internal fun WalletKindDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("EVM address (Ethereum and other chains)", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "One public address on Ethereum, Base, Arbitrum and other chains",
+                                "One public address on EVM chains and Hyperliquid",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -269,7 +271,7 @@ internal fun WalletKindDialog(
                     }
                 }
                 onExchange?.let { open ->
-                    io.valroot.core.exchange.ExchangeKind.entries.forEach { kind ->
+                    ExchangeKind.entries.filter { it.credentials == ExchangeCredentials.API_KEY }.forEach { kind ->
                         OutlinedButton(onClick = { open(kind) }, modifier = Modifier.fillMaxWidth().testTag("connect-kind-${kind.id}")) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("${kind.label} account", style = MaterialTheme.typography.titleSmall)
@@ -345,7 +347,7 @@ internal fun EvmChainPicker(
 }
 
 /**
- * Track an EVM address: account name, address, Alchemy key, chains and consent. Saves the account and its chains,
+ * Track a public address on EVM chains and Hyperliquid, with optional Alchemy credentials. Saves the account and its chains,
  * then refreshes history and closes when the refresh succeeds.
  */
 @Composable
@@ -365,8 +367,6 @@ internal fun EvmConnectDialog(
     var address by rememberSaveable { mutableStateOf("") }
     var portfolio by rememberSaveable { mutableStateOf(initialPortfolio?.value.orEmpty()) }
     var owner by rememberSaveable { mutableStateOf("") }
-    // Connecting is consent: the dialog states what Alchemy receives.
-    val consent = true
     var selected by remember { mutableStateOf(DEFAULT_EVM_CHAIN_IDS.toSet()) }
     var keyPresent by remember { mutableStateOf<Boolean?>(null) }
     var keyDialog by remember { mutableStateOf(false) }
@@ -393,7 +393,6 @@ internal fun EvmConnectDialog(
         when {
             label.isBlank() -> "Enter an account name."
             canonical == null -> "Enter a valid EVM address."
-            keyPresent != true -> "Add an Alchemy key first. Alchemy reads the address history."
             selected.isEmpty() -> "Choose at least one chain."
             owners.isNotEmpty() && ownerChoice == null -> "No owner in this portfolio can hold the address. Choose another portfolio."
             else -> null
@@ -439,31 +438,60 @@ internal fun EvmConnectDialog(
             try {
                 val address =
                     tracked ?: withContext(host.dispatcher) {
-                        if (data.ownership.owners.isEmpty()) app.accounts.saveOwner(Owner(ownerId, "Personal"))
-                        app.accounts.saveAccountAndTarget(
-                            Account(accountId, ownerId, title, AccountKind.WALLET),
-                            TrackingTarget(
-                                TrackingTargetId("evm-$suffix"),
-                                accountId,
-                                TargetIdentity(EVM_FAMILY, "address", valid),
-                                TargetRole.LEAF,
-                                title,
-                            ),
-                        )
-                        selectedPortfolio
-                            ?.takeIf { it.accountIds.isNotEmpty() }
-                            ?.let { app.accounts.savePortfolio(it.copy(accountIds = it.accountIds + accountId)) }
+                        val ownership = app.snapshot().ownership
+                        val matching =
+                            ownership.targets.filter {
+                                (
+                                    it.identity.networkId == EVM_FAMILY ||
+                                        it.identity.networkId == ExchangeKind.HYPERLIQUID.network
+                                ) &&
+                                    runCatching { evmAddress(it.identity.canonicalKey) }.getOrNull() == valid
+                            }
+                        require(
+                            matching.none { target ->
+                                !target.enabled ||
+                                    ownership.accounts.any {
+                                        it.id == target.accountId && "valroot:archived" in it.tags
+                                    }
+                            },
+                        ) { "This address is archived or disabled. Restore its existing account in account tools first." }
+                        val existingEvm = matching.firstOrNull { it.identity.networkId == EVM_FAMILY }
+                        val existingAccount = matching.firstOrNull()?.accountId
+                        if (existingEvm == null) {
+                            val target =
+                                TrackingTarget(
+                                    TrackingTargetId("evm-$suffix"),
+                                    existingAccount ?: accountId,
+                                    TargetIdentity(EVM_FAMILY, "address", valid),
+                                    TargetRole.LEAF,
+                                    title,
+                                )
+                            if (existingAccount != null) {
+                                app.accounts.saveTarget(target)
+                            } else {
+                                if (ownership.owners.isEmpty()) app.accounts.saveOwner(Owner(ownerId, "Personal"))
+                                app.accounts.saveAccountAndTarget(Account(accountId, ownerId, title, AccountKind.WALLET), target)
+                                selectedPortfolio
+                                    ?.takeIf { it.accountIds.isNotEmpty() }
+                                    ?.let { app.accounts.savePortfolio(it.copy(accountIds = it.accountIds + accountId)) }
+                            }
+                        }
                         valid
                     }
                 tracked = address
                 withContext(host.dispatcher) {
                     app.evm.setConsent(true)
                     app.evm.addChains(address, selected)
+                    app.evm.enableHyperCore(address)
                 }
                 val scheduled = host.rescheduleSourceRefresh()
                 onSaved()
                 if (!scheduled) notify(SOURCE_SCHEDULE_FAILURE)
                 requestRefresh()
+                if (keyPresent == false) {
+                    if (scheduled) notify("Address saved. Hyperliquid is checked in the background.")
+                    close()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (rejected: IllegalArgumentException) {
@@ -478,7 +506,7 @@ internal fun EvmConnectDialog(
 
     AccountFlowDialog("Connect EVM address", saving, close) {
         val editable = tracked == null && !saving
-        Text("Watch-only · Ethereum and other EVM chains")
+        Text("Watch-only · EVM chains and Hyperliquid")
         OutlinedTextField(
             label,
             { label = it },
@@ -514,7 +542,8 @@ internal fun EvmConnectDialog(
             true -> Text("Alchemy key: added on this device.", modifier = Modifier.testTag("evm-key-status"))
             false -> {
                 Text(
-                    "Alchemy reads address history and needs a free key. Add one here, or later under Settings, then API Keys.",
+                    "EVM chain history needs an Alchemy key. Hyperliquid is checked without a key. " +
+                        "Add an Alchemy key here or in Settings → API Keys.",
                     modifier = Modifier.testTag("evm-key-status"),
                 )
                 OutlinedButton(enabled = editable, onClick = { keyDialog = true }, modifier = Modifier.testTag("evm-key-add")) {
@@ -538,7 +567,8 @@ internal fun EvmConnectDialog(
             TransactionChoice("Owner", owners.map { it.id.value to it.label }, ownerChoice?.value.orEmpty()) { owner = it }
         }
         Text(
-            "Alchemy receives this address and your IP address to read its history.",
+            "Connecting allows Hyperliquid to check this address and read its spot activity. " +
+                "With an Alchemy key, Valroot also reads its EVM history. Both services receive this address and your IP address.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

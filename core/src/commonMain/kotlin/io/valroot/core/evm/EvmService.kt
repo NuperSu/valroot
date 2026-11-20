@@ -128,6 +128,64 @@ class EvmService internal constructor(
             .filter { it.enabled && it.identity.networkId == io.valroot.core.evm.EVM_FAMILY && it.identity.kind == "address" }
             .map { it.accountId to it.identity.canonicalKey }
 
+    /** Authorizes public Hyperliquid account checks and spot history for this connected EVM address. */
+    fun enableHyperCore(address: String) {
+        val canonical = evmAddress(address)
+        require(targets().any { it.second == canonical }) { "Unknown EVM address" }
+        putSetting("hypercore_enabled:$canonical", "true")
+    }
+
+    /** Authorized addresses remain eligible after a negative result so new HyperCore use is found later. */
+    fun hyperCoreTargets(): List<Pair<AccountId, String>> =
+        targets().filter { (_, address) ->
+            setting("hypercore_enabled:$address") == "true" && !hasHyperCoreTarget(address)
+        }
+
+    private fun hasHyperCoreTarget(address: String): Boolean =
+        ownership.load().targets.any {
+            it.identity.networkId == io.valroot.core.exchange.ExchangeKind.HYPERLIQUID.network &&
+                it.identity.canonicalKey.equals(address, true)
+        }
+
+    /** The check is pending until a successful answer; negative answers are checked again after seven days. */
+    fun hyperCoreDiscoveryDue(address: String): Boolean {
+        val canonical = evmAddress(address)
+        return setting("hypercore_checked:$canonical")?.toLongOrNull()?.let { now() - it >= 7 * 86_400_000L } ?: true
+    }
+
+    /** Checks roles only; the normal Hyperliquid connector owns balances, coverage and spot history. */
+    fun discoverHyperCore(
+        account: AccountId? = null,
+        request: (io.valroot.core.exchange.hyperliquid.HyperliquidRequest) -> String,
+    ) {
+        hyperCoreTargets().filter { account == null || it.first == account }.forEach { (owner, address) ->
+            if (!hyperCoreDiscoveryDue(address)) return@forEach
+            try {
+                val role =
+                    io.valroot.core.exchange.hyperliquid.Hyperliquid.parseRole(
+                        request(
+                            io.valroot.core.exchange.hyperliquid.Hyperliquid
+                                .role(address),
+                        ),
+                    )
+                // Recheck authorization and the target after a network call that may outlive a user edit.
+                if (hyperCoreTargets().none { it.first == owner && it.second == address }) return@forEach
+                when (role) {
+                    io.valroot.core.exchange.hyperliquid.HyperliquidRole.USER,
+                    io.valroot.core.exchange.hyperliquid.HyperliquidRole.SUB_ACCOUNT,
+                    -> app.accounts.attachHyperCore(owner, address)
+                    io.valroot.core.exchange.hyperliquid.HyperliquidRole.UNKNOWN -> return@forEach
+                    else -> Unit
+                }
+                putSetting("hypercore_checked:$address", now().toString())
+            } catch (cancelled: io.valroot.core.application.RefreshCancelled) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Transient failures stay pending and retry on the next refresh.
+            }
+        }
+    }
+
     fun chainStates(address: String? = null): List<io.valroot.core.evm.EvmChainState> = evmChains.states(address)
 
     fun addChains(

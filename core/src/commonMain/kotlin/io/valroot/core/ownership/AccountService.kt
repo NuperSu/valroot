@@ -102,6 +102,49 @@ class AccountService internal constructor(
         app.sources.forgetSuccess()
     }
 
+    /** Attaches a discovered HyperCore account without duplicating any existing claim or moving its history. */
+    internal fun attachHyperCore(
+        account: AccountId,
+        address: String,
+    ): Boolean {
+        val canonical =
+            io.valroot.core.evm
+                .evmAddress(address)
+        val network = io.valroot.core.exchange.ExchangeKind.HYPERLIQUID.network
+        var attached = false
+        db.transaction {
+            val catalog = ownership.loadInTransaction()
+            require(catalog.accounts.any { it.id == account && "valroot:archived" !in it.tags }) { "Unknown active account" }
+            require(
+                catalog.targets.any {
+                    it.accountId == account &&
+                        it.enabled &&
+                        it.identity.networkId == io.valroot.core.evm.EVM_FAMILY &&
+                        it.identity.canonicalKey == canonical
+                },
+            ) { "Unknown active EVM address" }
+            if (catalog.targets.none { it.identity.networkId == network && it.identity.canonicalKey.equals(canonical, true) }) {
+                val target =
+                    normalizeTarget(
+                        TrackingTarget(
+                            io.valroot.core.model
+                                .TrackingTargetId("hypercore:$canonical"),
+                            account,
+                            TargetIdentity(network, "uid", canonical),
+                            TargetRole.LEAF,
+                            "Hyperliquid",
+                        ),
+                    )
+                require(catalog.targets.none { it.id == target.id }) { "Target already exists" }
+                ownership.replaceInTransaction(catalog.copy(targets = catalog.targets + target))
+                app.sources.forgetSuccess()
+                attached = true
+            }
+        }
+        if (attached) invalidate()
+        return attached
+    }
+
     internal fun normalizeTarget(value: TrackingTarget): TrackingTarget =
         if (value.identity.networkId == BITCOIN_MAINNET && value.identity.kind == "address") {
             value.copy(identity = value.identity.copy(canonicalKey = bitcoinMainnetAddress(value.identity.canonicalKey)))

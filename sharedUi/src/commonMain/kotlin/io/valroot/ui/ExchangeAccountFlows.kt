@@ -61,10 +61,7 @@ internal fun exchangeKeyHelp(kind: ExchangeKind): String {
     val text =
         when (kind) {
             ExchangeKind.HYPERLIQUID ->
-                return "Enter the address of your Hyperliquid account or one of its subaccounts, not an API wallet's. " +
-                    "Hyperliquid receives this address and your IP address; nothing is signed and no key is needed. " +
-                    "Spot balances, spot trades and transfers are read. Perpetual positions are not; transfers between spot " +
-                    "and perps are listed as futures transfers."
+                return "Connect an EVM address to check Hyperliquid automatically. Public addresses only; nothing is signed."
             ExchangeKind.BYBIT ->
                 "In Bybit, open API Management and create a system-generated key with Read-Only permission. " +
                     "Binding it to your IP address keeps it from expiring after 90 days. "

@@ -44,7 +44,7 @@ class HostRefresh(
             (account == null || app.accounts.targets(account).any { it.enabled && it.identity.networkId == BITCOIN_MAINNET })
     val evmOn: Boolean = app.evm.consent() && app.evm.targets().any { account == null || it.first == account }
     val solanaOn: Boolean = app.solana.consent() && app.solana.targets().any { account == null || it.first == account }
-    val exchanges: List<ExchangeKind> =
+    val exchanges: List<ExchangeKind> get() =
         ExchangeKind.entries.filter {
             app.exchanges.targets(it).any { target ->
                 account == null ||
@@ -53,7 +53,12 @@ class HostRefresh(
         }
 
     /** Whether any source may refresh; with none, nothing is fetched. Matches [SourceService.anyHistorySource] with Bitcoin. */
-    val anySource: Boolean get() = bitcoinOn || evmOn || solanaOn || exchanges.isNotEmpty()
+    val anySource: Boolean get() =
+        bitcoinOn ||
+            evmOn ||
+            solanaOn ||
+            exchanges.isNotEmpty() ||
+            app.evm.hyperCoreTargets().any { account == null || it.first == account }
 
     /**
      * The connectors of every source that takes part. Exchange symbols are matched to coins through the catalog, so
@@ -76,7 +81,20 @@ class HostRefresh(
         }
         val connectors = mutableListOf<SourceConnector>()
         if (bitcoinOn && bitcoin != null) connectors += bitcoin()
-        if (evmOn && !recoverHistory) {
+        if (!recoverHistory) {
+            val transport =
+                io.valroot.core.exchange.hyperliquid.HyperliquidTransport(beforeRequest = {
+                    cancelCheck("Hyperliquid")
+                })
+            app.evm.discoverHyperCore(account) {
+                transport.get(
+                    io.valroot.core.model
+                        .AccountId("hypercore-discovery"),
+                    it,
+                )
+            }
+        }
+        if (evmOn && !recoverHistory && app.evm.alchemyApiKey() != null) {
             val check = {
                 cancelCheck("EVM")
                 if (!app.evm.consent()) throw RefreshCancelled("EVM refresh was cancelled. Retry if needed.")
@@ -143,7 +161,7 @@ class HostRefresh(
                         setOfNotNull(
                             // A refresh without Bitcoin skips it like a source without consent, without a "no connector" note.
                             BITCOIN_MAINNET.takeIf { withoutBitcoin || !app.sources.consent() },
-                            EVM_FAMILY.takeIf { recoverHistory || !app.evm.consent() },
+                            EVM_FAMILY.takeIf { recoverHistory || !app.evm.consent() || app.evm.alchemyApiKey() == null },
                             SolanaIds.NETWORK_ID.takeIf { recoverHistory || !app.solana.consent() },
                         ),
             ),

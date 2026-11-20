@@ -73,7 +73,7 @@ internal fun SupportedSourceDialog(
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("EVM address", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "Ethereum, Base, Arbitrum and other chains. Public address only.",
+                                    "EVM chains and Hyperliquid. Public address only.",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 Text("Provider queries require your consent.", style = MaterialTheme.typography.bodySmall)
@@ -82,7 +82,12 @@ internal fun SupportedSourceDialog(
                     }
                 }
                 onExchange?.let { openExchange ->
-                    items(io.valroot.core.exchange.ExchangeKind.entries, key = { it.id }) { kind ->
+                    items(
+                        io.valroot.core.exchange.ExchangeKind.entries.filter {
+                            it != io.valroot.core.exchange.ExchangeKind.HYPERLIQUID
+                        },
+                        key = { it.id },
+                    ) { kind ->
                         OutlinedButton(
                             onClick = { openExchange(kind) },
                             modifier = Modifier.fillMaxWidth().testTag("source-choice-${kind.id}"),

@@ -108,6 +108,46 @@ class EvmUiTest {
     }
 
     @Test
+    fun keylessAddressSavesAndRequestsAutomaticHyperliquidCheck() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val host = EvmTestHost(executor.asCoroutineDispatcher())
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                runDesktopComposeUiTest(width = 800, height = 1600) {
+                    setContent {
+                        EvmConnectDialog(app, host, app.snapshot(), null, close = {}, onSaved = {}, notify = {})
+                    }
+                    onNodeWithTag("evm-connect-name").performTextInput("Hyperliquid wallet")
+                    onNodeWithTag("evm-connect-address").performTextInput("0x$address")
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("evm-key-add").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("evm-connect-confirm").performClick()
+                    waitUntil(timeoutMillis = 10_000) { host.refreshRequests > 0 }
+                    assertEquals(null, app.evm.alchemyApiKey())
+                    assertEquals(app.evm.targets(), app.evm.hyperCoreTargets())
+                    assertEquals(
+                        "0x$address",
+                        app.evm
+                            .targets()
+                            .single()
+                            .second,
+                    )
+                    assertEquals(
+                        DEFAULT_EVM_CHAIN_IDS.toSet(),
+                        app.evm
+                            .chainStates("0x$address")
+                            .map { it.chainId }
+                            .toSet(),
+                    )
+                    assertTrue(host.rescheduled > 0)
+                }
+            } finally {
+                executor.shutdown()
+            }
+        }
+    }
+
+    @Test
     fun alchemyKeyRowSavesAndRejectsThroughSettings() {
         BundledSqliteDatabase(":memory:").use { db ->
             val executor = Executors.newSingleThreadExecutor()
@@ -153,6 +193,7 @@ class EvmUiTest {
                     onNodeWithTag("alchemy-key-save").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("alchemy-key-error").fetchSemanticsNodes().isNotEmpty() }
                     assertEquals(null, app.evm.alchemyApiKey())
+                    assertEquals(app.evm.targets(), app.evm.hyperCoreTargets())
                     onNodeWithTag("alchemy-key-field").performTextReplacement("alchemy-test-key-123")
                     onNodeWithTag("alchemy-key-save").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("alchemy-key-field").fetchSemanticsNodes().isEmpty() }

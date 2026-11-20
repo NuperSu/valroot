@@ -195,6 +195,7 @@ class SourceService internal constructor(
      */
     fun anyHistorySource(): Boolean =
         consent() ||
+            app.evm.hyperCoreTargets().isNotEmpty() ||
             (app.evm.consent() && app.evm.targets().isNotEmpty()) ||
             (app.solana.consent() && app.solana.targets().isNotEmpty()) ||
             io.valroot.core.exchange.ExchangeKind.entries

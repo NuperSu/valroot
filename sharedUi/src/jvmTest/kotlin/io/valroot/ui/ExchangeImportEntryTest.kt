@@ -33,6 +33,23 @@ class ExchangeImportEntryTest {
         }
     }
 
+    @Test fun walletAndTraditionalChoosersUseEvmForHyperliquid() {
+        runDesktopComposeUiTest(width = 800, height = 1400) {
+            setContent {
+                WalletKindDialog({}, {}, {}, onExchange = {}, onSolana = {})
+            }
+            onNodeWithTag("connect-kind-evm").assertIsEnabled()
+            assertTrue(onAllNodesWithTag("connect-kind-hyperliquid").fetchSemanticsNodes().isEmpty())
+        }
+        runDesktopComposeUiTest(width = 800, height = 1400) {
+            setContent {
+                SupportedSourceDialog({}, {}, {}, onEvm = {}, onExchange = {})
+            }
+            onNodeWithTag("source-choice-evm").performScrollTo().assertIsEnabled()
+            assertTrue(onAllNodesWithTag("source-choice-hyperliquid").fetchSemanticsNodes().isEmpty())
+        }
+    }
+
     @Test fun addConnectsAnExchangeAccountFromItsOwnChoices() {
         BundledSqliteDatabase(":memory:").use { db ->
             ModelWorkspaceRestorationTest.RestorationHost().use { host ->
@@ -47,8 +64,9 @@ class ExchangeImportEntryTest {
                     onNodeWithTag("choose-exchange").performScrollTo().assertIsEnabled().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("connect-kind-bybit").fetchSemanticsNodes().isNotEmpty() }
                     assertTrue(onAllNodesWithTag("connect-kind-bitcoin").fetchSemanticsNodes().isEmpty())
-                    onNodeWithTag("connect-kind-hyperliquid").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("connect-kind-hyperliquid").fetchSemanticsNodes().isEmpty() }
+                    assertTrue(onAllNodesWithTag("connect-kind-hyperliquid").fetchSemanticsNodes().isEmpty())
+                    onNodeWithTag("connect-kind-bybit").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("bybit-connect-confirm").fetchSemanticsNodes().isNotEmpty() }
                 }
             }
         }

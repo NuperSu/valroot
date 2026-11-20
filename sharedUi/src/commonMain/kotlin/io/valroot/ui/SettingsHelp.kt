@@ -60,7 +60,9 @@ internal val helpTopics =
                     "sends coin logos. Kraken, the Bitcoin price fallback, receives Bitcoin price requests and your IP " +
                     "address. DefiLlama, the last fallback, receives the coins you hold, for their US dollar prices, and " +
                     "your IP address. Wallet addresses go to Helius for Solana and to Alchemy and, when configured, " +
-                    "1inch for EVM. Bybit, Binance and MEXC receive requests signed with " +
+                    "1inch for EVM. Hyperliquid receives connected EVM addresses and your IP address " +
+                    "for account checks and spot history. " +
+                    "Bybit, Binance and MEXC receive requests signed with " +
                     "each tracked account's read-only key, and your IP address; the key and secret stay on this device and are " +
                     "not in backups.",
             ),

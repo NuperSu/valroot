@@ -166,7 +166,7 @@ internal fun OnboardingScreen(
                     item {
                         Text(
                             "Choose any that interest you. These preferences do not add accounts or contact a provider. EVM and Solana " +
-                                "addresses, exchange and Hyperliquid accounts, and exchange or CSV files are added after setup with the + button.",
+                                "addresses (including Hyperliquid through an EVM address), exchange accounts, and exchange or CSV files are added after setup with the + button.",
                         )
                     }
                     SupportedSources.choices.forEach { choice ->

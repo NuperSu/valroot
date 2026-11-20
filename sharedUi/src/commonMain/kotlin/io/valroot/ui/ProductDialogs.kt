@@ -130,20 +130,24 @@ internal fun ProductDialogs(
             exchangesOnly = exchangeChooser,
         )
     }
-    io.valroot.core.exchange.ExchangeKind.entries.firstOrNull { it.id == exchangeConnect }?.let { kind ->
-        if (snapshot != null) {
-            ExchangeConnectDialog(
-                kind,
-                app,
-                host,
-                snapshot,
-                selectedPortfolio,
-                close = { setExchangeConnect(null) },
-                onSaved = { execute("${kind.label} account saved") {} },
-                notify = { presenter.notify(it) },
-            )
+    io.valroot.core.exchange.ExchangeKind.entries
+        .firstOrNull {
+            it.id == exchangeConnect &&
+                it != io.valroot.core.exchange.ExchangeKind.HYPERLIQUID
+        }?.let { kind ->
+            if (snapshot != null) {
+                ExchangeConnectDialog(
+                    kind,
+                    app,
+                    host,
+                    snapshot,
+                    selectedPortfolio,
+                    close = { setExchangeConnect(null) },
+                    onSaved = { execute("${kind.label} account saved") {} },
+                    notify = { presenter.notify(it) },
+                )
+            }
         }
-    }
     if (modelSolanaConnect && snapshot != null) {
         sourceFlowState.SaveableStateProvider("solana-connect") {
             SolanaConnectDialog(

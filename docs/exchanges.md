@@ -199,17 +199,17 @@ Balance check: as for Binance, each coin's running balance fills gaps 1 ms befor
 
 # Hyperliquid (HyperCore)
 
-Code: `core/…/exchange/hyperliquid/` (`Hyperliquid.kt` requests, modes and parsers, `HyperliquidConnector.kt` with `HyperliquidProvider`, `HyperliquidDecoder.kt`). Transport: `core/src/jvmSharedMain/kotlin/io/valroot/core/exchange/hyperliquid/HyperliquidTransport.kt` (`HyperliquidPacer`), bound in `JvmExchanges`. UI: the connect dialog's address field and `HyperliquidSpotSummary` in `sharedUi/…/ExchangeAccountFlows.kt`. Tests: `HyperliquidConnectorTest`, `HyperliquidTransportTest`, `BybitUiTest.hyperliquidConnectsByAddressWithoutAKey`.
+Code: `core/…/exchange/hyperliquid/` (`Hyperliquid.kt` requests, modes and parsers, `HyperliquidConnector.kt` with `HyperliquidProvider`, `HyperliquidDecoder.kt`). Transport: `core/src/jvmSharedMain/kotlin/io/valroot/core/exchange/hyperliquid/HyperliquidTransport.kt` (`HyperliquidPacer`), bound in `JvmExchanges`. The EVM wallet connection authorizes discovery and `HyperliquidSpotSummary` shows balances and futures flows. Tests include `HyperliquidConnectorTest` and `HyperliquidTransportTest`.
 
 ## Tracking an account
 
-A Hyperliquid account is connected by its public address (`ExchangeCredentials.ADDRESS`): nothing is signed and no key is stored. Before it is saved, `userRole` must name an account or a subaccount; an API (agent) wallet, a vault or an address without an account is refused. Each subaccount is connected on its own. The target is `hyperliquid` / `uid` with the lower-case address. Hyperliquid receives the address and the device's IP address; adding the account is the consent to that.
+Use [Connect Wallet › EVM address](evm.md#tracking-an-address). Connecting authorizes sending the public address and your IP address to Hyperliquid. HyperCore needs no key and sends no signed requests. The refresh checks `userRole` and adds the Hyperliquid source to the wallet when it finds an account or subaccount. Agent wallets, vaults and addresses without an account have no HyperCore source to attach. Connect each subaccount's address to track it.
 
-A Hyperliquid address can also be tracked as an EVM address on HyperEVM ([EVM](evm.md#hyperevm-chain-999)); the two are independent, and transfers between them are review-only suggestions.
+Valroot retries temporary lookup failures on a later refresh and checks negative results again after seven days. HyperCore spot history and HyperEVM chain history remain separate sources in the wallet. Transfers between them can be suggested for review.
 
 ## Requests
 
-Every request is a POST of a JSON body to `https://api.hyperliquid.xyz/info`. Only these types are sent: `userRole` (connecting), `userAbstraction`, `clearinghouseState` (only for mode `default`), `spotMeta`, `spotClearinghouseState`, `userFillsByTime` (with `aggregateByTime: false`) and `userNonFundingLedgerUpdates`. Hyperliquid allows 1,200 weight a minute per IP address; requests are paced by weight (2 for balances, 60 for `userRole`, 20 otherwise, plus one per 20 fills returned), and HTTP 429 stops requests for a minute. At most 200 requests are made per account and refresh; the rest continues with the next refresh, and the account says older history is still being read.
+Every request is a POST of a JSON body to `https://api.hyperliquid.xyz/info`. Only these types are sent: `userRole` (wallet discovery), `userAbstraction`, `clearinghouseState` (only for mode `default`), `spotMeta`, `spotClearinghouseState`, `userFillsByTime` (with `aggregateByTime: false`) and `userNonFundingLedgerUpdates`. Hyperliquid allows 1,200 weight a minute per IP address; requests are paced by weight (2 for balances, 60 for `userRole`, 20 otherwise, plus one per 20 fills returned), and HTTP 429 stops requests for a minute. At most 200 requests are made per account and refresh; the rest continues with the next refresh, and the account says older history is still being read.
 
 ## What a refresh reads
 
