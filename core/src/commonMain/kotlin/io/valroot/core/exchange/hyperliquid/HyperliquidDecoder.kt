@@ -9,9 +9,11 @@ import io.valroot.core.exchange.ExchangeSnapshot
 import io.valroot.core.exchange.ExchangeStreamState
 import io.valroot.core.exchange.FuturesMove
 import io.valroot.core.exchange.hyperliquid.Hyperliquid.text
+import io.valroot.core.ledger.Activity
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.MovementRole
 import io.valroot.core.model.AccountId
+import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.SourceRecordId
@@ -116,16 +118,7 @@ object HyperliquidDecoder : ExchangeHistory {
         decimals: (AssetId) -> Int,
     ): ExchangeDecoded {
         val ledger = ExchangeLedgerBuilder(ExchangeKind.HYPERLIQUID, account, uid, assets, decimals, VERSION)
-        val sequences =
-            executionOrder(
-                rows
-                    .filter {
-                        it.stream == FILLS &&
-                            !io.valroot.core.exchange.ImportedEvents
-                                .owns(it)
-                    }.map { Hyperliquid.parseFills("[${it.payload}]").single() },
-                snapshot.pairs,
-            )
+        val fills = mutableMapOf<HyperliquidFill, ActivityId>()
         rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns).forEach { row ->
             val sources = setOf(SourceRecordId(row.source))
             when (row.stream) {
@@ -137,12 +130,14 @@ object HyperliquidDecoder : ExchangeHistory {
                             return@forEach
                         }
                     val notional = fill.px * fill.sz
-                    ledger.build("fill:${row.key}", fill.atMillis, sources, sequences[fill.key]) {
-                        add(base, if (fill.buy) fill.sz else negate(fill.sz), MovementRole.TRADE_LEG)
-                        add(quote, if (fill.buy) negate(notional) else notional, MovementRole.TRADE_LEG)
-                        if (fill.feeToken.isNotBlank()) fee(fill.feeToken, fill.fee)
-                        ActivityKind.TRADE
-                    }
+                    val activity =
+                        ledger.build("fill:${row.key}", fill.atMillis, sources) {
+                            add(base, if (fill.buy) fill.sz else negate(fill.sz), MovementRole.TRADE_LEG)
+                            add(quote, if (fill.buy) negate(notional) else notional, MovementRole.TRADE_LEG)
+                            if (fill.feeToken.isNotBlank()) fee(fill.feeToken, fill.fee)
+                            ActivityKind.TRADE
+                        }
+                    if (activity != null) fills[fill] = activity
                 }
                 LEDGER -> {
                     val entry = entry(row)
@@ -157,68 +152,104 @@ object HyperliquidDecoder : ExchangeHistory {
         }
         io.valroot.core.exchange.ImportedEvents
             .apply(ledger, rows)
+        val spot = snapshot.held.filter { it.wallet == WALLET_SPOT }.associate { it.coin to it.amount }
+        val closing =
+            spot.takeIf {
+                snapshot.balancesKnown &&
+                    snapshot.reconcilable &&
+                    ledger.failures.isEmpty() &&
+                    ledger.unresolved.isEmpty() &&
+                    ledger.changes.none { it.atMillis > snapshot.atMillis }
+            }
+        val sequences = executionOrder(fills.keys.toList(), snapshot.pairs, ledger.changes, closing)
+        ledger.applySequences(fills.mapNotNull { (fill, activity) -> sequences[fill.key]?.let { activity to it } }.toMap())
         if (snapshot.balancesKnown && snapshot.reconcilable) {
             // Only a complete read of a standard-mode account explains spot balances, so only then are gaps filled and
             // the rest adjusted; otherwise the records stand as they are.
+            val provisionalMoments =
+                fills.keys
+                    .filter { sequences[it.key]?.endsWith(UNCERTAIN_SUFFIX) == true }
+                    .map { it.atMillis }
+                    .toSet()
             ledger.settleByRunningBalance(
-                snapshot.held.filter { it.wallet == WALLET_SPOT }.associate { it.coin to it.amount },
+                spot,
                 source,
                 snapshot.atMillis,
                 rows.maxOfOrNull { it.atMillis },
+                netAt = provisionalMoments,
             )
         }
         return ledger.result()
     }
 
     /**
-     * The order fills of one moment were executed in, as a sequence key per fill. Fills of one base token (over every
-     * market it trades in) each start at the position the one before ended at (`startPosition`; the end subtracts a fee
-     * only when it is charged in the base token), so an order is searched in which every fill follows the previous one.
-     * The search starts with the fill that begins where the token's previous fill ended, or, before any is known, with
-     * the lowest starting position, so a buy and a sale that return to the same position are not replayed backwards.
-     * Where no order chains every fill (a position missing, or more fills than the search covers), each next fill is the
-     * one that follows the previous where one does, otherwise the lowest numeric trade ID.
+     * Fills in the same base token can establish order by chaining their positions. A complete standard-mode snapshot
+     * supplies an opening position after unwinding every recorded movement, including transfers and quote-side trades.
+     * Multiple compatible chains or conflicting same-time balance changes leave the sequence provisional.
      */
     internal fun executionOrder(
         fills: List<HyperliquidFill>,
         pairs: Map<String, Pair<String, String>>,
+        changes: List<ExchangeLedgerBuilder.Change> = emptyList(),
+        closing: Map<String, ExactDecimal>? = null,
     ): Map<String, String> {
         val result = mutableMapOf<String, String>()
-        val last = mutableMapOf<String, ExactDecimal>()
-        fills
-            .groupBy { it.atMillis to (pairs[it.coin]?.first ?: it.coin) }
-            .entries
-            .sortedWith(compareBy({ it.key.first }, { it.key.second }))
-            .forEach { (moment, group) ->
+        val groups = fills.groupBy { it.atMillis to (pairs[it.coin]?.first ?: it.coin) }
+        val changesByTime = changes.groupBy { it.atMillis }
+        val running = closing?.toMutableMap()
+        val groupsByTime = groups.entries.groupBy { it.key.first }
+        (changesByTime.keys + groupsByTime.keys).sortedDescending().forEach { at ->
+            val movements = changesByTime[at].orEmpty()
+            if (running != null) {
+                movements.forEach { change ->
+                    running[change.coin] = (running[change.coin] ?: ZERO) - change.amount
+                }
+            }
+            groupsByTime[at].orEmpty().forEach { (moment, group) ->
                 val base = moment.second
 
-                fun end(fill: HyperliquidFill): ExactDecimal? =
-                    fill.startPosition?.let { start ->
-                        (if (fill.buy) start + fill.sz else start - fill.sz) - (if (fill.feeToken == base) fill.fee else ZERO)
+                val ends =
+                    group.associateWith { fill ->
+                        fill.startPosition?.let { start ->
+                            (if (fill.buy) start + fill.sz else start - fill.sz) - (if (fill.feeToken == base) fill.fee else ZERO)
+                        }
                     }
 
                 fun follows(
                     before: HyperliquidFill,
                     after: HyperliquidFill,
-                ): Boolean = after.startPosition != null && end(before)?.compareTo(after.startPosition) == 0
-                val ordered = chain(group, last[base], ::follows) ?: greedy(group, ::follows)
-                ordered.forEachIndexed { index, fill -> result[fill.key] = "$base:${index.toString().padStart(6, '0')}" }
-                end(ordered.last())?.let { last[base] = it }
+                ): Boolean = after.startPosition != null && ends.getValue(before)?.compareTo(after.startPosition) == 0
+                val keys = group.map { it.key }.toSet()
+                val (own, other) = movements.partition { it.order.substringAfter(":fill:", "") in keys }
+                val coins = own.map { it.coin }.toSet()
+                val opening = if (other.any { it.coin == base }) null else running?.let { it[base] ?: ZERO }
+                val anchored = chain(group, opening, ::follows)
+                val candidate = anchored ?: opening?.let { chain(group, null, ::follows) }
+                val ordered = candidate?.fills ?: greedy(group, ::follows)
+                val uncertain = other.any { it.coin in coins } || (group.size > 1 && anchored?.unique != true)
+                val suffix = if (uncertain) UNCERTAIN_SUFFIX else ""
+                ordered.forEachIndexed { index, fill -> result[fill.key] = "$base:${index.toString().padStart(6, '0')}$suffix" }
             }
+        }
         return result
     }
 
-    /** An order of [group] in which each fill [follows] the one before, or null when none is found within the search's limit. */
+    private data class PositionChain(
+        val fills: List<HyperliquidFill>,
+        val unique: Boolean,
+    )
+
+    /** Finds a compatible sequence and checks whether another sequence also fits the position evidence. */
     private fun chain(
         group: List<HyperliquidFill>,
         before: ExactDecimal?,
         follows: (HyperliquidFill, HyperliquidFill) -> Boolean,
-    ): List<HyperliquidFill>? {
+    ): PositionChain? {
+        if (group.size == 1) return PositionChain(group, true)
         if (group.any { it.startPosition == null }) return null
         val candidates =
             group.sortedWith(
                 compareBy<HyperliquidFill>(
-                    { if (before != null && it.startPosition!!.compareTo(before) == 0) 0 else 1 },
                     { it.startPosition!! },
                     { it.tid.padStart(20, '0') },
                 ),
@@ -226,22 +257,32 @@ object HyperliquidDecoder : ExchangeHistory {
         val used = BooleanArray(candidates.size)
         val path = mutableListOf<HyperliquidFill>()
         var steps = 0
+        var first: List<HyperliquidFill>? = null
+        var multiple = false
 
-        fun search(): Boolean {
-            if (path.size == candidates.size) return true
-            if (++steps > CHAIN_SEARCH_STEPS) return false
-            candidates.forEachIndexed { index, fill ->
-                if (!used[index] && (path.isEmpty() || follows(path.last(), fill))) {
-                    used[index] = true
-                    path += fill
-                    if (search()) return true
-                    path.removeAt(path.lastIndex)
-                    used[index] = false
-                }
+        fun search() {
+            if (steps >= CHAIN_SEARCH_STEPS || multiple) return
+            steps++
+            if (path.size == candidates.size) {
+                if (first == null) first = path.toList() else multiple = true
+                return
             }
-            return false
+            for ((index, fill) in candidates.withIndex()) {
+                if (steps >= CHAIN_SEARCH_STEPS || multiple) return
+                if (used[index]) continue
+                val matches =
+                    path.lastOrNull()?.let { follows(it, fill) }
+                        ?: (before == null || fill.startPosition!!.compareTo(before) == 0)
+                if (!matches) continue
+                used[index] = true
+                path += fill
+                search()
+                path.removeAt(path.lastIndex)
+                used[index] = false
+            }
         }
-        return if (search()) path.toList() else null
+        search()
+        return first?.let { PositionChain(it, !multiple && steps < CHAIN_SEARCH_STEPS) }
     }
 
     /** Each next fill is one that [follows] the previous, otherwise the lowest numeric trade ID left. */
@@ -261,6 +302,10 @@ object HyperliquidDecoder : ExchangeHistory {
 
     /** How many steps the search for a chaining order may take for one moment before falling back to [greedy]. */
     private const val CHAIN_SEARCH_STEPS = 100_000
+    private const val UNCERTAIN_SUFFIX = ":uncertain"
+
+    internal fun hasUncertainOrder(activity: Activity): Boolean =
+        activity.id.value.startsWith("hyperliquid:") && "$UNCERTAIN_SUFFIX:fill:" in activity.orderingKey
 
     private val ZERO = ExactDecimal.parse("0")
 

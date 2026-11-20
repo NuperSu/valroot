@@ -49,6 +49,21 @@ internal class ExchangeLedgerBuilder(
 
     fun result() = ExchangeDecoded(activities.sortedBy { it.orderingKey }, transfers, unresolved, failures, imports)
 
+    /** Applies exchange ordering evidence to activities and their running-balance changes together. */
+    fun applySequences(sequences: Map<ActivityId, String>) {
+        val orders = mutableMapOf<String, String>()
+        activities.forEachIndexed { index, activity ->
+            val sequence = sequences[activity.id] ?: return@forEachIndexed
+            val prefix = orderingPrefix(activity.occurredAtEpochMillis)
+            val order = "$prefix$sequence:${activity.orderingKey.removePrefix(prefix)}"
+            orders[activity.orderingKey] = order
+            activities[index] = activity.copy(orderingKey = order)
+        }
+        changes.forEachIndexed { index, change ->
+            orders[change.order]?.let { changes[index] = change.copy(order = it) }
+        }
+    }
+
     /** The asset of an exchange [coin] symbol, or null while the coin has none. */
     fun assetOf(coin: String): AssetId? = assets[coin]
 
@@ -70,15 +85,11 @@ internal class ExchangeLedgerBuilder(
         if (index >= 0) activities[index] = activities[index].let { it.copy(sources = it.sources + source) }
     }
 
-    /**
-     * Builds one activity from [block]'s movements; returns null when it moved nothing or could not be built. Records of
-     * one moment are ordered by [sequence] when given (the order the exchange executed them in), otherwise by [key].
-     */
+    /** Builds one activity from [block]'s movements; returns null when it moved nothing or could not be built. */
     fun build(
         key: String,
         atMillis: Long,
         sources: Set<SourceRecordId>,
-        sequence: String? = null,
         block: ExchangeMovements.() -> ActivityKind?,
     ): ActivityId? {
         val movements = ExchangeMovements()
@@ -104,7 +115,7 @@ internal class ExchangeLedgerBuilder(
                 return null
             }
         if (built.isEmpty()) return null
-        val order = "${kind.id}:${atMillis.toString().padStart(20, '0')}:${sequence?.let { "$it:" }.orEmpty()}$key"
+        val order = orderingPrefix(atMillis) + key
         movements.items.forEach { (coin, amount, _) ->
             totals[coin] = (totals[coin] ?: ZERO) + amount
             if (amount.coefficient.sign != 0) changes += Change(coin, atMillis, order, amount)
@@ -132,7 +143,8 @@ internal class ExchangeLedgerBuilder(
      * coin's running balance would fall below zero, then the rest of the difference to the exchange's [totals]. A
      * positive rest is recorded at [openingAt] when given (coins nothing explains were most likely held before the
      * records start); otherwise, and when negative, after the [latest] record. Both are marked with the [source]
-     * holding the balances. Without [reconcile], only the gaps are filled.
+     * holding the balances. At moments in [netAt], only the net change can establish a shortfall. Without [reconcile],
+     * only the gaps are filled.
      */
     fun settleByRunningBalance(
         totals: Map<String, ExactDecimal>,
@@ -141,6 +153,7 @@ internal class ExchangeLedgerBuilder(
         latest: Long?,
         openingAt: Long? = null,
         reconcile: Boolean = true,
+        netAt: Set<Long> = emptySet(),
     ) {
         val byCoin = changes.groupBy { it.coin }
         (byCoin.keys + totals.keys).sorted().forEach { coin ->
@@ -148,7 +161,7 @@ internal class ExchangeLedgerBuilder(
             val gaps = mutableListOf<Pair<Long, ExactDecimal>>()
             byCoin[coin]
                 .orEmpty()
-                .groupBy { it.order }
+                .groupBy { if (it.atMillis in netAt) orderingPrefix(it.atMillis) else it.order }
                 .sortedByKeys()
                 .values
                 .forEach { group ->
@@ -181,6 +194,8 @@ internal class ExchangeLedgerBuilder(
             }
         }
     }
+
+    private fun orderingPrefix(atMillis: Long) = "${kind.id}:${atMillis.toString().padStart(20, '0')}:"
 
     private companion object {
         val ZERO = ExactDecimal.parse("0")

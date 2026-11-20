@@ -5,6 +5,7 @@ import io.valroot.core.accounting.FifoAccounting
 import io.valroot.core.accounting.LedgerAccounting
 import io.valroot.core.accounting.QuoteValue
 import io.valroot.core.accounting.Treatment
+import io.valroot.core.exchange.hyperliquid.HyperliquidDecoder
 import io.valroot.core.ledger.Activity
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.ActivityId
@@ -273,8 +274,10 @@ class AccountingService internal constructor(
                     }
                 val unverified = bitcoin.filter { !it.original.orderingKey.startsWith("bitcoin-chain:") }
                 val uncertain = (unverified + if (mixed.isNotEmpty()) bitcoin + mixed else emptyList()).distinct()
+                val provisionalFills = confirmed.filter { HyperliquidDecoder.hasUncertainOrder(it.original) }
                 val ownerOrderingUncertain =
-                    uncertain
+                    (uncertain + provisionalFills)
+                        .distinct()
                         .filter { entry ->
                             affectsSelection(entry.activity)
                         }.map { it.activity.id }
@@ -308,8 +311,7 @@ class AccountingService internal constructor(
                         unitPrices = unitPrices,
                         replayOrder = replayOrder,
                     )
-                // Bitcoin order not yet verified on chain is still calculated in timestamp order; [orderingUncertain]
-                // records it, but the figures stand as they are.
+                // Provisional order still produces figures; [orderingUncertain] records the affected activities.
                 val report = calculated
                 orderingUncertain.addAll(ownerOrderingUncertain)
                 report

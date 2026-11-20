@@ -170,6 +170,18 @@ class HyperliquidConnectorTest {
             .flatten()
             .toList()
 
+    private fun tradesByOrder(app: PortfolioApplication) =
+        activities(app).filter { it.kind == ActivityKind.TRADE }.sortedBy { it.orderingKey }
+
+    private fun hypeTradeIdsByOrder(app: PortfolioApplication) =
+        tradesByOrder(app).map {
+            it.id.value
+                .substringAfter(":fill:@107:")
+                .substringBefore(':')
+        }
+
+    private fun uncertainOrder(app: PortfolioApplication) = app.accounting.report().orderingUncertain
+
     private fun refresh(
         app: PortfolioApplication,
         info: FakeInfo,
@@ -457,6 +469,59 @@ class HyperliquidConnectorTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun aFirstObservedRoundTripUsesTheNonzeroOpeningPosition() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val info = FakeInfo()
+            val t = now - 1_000_000L
+            info.fill("@107", 90, "A", "20", "1", "0", "USDC", t, start = "1")
+            info.fill("@107", 10, "B", "20", "1", "0", "USDC", t, start = "0")
+            info.balances += balance("HYPE", 150, "1")
+            refresh(app, info)
+
+            assertEquals(listOf("90", "10"), hypeTradeIdsByOrder(app))
+            assertTrue(uncertainOrder(app).isEmpty())
+        }
+    }
+
+    @Test
+    fun anInterveningWithdrawalChangesTheOpeningPositionOfTheNextRoundTrip() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val info = FakeInfo()
+            val t = now - 1_000_000L
+            info.entry(t - 3, """{"type":"accountClassTransfer","usdc":"40","toPerp":false}""")
+            info.fill("@107", 1, "B", "20", "1", "0", "USDC", t - 2, start = "0")
+            info.entry(t - 1, """{"type":"spotTransfer","user":"$address","destination":"$other","token":"HYPE","amount":"1"}""")
+            info.fill("@107", 90, "B", "20", "1", "0", "USDC", t, start = "0")
+            info.fill("@107", 10, "A", "20", "1", "0", "USDC", t, start = "1")
+            info.balances += balance("USDC", 0, "20")
+            refresh(app, info)
+
+            assertEquals(listOf("1", "90", "10"), hypeTradeIdsByOrder(app))
+            assertTrue(activities(app).none { ":gap:" in it.id.value })
+        }
+    }
+
+    @Test
+    fun anUnverifiedRoundTripRemainsProvisionalWithoutInferringAnIntramomentInflow() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val info = FakeInfo()
+            val t = now - 1_000_000L
+            info.fill("@107", 90, "B", "20", "1", "0", "USDC", t, start = "0")
+            info.fill("@107", 10, "A", "20", "1", "0", "USDC", t, start = "1")
+            // The snapshot cannot establish either opening position from the recorded movements.
+            info.balances += balance("HYPE", 150, "2")
+            refresh(app, info)
+
+            assertEquals(2, tradesByOrder(app).size)
+            assertEquals(tradesByOrder(app).map { it.id }.toSet(), uncertainOrder(app).toSet())
+            assertTrue(activities(app).none { ":gap:USDC:" in it.id.value })
+        }
     }
 
     @Test
