@@ -208,7 +208,13 @@ internal fun AccountsWorkspace(
                         ExchangeAccountDetails(kind, app, host, source.accountId, revision, onChanged)
                     }
                 }
-                if (detail.derivedAddresses > 0) Text("${detail.derivedAddresses} derived addresses · manage in account tools")
+                if (detail.derivedAddresses >
+                    0
+                ) {
+                    Text(
+                        "${detail.derivedAddresses} derived address${if (detail.derivedAddresses == 1) "" else "es"} · manage in account tools",
+                    )
+                }
                 Text(if (archived) "Saved holdings (archived)" else "Holdings in this account")
                 if (detail.holdings.isEmpty()) Text("No recorded holdings")
                 val hidden = LocalAmountsHidden.current

@@ -434,7 +434,7 @@ internal fun ColumnScope.ModelCoinBranch(
             onOrderRetry = orderBook.retry,
         ),
         transactionControls = {
-            Text("Transactions and CSV cover $transactionHolding only.", modifier = Modifier.testTag("coin-transaction-scope"))
+            Text("Transactions and CSV export here cover $transactionHolding only.", modifier = Modifier.testTag("coin-transaction-scope"))
             if (coinHoldings.size > 1) {
                 Text("Choose a holding to view its transactions:")
                 coinHoldings.forEach { holding ->
@@ -541,7 +541,7 @@ internal fun ColumnScope.ModelCoinBranch(
         Text(
             "Price, 7-day chart and market figures from CoinGecko, updated " +
                 (marketOverview?.markets?.observedAtMillis?.let(::relativeAgo) ?: "earlier") +
-                ". Valroot records transactions for Bitcoin only.",
+                ".",
             modifier = Modifier.testTag("coin-market-source"),
         )
     } else if (ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL) {

@@ -263,7 +263,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     null
                 },
                 if (summary.stale > 0) stalePriceMessage(summary.stale) else null,
-                if (summary.missing > 0) "${summary.missing} unpriced assets excluded" else null,
+                if (summary.missing > 0) "${summary.missing} unpriced asset${if (summary.missing == 1) "" else "s"} excluded" else null,
             ).takeIf { it.isNotEmpty() }?.let { notes ->
                 Text(notes.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
