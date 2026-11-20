@@ -31,6 +31,12 @@ Five modules separate platform entry points from shared UI and core; `uiModel` i
 
 No Kotlin file may exceed 800 lines (`checkFileSizes`, run by `ktlintCheck`). Keep files under 500 lines where practical.
 
+Loading cost on a phone is dominated by the number of SQLite statements and by exact arithmetic, so:
+- Reads that cover the whole ledger or many assets use one statement per table or per few hundred assets, not one per row: `ActivityRepository.current`, `TreatmentRepository.loadAll`, `MarketRepository.metadataHistories` and `basesWithPrices`, and `lookupSeries` for many instants of one asset. Bulk reads must give the per-row reads' results; tests compare them.
+- Assets without any saved price in the quote currency (most airdropped tokens) skip price lookups, and hidden assets are not priced for charts.
+- `ExactInteger` multiplication and `Rational` reduction use `java.math.BigInteger` on JVM hosts and decimal strings on iOS (`model.IntegerArithmetic`), with identical results.
+- The shared UI reuses a snapshot, chart range or accounting report loaded for the same data revision and scope for up to five minutes, so moving between pages does not recalculate them.
+
 ### Adding an exchange
 
 1. Add an `ExchangeKind` entry with its identity rule.
