@@ -53,10 +53,9 @@ internal fun securityChecks(context: Context): List<ReliabilityCheck> =
                     val sealed = checkNotNull(stored.deviceSetting("bybit_secret:reliability"))
                     check(sealed.startsWith(io.valroot.core.storage.SEALED_SECRET) && "SECRETSECRET" !in sealed)
                     check(app.exchanges.key(kind, account) == "KEYKEYKEYKEY" to "SECRETSECRETSECRET")
-                    // A value saved before sealing is sealed when read.
+                    // An unsealed value reads as missing, so the app asks for the key again.
                     stored.putDeviceSetting("alchemy_api_key", "alchemy-plain-0123456789")
-                    check(app.evm.alchemyApiKey() == "alchemy-plain-0123456789")
-                    check(stored.deviceSetting("alchemy_api_key")!!.startsWith(io.valroot.core.storage.SEALED_SECRET))
+                    check(app.evm.alchemyApiKey() == null)
                     // A damaged value reads as missing.
                     val bytes = java.util.Base64.getDecoder().decode(sealed.removePrefix(io.valroot.core.storage.SEALED_SECRET))
                     bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
