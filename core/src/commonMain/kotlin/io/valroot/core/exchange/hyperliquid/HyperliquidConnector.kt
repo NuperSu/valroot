@@ -72,7 +72,11 @@ class HyperliquidConnector(
         val meta = Hyperliquid.parseSpotMeta(budget.send(Hyperliquid.spotMeta()))
         val balances = Hyperliquid.parseSpotBalances(budget.send(Hyperliquid.spotState(uid)))
 
-        fun save(rows: List<ExchangeRow>) = app.exchanges.saveRows(ExchangeKind.HYPERLIQUID, account, uid, rows, HyperliquidDecoder.VERSION)
+        fun save(
+            rows: List<ExchangeRow>,
+            state: ExchangeStreamState,
+            cursors: Map<String, String>,
+        ) = app.exchanges.savePage(ExchangeKind.HYPERLIQUID, account, uid, rows, HyperliquidDecoder.VERSION, state, cursors)
         options.onProgress("Hyperliquid · trades")
         val fillsDone =
             readForward(app, account, HyperliquidDecoder.FILLS, now, budget, ::save, countsFills = true) { from, to ->
@@ -117,7 +121,7 @@ class HyperliquidConnector(
         stream: String,
         end: Long,
         budget: RequestBudget<HyperliquidRequest>,
-        save: (List<ExchangeRow>) -> Unit,
+        save: (List<ExchangeRow>, ExchangeStreamState, Map<String, String>) -> Unit,
         countsFills: Boolean,
         page: (from: Long, to: Long) -> List<PageItem>,
     ): Boolean {
@@ -153,12 +157,9 @@ class HyperliquidConnector(
                     next = last
                 }
             }
-            save(kept.mapNotNull { it.row })
             val earliest = listOfNotNull(state?.fromMillis, kept.firstOrNull()?.atMillis).minOrNull() ?: end
             state = ExchangeStreamState(stream, earliest, minOf(next, end), state?.complete == true || next > end, 0)
-            app.exchanges.saveStream(account, state)
-            app.exchanges.saveCursor(account, throughKey, next.toString())
-            app.exchanges.saveCursor(account, countKey, read.toString())
+            save(kept.mapNotNull { it.row }, state, mapOf(throughKey to next.toString(), countKey to read.toString()))
             from = next
         }
         app.exchanges.saveCursor(account, countKey, "0")

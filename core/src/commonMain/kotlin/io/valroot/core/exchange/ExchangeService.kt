@@ -373,6 +373,27 @@ class ExchangeService internal constructor(
     }
 
     /**
+     * Saves one page of records (as in [saveRows]) together with the stream progress and cursors that say it was read,
+     * in one transaction, so an interrupted refresh never keeps progress without its records or the reverse.
+     */
+    fun savePage(
+        kind: io.valroot.core.exchange.ExchangeKind,
+        account: AccountId,
+        uid: String,
+        rows: List<io.valroot.core.exchange.ExchangeRow>,
+        version: String,
+        stream: io.valroot.core.exchange.ExchangeStreamState,
+        cursors: Map<String, String>,
+    ) = db.transaction {
+        rows.forEach { row ->
+            val source = ingestRecord(kind, account, uid, "${row.stream}:${row.key}", row.payload, version)
+            exchangeSync.saveRow(account, row.copy(source = source.value))
+        }
+        exchangeSync.saveStream(account, stream)
+        cursors.forEach { (key, value) -> exchangeSync.saveCursor(account, key, value) }
+    }
+
+    /**
      * One exchange record as a raw provider record, namespaced by exchange and user ID. [origin] says how Valroot got it:
      * `api` from the exchange's API, `file` from an export the user imported.
      */
