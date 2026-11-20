@@ -5,9 +5,6 @@ import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
 import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.expm1
-import kotlin.math.ln1p
 import kotlin.math.pow
 
 /** Why a money-weighted return is or is not shown. */
@@ -23,7 +20,7 @@ enum class ReturnStatus {
     /** The cash flows allow more than one rate. */
     NO_UNIQUE_RATE,
 
-    /** The solver could not establish whether there is exactly one rate. */
+    /** Cash-flow sign changes prevent this solver from certifying a unique rate. */
     UNVERIFIED_RATE,
 
     /** The rate could not be found within the search bounds. */
@@ -106,110 +103,39 @@ object InternalRate {
                 .groupBy { it.years }
                 .map { (years, group) -> DatedFlow(years, group.sumOf { it.amount }) }
                 .filter { it.amount != 0.0 }
-                .sortedBy { it.years }
-        if (flows.any { !it.amount.isFinite() || !it.years.isFinite() }) return null to ReturnStatus.NO_CONVERGENCE
         if (flows.none { it.amount < 0 } || flows.none { it.amount > 0 }) return null to ReturnStatus.NO_INVESTMENT
-
-        val roots = isolateRoots(flows) ?: return null to ReturnStatus.UNVERIFIED_RATE
-        return when (roots.size) {
-            0 -> null to ReturnStatus.NO_CONVERGENCE
-            1 -> expm1(-roots.single()) to ReturnStatus.OK
-            else -> null to ReturnStatus.NO_UNIQUE_RATE
+        // With one change of sign in time order the rate is unique (Descartes' rule); otherwise look for several roots.
+        val ordered = flows.sortedBy { it.years }
+        val changes = ordered.zipWithNext().count { (a, b) -> (a.amount < 0) != (b.amount < 0) }
+        if (changes > 1) {
+            val grid = (0..400).map { LOW + (it / 400.0).pow(3) * (100.0 - LOW) }
+            val roots = grid.zipWithNext().count { (a, b) -> npv(flows, a).let { x -> npv(flows, b).let { y -> x == 0.0 || x * y < 0 } } }
+            if (roots > 1) return null to ReturnStatus.NO_UNIQUE_RATE
+            // A finite grid can miss nearby or tangent roots; never certify uniqueness from it.
+            return null to ReturnStatus.UNVERIFIED_RATE
         }
-    }
-
-    private const val ZERO_TOLERANCE = 1e-12
-    private const val MAX_DERIVATIVE_TERMS = 250_000
-    private const val MAX_EVALUATION_TERMS = 10_000_000L
-    private const val BISECTION_STEPS = 60
-
-    /**
-     * Work in log discount factor. Factoring out the first exponential preserves roots and makes the first term
-     * constant. The derivative then has one fewer term. Its roots divide the factored curve into monotone intervals.
-     * A single coefficient sign change bounds the number of real roots by one and ends the derivative descent.
-     */
-    private fun isolateRoots(flows: List<DatedFlow>): List<Double>? {
-        if (!(flows.last().years - flows.first().years).isFinite()) return null
-        val levels = mutableListOf(normalized(flows) ?: return null)
-        var termCount = flows.size
-        while (signChanges(levels.last()) > 1) {
-            val terms = levels.last()
-            val first = terms.first().years
-            val span = terms.last().years - first
-            termCount += terms.size - 1
-            if (termCount > MAX_DERIVATIVE_TERMS || !span.isFinite()) return null
-            levels += normalized(terms.drop(1).map { it.copy(amount = it.amount * ((it.years - first) / span)) }) ?: return null
+        var low = LOW
+        var high = 1.0
+        var lowValue = npv(flows, low)
+        var highValue = npv(flows, high)
+        while (lowValue * highValue > 0 && high < HIGH) {
+            high *= 4
+            highValue = npv(flows, high)
         }
-
-        val left = -ln1p(HIGH)
-        val right = -ln1p(LOW)
-        var roots = emptyList<Double>()
-        var evaluatedTerms = 0L
-        for (terms in levels.asReversed()) {
-            val points = listOf(left) + roots + right
-            evaluatedTerms += points.size.toLong() * terms.size
-            if (evaluatedTerms > MAX_EVALUATION_TERMS) return null
-            val values = points.map { evaluate(terms, it) }
-            // At an extremum, cancellation can hide a tangent root or a pair of very close roots.
-            val uncertain =
-                values.withIndex().any { (index, value) ->
-                    abs(value) <= ZERO_TOLERANCE && (index in 1 until values.lastIndex || value != 0.0)
-                }
-            if (uncertain) return null
-            roots =
-                buildList {
-                    if (values.first() == 0.0) add(left)
-                    for (i in 0 until points.lastIndex) {
-                        if (values[i] != 0.0 && values[i + 1] != 0.0 && (values[i] < 0) != (values[i + 1] < 0)) {
-                            evaluatedTerms += BISECTION_STEPS.toLong() * terms.size
-                            if (evaluatedTerms > MAX_EVALUATION_TERMS) return null
-                            add(bisect(terms, points[i], points[i + 1], values[i] < 0))
-                        }
-                    }
-                    if (values.last() == 0.0) add(right)
-                }
-        }
-        return roots
-    }
-
-    private fun signChanges(flows: List<DatedFlow>) = flows.zipWithNext().count { (a, b) -> (a.amount < 0) != (b.amount < 0) }
-
-    private fun normalized(flows: List<DatedFlow>): List<DatedFlow>? {
-        val scale = flows.maxOf { abs(it.amount) }
-        val scaled = flows.map { it.copy(amount = it.amount / scale) }
-        return scaled.takeIf { terms -> terms.all { it.amount.isFinite() && it.amount != 0.0 } }
-    }
-
-    // Shift the exponent so every weight is at most one. Divide by the sum of absolute terms to measure cancellation.
-    private fun evaluate(
-        flows: List<DatedFlow>,
-        logDiscount: Double,
-    ): Double {
-        val anchor = if (logDiscount < 0) flows.first().years else flows.last().years
-        var sum = 0.0
-        var magnitude = 0.0
-        flows.forEach {
-            val term = it.amount * exp(logDiscount * (it.years - anchor))
-            sum += term
-            magnitude += abs(term)
-        }
-        return sum / magnitude
-    }
-
-    private fun bisect(
-        flows: List<DatedFlow>,
-        left: Double,
-        right: Double,
-        leftNegative: Boolean,
-    ): Double {
-        var low = left
-        var high = right
-        repeat(BISECTION_STEPS) {
+        if (!lowValue.isFinite() || !highValue.isFinite() || lowValue * highValue > 0) return null to ReturnStatus.NO_CONVERGENCE
+        repeat(300) {
             val middle = (low + high) / 2
-            val value = evaluate(flows, middle)
-            if (value == 0.0 || middle == low || middle == high) return middle
-            if ((value < 0) == leftNegative) low = middle else high = middle
+            val value = npv(flows, middle)
+            if (!value.isFinite()) return null to ReturnStatus.NO_CONVERGENCE
+            if (abs(high - low) < 1e-12 || value == 0.0) return middle to ReturnStatus.OK
+            if (value * lowValue < 0) {
+                high = middle
+                highValue = value
+            } else {
+                low = middle
+                lowValue = value
+            }
         }
-        return (low + high) / 2
+        return (low + high) / 2 to ReturnStatus.OK
     }
 }

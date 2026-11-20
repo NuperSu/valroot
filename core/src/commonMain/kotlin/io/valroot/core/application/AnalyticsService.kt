@@ -422,19 +422,9 @@ class AnalyticsService internal constructor(
         val gain = if (measuredValues) endValue - startValue - contributions + withdrawals else null
         val year = 365.25 * 86_400_000.0
         val span = (endMillis - startMillis) / year
-        val annualized = span >= 365.0 / 365.25
-        // With no transfers, the short-period return is just the ratio of the two measured values.
-        val directPeriodRate =
-            if (priced && !annualized && counted.isEmpty() && startValue.coefficient.sign > 0 && endValue.coefficient.sign > 0) {
-                (endValue.toString().toDouble() / startValue.toString().toDouble() - 1).takeIf { it.isFinite() }
-            } else {
-                null
-            }
         val (rate, status) =
             if (!priced) {
                 null to ReturnStatus.MISSING_PRICES
-            } else if (directPeriodRate != null) {
-                null to ReturnStatus.OK
             } else {
                 // Investor view: money put in is negative, money taken out and the final value are positive. Flows at
                 // the same instant are summed exactly first, so money in and out at once cancels.
@@ -460,8 +450,8 @@ class AnalyticsService internal constructor(
             contributions.takeIf { measuredValues },
             withdrawals.takeIf { measuredValues },
             gain,
-            directPeriodRate ?: rate?.let { (1 + it).pow(span) - 1 },
-            rate?.takeIf { annualized },
+            rate?.let { (1 + it).pow(span) - 1 },
+            rate?.takeIf { span >= 365.0 / 365.25 },
             status,
             (leftOut - hidden).size,
             counted.size,
