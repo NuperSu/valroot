@@ -3,9 +3,11 @@ package io.valroot.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,8 +33,10 @@ import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.market.AssetMetadata
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.AssetId
+import io.valroot.core.model.OwnerId
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
+import io.valroot.core.ownership.Owner
 import io.valroot.ui.model.SettingsNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -294,7 +298,48 @@ internal fun CsvImportFlow(
             Text(picked.name, style = MaterialTheme.typography.titleSmall)
             Text("Times without a time zone are read as ${localZoneName()}.", style = MaterialTheme.typography.bodySmall)
             if (loaded.accounts.isEmpty()) {
-                Text("Add an account before importing. Each row goes to one account.")
+                Text("Each row goes to one account. Create a local account for these transactions:")
+                var accountName by remember { mutableStateOf("") }
+                var creating by remember { mutableStateOf(false) }
+                OutlinedTextField(
+                    accountName,
+                    { accountName = it },
+                    label = { Text("New local account name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("csv-new-account"),
+                )
+                Button(
+                    enabled = accountName.isNotBlank() && !creating && !importing,
+                    modifier = Modifier.testTag("csv-create-account"),
+                    onClick = {
+                        creating = true
+                        scope.launch {
+                            try {
+                                val created =
+                                    withContext(host.dispatcher) {
+                                        val owner =
+                                            app
+                                                .snapshot()
+                                                .ownership.owners
+                                                .firstOrNull()
+                                                ?.id
+                                                ?: OwnerId(transactionIdentity()).also { app.accounts.saveOwner(Owner(it, "Local owner")) }
+                                        Account(AccountId(transactionIdentity()), owner, accountName.trim(), AccountKind.ACCOUNT)
+                                            .also { app.accounts.saveAccount(it) }
+                                    }
+                                catalog = CsvCatalog(listOf(created), loaded.assets, loaded.currency)
+                                update { it.copy(account = created.id) }
+                                onChanged()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                notice = e.message ?: "Could not create the account."
+                            } finally {
+                                creating = false
+                            }
+                        }
+                    },
+                ) { Text("Create local account") }
             } else {
                 Choice(
                     "Account",

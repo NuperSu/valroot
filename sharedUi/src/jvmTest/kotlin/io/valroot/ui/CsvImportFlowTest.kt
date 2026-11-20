@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.CsvFeeDefault
@@ -103,6 +105,44 @@ class CsvImportFlowTest {
                     }
                     onNodeWithTag("csv-done").performClick()
                     runOnIdle { assertEquals(1, closed) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun withoutAnAccountTheImportCreatesOneAndImportsIntoIt() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { delegate ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.snapshot()
+                val host = host(delegate) { "trades.csv" to trades }
+                runDesktopComposeUiTest(width = 900, height = 1600) {
+                    setContent { ValrootTheme(AppearanceTheme.LIGHT) { CsvImportFlow(app, host, onClose = {}) } }
+                    waitUntil(timeoutMillis = 10_000) { runCatching { onNodeWithTag("csv-choose-file").assertIsEnabled() }.isSuccess }
+                    onNodeWithTag("csv-choose-file").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("csv-new-account").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("csv-new-account").performTextInput("Imported trades")
+                    onNodeWithTag("csv-create-account").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("2 new").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("csv-import").performScrollTo().assertIsEnabled().performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("csv-receipt").fetchSemanticsNodes().isNotEmpty() }
+                    runOnIdle {
+                        val account =
+                            app
+                                .snapshot()
+                                .ownership.accounts
+                                .single { it.label == "Imported trades" }
+                        assertEquals(
+                            2,
+                            app.transactions.entries(ActivityFilter()).count { e ->
+                                e.activity.movements.any {
+                                    it.accountId ==
+                                        account.id
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }

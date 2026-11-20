@@ -391,5 +391,5 @@ internal fun TransactionEntry(
     }
 }
 
-private fun transactionIdentity() =
+internal fun transactionIdentity() =
     "manual-${kotlin.random.Random.nextLong().toString().removePrefix("-")}-${kotlin.random.Random.nextLong().toString().removePrefix("-")}"
