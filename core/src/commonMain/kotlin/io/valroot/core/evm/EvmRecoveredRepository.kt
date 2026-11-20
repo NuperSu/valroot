@@ -206,6 +206,21 @@ class EvmRecoveredRepository(
         progress.forEach { (item, payload) -> put(address, chainId, progressKind, item, payload) }
     }
 
+    /** Forgets [items] of [kind] on the chain. */
+    fun forgetItems(
+        address: String,
+        chainId: Long,
+        kind: String,
+        items: Collection<String>,
+    ) = db.transaction {
+        items.forEach { item ->
+            db.execute(
+                "DELETE FROM evm_recovered WHERE address=? AND chain_id=? AND kind=? AND item=?",
+                listOf(address, chainId.toString(), kind, item),
+            )
+        }
+    }
+
     /** Forgets every item of [kinds] on the chain. */
     fun forgetKinds(
         address: String,

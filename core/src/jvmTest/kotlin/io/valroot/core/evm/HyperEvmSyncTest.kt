@@ -83,6 +83,11 @@ class HyperEvmSyncTest {
         var nativeBalance: BigInteger = hype * BigInteger.valueOf(7) - BigInteger.valueOf(300)
         var failBalances = false
         var failToken: String? = null
+        var hideAirdrop = false
+        var emptyAirdrop = false
+        var airdropBalance: BigInteger = hype * BigInteger.valueOf(3)
+        var failReceipts = false
+        var failListing = false
 
         /** Changes every block hash, as a reorganisation does. */
         var chainVersion = "b"
@@ -101,12 +106,18 @@ class HyperEvmSyncTest {
             body: String,
         ): String {
             if (url == Alchemy.tokensUrl()) {
-                return """{"data":{"tokens":[""" +
+                if (failListing) return """{"error":{"message":"busy"}}"""
+                val airdropRow =
+                    if (hideAirdrop) {
+                        ""
+                    } else {
+                        """{"address":"$me","network":"hyperliquid-mainnet","tokenAddress":"$airdrop","tokenBalance":"0x1",""" +
+                            """"tokenMetadata":{"decimals":18,"symbol":"AIR","name":"Airdrop"}},"""
+                    }
+                return """{"data":{"tokens":[$airdropRow""" +
                     """{"address":"$me","network":"hyperliquid-mainnet","tokenAddress":null,"tokenBalance":"0x0"},""" +
                     """{"address":"$me","network":"hyperliquid-mainnet","tokenAddress":"$token","tokenBalance":"0x1",""" +
                     """"tokenMetadata":{"decimals":6,"symbol":"USDT0","name":"USDT0"}},""" +
-                    """{"address":"$me","network":"hyperliquid-mainnet","tokenAddress":"$airdrop","tokenBalance":"0x1",""" +
-                    """"tokenMetadata":{"decimals":18,"symbol":"AIR","name":"Airdrop"}},""" +
                     """{"address":"$me","network":"hyperliquid-mainnet","tokenAddress":"$bare","tokenBalance":"0x1",""" +
                     """"tokenMetadata":{"decimals":null,"symbol":"BARE","name":null}}]}}"""
             }
@@ -196,6 +207,7 @@ class HyperEvmSyncTest {
                     """{"number":"${hex(block)}","timestamp":"${hex(1_760_000_000L + block)}","hash":"${blockHash(block)}"}"""
                 }
                 "eth_getTransactionReceipt" -> {
+                    if (failReceipts) return null
                     val hash = params[0].jsonPrimitive.content
                     val mine = sent.any { it.first == hash }
                     val block = blocks[hash] ?: requireNotNull(saturatedBlock)
@@ -219,7 +231,8 @@ class HyperEvmSyncTest {
                         when {
                             data == "0x313ce567" -> if (target == bare) BigInteger.valueOf(8) else null
                             target == failToken -> null
-                            target == airdrop -> hype * BigInteger.valueOf(3)
+                            target == airdrop && emptyAirdrop -> return "\"0x\""
+                            target == airdrop -> airdropBalance
                             target == bare -> BigInteger.valueOf(123_456_789)
                             else -> BigInteger.valueOf(50_000_000)
                         }
@@ -466,6 +479,83 @@ class HyperEvmSyncTest {
             connector.refresh(app, SourceRefreshOptions())
             assertEquals(units(hype * BigInteger.valueOf(3)), held(app, "eip155:999/erc20:$airdrop"))
             assertTrue(state(app).balancePending)
+        }
+    }
+
+    @Test
+    fun transfersAnEarlierVersionSavedBeyondTheCheckpointAreDropped() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake().apply { pageSize = 1 }
+            val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            HyperEvmSync(connector, fake::post, fake::system, maxRequests = 6).refresh(app, AccountId("evm"), me, force = false)
+            val checkpoint =
+                app.evm
+                    .recovered()
+                    .items(me, HyperEvm.CHAIN, HyperEvmSync.PROGRESS)
+                    .getValue(HyperEvmSync.IN)
+            assertTrue(checkpoint.startsWith("6000001|"), checkpoint)
+            // An earlier version saved a transfer of the unfinished next block, which a reorganisation then removed.
+            val orphan = h(42) + ":external"
+            app.evm.recovered().saveItems(
+                me,
+                HyperEvm.CHAIN,
+                HyperEvmSync.TRANSFER,
+                mapOf(
+                    orphan to
+                        """{"blockNum":"${hex(6_000_002L)}","uniqueId":"$orphan","hash":"${h(42)}","from":"${HyperEvm.HYPE_SYSTEM}",""" +
+                        """"to":"$me","value":1.0,"asset":"ETH","category":"external","rawContract":{"value":"${hex(hype)}",""" +
+                        """"address":null,"decimal":"0x12"},"metadata":null}""",
+                ),
+            )
+            connector.refresh(app, SourceRefreshOptions())
+            assertFalse(orphan in app.evm.recovered().items(me, HyperEvm.CHAIN, HyperEvmSync.TRANSFER))
+            assertFalse(activityIds(app).any { it.startsWith("eip155:999:${h(42)}") })
+            assertEquals(units(hype * BigInteger.valueOf(5) - BigInteger.valueOf(300)), history(app))
+        }
+    }
+
+    @Test
+    fun aTokenLeavesTheHoldingsOnlyOnABalanceReadAsZero() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake()
+            val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            connector.refresh(app, SourceRefreshOptions())
+            assertEquals(units(hype * BigInteger.valueOf(3)), held(app, "eip155:999/erc20:$airdrop"))
+            // Alchemy no longer lists the token and its balance call answers nothing: the amount stays, pending.
+            fake.hideAirdrop = true
+            fake.emptyAirdrop = true
+            connector.refresh(app, SourceRefreshOptions())
+            assertEquals(units(hype * BigInteger.valueOf(3)), held(app, "eip155:999/erc20:$airdrop"))
+            assertTrue(state(app).balancePending)
+            // It is read again because it was recorded before, and a zero read removes it.
+            fake.emptyAirdrop = false
+            fake.airdropBalance = BigInteger.ZERO
+            connector.refresh(app, SourceRefreshOptions())
+            assertEquals(ExactInteger.ZERO, held(app, "eip155:999/erc20:$airdrop"))
+        }
+    }
+
+    @Test
+    fun aHistoryOrListingFailureStillReadsCurrentBalances() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake()
+            val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            connector.refresh(app, SourceRefreshOptions())
+            // History fails (its receipts cannot be read): current balances are read all the same.
+            fake.failReceipts = true
+            fake.nativeBalance = hype * BigInteger.valueOf(9)
+            assertEquals(listOf(JobState.FAILED), connector.refresh(app, SourceRefreshOptions()).jobs)
+            assertEquals(units(fake.nativeBalance), held(app, "eip155:999/native"))
+            fake.failReceipts = false
+            fake.failListing = true
+            fake.nativeBalance = hype * BigInteger.valueOf(11)
+            assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
+            assertEquals(units(fake.nativeBalance), held(app, "eip155:999/native"))
+            assertTrue(state(app).balancePending)
+            assertEquals(units(hype * BigInteger.valueOf(3)), held(app, "eip155:999/erc20:$airdrop"))
         }
     }
 

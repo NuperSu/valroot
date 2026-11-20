@@ -619,6 +619,18 @@ class EvmService internal constructor(
         invalidate()
     }
 
+    /** Token contracts whose balance on [chainId] was recorded for [account] before. */
+    fun reportedTokens(
+        account: AccountId,
+        chainId: Long,
+    ): Set<String> =
+        holdings
+            .latestReported(io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER)
+            .keys
+            .filter { it.account == account && EvmAssets.chainOf(it.asset) == chainId && "/erc20:" in it.asset.value }
+            .map { it.asset.value.substringAfter("/erc20:") }
+            .toSet()
+
     /** Whether [contract] on [chainId] is a registered token asset, so its decimals are known. */
     fun knowsToken(
         chainId: Long,

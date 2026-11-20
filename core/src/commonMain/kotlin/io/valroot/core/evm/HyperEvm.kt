@@ -245,8 +245,9 @@ object HyperEvm {
     }
 
     /**
-     * The native balance, then each contract's balance, or null for a contract whose `balanceOf` failed (a token that
-     * is not a plain ERC-20). An unavailable native balance fails the whole check.
+     * The native balance, then each contract's balance, or null for a contract whose `balanceOf` failed or answered
+     * nothing (`0x`, as a call to an address without code does): only an encoded number is a balance. An unavailable
+     * native balance fails the whole check.
      */
     fun parseBalances(payload: String): List<ExactInteger?> {
         val answers =
@@ -259,8 +260,7 @@ object HyperEvm {
             val text = (answer["result"] as? JsonPrimitive)?.content?.takeIf { answer["error"] == null }
             when {
                 text == null && index == 0 -> throw IllegalStateException("Balance at this block is not available")
-                text == null -> null
-                text == "0x" -> ExactInteger.ZERO
+                text == null || text == "0x" -> null
                 else -> runCatching { evmQuantity("0x" + text.removePrefix("0x").trimStart('0').ifEmpty { "0" }) }.getOrNull()
             }
         }

@@ -47,7 +47,33 @@ internal class HyperEvmSync(
         app.evm.clearChainHead(address, chain)
         if (force) recovered.forgetKinds(address, chain, RESET_KINDS)
         val target = Alchemy.parseQuantity(post(rpc, Alchemy.blockNumberBody()))
+        // Current balances do not depend on history: they are read whether history is read in full, in part, or fails.
+        val through =
+            try {
+                readHistory(app, account, address, rpc, target)
+            } catch (cancelled: io.valroot.core.application.RefreshCancelled) {
+                throw cancelled
+            } catch (failure: Exception) {
+                balances(app, account, address, rpc, target, compare = false)
+                throw failure
+            }
+        balances(app, account, address, rpc, target, compare = through == target)
+        if (through >= 0) app.evm.recordChainSuccess(address, chain, "b$through")
+    }
 
+    /**
+     * Reads, saves and applies history up to [target] (see the class description) and records the chain's coverage.
+     * Returns the block both streams have reached, or -1 when one has not finished its first range yet.
+     */
+    private fun readHistory(
+        app: PortfolioApplication,
+        account: AccountId,
+        address: String,
+        rpc: String,
+        target: Long,
+    ): Long {
+        val chain = HyperEvm.CHAIN
+        val recovered = app.evm.recovered()
         var marks = marks(recovered.items(address, chain, PROGRESS))
         if (marks.isNotEmpty()) {
             val current = blocks(rpc, marks.values.map { it.first }.distinct())
@@ -58,6 +84,17 @@ internal class HyperEvmSync(
                 marks = emptyMap()
             }
         }
+        // A transfer saved beyond its stream's checkpoint (as an earlier version saved a page's unfinished last block)
+        // is dropped: the block is read again from the checkpoint, so a reorganised block leaves nothing behind.
+        val beyond =
+            recovered
+                .items(address, chain, TRANSFER)
+                .filter { (_, raw) ->
+                    val transfer = HyperEvm.parseTransfer(raw) ?: return@filter true
+                    (transfer.to == address && transfer.blockNumber > (marks[IN]?.first ?: -1L)) ||
+                        (transfer.from == address && transfer.blockNumber > (marks[OUT]?.first ?: -1L))
+                }.keys
+        if (beyond.isNotEmpty()) recovered.forgetItems(address, chain, TRANSFER, beyond)
         var requests = 0
         var unread = false
         STREAMS.forEach { stream ->
@@ -107,10 +144,8 @@ internal class HyperEvmSync(
         // History is applied up to the block both streams have reached.
         val through = STREAMS.minOf { marks[it]?.first ?: -1L }
         if (through < 0) {
-            // Current balances do not wait for history.
-            balances(app, account, address, rpc, target, compare = false)
             app.evm.recordCoverage(address, chain, STILL_READING)
-            return
+            return through
         }
         val transfers =
             recovered
@@ -204,8 +239,6 @@ internal class HyperEvmSync(
         val unconfirmed = credits.count { checked[it.uniqueId] == "0" }
         val unchecked = credits.count { it.uniqueId !in checked }
 
-        balances(app, account, address, rpc, target, compare = through == target)
-
         val searched = recovered.nonces(address, chain)
         val unresolved = searched.count { it.value == null }
         val pending = (sent - receipts.size - found.size - unresolved).coerceAtLeast(0)
@@ -252,7 +285,7 @@ internal class HyperEvmSync(
                 if (unread) STILL_READING else null,
             ).joinToString(". "),
         )
-        app.evm.recordChainSuccess(address, chain, "b$through")
+        return through
     }
 
     /**
@@ -324,9 +357,12 @@ internal class HyperEvmSync(
      * current holdings on the chain, whether or not history has reached that block. Tokens are every token the saved
      * history moves and every token Alchemy lists as held; decimals Alchemy does not know are read from the contract.
      *
+     * Tokens recorded before are read again too, so a token leaves the holdings only when its balance is read as zero.
+     *
      * When [compare], history has reached [block] and the balances are compared with the ledger, which holds nothing
-     * after it. The check is pending instead when history has not reached it, when a balance cannot be read, or when a
-     * token's decimals are unknown; such a token keeps the amount last recorded for it rather than becoming zero.
+     * after it. The check is pending instead when history has not reached it, when the held tokens cannot be listed,
+     * when a balance cannot be read (an error or an empty answer), or when a token's decimals are unknown; such a token
+     * keeps the amount last recorded for it rather than becoming zero.
      */
     private fun balances(
         app: PortfolioApplication,
@@ -346,9 +382,21 @@ internal class HyperEvmSync(
                         .values
                         .mapNotNull(HyperEvm::parseTransfer)
                         .filter { it.erc20 }
-                val held = HyperEvm.parseHeldTokens(post(Alchemy.tokensUrl(), Alchemy.tokensBody(address, listOf(chain))))
-                val labels = held + history.associate { it.contract!! to Triple(it.symbol, it.symbol, it.decimals) }
-                val contracts = (history.map { it.contract!! } + held.keys).distinct()
+                // A failed listing does not stop HYPE and the tokens already known from being read.
+                val held =
+                    try {
+                        HyperEvm.parseHeldTokens(post(Alchemy.tokensUrl(), Alchemy.tokensBody(address, listOf(chain))))
+                    } catch (cancelled: io.valroot.core.application.RefreshCancelled) {
+                        throw cancelled
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    } catch (_: IllegalStateException) {
+                        null
+                    }
+                val labels = held.orEmpty() + history.associate { it.contract!! to Triple(it.symbol, it.symbol, it.decimals) }
+                // Every token recorded before is read again, so one leaves the holdings only on a balance read as zero.
+                val contracts =
+                    (history.map { it.contract!! } + held.orEmpty().keys + app.evm.reportedTokens(account, chain)).distinct()
                 val unknownDecimals = contracts.filter { labels[it]?.third == null && !app.evm.knowsToken(chain, it) }
                 val readDecimals =
                     unknownDecimals
@@ -380,6 +428,7 @@ internal class HyperEvmSync(
                 val at = blocks(rpc, listOf(block)).getValue(block).timestampMillis
                 app.evm.recordReportedBalances(account, address, chain, at, native, reported, unread)
                 when {
+                    held == null -> "Alchemy could not list the tokens this address holds"
                     !compare -> "history is still being read up to block $block"
                     unread.isNotEmpty() -> {
                         app.evm.checkBalances(account, address, chain, native, read)
