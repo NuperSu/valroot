@@ -89,7 +89,7 @@ internal fun SupportedSourceDialog(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("${kind.label} account", style = MaterialTheme.typography.titleSmall)
-                                Text("Balances and history through a read-only API key.", style = MaterialTheme.typography.bodySmall)
+                                Text(exchangeChoiceText(kind), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }

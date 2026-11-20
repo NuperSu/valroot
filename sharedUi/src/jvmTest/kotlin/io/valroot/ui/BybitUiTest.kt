@@ -170,6 +170,57 @@ class BybitUiTest {
         }
     }
 
+    @Test
+    fun hyperliquidConnectsByAddressWithoutAKey() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val host = BybitTestHost(executor.asCoroutineDispatcher())
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                val address = "0x00000000000000000000000000000000000000a1"
+                runDesktopComposeUiTest(width = 800, height = 1400) {
+                    setContent {
+                        ExchangeConnectDialog(
+                            ExchangeKind.HYPERLIQUID,
+                            app,
+                            host,
+                            app.snapshot(),
+                            null,
+                            close = {},
+                            onSaved = {},
+                            notify = {},
+                        )
+                    }
+                    assertTrue(onAllNodesWithTag("hyperliquid-key").fetchSemanticsNodes().isEmpty())
+                    onNodeWithTag("hyperliquid-address").performTextInput("0x1234")
+                    onNodeWithTag("hyperliquid-connect-confirm").assertIsNotEnabled()
+                    onNodeWithTag("hyperliquid-address").performTextInput("0".repeat(34) + "A1")
+                    // An address Hyperliquid has no account for is refused, and nothing is saved.
+                    onNodeWithTag("hyperliquid-connect-confirm").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("hyperliquid-connect-error").fetchSemanticsNodes().isNotEmpty() }
+                    assertTrue(app.exchanges.targets(ExchangeKind.HYPERLIQUID).isEmpty())
+                    host.info = ExchangeKeyInfo(address, readOnly = true, expiresAtMillis = null)
+                    onNodeWithTag("hyperliquid-connect-confirm").performClick()
+                    waitUntil(timeoutMillis = 10_000) { app.exchanges.targets(ExchangeKind.HYPERLIQUID).isNotEmpty() }
+                    val (account, uid) = app.exchanges.targets(ExchangeKind.HYPERLIQUID).single()
+                    assertEquals(address, uid)
+                    assertEquals(null, app.exchanges.key(ExchangeKind.HYPERLIQUID, account))
+                    assertTrue(app.exchanges.hasKey(ExchangeKind.HYPERLIQUID, account))
+                    assertEquals("0x1234" + "0".repeat(34) + "A1", host.addresses.distinct().single())
+                }
+                runDesktopComposeUiTest(width = 800, height = 1400) {
+                    val (account, _) = app.exchanges.targets(ExchangeKind.HYPERLIQUID).single()
+                    app.exchanges.saveCursor(account, io.valroot.core.exchange.hyperliquid.HyperliquidConnector.MODE_CURSOR, "UNIFIED")
+                    setContent { ExchangeAccountDetails(ExchangeKind.HYPERLIQUID, app, host, account, 0, onChanged = {}) }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("hyperliquid-mode").fetchSemanticsNodes().isNotEmpty() }
+                    assertTrue(onAllNodesWithTag("hyperliquid-replace-key").fetchSemanticsNodes().isEmpty())
+                }
+            } finally {
+                executor.shutdown()
+            }
+        }
+    }
+
     private class BybitTestHost(
         override val dispatcher: CoroutineDispatcher,
         private val failScheduling: Boolean = false,
@@ -197,6 +248,16 @@ class BybitUiTest {
         ): ExchangeKeyInfo {
             checked += key to secret
             return info ?: throw IllegalStateException("Bybit did not accept this API key.")
+        }
+
+        val addresses = mutableListOf<String>()
+
+        override fun exchangeAddressInfo(
+            kind: ExchangeKind,
+            address: String,
+        ): ExchangeKeyInfo {
+            addresses += address
+            return info ?: throw IllegalArgumentException("Hyperliquid has no account at this address.")
         }
 
         override fun saveFile(

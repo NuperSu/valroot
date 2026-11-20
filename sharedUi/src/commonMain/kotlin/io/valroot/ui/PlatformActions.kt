@@ -212,6 +212,15 @@ interface PlatformActions {
         secret: String,
     ): io.valroot.core.exchange.ExchangeKeyInfo = throw IllegalStateException("Exchange accounts are not available here.")
 
+    /**
+     * Asks an exchange read by address (Hyperliquid) whether [address] names an account that can be tracked. Throws
+     * [IllegalArgumentException] when it cannot, and [IllegalStateException] when the exchange cannot be reached.
+     */
+    fun exchangeAddressInfo(
+        kind: io.valroot.core.exchange.ExchangeKind,
+        address: String,
+    ): io.valroot.core.exchange.ExchangeKeyInfo = throw IllegalStateException("Exchange accounts are not available here.")
+
     /** Refreshes EVM addresses and exchange accounts, for example right after one is connected, without waiting for Bitcoin. */
     fun refreshWithoutBitcoin(onResult: (String) -> Unit) = refresh(onResult)
 

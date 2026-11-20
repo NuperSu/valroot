@@ -194,6 +194,14 @@ internal class DesktopHost(
             .of(kind)
             .checkKey(key, secret)
 
+    override fun exchangeAddressInfo(
+        kind: io.valroot.core.exchange.ExchangeKind,
+        address: String,
+    ): io.valroot.core.exchange.ExchangeKeyInfo =
+        io.valroot.core.exchange.JvmExchanges
+            .of(kind)
+            .checkAddress(address)
+
     override fun refreshPreferences(): RefreshPreferences =
         RefreshPreferences(
             app.value.settings.automaticRefresh() ?: app.value.prices.automaticConsent(),
