@@ -239,7 +239,7 @@ Activity IDs are `hyperliquid:<address>:fill:<market>:<trade ID>:<side>` and `hy
 - **HYPE staking transfers** (`cStakingTransfer`) leave or return to spot; **genesis distributions** (`spotGenesis`) are rewards.
 - **Not spot:** bridge deposits and withdrawals, USDC transfers between perp balances, vault deposits and withdrawals, liquidations and unknown types are kept as records but move nothing in spot. Perpetual positions, trading results, funding and liquidations are not modeled.
 
-**Balance check:** only after a refresh has read the whole history of an account in standard mode is anything inferred: each coin's running balance is filled 1 ms before it would fall below zero, and the rest of the difference to Hyperliquid's spot total is one adjustment after the latest record (or at the first available fill after a fill gap). While older history is still being read, and in pooled or unknown modes, nothing is inferred, so a missing page or a collateral movement no record shows never appears as money entering or leaving.
+**Balance check:** only after a refresh has read the whole history of an account in standard mode, with no recorded gap, is anything inferred: each coin's running balance is filled 1 ms before it would fall below zero, and the rest of the difference to Hyperliquid's spot total is one adjustment after the latest record. While older history is still being read, after a gap (fills Hyperliquid no longer lists, or a moment longer than a page), and in pooled or unknown modes, nothing is inferred, so a missing record or a collateral movement no record shows never appears as money entering or leaving.
 
 ## Coins
 
