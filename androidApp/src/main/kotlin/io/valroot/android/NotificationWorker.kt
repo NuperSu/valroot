@@ -39,8 +39,11 @@ class NotificationWorker(
                 if (AutomaticPriceGate.paused) {
                     Result.retry()
                 } else {
-                    PriceAlertNotifications.post(applicationContext, checkPriceAlerts(applicationContext).orEmpty())
-                    RefreshWorker.dataRevision.update { it + 1 }
+                    val messages = checkPriceAlerts(applicationContext)
+                    if (messages != null) {
+                        PriceAlertNotifications.post(applicationContext, messages)
+                        RefreshWorker.dataRevision.update { it + 1 }
+                    }
                     Result.success()
                 }
             }

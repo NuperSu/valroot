@@ -63,12 +63,14 @@ internal object MarketFeedRefresher {
     ) {
         val app = context.applicationContext
         executor.execute {
-            val messages =
+            val posted =
                 synchronized(AutomaticPriceGate.lock) {
-                    if (AutomaticPriceGate.paused || closing()) null else runCatching { checkPriceAlerts(app) }.getOrNull()
+                    if (AutomaticPriceGate.paused || closing()) return@synchronized 0
+                    val messages = runCatching { checkPriceAlerts(app) }.getOrNull() ?: return@synchronized 0
+                    val count = runCatching { PriceAlertNotifications.post(app, messages) }.getOrDefault(0)
+                    RefreshWorker.dataRevision.update { it + 1 }
+                    count
                 }
-            val posted = messages?.let { runCatching { PriceAlertNotifications.post(app, it) }.getOrDefault(0) } ?: 0
-            if (messages != null) RefreshWorker.dataRevision.update { it + 1 }
             onResult(posted)
         }
     }
