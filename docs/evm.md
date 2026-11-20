@@ -14,7 +14,7 @@ History comes from Alchemy, using the user's free key from alchemy.com. In the A
 - **Tokens By Wallet** gives native and ERC-20 balances.
 - **Per-network JSON-RPC** gives transaction receipts (fee and status) and the count of transactions an address has sent.
 
-Supported chains: Ethereum, BNB Smart Chain, Base, Polygon, Arbitrum One, OP Mainnet, Gnosis, Celo and Ronin.
+Supported chains: Ethereum, BNB Smart Chain, Base, Polygon, Arbitrum One, OP Mainnet, Gnosis, Celo, Ronin and HyperEVM ([below](#hyperevm-chain-999)).
 
 ### 1inch (optional)
 
@@ -105,3 +105,19 @@ A chart point sums the holdings that have a fresh price at that time. A holding 
 - **Not decoded:** DeFi positions, liquidity tokens and bridges (L3).
 - **History length:** a history longer than 400 pages per list is refused rather than truncated.
 - **Unsupported chains:** chains outside the list above cannot be tracked.
+
+## HyperEVM (chain 999)
+
+Code: `core/…/evm/HyperEvm.kt` (requests and parsers), `HyperEvmSync.kt`, `Etherscan.kt`; transports `HyperEvmSystemTransport` and `EtherscanTransport` in `core/src/jvmSharedMain/kotlin/io/valroot/core/evm/`. Tests: `HyperEvmSyncTest`.
+
+HyperEVM is a chain of the same EVM address: it is found by discovery or chosen like any other, and HYPE is its native coin (`eip155:999/native`, linked to `coin:hyperliquid` through CoinGecko's `hyperevm` platform). It is independent of a [Hyperliquid (HyperCore)](exchanges.md#hyperliquid-hypercore) account at the same address. Transfers between the two (HyperCore's system addresses on one side) are only suggested for review: the two legs can settle at different times, and an EVM transfer alone does not show the Core side settled.
+
+**Alchemy, per network.** Alchemy's wallet-wide transfer list does not cover HyperEVM, so `alchemy_getAssetTransfers` is asked per network, once for transfers to the address and once for transfers from it (coin and ERC-20; NFTs are not read here). Each stream is read oldest first in fixed ranges of 5,000,000 blocks up to the block that is newest when the refresh starts. A range's transfers are saved with the stream's progress (its last block and that block's hash) in one transaction, in `evm_recovered` (kinds `hyperevm-transfer`, `hyperevm-progress`, `hyperevm-block`), so a refresh that runs out of its 300 requests continues where it stopped, and nothing is read twice. When a saved block hash no longer matches the chain, everything is read again.
+
+**History** is derived from every saved transfer up to the block both streams have reached, with the same rules as other chains: receipts for what the address sent give the fee (once per transaction), status and position; sent transactions no transfer lists (approvals, failed calls) are found by nonce search, at most three per refresh, and until then the chain says their fees are not counted yet. Swaps are trades only when both legs are observed.
+
+**HyperCore credits.** HYPE from `0x2222…2222` and tokens from `0x20…<token index>` are credits from HyperCore, made by system transactions. Each is looked up among its block's system transactions on HyperEVM's own RPC (`eth_getSystemTxsByBlockNumber` at `rpc.hyperliquid.xyz/evm`, which receives block numbers only), matching sender, recipient and amount; hashes are not compared, since providers hash system transactions differently. Results are saved (`hyperevm-credit`); a credit not found there is reported on the chain, not dropped.
+
+**Balances** of HYPE and of every token the history moves are read at that same block (`eth_getBalance`, `balanceOf`) and compared with the ledger. A difference is reported on the chain; nothing is added to make it match, and a matching balance does not show that history is complete. When the block's state cannot be read, the check shows as pending.
+
+**Contract-made HYPE payments** (such as swap proceeds paid by a router) are not listed by Alchemy, and the chain says "Contract-made HYPE payments may be missing". With an optional Etherscan key (Settings › API Keys; HyperEVM needs Etherscan's Lite plan or above from December 1, 2026), Etherscan's `txlistinternal` for the address is read on a cursor of its own, in the same block ranges, and saved (`hyperevm-internal`); a full answer (10,000 results) splits its range. Reverted calls, and top-level calls that repeat the coin transfer Alchemy lists, are left out, and each payment joins its transaction once. A missing key, a plan without HyperEVM, a rate limit or an outage leaves the Alchemy history as it is and the note in place, with the reason.

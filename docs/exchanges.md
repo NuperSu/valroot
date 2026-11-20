@@ -205,6 +205,8 @@ Code: `core/…/exchange/hyperliquid/` (`Hyperliquid.kt` requests, modes and par
 
 A Hyperliquid account is connected by its public address (`ExchangeCredentials.ADDRESS`): nothing is signed and no key is stored. Before it is saved, `userRole` must name an account or a subaccount; an API (agent) wallet, a vault or an address without an account is refused. Each subaccount is connected on its own. The target is `hyperliquid` / `uid` with the lower-case address. Hyperliquid receives the address and the device's IP address; adding the account is the consent to that.
 
+A Hyperliquid address can also be tracked as an EVM address on HyperEVM ([EVM](evm.md#hyperevm-chain-999)); the two are independent, and transfers between them are review-only suggestions.
+
 ## Requests
 
 Every request is a POST of a JSON body to `https://api.hyperliquid.xyz/info`. Only these types are sent: `userRole` (connecting), `userAbstraction`, `clearinghouseState` (only for mode `default`), `spotMeta`, `spotClearinghouseState`, `userFillsByTime` (with `aggregateByTime: false`) and `userNonFundingLedgerUpdates`. Hyperliquid allows 1,200 weight a minute per IP address; requests are paced by weight (2 for balances, 60 for `userRole`, 20 otherwise, plus one per 20 fills returned), and HTTP 429 stops requests for a minute. At most 200 requests are made per account and refresh; the rest continues with the next refresh, and the account says older history is still being read.
