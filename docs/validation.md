@@ -1,5 +1,9 @@
 # Foundation validation
 
+## UI Phase 8 product acceptance — 2026-11-20
+
+JDK 25 CI-equivalent checks, iOS compiles, the native harness on a disposable Android 15 emulator (25 checks, 0 failures), an in-place release-key upgrade, a live public Bitcoin journey in the release APK, Android label and Hide-amounts scans, the packaged desktop's in-use message and 202 review captures; see [Phase 8 evidence](ui-model-phases/phase-8-evidence.md). Hosted CI, a phone run with TalkBack and the maintainer's visual sign-off are pending.
+
 ## EVM through Alchemy (L2) — 2026-11-08
 
 - **Local suites:** 424 core, 154 shared UI and 41 desktop tests pass; ktlint clean; R8 release APK builds.

@@ -9,10 +9,17 @@ Valroot 1.0.0 is a local-first, watch-only portfolio tracker for Android (8.0 an
 
 ## Supported sources
 
-- **Bitcoin mainnet only**, watch-only. Accepted inputs: single addresses, mainnet `xpub` keys (native SegWit receive and change branches) and the descriptors `addr`, `pkh`, `wpkh` and `sh(wpkh)` with unhardened derivation. Legacy and nested-SegWit extended-key versions (`ypub`, `zpub`), Taproot descriptors and multipath syntax are not accepted; see [wallets](bitcoin-wallets.md). Key handling uses ACINQ's bitcoin-kmp with libsecp256k1.
-- **History provider:** an Esplora-compatible API. The default is blockstream.info, which fails over to mempool.space while it is unavailable. A custom endpoint is used alone and must answer as Bitcoin mainnet. Providers are trusted: Valroot checks the consistency of what they return (block continuity, reorganisations, UTXO comparison), but cannot prove that a provider returned every transaction.
-- **EVM addresses** on Ethereum, BNB Smart Chain, Base, Polygon, Arbitrum One, OP Mainnet, Gnosis, Celo and Ronin, through Alchemy with the user's free key. Coverage gaps are shown per chain; see [EVM](evm.md).
-- **Other sources:** CSV import of transactions in Valroot's template, with explicit account, currency, fee and asset choices ([CSV import](csv-import.md)). Exchange connections and other networks are not available. New source families plug into the connector registry (`SourceConnector`); Bitcoin and EVM are registered.
+All sources are read-only. Each source's coverage is shown on its account, and amounts whose history is incomplete stay out of measured values and returns.
+
+- **Bitcoin mainnet**, watch-only. Accepted inputs: single addresses, mainnet `xpub` keys (native SegWit receive and change branches) and the descriptors `addr`, `pkh`, `wpkh` and `sh(wpkh)` with unhardened derivation. Legacy and nested-SegWit extended-key versions (`ypub`, `zpub`), Taproot descriptors and multipath syntax are not accepted; see [wallets](bitcoin-wallets.md). Key handling uses ACINQ's bitcoin-kmp with libsecp256k1. History comes from an Esplora-compatible API: blockstream.info by default, failing over to mempool.space while it is unavailable; a custom endpoint is used alone and must answer as Bitcoin mainnet. Providers are trusted: Valroot checks the consistency of what they return (block continuity, reorganisations, UTXO comparison), but cannot prove that a provider returned every transaction.
+- **EVM addresses** on Ethereum, BNB Smart Chain, Base, Polygon, Arbitrum One, OP Mainnet, Gnosis, Celo, Ronin and HyperEVM, through Alchemy with the user's free key ([EVM](evm.md)). HyperEVM holdings come from the chain's RPC balances; while they differ from the recorded history, open cost basis, unrealized gains and measured returns of the affected holding are unavailable, and no activity is invented to close the difference. HYPE payments made by contracts may be missing unless an optional Etherscan key is added.
+- **Solana addresses**: SOL, fungible SPL and Token-2022 tokens and native staking, through Helius with the user's free key ([Solana](solana.md)). Confidential transfers, interest-bearing and scaled display amounts, fee-authority claims, liquid-staking protocol accounting, NFTs and name resolution are not covered.
+- **Exchange accounts**: Binance, Bybit and MEXC through read-only API keys, and their history exports (Binance ZIP/CSV, Bybit ZIP/CSV, MEXC XLSX) with preview, receipts and undo ([exchanges](exchanges.md), [exchange imports](exchange-imports.md)). History older than an exchange's API keeps is filled from imports or shown as an opening. Futures and other derivatives are not accounted: only transfers between spot or funding wallets and futures are shown, as flows.
+- **Hyperliquid (HyperCore)** by public address: spot balances, trades with fees, deposits, withdrawals and transfers, and spot–perp transfers as futures flows ([exchanges](exchanges.md#hyperliquid-hypercore)). Balances are reconciled only for complete history in standard account mode; unified and portfolio-margin collateral is shown separately and an unknown mode is not reconciled.
+- **CSV import** of transactions in Valroot's template, with explicit account, currency, fee and asset choices ([CSV import](csv-import.md)).
+- **Duplicates**: repeating a refresh or an import keeps the same activity. Wallet records are identified by chain, address and transaction, and by log, trace, output or event within one transaction, so two equal movements in one transaction both count. Both sides of a transfer between your own watched accounts link by their shared transaction and keep the lot's cost. An overlap between sources is merged only when the evidence identifies one movement; otherwise both stay and can be reviewed.
+
+New source families plug into the connector registry (`SourceConnector`).
 
 ## Prices and market data
 
@@ -32,7 +39,7 @@ Alerts and notifications use CoinGecko's top-250 list and are checked at interva
 
 ## Privacy and storage
 
-- Everything stays on the device. The providers you enable receive what they need: the wallet provider your addresses and IP address; Kraken and CoinGecko price and market requests and your IP address. Wallet addresses are never sent to Kraken or CoinGecko.
+- Everything stays on the device. The providers you enable receive what they need: the Bitcoin provider, Alchemy, Helius, Etherscan and Hyperliquid your addresses and IP address; each exchange its API key and IP address; Kraken and CoinGecko price and market requests and your IP address. Wallet addresses are never sent to Kraken or CoinGecko. API keys are sealed with a device key and never included in backups.
 - The live database is plaintext SQLite. The privacy lock protects the screen, not the file; use full-disk encryption. Backups are encrypted with a password you choose.
 - Desktop refresh and notification checks run only while the app is open.
 
@@ -48,5 +55,6 @@ Alerts and notifications use CoinGecko's top-250 list and are checked at interva
 
 - Very large wallets (around 100,000 transactions) can exceed memory when the whole portfolio is loaded; see `BUGS.md`.
 - Duplicate decisions are honoured by holdings, accounting and export, but there is no screen to review duplicate suggestions; transfer links are reviewed in the transfer review.
-- Screen-reader labels, roles and 48 dp touch targets are tested on desktop; a full TalkBack audit on a device has not been done. Charts have no spoken summary.
+- Screen-reader labels, roles and 48 dp touch targets are tested on desktop, and every interactive element of the main Android screens has a spoken label; a full TalkBack walk-through on a phone has not been done. Charts give a spoken summary of their range, change, low and high (percentages only while amounts are hidden).
+- A manual buy or sell whose price × amount has more decimal places than the quote currency (for example fractions of a cent) is refused rather than rounded.
 - The Advanced-mode coin dialog keeps its unavailable Alerts and Order book tabs; the main coin page has working ones.
