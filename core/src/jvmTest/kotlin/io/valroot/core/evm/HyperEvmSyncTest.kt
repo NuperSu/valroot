@@ -429,7 +429,7 @@ class HyperEvmSyncTest {
             val app = setUp(db)
             val fake = Fake().apply { pageSize = 1 }
             val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
-            HyperEvmSync(connector, fake::post, fake::system, maxRequests = 6).refresh(app, AccountId("evm"), me, force = false)
+            HyperEvmSync(connector, fake::post, fake::system, maxRequests = 9).refresh(app, AccountId("evm"), me, force = false)
             val saved =
                 app.evm
                     .recovered()
@@ -462,7 +462,7 @@ class HyperEvmSyncTest {
             val fake = Fake().apply { pageSize = 1 }
             val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
             // The read stops after the first page of the range holding block 6,000,001: that block is not complete.
-            HyperEvmSync(connector, fake::post, fake::system, maxRequests = 4).refresh(app, AccountId("evm"), me, force = false)
+            HyperEvmSync(connector, fake::post, fake::system, maxRequests = 6).refresh(app, AccountId("evm"), me, force = false)
             assertFalse(h(1) + ":external" in app.evm.recovered().items(me, HyperEvm.CHAIN, HyperEvmSync.TRANSFER))
             // Block 6,000,001 is reorganised: its credit is replaced; the blocks before it are unchanged.
             fake.transfers[0] = Transfer(9, 6_000_001, HyperEvm.HYPE_SYSTEM, me, hype * BigInteger.valueOf(5))
@@ -502,7 +502,7 @@ class HyperEvmSyncTest {
             val app = setUp(db)
             val fake = Fake().apply { pageSize = 1 }
             val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
-            HyperEvmSync(connector, fake::post, fake::system, maxRequests = 6).refresh(app, AccountId("evm"), me, force = false)
+            HyperEvmSync(connector, fake::post, fake::system, maxRequests = 9).refresh(app, AccountId("evm"), me, force = false)
             val checkpoint =
                 app.evm
                     .recovered()

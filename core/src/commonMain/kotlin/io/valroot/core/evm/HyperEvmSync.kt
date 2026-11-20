@@ -12,8 +12,9 @@ import io.valroot.core.model.ExactInteger
  *   transaction; a refresh that runs out of requests continues from there next time.
  * - **Block identity:** each stream's last block is saved with its hash. A hash that no longer matches means the chain
  *   changed under the saved history, so everything is read again. Within a refresh, the target block's hash is read
- *   before the first page and again with each page's checkpoint header; a change means the chain moved while the page
- *   was read, so the page is not saved and the refresh fails, to be read again next time.
+ *   before the first page, and again in a request of its own after each page and its checkpoint header; a change means
+ *   the chain moved while the page was read, so the page is not saved and the refresh fails, to be read again next
+ *   time.
  * - **History:** every saved transfer up to the block both streams have reached is decoded again, with receipts for
  *   what the address sent (fee once, status, position) and sent transactions found by nonce search (approvals, failed
  *   calls) as on other chains.
@@ -113,8 +114,8 @@ internal class HyperEvmSync(
                 // checkpoint, and an interrupted read resumes at the unfinished block.
                 var held = emptyList<HyperEvmTransfer>()
                 do {
-                    // A page and the block header of its progress.
-                    if (requests + 2 > maxRequests) {
+                    // A page, the block header of its progress and the target's header.
+                    if (requests + 3 > maxRequests) {
                         unread = true
                         return@forEach
                     }
@@ -127,10 +128,13 @@ internal class HyperEvmSync(
                     val complete = if (key == null) all else all.filter { it.blockNumber <= reached }
                     held = all - complete.toSet()
                     if (reached > (marks[stream]?.first ?: -1L)) {
-                        val headers = blocks(rpc, listOf(reached, target).distinct())
-                        requests++
-                        check(headers[target]?.hash == pinned) { REORGANISED }
-                        val end = headers.getValue(reached)
+                        // The checkpoint header first, then the target's in a request of its own: the target still
+                        // having the hash read before the page means no reorganisation happened before the later read,
+                        // so neither the page nor the checkpoint came from an older fork.
+                        val end = blocks(rpc, listOf(reached)).getValue(reached)
+                        val now = blocks(rpc, listOf(target)).getValue(target)
+                        requests += 2
+                        check(now.hash == pinned) { REORGANISED }
                         recovered.saveItems(
                             address,
                             chain,
