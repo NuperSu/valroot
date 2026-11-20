@@ -57,6 +57,8 @@ internal fun ModelLayout(
     setHasAlchemyKey: (Boolean) -> Unit,
     hasOneInchKey: Boolean,
     setHasOneInchKey: (Boolean) -> Unit,
+    hasEtherscanKey: Boolean,
+    setHasEtherscanKey: (Boolean) -> Unit,
     biometric: BiometricUnlock,
     setBiometric: (BiometricUnlock) -> Unit,
     marketFavorites: Set<AssetId>,
@@ -298,6 +300,14 @@ internal fun ModelLayout(
                             }
                             problem
                         },
+                        onEtherscanKey = { key ->
+                            val problem = withContext(host.dispatcher) { saveEtherscanKey(app, key) }
+                            if (problem == null) {
+                                setHasEtherscanKey(key != null)
+                                presenter.notify(if (key == null) "Etherscan key removed" else "Etherscan key saved")
+                            }
+                            problem
+                        },
                         onBiometric = { enabled ->
                             host.setBiometricUnlock(enabled) { result ->
                                 setBiometric(host.biometricUnlock())
@@ -315,6 +325,7 @@ internal fun ModelLayout(
                             hasHeliusKey = hasHeliusKey,
                             hasAlchemyKey = hasAlchemyKey,
                             hasOneInchKey = hasOneInchKey,
+                            hasEtherscanKey = hasEtherscanKey,
                         ),
                     notifications = { NotificationSettingsSection(app, host) },
                     csvImports = { CsvImportHistorySection(app, host, onChanged = { onRevision() }) },

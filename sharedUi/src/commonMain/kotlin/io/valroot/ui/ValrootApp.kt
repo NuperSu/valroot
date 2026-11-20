@@ -154,6 +154,7 @@ internal fun Product(
     var hasHeliusKey by remember(app) { mutableStateOf(false) }
     var hasAlchemyKey by remember(app) { mutableStateOf(false) }
     var hasOneInchKey by remember(app) { mutableStateOf(false) }
+    var hasEtherscanKey by remember(app) { mutableStateOf(false) }
     var lockDelay by remember(app, host) { mutableStateOf(host.lockDelayMillis) }
     LaunchedEffect(app, dashboardRevision, revision) {
         assetPreference = withContext(host.dispatcher) { app.settings.assetList() }
@@ -163,6 +164,7 @@ internal fun Product(
         hasHeliusKey = withContext(host.dispatcher) { app.solana.heliusApiKey() != null }
         hasAlchemyKey = withContext(host.dispatcher) { app.evm.alchemyApiKey() != null }
         hasOneInchKey = withContext(host.dispatcher) { app.evm.oneInchApiKey() != null }
+        hasEtherscanKey = withContext(host.dispatcher) { app.evm.etherscanApiKey() != null }
         biometric = host.biometricUnlock()
     }
     // The saved landing page applies once per launch, and only if nothing has navigated away from Main yet.
@@ -596,6 +598,8 @@ internal fun Product(
                     setHasAlchemyKey = { hasAlchemyKey = it },
                     hasOneInchKey = hasOneInchKey,
                     setHasOneInchKey = { hasOneInchKey = it },
+                    hasEtherscanKey = hasEtherscanKey,
+                    setHasEtherscanKey = { hasEtherscanKey = it },
                     biometric = biometric,
                     setBiometric = { biometric = it },
                     marketFavorites = marketFavorites,

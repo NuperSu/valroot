@@ -61,6 +61,7 @@ internal class SettingsActions(
     /** Null removes the key. Returns the rejection message, or null when the key was saved or removed. */
     val onHeliusKey: suspend (String?) -> String? = { null },
     val onOneInchKey: suspend (String?) -> String? = { null },
+    val onEtherscanKey: suspend (String?) -> String? = { null },
     val onLockDelay: (Long) -> Unit = {},
 )
 
@@ -73,6 +74,7 @@ internal data class SettingsDevice(
     val hasAlchemyKey: Boolean = false,
     val hasHeliusKey: Boolean = false,
     val hasOneInchKey: Boolean = false,
+    val hasEtherscanKey: Boolean = false,
 )
 
 private fun lockDelayLabel(millis: Long) =
@@ -307,6 +309,22 @@ internal fun ColumnScope.ProductSettings(
                     ONE_INCH_KEY_HELP,
                     "oneinch",
                 ) { editingOneInch = false }
+            }
+            var editingEtherscan by remember { mutableStateOf(false) }
+            SettingsValueRow(
+                "Etherscan",
+                if (device.hasEtherscanKey) "Set" else "Not set",
+                tag = "settings-etherscan-key",
+            ) { editingEtherscan = true }
+            SettingsNote(ETHERSCAN_KEY_HELP)
+            if (editingEtherscan) {
+                AlchemyKeyDialog(
+                    device.hasEtherscanKey,
+                    actions.onEtherscanKey,
+                    "Etherscan",
+                    ETHERSCAN_KEY_HELP,
+                    "etherscan",
+                ) { editingEtherscan = false }
             }
         }
         "security" -> {

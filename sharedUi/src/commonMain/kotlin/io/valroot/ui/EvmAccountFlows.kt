@@ -60,7 +60,7 @@ internal val DEFAULT_EVM_CHAIN_IDS: List<Long> = listOf(1L, 56L, 8453L, 137L, 42
 
 /** Explains the Alchemy key in Settings and in the connect flow. */
 internal const val ALCHEMY_KEY_HELP =
-    "Free key from alchemy.com (create an app, then enable the networks you use, such as BNB Smart Chain, Base and Polygon). " +
+    "Free key from alchemy.com (create an app, then enable the networks you use, such as BNB Smart Chain, Base, Polygon and HyperEVM). " +
         "Valroot reads the history of EVM addresses with it. Stays on this device."
 
 /** Explains the optional 1inch key in Settings. */
@@ -68,6 +68,12 @@ internal const val ONE_INCH_KEY_HELP =
     "Optional free key from business.1inch.com. On BNB Smart Chain, Arbitrum, OP and Gnosis, Alchemy does not list coins " +
         "a contract pays you, such as swap proceeds; Valroot finds them in 1inch's history and reads each amount from the " +
         "transaction's trace. 1inch receives your EVM addresses and your IP address. Stays on this device."
+
+/** Explains the optional Etherscan key in Settings. */
+internal const val ETHERSCAN_KEY_HELP =
+    "Optional key from etherscan.io. On HyperEVM, Alchemy does not list HYPE a contract pays you, such as swap proceeds; " +
+        "Valroot reads them from Etherscan's internal transactions. From December 1, 2026, HyperEVM needs Etherscan's Lite " +
+        "plan or above. Etherscan receives your EVM addresses and your IP address. Stays on this device."
 
 private const val EVM_REPLY_WAIT_MILLIS = 3_000L
 
@@ -121,6 +127,18 @@ internal fun saveOneInchKey(
         null
     } catch (rejected: IllegalArgumentException) {
         rejected.message ?: "That does not look like a 1inch API key."
+    }
+
+/** Stores or removes the Etherscan key and returns the core's message when it is rejected, otherwise null. */
+internal fun saveEtherscanKey(
+    app: PortfolioApplication,
+    key: String?,
+): String? =
+    try {
+        app.evm.setEtherscanApiKey(key)
+        null
+    } catch (rejected: IllegalArgumentException) {
+        rejected.message ?: "That does not look like an Etherscan API key."
     }
 
 /** The chains Alchemy serves, read on the host dispatcher. Names come from CoinGecko when its catalog is cached. */
