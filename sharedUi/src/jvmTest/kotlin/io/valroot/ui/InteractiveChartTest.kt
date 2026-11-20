@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
@@ -22,6 +23,7 @@ import io.valroot.ui.model.ChartData
 import io.valroot.ui.model.ChartStyle
 import io.valroot.ui.model.ModelInteractiveChart
 import io.valroot.ui.model.chartPercent
+import io.valroot.ui.model.chartSummary
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -47,6 +49,15 @@ class InteractiveChartTest {
                     Candle(110.0, 150.0, 105.0, 140.0, 3_600_000L, 7_200_000L, forming = true),
                 ),
         )
+
+    @Test fun aScreenReaderHearsTheRangeChangeLowAndHighButNoAmountsWhenHidden() {
+        assertEquals("Chart from t0 to t7: from $100 to $140, change +40.00%, low $90, high $140", chartSummary(data))
+        assertEquals("Chart from t0 to t7: change +40.00%", chartSummary(data.copy(hideValues = true)))
+        runDesktopComposeUiTest(width = 400, height = 300) {
+            setContent { ModelInteractiveChart(data.copy(hideValues = true), ChartStyle.LINE, Modifier.fillMaxWidth().height(200.dp)) }
+            onNodeWithContentDescription("Chart from t0 to t7: change +40.00%").assertExists()
+        }
+    }
 
     @Test fun percentagesCompareWithTheFirstPrice() {
         assertEquals("+40.00%", chartPercent(100.0, 140.0))

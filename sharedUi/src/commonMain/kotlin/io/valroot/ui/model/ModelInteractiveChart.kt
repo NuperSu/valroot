@@ -35,6 +35,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -101,6 +103,23 @@ internal fun chartPercent(
 private const val HIDDEN = "*****"
 
 /**
+ * What a screen reader says for the chart: its time range, first and last values, the change between them, and the
+ * low and high. With amounts hidden only the times and the percentage change remain.
+ */
+internal fun chartSummary(data: ChartData): String {
+    val points = data.values.indices.filter { data.values[it] != null }
+    if (points.isEmpty()) return "Chart: no values in this range"
+    val first = data.values[points.first()]!!
+    val last = data.values[points.last()]!!
+    val range = "Chart from ${data.formatTime(data.times[points.first()])} to ${data.formatTime(data.times[points.last()])}"
+    val change = chartPercent(first, last)
+    if (data.hideValues) return "$range: change $change"
+    val known = data.known
+    return "$range: from ${data.formatValue(first)} to ${data.formatValue(last)}, change $change, " +
+        "low ${data.formatValue(known.min())}, high ${data.formatValue(known.max())}"
+}
+
+/**
  * A line or candle chart that shows the value under the pointer: hover with a mouse, or touch and drag. The tooltip
  * gives the value, its change since the first value in range, and the time. Candles are drawn only from [ChartData.candles];
  * without them the chart draws its line.
@@ -132,7 +151,8 @@ fun ModelInteractiveChart(
     ): Float = if (low == null || high == null || high == low) height / 2 else height * (1 - ((value - low) / (high - low)).toFloat())
 
     fun label(value: Double?) = value?.let { if (data.hideValues) HIDDEN else data.formatValue(it) } ?: "—"
-    BoxWithConstraints(modifier.testTag("interactive-chart")) {
+    val summary = chartSummary(data)
+    BoxWithConstraints(modifier.testTag("interactive-chart").semantics { contentDescription = summary }) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
         Canvas(
             Modifier
