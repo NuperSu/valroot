@@ -8,10 +8,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.LandingPage
+import io.valroot.core.application.MoneyWeightedReturn
 import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.application.ReturnStatus
+import io.valroot.core.model.AssetId
+import io.valroot.core.model.ExactDecimal
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.storage.BundledSqliteDatabase
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -50,6 +55,29 @@ class InsightsScreenTest {
                 }
             }
         }
+    }
+
+    @Test fun pricedAssetsShowPerformanceAndAShortCoverageNote() {
+        val result =
+            MoneyWeightedReturn(
+                startMillis = 0L,
+                endMillis = 86_400_000L,
+                currency = AssetId("USD"),
+                startValue = ExactDecimal.parse("100"),
+                endValue = ExactDecimal.parse("105"),
+                contributions = ExactDecimal.parse("0"),
+                withdrawals = ExactDecimal.parse("0"),
+                gain = ExactDecimal.parse("5"),
+                periodReturn = 0.05,
+                annualReturn = null,
+                status = ReturnStatus.OK,
+                leftOutAssets = 2,
+            )
+        val state = returnState(result, hidden = false)
+
+        assertEquals("+5.00%", state.periodReturn)
+        assertEquals("2 assets lack a saved price.", state.status)
+        assertEquals("+$5.00", state.rows.single { it.label == "Investment gain" }.value)
     }
 
     @Test fun chartsStillLoadingSayHistoryIsUpdatingNotUnavailable() {

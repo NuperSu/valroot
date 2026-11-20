@@ -1,12 +1,17 @@
 package io.valroot.core.application
 
 import io.valroot.core.bitcoin.BITCOIN_ASSET
+import io.valroot.core.market.AssetDefinition
+import io.valroot.core.market.AssetIdentity
+import io.valroot.core.market.AssetKind
+import io.valroot.core.market.AssetMetadata
 import io.valroot.core.market.PriceObservation
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.NetworkId
 import io.valroot.core.model.OwnerId
 import io.valroot.core.model.Price
 import io.valroot.core.ownership.Account
@@ -62,11 +67,13 @@ class MoneyWeightedReturnTest {
             assertNull(rate)
             assertTrue(status == ReturnStatus.NO_UNIQUE_RATE || status == ReturnStatus.UNVERIFIED_RATE)
         }
-        // A withdrawal followed by a contribution may have one root, but the solver cannot certify it.
-        assertEquals(
-            ReturnStatus.UNVERIFIED_RATE,
-            InternalRate.solve(listOf(DatedFlow(0.0, -100.0), DatedFlow(1.0, 10.0), DatedFlow(2.0, -5.0), DatedFlow(3.0, 120.0))).second,
-        )
+    }
+
+    @Test fun interleavedWithdrawalsAndDepositsCanHaveOneRate() {
+        val flows = listOf(DatedFlow(0.0, -100.0), DatedFlow(1.0, 10.0), DatedFlow(2.0, -5.0), DatedFlow(3.0, 126.5))
+        val (rate, status) = InternalRate.solve(flows)
+        assertEquals(ReturnStatus.OK, status)
+        assertEquals(0.1, rate!!, 1e-9)
     }
 
     @Test fun futureTransactionsWaitForTheirDateAcrossCachedReads() {
@@ -218,6 +225,52 @@ class MoneyWeightedReturnTest {
             assertTrue(partial.startValue != null && partial.endValue != null && partial.gain != null)
             val month = app.analytics.moneyWeightedReturn(null, now - 30 * day, now)
             assertNull(month.annualReturn)
+        }
+    }
+
+    @Test fun unpricedTokensDoNotBlockAReturnWithDepositsAndWithdrawals() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            repeat(2) { index ->
+                val contract = "0x" + index.toString().repeat(40)
+                val token = AssetId("eip155:8453/erc20:$contract")
+                app.assets.register(
+                    AssetDefinition(
+                        token,
+                        AssetIdentity(
+                            AssetKind.TOKEN,
+                            NetworkId("eip155:8453"),
+                            contract,
+                        ),
+                    ),
+                    AssetMetadata("TOKEN", "Unpriced token", 0, 0),
+                )
+                app.assets.setShown(token, true)
+                app.transactions.saveTransaction(draft("unpriced-$index", TransactionType.DEPOSIT, token, "100", 20))
+            }
+            app.transactions.saveTransaction(draft("opening", TransactionType.DEPOSIT, usd, "1000", 20))
+            app.transactions.saveTransaction(draft("withdrawal", TransactionType.WITHDRAWAL, usd, "100", 380))
+            app.transactions.saveTransaction(draft("contribution", TransactionType.DEPOSIT, usd, "200", 390))
+            val result = app.analytics.moneyWeightedReturn(null, 370 * day, now)
+            assertEquals(2, result.leftOutAssets)
+            assertEquals(ReturnStatus.OK, result.status)
+            assertEquals(0.0, result.periodReturn!!, 1e-9)
+        }
+    }
+
+    @Test fun shortPeriodWithoutTransfersUsesTheValueChange() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val hour = 3_600_000L
+            val start = now - hour / 2
+            app.transactions.saveTransaction(draft("opening", TransactionType.DEPOSIT, btc, "0.1", 200))
+            app.prices.recordManual(
+                PriceObservation("rise", Price(btc, usd, ExactDecimal.parse("40400")), null, now, now, true),
+            )
+            val result = app.analytics.moneyWeightedReturn(null, start, now)
+            assertEquals(ReturnStatus.OK, result.status)
+            assertEquals(0.01, result.periodReturn!!, 1e-9)
+            assertNull(result.annualReturn)
         }
     }
 
