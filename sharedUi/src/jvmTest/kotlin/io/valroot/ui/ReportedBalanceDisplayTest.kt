@@ -1,6 +1,7 @@
 package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -84,6 +85,8 @@ class ReportedBalanceDisplayTest {
                     waitForIdle()
                     // The portfolio's period change is unavailable while HYPE's quantities differ…
                     assertTrue(onAllNodesWithText("+$73,500.00").fetchSemanticsNodes().isEmpty())
+                    // The chart still draws its values, but its spoken summary gives no change across them…
+                    assertTrue(onAllNodesWithContentDescription("change unavailable", substring = true).fetchSemanticsNodes().isNotEmpty())
                     // …but BTC's own row still shows its change for the period.
                     assertTrue(onAllNodesWithText("$73,500.00").fetchSemanticsNodes().isNotEmpty())
                 }

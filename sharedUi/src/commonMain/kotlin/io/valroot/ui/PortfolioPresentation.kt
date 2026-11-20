@@ -31,6 +31,8 @@ internal fun portfolioChartData(
         { it.asMoney(currency) },
         { chartTime(it, span) },
         hideValues,
+        // The same check as the headline's value change: no change across reported and recorded quantities.
+        changesComparable = !historyBoundariesDiffer(points),
     )
 }
 

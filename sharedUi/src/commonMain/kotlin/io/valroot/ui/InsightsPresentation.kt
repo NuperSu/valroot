@@ -246,7 +246,20 @@ internal fun insightsState(
                 null
             } else {
                 val span = chart.last().atMillis - chart.first().atMillis
-                ChartData(values, chart.map { it.atMillis }, { it.asMoney(currency) }, { chartTime(it, span) }, hidden)
+                ChartData(
+                    values,
+                    chart.map { it.atMillis },
+                    { it.asMoney(currency) },
+                    { chartTime(it, span) },
+                    hidden,
+                    changesComparable =
+                        listOf(chart.first(), chart.last()).none { point ->
+                            point.reportedBalanceDifferences.any {
+                                it.asset.value ==
+                                    id
+                            }
+                        },
+                )
             }
         }
     return ModelInsightsState(

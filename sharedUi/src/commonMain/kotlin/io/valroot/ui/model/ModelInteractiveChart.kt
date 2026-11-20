@@ -62,6 +62,11 @@ data class ChartData(
     val hideValues: Boolean = false,
     /** Market candles for the same range, as a venue reported them; without them the chart draws its line. */
     val candles: List<Candle>? = null,
+    /**
+     * Whether values in this range may be compared. False when the range's ends measure different quantities (reported
+     * balances against recorded history): values are still drawn, but no change between them is given.
+     */
+    val changesComparable: Boolean = true,
 ) {
     init {
         require(values.size == times.size)
@@ -103,20 +108,42 @@ internal fun chartPercent(
 private const val HIDDEN = "*****"
 
 /**
- * What a screen reader says for the chart: its time range, first and last values, the change between them, and the
- * low and high. With amounts hidden only the times and the percentage change remain.
+ * What a screen reader says for the chart, from the mode it is drawn in: its time range, first and last values, the
+ * change between them, and the low and high. Candles give the first open, last close and the candles' own low and high.
+ * With amounts hidden only the times and the change remain; values that may not be compared give no change.
  */
-internal fun chartSummary(data: ChartData): String {
-    val points = data.values.indices.filter { data.values[it] != null }
-    if (points.isEmpty()) return "Chart: no values in this range"
-    val first = data.values[points.first()]!!
-    val last = data.values[points.last()]!!
-    val range = "Chart from ${data.formatTime(data.times[points.first()])} to ${data.formatTime(data.times[points.last()])}"
-    val change = chartPercent(first, last)
-    if (data.hideValues) return "$range: change $change"
-    val known = data.known
-    return "$range: from ${data.formatValue(first)} to ${data.formatValue(last)}, change $change, " +
-        "low ${data.formatValue(known.min())}, high ${data.formatValue(known.max())}"
+internal fun chartSummary(
+    data: ChartData,
+    candles: List<Candle> = emptyList(),
+): String {
+    val first: Double
+    val last: Double
+    val low: Double
+    val high: Double
+    val from: Long
+    val to: String
+    if (candles.isNotEmpty()) {
+        first = candles.first().open
+        last = candles.last().close
+        low = candles.minOf { it.low }
+        high = candles.maxOf { it.high }
+        from = candles.first().start
+        to = candles.last().let { if (it.forming) "now" else data.formatTime(it.end) }
+    } else {
+        val points = data.values.indices.filter { data.values[it] != null }
+        if (points.isEmpty()) return "Chart: no values in this range"
+        first = data.values[points.first()]!!
+        last = data.values[points.last()]!!
+        low = data.known.min()
+        high = data.known.max()
+        from = data.times[points.first()]
+        to = data.formatTime(data.times[points.last()])
+    }
+    val range = "Chart from ${data.formatTime(from)} to $to"
+    val change = if (data.changesComparable) "change ${chartPercent(first, last)}" else "change unavailable"
+    if (data.hideValues) return "$range: $change"
+    return "$range: from ${data.formatValue(first)} to ${data.formatValue(last)}, $change, " +
+        "low ${data.formatValue(low)}, high ${data.formatValue(high)}"
 }
 
 /**
@@ -151,7 +178,10 @@ fun ModelInteractiveChart(
     ): Float = if (low == null || high == null || high == low) height / 2 else height * (1 - ((value - low) / (high - low)).toFloat())
 
     fun label(value: Double?) = value?.let { if (data.hideValues) HIDDEN else data.formatValue(it) } ?: "—"
-    val summary = chartSummary(data)
+
+    // The change since the range's first value; none when the values may not be compared.
+    fun percent(value: Double): String? = chartPercent(first, value).takeIf { data.changesComparable }
+    val summary = chartSummary(data, candles)
     BoxWithConstraints(modifier.testTag("interactive-chart").semantics { contentDescription = summary }) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
         Canvas(
@@ -267,7 +297,7 @@ fun ModelInteractiveChart(
                         listOf(
                             "O ${label(candle.open)}  C ${label(candle.close)}",
                             "H ${label(candle.high)}  L ${label(candle.low)}",
-                            "${chartPercent(first, candle.close)} · ${data.formatTime(candle.start)} – " +
+                            listOfNotNull(percent(candle.close), data.formatTime(candle.start)).joinToString(" · ") + " – " +
                                 if (candle.forming) "now" else data.formatTime(candle.end),
                         )
                     } ?: listOf("No price in this period")
@@ -276,7 +306,7 @@ fun ModelInteractiveChart(
                     if (value == null) {
                         listOf("No value", data.formatTime(data.times[index]))
                     } else {
-                        listOf("${label(value)} · ${chartPercent(first, value)}", data.formatTime(data.times[index]))
+                        listOf(listOfNotNull(label(value), percent(value)).joinToString(" · "), data.formatTime(data.times[index]))
                     }
                 }
             val fraction =
