@@ -250,7 +250,7 @@ internal fun BitcoinConnectDialog(
         }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth().testTag("connect-name"))
         OutlinedTextField(expression, { expression = it }, enabled = editable, label = {
             Text("Public address, descriptor or xpub")
-        }, modifier = Modifier.fillMaxWidth().testTag("connect-expression"))
+        }, modifier = Modifier.fillMaxWidth().tabMovesFocus().testTag("connect-expression"))
         Text(
             "Public information only. Never enter private keys or recovery words. A bare xpub uses native SegWit receive and change branches.",
         )

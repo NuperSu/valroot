@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +24,7 @@ import io.valroot.ui.model.ModelTransactionDialogState
 import io.valroot.ui.model.ModelTransactionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ModelTransactionDialogTest {
@@ -64,6 +66,55 @@ class ModelTransactionDialogTest {
                 keyUp(Key.Escape)
             }
             runOnIdle { assertEquals(1, closed) }
+        }
+    }
+
+    @Test
+    fun tabLeavesTheNotesFieldInsteadOfTypingATab() {
+        val typed = mutableListOf<String>()
+        var notes by mutableStateOf("")
+        runDesktopComposeUiTest(width = 600, height = 900) {
+            setContent {
+                ModelTransactionDialog(
+                    ModelTransactionDialogState(
+                        manual = true,
+                        assets = listOf(ModelAssetOption("btc", "BTC", "Bitcoin")),
+                        selectedAsset = "btc",
+                        type = ModelTransactionType.BUY,
+                        exchange = "Venue",
+                        pair = "BTC/USD",
+                        date = "",
+                        price = "",
+                        amount = "",
+                        fee = "",
+                        notes = notes,
+                    ),
+                    ModelTransactionDialogActions(
+                        onClose = {},
+                        onWallet = {},
+                        onManual = {},
+                        onImport = {},
+                        onAsset = {},
+                        onType = {},
+                        onField = { field, value ->
+                            if (field == ModelDraftField.NOTES) {
+                                typed += value
+                                notes = value
+                            }
+                        },
+                        onSave = {},
+                    ),
+                )
+            }
+            onNodeWithText("Notes").performScrollTo().performClick().performKeyInput {
+                keyDown(Key.Tab)
+                keyUp(Key.Tab)
+            }
+            runOnIdle {
+                assertTrue(typed.none { '\t' in it }, typed.toString())
+                assertEquals("", notes)
+            }
+            onNodeWithText("Notes").assertIsNotFocused()
         }
     }
 

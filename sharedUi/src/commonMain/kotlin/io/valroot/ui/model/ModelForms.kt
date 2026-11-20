@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.valroot.ui.enterKeyboard
+import io.valroot.ui.tabMovesFocus
 
 enum class ModelTransactionType(
     val label: String,
@@ -314,7 +315,7 @@ fun ModelTransactionDialog(
                         actions.onSupportedManual?.let { open -> TextButton(onClick = open) { Text("Record deposit, payment or reward") } }
                         OutlinedTextField(state.notes, {
                             actions.onField(ModelDraftField.NOTES, it)
-                        }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
+                        }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth().tabMovesFocus())
                     }
                     state.message?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
                 }

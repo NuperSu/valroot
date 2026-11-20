@@ -100,7 +100,7 @@ internal fun WalletDialog(
                     expression,
                     { expression = it },
                     label = { Text("Public wallet expression") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().tabMovesFocus(),
                     enabled = !busy,
                 )
                 OutlinedButton(onClick = { expanded = true }, enabled = !busy) {
