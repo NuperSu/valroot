@@ -108,6 +108,8 @@ data class ModelTransactionDialogActions(
     val onField: (ModelDraftField, String) -> Unit,
     val onSave: () -> Unit,
     val onSupportedManual: (() -> Unit)? = null,
+    /** Opens the exchange account choices; null leaves the card unavailable. */
+    val onExchange: (() -> Unit)? = null,
 )
 
 @Composable
@@ -221,7 +223,7 @@ fun ModelTransactionDialog(
                         )
                         MethodCard(
                             "Connect Wallet",
-                            "Track a public Bitcoin address or wallet, or an EVM address",
+                            "Track a public Bitcoin, EVM or Solana address, or a Bitcoin wallet",
                             state.canConnectWallet,
                             "choose-wallet",
                             actions.onWallet,
@@ -229,9 +231,9 @@ fun ModelTransactionDialog(
                         MethodCard(
                             "Connect Exchange Account",
                             "Connect an exchange account to track transactions",
-                            false,
+                            actions.onExchange != null,
                             "choose-exchange",
-                            {},
+                            { actions.onExchange?.invoke() },
                         )
                         MethodCard(
                             "Add Manual Transaction",

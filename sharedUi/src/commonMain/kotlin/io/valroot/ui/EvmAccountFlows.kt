@@ -232,32 +232,39 @@ internal fun WalletKindDialog(
     onDismiss: () -> Unit,
     onExchange: ((io.valroot.core.exchange.ExchangeKind) -> Unit)? = null,
     onSolana: (() -> Unit)? = null,
+    /** Lists only the exchange accounts, for Connect Exchange Account. */
+    exchangesOnly: Boolean = false,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("What do you want to track?") },
+        title = { Text(if (exchangesOnly) "Which exchange account?" else "What do you want to track?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onBitcoin, modifier = Modifier.fillMaxWidth().testTag("connect-kind-bitcoin")) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Bitcoin", style = MaterialTheme.typography.titleSmall)
-                        Text("Public address, descriptor or xpub", style = MaterialTheme.typography.bodySmall)
+                if (!exchangesOnly) {
+                    OutlinedButton(onClick = onBitcoin, modifier = Modifier.fillMaxWidth().testTag("connect-kind-bitcoin")) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Bitcoin", style = MaterialTheme.typography.titleSmall)
+                            Text("Public address, descriptor or xpub", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                }
-                OutlinedButton(onClick = onEvm, modifier = Modifier.fillMaxWidth().testTag("connect-kind-evm")) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("EVM address (Ethereum and other chains)", style = MaterialTheme.typography.titleSmall)
-                        Text("One public address on Ethereum, Base, Arbitrum and other chains", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                onSolana?.let { open ->
-                    OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().testTag("connect-kind-solana")) {
-                        Column {
-                            Text("Solana", style = MaterialTheme.typography.titleSmall)
+                    OutlinedButton(onClick = onEvm, modifier = Modifier.fillMaxWidth().testTag("connect-kind-evm")) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("EVM address (Ethereum and other chains)", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "SOL, fungible tokens and native staking · public address only",
+                                "One public address on Ethereum, Base, Arbitrum and other chains",
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                    }
+                    onSolana?.let { open ->
+                        OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().testTag("connect-kind-solana")) {
+                            Column {
+                                Text("Solana", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "SOL, fungible tokens and native staking · public address only",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
                     }
                 }

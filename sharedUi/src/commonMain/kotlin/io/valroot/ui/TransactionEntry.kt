@@ -81,6 +81,7 @@ internal fun TransactionEntry(
     onImport: () -> Unit,
     onSaved: () -> Unit,
     onAccountCreated: () -> Unit,
+    onExchange: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val assets = (data.valuations + data.marketCoins.map { it.detailValuation() }).distinctBy { it.asset }
@@ -261,6 +262,7 @@ internal fun TransactionEntry(
                     error = e.message ?: "Check the transaction fields"
                 }
             },
+            onExchange = onExchange,
         ),
     ) {
         TransactionChoice("Account", accounts.map { it.id.value to it.label }, account) { account = it }

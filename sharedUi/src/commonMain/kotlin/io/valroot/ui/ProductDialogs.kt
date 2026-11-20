@@ -66,6 +66,8 @@ internal fun ProductDialogs(
     setModelHistory: (Boolean) -> Unit,
     connectChooser: Boolean,
     setConnectChooser: (Boolean) -> Unit,
+    exchangeChooser: Boolean,
+    setExchangeChooser: (Boolean) -> Unit,
     modelConnect: Boolean,
     setModelConnect: (Boolean) -> Unit,
     modelSolanaConnect: Boolean,
@@ -102,7 +104,7 @@ internal fun ProductDialogs(
     execute: (String, () -> Unit) -> Unit,
     refreshPrices: (Boolean) -> Unit,
 ) {
-    if (connectChooser && snapshot != null) {
+    if ((connectChooser || exchangeChooser) && snapshot != null) {
         WalletKindDialog(
             onBitcoin = {
                 setConnectChooser(false)
@@ -116,11 +118,16 @@ internal fun ProductDialogs(
                 setConnectChooser(false)
                 setModelEvmConnect(true)
             },
-            onDismiss = { setConnectChooser(false) },
+            onDismiss = {
+                setConnectChooser(false)
+                setExchangeChooser(false)
+            },
             onExchange = { kind ->
                 setConnectChooser(false)
+                setExchangeChooser(false)
                 setExchangeConnect(kind.id)
             },
+            exchangesOnly = exchangeChooser,
         )
     }
     io.valroot.core.exchange.ExchangeKind.entries.firstOrNull { it.id == exchangeConnect }?.let { kind ->
@@ -218,6 +225,10 @@ internal fun ProductDialogs(
                 onWallet = {
                     setModelAdd(false)
                     setConnectChooser(true)
+                },
+                onExchange = {
+                    setModelAdd(false)
+                    setExchangeChooser(true)
                 },
                 onImport = {
                     setModelAdd(false)

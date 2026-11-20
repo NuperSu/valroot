@@ -101,6 +101,7 @@ internal fun Product(
     var advancedMode by rememberSaveable { mutableStateOf(false) }
     // Connect Wallet asks which kind of source to track, then opens the Bitcoin, EVM or Solana flow.
     var connectChooser by rememberSaveable { mutableStateOf(false) }
+    var exchangeChooser by rememberSaveable { mutableStateOf(false) }
     var modelConnect by rememberSaveable { mutableStateOf(false) }
     var modelSolanaConnect by rememberSaveable { mutableStateOf(false) }
     var modelEvmConnect by rememberSaveable { mutableStateOf(false) }
@@ -533,6 +534,7 @@ internal fun Product(
         dialog != null ||
             modelAdd ||
             connectChooser ||
+            exchangeChooser ||
             modelConnect ||
             modelSolanaConnect ||
             modelEvmConnect ||
@@ -739,6 +741,8 @@ internal fun Product(
                 setModelHistory = { modelHistory = it },
                 connectChooser = connectChooser,
                 setConnectChooser = { connectChooser = it },
+                exchangeChooser = exchangeChooser,
+                setExchangeChooser = { exchangeChooser = it },
                 modelConnect = modelConnect,
                 setModelConnect = { modelConnect = it },
                 modelSolanaConnect = modelSolanaConnect,
