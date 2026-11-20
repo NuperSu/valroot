@@ -93,6 +93,7 @@ data class ModelInsightsState(
     val worthAssets: List<ModelSlice> = emptyList(),
     val worthSelected: String? = null,
     val worth: ChartData? = null,
+    /** History for the range is still being read: charts without values say so instead of reporting none. */
     val loading: Boolean = false,
 )
 
@@ -138,7 +139,7 @@ fun ModelInsights(
                         ChartStyle.LINE,
                         Modifier.fillMaxWidth().height(if (wide) 240.dp else 180.dp).testTag("insights-history"),
                     )
-                } ?: Text("History unavailable", color = c.onSurfaceVariant)
+                } ?: Text(if (state.loading) "Updating history…" else "History unavailable", color = c.onSurfaceVariant)
                 state.historyNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
                 RangeRow(state.ranges, state.range) { onAction(ModelInsightsAction.Range(it)) }
             }
@@ -275,7 +276,7 @@ fun ModelInsights(
                 }
                 state.worth?.let {
                     ModelInteractiveChart(it, ChartStyle.LINE, Modifier.fillMaxWidth().height(160.dp), tint = c.tertiary)
-                } ?: Text("No position in this period", color = c.onSurfaceVariant)
+                } ?: Text(if (state.loading) "Updating history…" else "No position in this period", color = c.onSurfaceVariant)
                 Text(
                     "The value of the position you held: it rises when you buy as well as when the price rises.",
                     color = c.onSurfaceVariant,

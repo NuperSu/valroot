@@ -51,4 +51,24 @@ class InsightsScreenTest {
             }
         }
     }
+
+    @Test fun chartsStillLoadingSayHistoryIsUpdatingNotUnavailable() {
+        for (loading in listOf(true, false)) {
+            runDesktopComposeUiTest(width = 400, height = 2000) {
+                setContent {
+                    androidx.compose.foundation.layout.Column {
+                        io.valroot.ui.model
+                            .ModelInsights(
+                                io.valroot.ui.model
+                                    .ModelInsightsState(loading = loading),
+                                false,
+                            ) {}
+                    }
+                }
+                val updating = onAllNodesWithText("Updating history…").fetchSemanticsNodes().size
+                val unavailable = onAllNodesWithText("History unavailable").fetchSemanticsNodes().size
+                kotlin.test.assertEquals(if (loading) 2 to 0 else 0 to 1, updating to unavailable)
+            }
+        }
+    }
 }
