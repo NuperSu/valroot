@@ -165,7 +165,8 @@ internal fun OnboardingScreen(
                 OnboardingStep.SOURCES -> {
                     item {
                         Text(
-                            "Choose any that interest you. These preferences do not add accounts or contact a provider. Additional networks and exchange connections are not available here.",
+                            "Choose any that interest you. These preferences do not add accounts or contact a provider. EVM and Solana " +
+                                "addresses, exchange and Hyperliquid accounts, and exchange or CSV files are added after setup with the + button.",
                         )
                     }
                     SupportedSources.choices.forEach { choice ->
@@ -190,7 +191,7 @@ internal fun OnboardingScreen(
                     item {
                         Text("Your setup preferences are saved locally. Setup does not add sources or make network requests.")
                         Text(
-                            "Use Add for public Bitcoin sources or manual records. Saved, synced, priced and accounting coverage are separate facts.",
+                            "Use + to connect wallets and exchange accounts, import files or record transactions. Saved, synced, priced and accounting coverage are separate facts.",
                             modifier = Modifier.padding(top = 12.dp),
                         )
                     }
