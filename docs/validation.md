@@ -2,7 +2,7 @@
 
 ## UI Phase 8 product acceptance — 2026-11-20
 
-At `b15f250`: JDK 25 CI-equivalent checks and iOS compiles; the native harness on a disposable Android 15 emulator (25 checks, 0 failures); packaged Android journeys on the emulator (first run, market browsing, alert, CSV and exchange-export import with repeat and undo, correction, export, encrypted backup and restore with a wrong password, archive, privacy lock, scheduled refresh, offline retry, in-place upgrades, a live public Bitcoin address); packaged desktop keyboard journeys and the in-use message; 210 review captures including loading states. See [Phase 8 evidence](ui-model-phases/phase-8-evidence.md). Hosted CI, a phone run with TalkBack, packaged live journeys needing personal keys and the maintainer's visual sign-off are pending.
+At `b15f250`, the local JDK 25 checks and iOS compiles passed. The Android 15 emulator harness passed 25 checks. Packaged follow-up covered the Android history worker, public HyperCore connections, Bybit CSV and MEXC XLSX import and undo, and desktop CSV import, repeat, correction, export, alert, archive and encrypted restore. The HyperCore holdings check failed when history was incomplete. The review bundle has 210 captures including loading states. See [Phase 8 evidence](ui-model-phases/phase-8-evidence.md) for the failure and remaining checks.
 
 ## EVM through Alchemy (L2) — 2026-11-08
 

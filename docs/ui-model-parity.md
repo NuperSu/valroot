@@ -101,4 +101,4 @@ Phase 3 transactions are implemented and verified at `f0163f6`; see [transaction
 
 Phase 4 account/source/history workflows and consent-gated scheduling are implemented and verified at `1e8eebe`, with later review fixes (one-step wallet import, a single automatic-refresh switch with cooldown, and skipping unchanged wallet history) on branch `review-fixes`; see [Phase 4 evidence](ui-model-phases/phase-4-evidence.md). Incremental fetching remains a separate disabled backend project with [explicit acceptance requirements](incremental-bitcoin-history.md). User visual approval and broader chain/release gates remain open.
 
-Phase 8 product acceptance was exercised on 2026-11-20; the tested revision, packaged Android and desktop results, source matrix, fixes and remaining blockers (visual sign-off, a TalkBack and phone run, live packaged journeys needing personal keys, hosted CI) are recorded in [Phase 8 evidence](ui-model-phases/phase-8-evidence.md).
+Phase 8 product acceptance is pending. The tested revision, packaged Android and desktop results, source matrix, fixes and remaining checks are recorded in [Phase 8 evidence](ui-model-phases/phase-8-evidence.md).
