@@ -64,10 +64,11 @@ class HyperliquidConnectorTest {
             feeToken: String,
             time: Long,
             oid: Long = tid,
+            start: String = "0",
         ) {
             fills +=
                 time to
-                """{"coin":"$coin","px":"$px","sz":"$sz","side":"$side","time":$time,"startPosition":"0","dir":"Buy","closedPnl":"0",
+                """{"coin":"$coin","px":"$px","sz":"$sz","side":"$side","time":$time,"startPosition":"$start","dir":"Buy","closedPnl":"0",
                 |"hash":"0x${tid.toString(16).padStart(64, '0')}","oid":$oid,"crossed":true,"fee":"$fee","tid":$tid,"feeToken":"$feeToken"}
                 """.trimMargin().replace("\n", "")
         }
@@ -387,6 +388,59 @@ class HyperliquidConnectorTest {
             assertEquals(null, app.exchanges.coverage(account).nextRetryMillis)
             // Known gaps leave history as read: the 100 HYPE the records miss is not inferred.
             assertTrue(activities(app).none { ":balance:" in it.id.value || ":gap:" in it.id.value })
+        }
+    }
+
+    @Test
+    fun fillsOfOneMomentFollowTheirPositionChainNotTheirTradeIds() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val info = FakeInfo()
+            val t = now - 1_000_000L
+            // Executed as 30, 10 (fee in HYPE), 20; trade IDs alone would order them 10, 20, 30.
+            info.fill("@107", 30, "B", "20", "1", "0", "HYPE", t, start = "0")
+            info.fill("@107", 10, "B", "20", "2", "0.002", "HYPE", t, start = "1")
+            info.fill("@107", 20, "A", "20", "1", "0", "USDC", t, start = "2.998")
+            info.entry(t - 1, """{"type":"accountClassTransfer","usdc":"100.0","toPerp":false}""")
+            info.balances += balance("USDC", 0, "60.0")
+            info.balances += balance("HYPE", 150, "1.998")
+            refresh(app, info)
+            val order =
+                activities(app)
+                    .filter { it.kind == ActivityKind.TRADE }
+                    .sortedBy { it.orderingKey }
+                    .map {
+                        it.id.value
+                            .substringAfter(":fill:@107:")
+                            .substringBefore(':')
+                    }
+            assertEquals(listOf("30", "10", "20"), order)
+        }
+    }
+
+    @Test
+    fun gapsOfOneMomentAreOneInflow() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val info = FakeInfo()
+            val t = now - 1_000_000L
+            // Two sales of PURR in one millisecond, neither explained by earlier records.
+            info.fill("PURR/USDC", 3, "A", "0.2", "100", "0", "USDC", t)
+            info.fill("PURR/USDC", 5, "A", "0.2", "100", "0", "USDC", t)
+            info.balances += balance("USDC", 0, "40.0")
+            refresh(app, info)
+            val gaps = activities(app).filter { ":gap:PURR:" in it.id.value }
+            assertEquals(1, gaps.size)
+            assertEquals(
+                units("200").toString(),
+                gaps
+                    .single()
+                    .movements
+                    .single()
+                    .amount.atomicUnits
+                    .toString(),
+            )
+            assertEquals(null, balances(app)["unlisted:hyperliquid:PURR"])
         }
     }
 

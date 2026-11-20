@@ -116,6 +116,15 @@ object HyperliquidDecoder : ExchangeHistory {
         decimals: (AssetId) -> Int,
     ): ExchangeDecoded {
         val ledger = ExchangeLedgerBuilder(ExchangeKind.HYPERLIQUID, account, uid, assets, decimals, VERSION)
+        val sequences =
+            executionOrder(
+                rows
+                    .filter {
+                        it.stream == FILLS &&
+                            !io.valroot.core.exchange.ImportedEvents
+                                .owns(it)
+                    }.map { Hyperliquid.parseFills("[${it.payload}]").single() },
+            )
         rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns).forEach { row ->
             val sources = setOf(SourceRecordId(row.source))
             when (row.stream) {
@@ -127,7 +136,7 @@ object HyperliquidDecoder : ExchangeHistory {
                             return@forEach
                         }
                     val notional = fill.px * fill.sz
-                    ledger.build("fill:${row.key}", fill.atMillis, sources) {
+                    ledger.build("fill:${row.key}", fill.atMillis, sources, sequences[fill.key]) {
                         add(base, if (fill.buy) fill.sz else negate(fill.sz), MovementRole.TRADE_LEG)
                         add(quote, if (fill.buy) negate(notional) else notional, MovementRole.TRADE_LEG)
                         if (fill.feeToken.isNotBlank()) fee(fill.feeToken, fill.fee)
@@ -158,6 +167,36 @@ object HyperliquidDecoder : ExchangeHistory {
             )
         }
         return ledger.result()
+    }
+
+    /**
+     * The order fills of one moment were executed in, as a sequence key per fill. Within one market, each fill starts at
+     * the base position the one before it ended at (`startPosition`), which chains them; where the chain does not decide,
+     * the numeric trade ID does. Markets of one moment follow each other by name.
+     */
+    internal fun executionOrder(fills: List<HyperliquidFill>): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        fills.groupBy { it.atMillis to it.coin }.forEach { (moment, group) ->
+            val remaining = group.sortedBy { it.tid.padStart(20, '0') }.toMutableList()
+
+            fun follows(
+                before: HyperliquidFill,
+                after: HyperliquidFill,
+            ): Boolean = after.startPosition != null && before.endPositions().any { it.compareTo(after.startPosition) == 0 }
+            var current: HyperliquidFill? = null
+            var index = 0
+            while (remaining.isNotEmpty()) {
+                val next =
+                    current?.let { previous -> remaining.firstOrNull { follows(previous, it) } }
+                        ?: remaining.firstOrNull { fill -> remaining.none { it !== fill && follows(it, fill) } }
+                        ?: remaining.first()
+                remaining.remove(next)
+                result[next.key] = "${moment.second}:${index.toString().padStart(6, '0')}"
+                index++
+                current = next
+            }
+        }
+        return result
     }
 
     private fun entry(row: ExchangeRow): HyperliquidLedgerEntry = Hyperliquid.parseLedger("[${row.payload}]").single()
