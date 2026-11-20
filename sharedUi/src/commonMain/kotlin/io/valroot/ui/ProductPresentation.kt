@@ -32,6 +32,7 @@ internal enum class ProductDialog(
     ACCOUNT("account"),
     ACTIVITY("activity"),
     BACKUP("backup"),
+    EXCHANGE_IMPORT("exchange-import"),
     GROUP("group"),
     LOCK("lock"),
     OWNER("owner"),
