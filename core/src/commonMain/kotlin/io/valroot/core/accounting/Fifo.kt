@@ -182,10 +182,19 @@ object FifoAccounting {
                 }
             require(value == null || value.asset == quoteAsset) { "Accounting quote assets must match" }
         }
-        val lots = mutableListOf<Lot>()
         val disposals = mutableListOf<DisposalReport>()
         val seen = mutableSetOf<String>()
         val lotRanks = mutableMapOf<String, Int>()
+        val lotOrder = compareBy<Lot>({ lotRanks.getValue(it.id) }, { it.id })
+
+        // Open lots by account and asset, each pool in FIFO order, so a disposal or transfer reads only its own pool.
+        val pools = mutableMapOf<Pair<AccountId, AssetId>, MutableList<Lot>>()
+
+        fun open(lot: Lot) {
+            val pool = pools.getOrPut(lot.account to lot.asset) { mutableListOf() }
+            val position = pool.binarySearch(lot, lotOrder)
+            pool.add(if (position < 0) -position - 1 else position, lot)
+        }
 
         fun take(
             account: AccountId,
@@ -194,21 +203,17 @@ object FifoAccounting {
         ): List<Pair<Lot?, Pair<ExactInteger, Rational?>>> {
             var remaining = amount
             val chunks = mutableListOf<Pair<Lot?, Pair<ExactInteger, Rational?>>>()
-            val candidates =
-                lots
-                    .filter {
-                        it.account == account && it.asset == asset
-                    }.sortedWith(compareBy({ lotRanks.getValue(it.id) }, { it.id }))
-            for (lot in candidates) {
-                if (remaining.sign == 0) break
+            val pool = pools[account to asset]
+            while (pool != null && pool.isNotEmpty() && remaining.sign != 0) {
+                val lot = pool.first()
                 val qty = if (lot.quantity <= remaining) lot.quantity else remaining
                 val basis = lot.basis?.times(Rational.units(qty) / Rational.units(lot.quantity))
-                lots.remove(lot)
                 val left = lot.quantity - qty
-                if (left.sign >
-                    0
-                ) {
-                    lots.add(lot.copy(quantity = left, basis = if (lot.basis != null && basis != null) lot.basis - basis else null))
+                // A partly used lot keeps its ID and rank, so it stays first in its pool.
+                if (left.sign > 0) {
+                    pool[0] = lot.copy(quantity = left, basis = if (lot.basis != null && basis != null) lot.basis - basis else null)
+                } else {
+                    pool.removeAt(0)
                 }
                 chunks += lot to (qty to basis)
                 remaining -= qty
@@ -225,7 +230,7 @@ object FifoAccounting {
                     require(action.quantity.sign > 0 && (action.totalCost == null || action.totalCost.amount >= Rational.ZERO))
                     val owner = requireNotNull(owners[action.account]) { "Missing owner" }
                     lotRanks[key] = rank
-                    lots +=
+                    open(
                         Lot(
                             key,
                             owner,
@@ -237,7 +242,8 @@ object FifoAccounting {
                             action.totalCost?.amount,
                             action.opening,
                             action.activityId,
-                        )
+                        ),
+                    )
                 }
                 is AccountingAction.Disposal -> {
                     require(action.quantity.sign > 0 && (action.proceeds == null || action.proceeds.amount >= Rational.ZERO))
@@ -284,7 +290,7 @@ object FifoAccounting {
                     var taken = ExactInteger.ZERO
                     var given = ExactInteger.ZERO
                     var carried: Rational? = Rational.ZERO
-                    var lastPart = -1
+                    var lastPart: Lot? = null
                     take(action.from, action.fromAsset, action.fromQuantity).forEachIndexed { index, (lot, sent) ->
                         taken += sent.first
                         val received = shiftUnits(taken, shift) - given
@@ -297,7 +303,7 @@ object FifoAccounting {
                         carried = Rational.ZERO
                         val part = received to basis
                         lotRanks["$key:$index"] = lot?.let { lotRanks.getValue(it.id) } ?: rank
-                        lots +=
+                        val partLot =
                             Lot(
                                 "$key:$index",
                                 owner,
@@ -310,16 +316,18 @@ object FifoAccounting {
                                 lot?.opening ?: false,
                                 lot?.acquisitionActivityId,
                             )
-                        lastPart = lots.lastIndex
+                        open(partLot)
+                        lastPart = partLot
                     }
-                    if (carried != Rational.ZERO && lastPart >= 0) {
-                        val last = lots[lastPart]
-                        lots[lastPart] = last.copy(basis = carried?.let { c -> last.basis?.let { it + c } })
+                    val last = lastPart
+                    if (carried != Rational.ZERO && last != null) {
+                        val pool = pools.getValue(last.account to last.asset)
+                        pool[pool.indexOfFirst { it.id == last.id }] = last.copy(basis = carried?.let { c -> last.basis?.let { it + c } })
                     }
                 }
             }
         }
-        val ordered = lots.sortedWith(compareBy({ lotRanks.getValue(it.id) }, { it.id }))
+        val ordered = pools.values.flatten().sortedWith(lotOrder)
         return AccountingReport(
             quoteAsset,
             ordered,
