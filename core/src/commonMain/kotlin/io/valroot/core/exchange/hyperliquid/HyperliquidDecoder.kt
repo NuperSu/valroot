@@ -30,9 +30,10 @@ import io.valroot.core.model.SourceRecordId
  * - Everything else (bridge deposits and withdrawals, vaults, liquidations, USDC moves between perp balances, unknown
  *   types) changes perpetual or pooled balances, so it is kept as a record but moves nothing in spot.
  *
- * **Balance check:** each coin's running balance is filled 1 ms before it would fall below zero. Only balances read in
- * standard mode ([WALLET_SPOT]) are then brought to Hyperliquid's total; pooled collateral ([WALLET_POOLED]) and
- * balances read while the mode is unknown ([WALLET_UNVERIFIED]) are never used for adjustments.
+ * **Balance check:** only after a refresh read the whole history of a standard-mode account ([ExchangeSnapshot.reconcilable])
+ * is each coin's running balance filled 1 ms before it would fall below zero and the rest brought to Hyperliquid's
+ * spot total ([WALLET_SPOT]). Pooled collateral ([WALLET_POOLED]), balances read while the mode is unknown
+ * ([WALLET_UNVERIFIED]) and partly read history infer nothing.
  */
 object HyperliquidDecoder : ExchangeHistory {
     const val VERSION = "hyperliquid-1"
@@ -146,15 +147,15 @@ object HyperliquidDecoder : ExchangeHistory {
         }
         io.valroot.core.exchange.ImportedEvents
             .apply(ledger, rows)
-        if (snapshot.balancesKnown) {
-            // Gaps are filled in every mode; only standard-mode balances describe spot alone, so only they adjust.
+        if (snapshot.balancesKnown && snapshot.reconcilable) {
+            // Only a complete read of a standard-mode account explains spot balances, so only then are gaps filled and
+            // the rest adjusted; otherwise the records stand as they are.
             ledger.settleByRunningBalance(
                 snapshot.held.filter { it.wallet == WALLET_SPOT }.associate { it.coin to it.amount },
                 source,
                 snapshot.atMillis,
                 rows.maxOfOrNull { it.atMillis },
                 snapshot.coveredFrom[FILLS],
-                reconcile = snapshot.reconcilable,
             )
         }
         return ledger.result()

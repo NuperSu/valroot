@@ -342,6 +342,8 @@ class HyperliquidConnectorTest {
             val first = refresh(app, info, limit = 6)
             assertTrue(first.notes.any { "still being read" in it })
             assertEquals(HistoryCoverage.READING, app.exchanges.coverage(account).coverage)
+            // Unread pages are not inferred: no adjustment towards the reported balance while history is partly read.
+            assertTrue(activities(app).none { ":balance:" in it.id.value || ":gap:" in it.id.value })
             refresh(app, info)
             assertEquals(1201, app.exchanges.rowKeys(account, HyperliquidDecoder.LEDGER).size)
             assertEquals(units("1201.0"), balances(app)["coin:hyperliquid"])
@@ -383,6 +385,20 @@ class HyperliquidConnectorTest {
             assertEquals(t + 110, ends.getValue(HyperliquidDecoder.FILLS).toMillis)
             assertEquals(HistoryCoverage.INCOMPLETE, app.exchanges.coverage(account).coverage)
             assertEquals(null, app.exchanges.coverage(account).nextRetryMillis)
+        }
+    }
+
+    @Test
+    fun aCompleteHistoryUnderTheFillLimitIsNotAGap() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val info = FakeInfo()
+            val t = now - 50_000_000L
+            // Pages of 2,000 are cut at their last moment, so each boundary fill is read twice but counted once.
+            repeat(9_996) { info.fill("ETH", it.toLong() + 10, "B", "3000", "0.01", "0.01", "USDC", t + it * 3L) }
+            refresh(app, info)
+            assertNull(app.exchanges.streamEnds(account)[HyperliquidDecoder.FILLS])
+            assertTrue(info.requests.count { it.type == "userFillsByTime" } > 5)
         }
     }
 

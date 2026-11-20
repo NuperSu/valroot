@@ -105,7 +105,9 @@ class HyperliquidConnector(
                 meta.pairNames(),
                 meta.tokens.associate { it.name to listOf(ExchangeContract(TOKEN_CHAIN, "hyperliquid", it.tokenId)) },
                 coveredFrom = listOfNotNull(fillsFrom?.let { HyperliquidDecoder.FILLS to it }).toMap(),
-                reconcilable = mode == HyperliquidMode.STANDARD,
+                // Balances are inferred only from a complete read of a standard-mode account: elsewhere a missing page or
+                // a collateral movement no record shows would appear as money entering or leaving.
+                reconcilable = mode == HyperliquidMode.STANDARD && fillsDone && ledgerDone,
             )
         app.exchanges.applyHistory(ExchangeKind.HYPERLIQUID, account, uid, snapshot)
         return !fillsDone || !ledgerDone
@@ -136,7 +138,6 @@ class HyperliquidConnector(
         while (from <= end) {
             if (budget.spent) return false
             val items = page(from, end)
-            read += items.size
             items.firstOrNull()?.let { first -> earliestRead = minOf(earliestRead ?: first.atMillis, first.atMillis) }
             val last = items.lastOrNull()?.atMillis
             val next: Long
@@ -157,6 +158,8 @@ class HyperliquidConnector(
                     next = last
                 }
             }
+            // Pages never overlap in what they keep; records read again from the last refresh's overlap are not new.
+            read += kept.count { it.atMillis >= through }
             val earliest = listOfNotNull(state?.fromMillis, kept.firstOrNull()?.atMillis).minOrNull() ?: end
             state = ExchangeStreamState(stream, earliest, minOf(next, end), state?.complete == true || next > end, 0)
             save(kept.mapNotNull { it.row }, state, mapOf(throughKey to next.toString(), countKey to read.toString()))
