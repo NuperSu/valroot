@@ -548,8 +548,9 @@ class EvmService internal constructor(
     /**
      * Records the balances read on [chainId] at one block (time [atMillis]) as the address's current holdings there,
      * independently of its history: HYPE and each token in [tokens] (contract, amount, symbol, name, decimals). Assets
-     * the history has not registered yet are registered; a token no longer listed is recorded as zero. Nothing is added
-     * to the history.
+     * the history has not registered yet are registered; a token recorded before and no longer listed is recorded as
+     * zero, except the [unread] contracts, whose balance could not be read and which keep their last amount. Nothing is
+     * added to the history.
      */
     fun recordReportedBalances(
         account: AccountId,
@@ -558,6 +559,7 @@ class EvmService internal constructor(
         atMillis: Long,
         native: io.valroot.core.model.ExactInteger,
         tokens: List<io.valroot.core.evm.ReportedToken>,
+        unread: Set<String> = emptySet(),
     ) {
         require(targets().any { it.first == account && it.second == address }) { "Unknown EVM address" }
         val network =
@@ -601,7 +603,8 @@ class EvmService internal constructor(
                     .keys
                     .filter { it.account == account && EvmAssets.chainOf(it.asset) == chainId }
                     .map { it.asset }
-            (previous + current.keys).distinct().forEach { asset ->
+            val keep = unread.map { EvmAssets.token(chainId, it) }.toSet()
+            (previous + current.keys).distinct().filter { it !in keep }.forEach { asset ->
                 holdings.observe(
                     io.valroot.core.holdings.ReportedBalance(
                         account,
@@ -615,6 +618,12 @@ class EvmService internal constructor(
         }
         invalidate()
     }
+
+    /** Whether [contract] on [chainId] is a registered token asset, so its decimals are known. */
+    fun knowsToken(
+        chainId: Long,
+        contract: String,
+    ): Boolean = market.metadataAt(EvmAssets.token(chainId, contract), Long.MAX_VALUE) != null
 
     /** Records that the chain's balance check is pending, replacing any earlier match or difference. */
     fun recordBalancePending(

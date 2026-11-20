@@ -266,6 +266,32 @@ object HyperEvm {
         }
     }
 
+    /** Each of [contracts]' `decimals()` at [block], in one batch. */
+    fun decimalsBody(
+        contracts: List<String>,
+        block: Long,
+    ): String {
+        require(contracts.size in 1..BATCH)
+        return batch(contracts.map { "eth_call" to listOf("""{"to":"${evmAddress(it)}","data":"0x313ce567"}""", hex(block)) })
+    }
+
+    /** Each contract's decimals, or null where the call failed or answered something other than 0 to 255. */
+    fun parseDecimals(payload: String): List<Int?> =
+        json
+            .parseToJsonElement(payload)
+            .jsonArray
+            .map { it.jsonObject }
+            .sortedBy { it.text("id")?.toIntOrNull() ?: 0 }
+            .map { answer ->
+                (answer["result"] as? JsonPrimitive)
+                    ?.content
+                    ?.takeIf { answer["error"] == null && it.length > 2 }
+                    ?.let { runCatching { evmQuantity("0x" + it.removePrefix("0x").trimStart('0').ifEmpty { "0" }) }.getOrNull() }
+                    ?.toString()
+                    ?.toIntOrNull()
+                    ?.takeIf { it in 0..255 }
+            }
+
     /** System transactions of [blocks], one request each in a batch. */
     fun systemBody(blocks: List<Long>): String {
         require(blocks.size in 1..BATCH)
