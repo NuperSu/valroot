@@ -190,6 +190,9 @@ class EvmService internal constructor(
                 }
             }
             val ids = mutableSetOf<ActivityId>()
+            // One transaction may be read for several watched addresses at the same moment: the record and its revision
+            // are shared, and each address keeps its own observation of it.
+            val observer = "alchemy:$address"
             groups.forEach { group ->
                 val payload = group.canonical()
                 val recordId = "eip155:$chainId:${group.hash}"
@@ -200,7 +203,7 @@ class EvmService internal constructor(
                             "eip155:$chainId",
                             group.hash,
                             "eip155:$chainId",
-                            "alchemy",
+                            observer,
                             Instant.fromEpochMilliseconds(retrieved).toString(),
                             payload,
                             payloadVersion(recordId, payload),
@@ -227,7 +230,7 @@ class EvmService internal constructor(
                             "eip155:$chainId",
                             "withdrawal-${withdrawal.index}",
                             "eip155:$chainId",
-                            "alchemy",
+                            observer,
                             Instant.fromEpochMilliseconds(retrieved).toString(),
                             payload,
                             payloadVersion("eip155:$chainId:withdrawal-${withdrawal.index}", payload),

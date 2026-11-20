@@ -44,10 +44,8 @@ class EvmDuplicateHandlingTest {
     private fun h(n: Int) = "0x" + n.toString(16).padStart(64, '0')
 
     private fun setUp(db: BundledSqliteDatabase): PortfolioApplication {
-        // Each read is a later moment, as separate refreshes are; one transaction saved for two addresses in the same
-        // millisecond is refused as conflicting metadata and saved by the next refresh.
-        var clock = 400 * day
-        val app = PortfolioApplication(db) { clock++ }
+        // A fixed clock: both addresses read the same transaction in the same millisecond.
+        val app = PortfolioApplication(db) { 400 * day }
         app.snapshot()
         app.accounts.saveOwner(Owner(OwnerId("owner"), "Owner"))
         for ((account, address) in listOf(mine to me, friends to friend)) {
@@ -169,6 +167,13 @@ class EvmDuplicateHandlingTest {
 
             val sides = app.transactions.entries(ActivityFilter()).filter { h(2) in it.activity.id.value }
             assertEquals(2, sides.size)
+            // One raw record and revision for the transaction, observed once per address.
+            val record = "eip155:$chain:${h(2)}"
+            assertEquals(1, db.query("SELECT checksum FROM raw_revisions WHERE record_id=?", listOf(record)).size)
+            assertEquals(
+                setOf("alchemy:$me", "alchemy:$friend"),
+                db.query("SELECT source_id FROM raw_observations WHERE record_id=?", listOf(record)).map { it.single() }.toSet(),
+            )
             assertEquals(ExactInteger.parse("1000000000000000000"), quantity(app, friends, native))
             assertEquals(ExactInteger.parse("999000000000000000"), quantity(app, mine, native))
 
