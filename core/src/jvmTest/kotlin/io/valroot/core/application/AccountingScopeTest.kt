@@ -29,6 +29,7 @@ import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
 import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.core.storage.RawObservation
+import io.valroot.core.storage.SqliteDatabase
 import io.valroot.core.storage.Store
 import io.valroot.core.storage.sha256
 import kotlin.test.Test
@@ -175,6 +176,51 @@ class AccountingScopeTest {
         }
     }
 
+    @Test fun reportBatchesOnlyOwnerReplayActivitiesAndKeepsCrossOwnerMovementAssets() {
+        BundledSqliteDatabase(":memory:").use { underlying ->
+            val queries = mutableListOf<Pair<String, List<String?>>>()
+            val db =
+                object : SqliteDatabase by underlying {
+                    override fun query(
+                        sql: String,
+                        arguments: List<String?>,
+                    ): List<List<String?>> {
+                        queries.add(sql to arguments)
+                        return underlying.query(sql, arguments)
+                    }
+                }
+            val app = setup(db)
+            buy(app, "own", first, "USD")
+            buy(app, "unrelated", second, "USD")
+            val crossAsset = AssetId("token:cross-owner")
+            val unrelatedAsset = AssetId("token:unrelated")
+            app.transactions.saveManualActivity(
+                activity(
+                    "cross",
+                    2,
+                    listOf(
+                        movement("out", first, "-1"),
+                        movement("in", second, "1").copy(amount = AtomicAmount(crossAsset, ExactInteger.parse("1"))),
+                    ),
+                ),
+            )
+            app.transactions.saveManualActivity(
+                activity(
+                    "outside",
+                    2,
+                    listOf(movement("outside", second, "1").copy(amount = AtomicAmount(unrelatedAsset, ExactInteger.parse("1")))),
+                ),
+            )
+            app.accounts.savePortfolio(Portfolio(selected, "Destination", "USD", accountIds = setOf(destination)))
+            queries.clear()
+            app.accounting.report(selected)
+            val treatmentQueries = queries.filter { "FROM accounting_treatments" in it.first }
+            assertEquals(setOf("own", "cross"), treatmentQueries.flatMap { it.second }.toSet())
+            val metadataQueries = queries.filter { "FROM market_metadata WHERE asset_id IN" in it.first }
+            assertEquals(setOf(btc.value, crossAsset.value), metadataQueries.flatMap { it.second }.toSet())
+        }
+    }
+
     @Test fun destinationPortfolioReplaysSameOwnerSourceLots() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setup(db)
@@ -293,7 +339,7 @@ class AccountingScopeTest {
         }
     }
 
-    private fun setup(db: BundledSqliteDatabase): PortfolioApplication {
+    private fun setup(db: SqliteDatabase): PortfolioApplication {
         val app = PortfolioApplication(db) { 1000L }
         val owner = OwnerId("first-owner")
         val other = OwnerId("second-owner")

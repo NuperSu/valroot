@@ -82,13 +82,26 @@ class AccountingService internal constructor(
         val classifications = mutableMapOf<ActivityId, List<Treatment>>()
         // Prices saved up to now count, including historical prices downloaded after the activity.
         val priceAt = now()
+        val selectedOwners =
+            catalog.accounts
+                .filter { it.id in selected }
+                .map { it.ownerId }
+                .toSet()
+        val replayAccounts =
+            catalog.accounts
+                .filter { it.ownerId in selectedOwners }
+                .map { it.id }
+                .toSet()
         val confirmedLedger =
             ledger().activities.filter {
-                it.activity.status == io.valroot.core.ledger.ActivityStatus.CONFIRMED && it.activity.occurredAtEpochMillis <= priceAt
+                it.activity.status == io.valroot.core.ledger.ActivityStatus.CONFIRMED &&
+                    it.activity.occurredAtEpochMillis <= priceAt &&
+                    it.activity.movements.any { movement -> movement.accountId in replayAccounts }
             }
-        val savedTreatments = treatments.loadAll()
+        val savedTreatments = treatments.loadAll(confirmedLedger.map { it.activity.id }.toSet())
         // Unclassified activities take their movements' market values at the time; each asset's instants resolve at once.
-        // Metadata of every asset in the ledger, and which of them have any saved price, each read at once.
+        // Keep every movement of a replayed activity so classification can value cross-owner legs.
+        // Metadata and saved-price availability are read in batches for this replay scope.
         val ledgerAssets =
             confirmedLedger.flatMap { entry -> entry.activity.movements.map { it.amount.assetId } }.toSet()
         val metadata by lazy { market.metadataHistories(ledgerAssets) }
@@ -141,7 +154,7 @@ class AccountingService internal constructor(
             }
         // Replay each owner's full inventory before selecting accounts, preserving transferred lot age and basis.
         val reports =
-            catalog.accounts.filter { it.id in selected }.map { it.ownerId }.distinct().map { owner ->
+            selectedOwners.map { owner ->
                 val ownerAccounts =
                     catalog.accounts
                         .filter { it.ownerId == owner }

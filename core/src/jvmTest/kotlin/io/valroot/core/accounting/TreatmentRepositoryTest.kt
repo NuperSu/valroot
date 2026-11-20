@@ -9,8 +9,26 @@ import io.valroot.core.storage.Store
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class TreatmentRepositoryTest {
+    @Test fun scopedBatchSpansSqliteParameterChunksAndIsolatesInvalidRows() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            Store(db)
+            val repository = TreatmentRepository(db)
+            val selected = (0..400).map { ActivityId("activity-$it") }.toSet()
+            val decision = listOf(Treatment.Acquire(EventId("movement"), null))
+            selected.forEach { repository.save(it, decision) }
+            repository.save(ActivityId("outside"), decision)
+            db.execute("UPDATE accounting_treatments SET kind='INVALID' WHERE activity_id IN ('activity-400', 'outside')")
+            val loaded = repository.loadAll(selected)
+            assertEquals(selected, loaded.keys)
+            assertEquals(decision, loaded.getValue(ActivityId("activity-0")).getOrThrow())
+            assertTrue(loaded.getValue(ActivityId("activity-400")).isFailure)
+            assertTrue(repository.loadAll(emptySet()).isEmpty())
+        }
+    }
+
     @Test fun survivesReopen() {
         val path = Files.createTempFile("accounting", ".sqlite")
         try {

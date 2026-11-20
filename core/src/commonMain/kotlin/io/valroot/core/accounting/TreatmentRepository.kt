@@ -83,15 +83,20 @@ class TreatmentRepository(
                 listOf(activity.value),
             ).map(::treatment)
 
-    /**
-     * [load] for every activity with saved treatments, in one query. Each activity's rows are read on their own, so an
-     * unreadable row fails only its activity's result, with the exception [load] throws.
-     */
-    fun loadAll(): Map<ActivityId, Result<List<Treatment>>> =
-        db
-            .query(
-                "SELECT kind, movement, other_movement, numerator, denominator, flag, quote_asset, activity_id FROM accounting_treatments ORDER BY activity_id, position",
-            ).groupBy { ActivityId(it[7]!!) }
+    /** Loads saved treatments for the replay scope. An unreadable row fails only its activity's result. */
+    fun loadAll(activities: Set<ActivityId>): Map<ActivityId, Result<List<Treatment>>> =
+        activities
+            .toList()
+            .chunked(400)
+            .flatMap { chunk ->
+                db.query(
+                    "SELECT kind, movement, other_movement, numerator, denominator, flag, quote_asset, activity_id " +
+                        "FROM accounting_treatments WHERE activity_id IN (${chunk.joinToString(
+                            ",",
+                        ) { "?" }}) ORDER BY activity_id, position",
+                    chunk.map { it.value },
+                )
+            }.groupBy { ActivityId(it[7]!!) }
             .mapValues { (_, rows) -> runCatching { rows.map(::treatment) } }
 
     private fun treatment(row: List<String?>): Treatment {
