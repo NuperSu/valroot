@@ -1,4 +1,4 @@
-# Exchange accounts (Bybit, Binance, MEXC)
+# Exchange accounts (Bybit, Binance, MEXC, Hyperliquid)
 
 Code: `core/…/exchange/bybit/` (`Bybit.kt` client and parsers, `BybitConnector.kt` with `BybitProvider`, `BybitDecoder.kt`); shared in `core/…/exchange/`: `ExchangeProvider.kt` (providers, `ExchangeHistory`, `ExchangeSnapshot`), `ExchangeConnector.kt` (refresh loop, windowed stream reader, `RequestBudget`, `TradeSymbols`), `ExchangeCoins.kt`, `ExchangeSyncRepository.kt`, `Hmac.kt` (`HmacQuery`); and `ExchangeService` (`app.exchanges`): `targets`, `setKey`, `saveRows`, `applyHistory`, `assets`, `chooseCoin`. Transfer matching across assets: `core/…/reconcile/TransferResolution.kt` (`AmountScale`) and the transfer branch of `core/…/accounting/Fifo.kt`. Transport: `core/src/jvmSharedMain/kotlin/io/valroot/core/exchange/bybit/BybitTransport.kt`, bound in `JvmExchanges`. UI: `sharedUi/…/ExchangeAccountFlows.kt`. Tests: `BybitTest`, `BybitConnectorTest`, `ExchangeCoinsTest`, `FifoTransferTest`, `TransferLinkAccountingTest`, `BybitTransportTest`, `BybitUiTest`.
 
@@ -196,6 +196,52 @@ Balance check: as for Binance, each coin's running balance fills gaps 1 ms befor
 
 - Futures balances and results.
 - API history older than MEXC's retention appears as opening amounts when no export supplies those records. See [exchange imports](exchange-imports.md) for supported XLSX reports.
+
+# Hyperliquid (HyperCore)
+
+Code: `core/…/exchange/hyperliquid/` (`Hyperliquid.kt` requests, modes and parsers, `HyperliquidConnector.kt` with `HyperliquidProvider`, `HyperliquidDecoder.kt`). Transport: `core/src/jvmSharedMain/kotlin/io/valroot/core/exchange/hyperliquid/HyperliquidTransport.kt` (`HyperliquidPacer`), bound in `JvmExchanges`. UI: the connect dialog's address field and `HyperliquidSpotSummary` in `sharedUi/…/ExchangeAccountFlows.kt`. Tests: `HyperliquidConnectorTest`, `HyperliquidTransportTest`, `BybitUiTest.hyperliquidConnectsByAddressWithoutAKey`.
+
+## Tracking an account
+
+A Hyperliquid account is connected by its public address (`ExchangeCredentials.ADDRESS`): nothing is signed and no key is stored. Before it is saved, `userRole` must name an account or a subaccount; an API (agent) wallet, a vault or an address without an account is refused. Each subaccount is connected on its own. The target is `hyperliquid` / `uid` with the lower-case address. Hyperliquid receives the address and the device's IP address; adding the account is the consent to that.
+
+## Requests
+
+Every request is a POST of a JSON body to `https://api.hyperliquid.xyz/info`. Only these types are sent: `userRole` (connecting), `userAbstraction`, `clearinghouseState` (only for mode `default`), `spotMeta`, `spotClearinghouseState`, `userFillsByTime` (with `aggregateByTime: false`) and `userNonFundingLedgerUpdates`. Hyperliquid allows 1,200 weight a minute per IP address; requests are paced by weight (2 for balances, 60 for `userRole`, 20 otherwise, plus one per 20 fills returned), and HTTP 429 stops requests for a minute. At most 200 requests are made per account and refresh; the rest continues with the next refresh, and the account says older history is still being read.
+
+## What a refresh reads
+
+1. The account's mode, spot metadata (tokens with their token IDs, and markets) and spot balances.
+2. Fills and non-funding ledger updates, forward from where the last refresh stopped (10 minutes earlier, for records indexed late) up to one moment fixed when the refresh starts. Answers are oldest first and capped (2,000 fills; 500 or more elements are treated as possibly cut). A long answer is cut at its last moment and the next request starts at that moment again, so records sharing a moment never straddle pages.
+3. **Gaps** (`StreamEndReason.GAP`, coverage incomplete, never retried): a page whose records all share one moment cannot be cut, and Hyperliquid lists only an account's 10,000 most recent fills, so reading that many in one pass may have missed older ones.
+
+Records are saved as received: spot fills keyed by market, trade ID and side (a self-trade gives both sides one trade ID); ledger updates keyed by moment, hash and a digest of the delta, numbered when identical updates repeat. Perpetual fills are not saved.
+
+## Modes
+
+`userAbstraction` tells how spot and perpetual balances relate:
+
+- `disabled` is standard mode: spot balances are spot holdings alone, and are reconciled.
+- `unifiedAccount` and `portfolioMargin` pool collateral with perpetuals in the spot balances. Collateral entries (with `ltv`, `supplied` or `spotHold`, and USDC) are shown on the account as pooled collateral; nothing is adjusted to them.
+- `default` (the account never chose) behaves as standard for some accounts and pooled for others; it counts as standard only when the first perp DEX holds value of its own, which a pooled account never shows. Otherwise, like any other value, the mode is unknown and balances are shown as read without adjustment.
+
+The mode read now says nothing about what an older ledger entry meant, so it only decides how current balances are used.
+
+## From records to activities
+
+Activity IDs are `hyperliquid:<address>:fill:<market>:<trade ID>:<side>` and `hyperliquid:<address>:ledger:<key>`. The account is the address's spot balance:
+
+- **Spot fills** are trades of the market's base and quote token (`PURR/USDC` or `@<universe index>`, resolved through `spotMeta`), at exactly price × size. The fee is a movement in its fee token; a negative fee (rebate) is a reward.
+- **Spot transfers and sends** that debit or credit the address's spot balance are transfers out or in; the sender's `fee` (in `feeToken`, USDC when not named) and `nativeTokenFee` (HYPE) are fees.
+- **Spot↔perp transfers:** `accountClassTransfer`, and a `send` from the address to itself between `spot` and a perp DEX, are transfers out of or into spot. They are the only records counted in the futures-transfer report (`ExchangeHistory.futuresFlows`, shown on the account with per-coin to, from and net). Coins returning from perps follow the default treatment for arrivals (unknown basis, valued at market) until linked by review.
+- **HYPE staking transfers** (`cStakingTransfer`) leave or return to spot; **genesis distributions** (`spotGenesis`) are rewards.
+- **Not spot:** bridge deposits and withdrawals, USDC transfers between perp balances, vault deposits and withdrawals, liquidations and unknown types are kept as records but move nothing in spot. Perpetual positions, trading results, funding and liquidations are not modeled.
+
+**Balance check:** each coin's running balance is filled 1 ms before it would fall below zero. In standard mode, the rest of the difference to Hyperliquid's spot total is one adjustment after the latest record (or at the first available fill after a fill gap). In other modes nothing is adjusted.
+
+## Coins
+
+Tokens are matched by identity, never by symbol: CoinGecko lists HyperCore tokens on its `hyperliquid` platform by token ID, so HYPE and USDC become `coin:hyperliquid` and `coin:usd-coin`. A token CoinGecko does not list there is counted as `unlisted:hyperliquid:<NAME>`, without a price.
 
 ## Importing exchange exports
 

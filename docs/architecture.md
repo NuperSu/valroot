@@ -40,6 +40,7 @@ No Kotlin file may exceed 800 lines (`checkFileSizes`, run by `ktlintCheck`). Ke
    - an `ExchangeHistory` decoder;
    - an `ExchangeProvider` object, listed in `ExchangeProviders.all`.
 3. Add the transport in `core/src/jvmSharedMain/…/exchange/<name>/`, implementing `ExchangeTransport`, and bind it in `JvmExchanges`.
+   An exchange read by public address (Hyperliquid) sets `ExchangeKind.credentials` to `ADDRESS` and implements `checkAddress` instead of `checkKey`; its accounts need no stored key.
 4. Add the connect screen's help text. `exchangeKeyHelp` matches every kind, so the compiler asks for it.
 5. Add tests: client parsing against documented samples, the connector against a fake API, and the transport.
 
