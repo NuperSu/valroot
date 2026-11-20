@@ -78,7 +78,7 @@ internal class DesktopState(
             syncApp ?: run {
                 val connection = BundledSqliteDatabase(file.toString())
                 syncDb = connection
-                PortfolioApplication(connection, System::currentTimeMillis).also { syncApp = it }
+                PortfolioApplication(connection, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE).also { syncApp = it }
             }
         }
 

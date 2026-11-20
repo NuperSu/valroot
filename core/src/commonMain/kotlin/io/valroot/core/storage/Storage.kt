@@ -37,8 +37,19 @@ class DatabaseClosed : kotlin.coroutines.cancellation.CancellationException("The
 /** The database's `user_version`. */
 const val SCHEMA_VERSION = 6
 
+/**
+ * How much of an existing database [Store] verifies when it opens.
+ * - [FULL]: `PRAGMA integrity_check` and `PRAGMA foreign_key_check`; restored backups are opened this way.
+ * - [QUICK]: `PRAGMA quick_check`, which reads every page and row but does not compare indexes with their tables. The
+ *   app window's own connection opens this way, so the first screen does not wait for a full check.
+ * - [NONE]: schema version and tables only, for further connections to a file the app window's connection has
+ *   checked. SQLite still reports corruption on any page such a connection reads.
+ */
+enum class StorageCheck { FULL, QUICK, NONE }
+
 class Store(
     private val db: SqliteDatabase,
+    verify: StorageCheck = StorageCheck.FULL,
 ) : AutoCloseable {
     init {
         db.execute("PRAGMA foreign_keys = ON")
@@ -123,8 +134,15 @@ class Store(
                     requiredTables + io.valroot.core.bitcoin.bitcoinGraphTables + io.valroot.core.bitcoin.bitcoinGraphDeltaTables,
                 ),
             ) { "Database schema is incomplete" }
-            check(db.query("PRAGMA integrity_check").single().single() == "ok") { "Database integrity check failed" }
-            check(db.query("PRAGMA foreign_key_check").isEmpty()) { "Database foreign key check failed" }
+        }
+        // Read-only checks run after the schema transaction, so they never hold the write lock other connections wait on.
+        when (verify) {
+            StorageCheck.FULL -> {
+                check(db.query("PRAGMA integrity_check").single().single() == "ok") { "Database integrity check failed" }
+                check(db.query("PRAGMA foreign_key_check").isEmpty()) { "Database foreign key check failed" }
+            }
+            StorageCheck.QUICK -> check(db.query("PRAGMA quick_check").single().single() == "ok") { "Database integrity check failed" }
+            StorageCheck.NONE -> Unit
         }
     }
 

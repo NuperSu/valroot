@@ -37,7 +37,9 @@ internal class DesktopPrices(
                 override fun <T> underGate(block: () -> T): T = synchronized(state.priceGate) { block() }
 
                 override fun <T> withApplication(block: (PortfolioApplication) -> T): T =
-                    BundledSqliteDatabase(state.file.toString()).use { block(PortfolioApplication(it, System::currentTimeMillis)) }
+                    BundledSqliteDatabase(state.file.toString()).use {
+                        block(PortfolioApplication(it, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE))
+                    }
             },
             state.priceTransport::feed,
         ) { beforeRequest -> KrakenPriceTransport(beforeRequest = beforeRequest)::get }
@@ -159,7 +161,8 @@ internal class DesktopPrices(
                     synchronized(state.priceGate) {
                         if (state.closing.get() || state.priceRestorePaused) return changed
                         BundledSqliteDatabase(state.file.toString()).use { connection ->
-                            val application = PortfolioApplication(connection, System::currentTimeMillis)
+                            val application =
+                                PortfolioApplication(connection, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE)
                             if (!application.market.consent()) return changed
                             step(application)
                         }

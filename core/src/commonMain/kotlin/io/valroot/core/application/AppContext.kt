@@ -35,9 +35,10 @@ import io.valroot.core.storage.Store
 internal class AppContext(
     val db: SqliteDatabase,
     val now: () -> Long,
+    verify: io.valroot.core.storage.StorageCheck,
 ) {
     internal lateinit var app: PortfolioApplication
-    val store = Store(db)
+    val store = Store(db, verify)
     val ownership = OwnershipRepository(db)
     val activities = ActivityRepository(db)
     val overlays = OverlayRepository(db)

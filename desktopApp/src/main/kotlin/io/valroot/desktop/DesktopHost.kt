@@ -99,7 +99,7 @@ internal class DesktopHost(
             }
         state.app =
             try {
-                mutableStateOf(PortfolioApplication(state.db, System::currentTimeMillis))
+                mutableStateOf(PortfolioApplication(state.db, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.QUICK))
             } catch (failure: Exception) {
                 runCatching { state.db.close() }
                 state.instanceLock.close()

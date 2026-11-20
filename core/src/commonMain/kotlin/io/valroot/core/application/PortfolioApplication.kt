@@ -15,16 +15,22 @@ import io.valroot.core.reconcile.EffectiveActivity
 import io.valroot.core.solana.SolanaAssetLinks
 import io.valroot.core.solana.SolanaService
 import io.valroot.core.storage.SqliteDatabase
+import io.valroot.core.storage.StorageCheck
 
 /**
  * The application over one database: shared persisted workflows grouped into feature services that share one
- * [AppContext]. A source connector is required before coverage can be complete.
+ * [AppContext]. A source connector is required before coverage can be complete. [verify] is how much of an existing
+ * database is verified on opening ([StorageCheck]).
  */
 class PortfolioApplication(
     db: SqliteDatabase,
     now: () -> Long,
+    verify: StorageCheck,
 ) {
-    private val ctx = AppContext(db, now).also { it.app = this }
+    /** Opens with a full check ([StorageCheck.FULL]). */
+    constructor(db: SqliteDatabase, now: () -> Long) : this(db, now, StorageCheck.FULL)
+
+    private val ctx = AppContext(db, now, verify).also { it.app = this }
     val assets: AssetService = AssetService(ctx)
     val linkedCoins: LinkedCoinService = LinkedCoinService(ctx)
     val evm: EvmService = EvmService(ctx)
