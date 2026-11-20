@@ -38,10 +38,10 @@ This audit checks the open Gate D items and the M6 release requirements against 
 ## UI Phase 8 update — 2026-11-20
 
 UI Phase 8 acceptance is tracked in [Phase 8 evidence](ui-model-phases/phase-8-evidence.md); it does not certify Gate D. Changes to the evidence above:
-- **Native harness:** `ReliabilityInstrumentation` on a disposable Android 15 emulator: 25 checks, 0 failures.
-- **Duplicates:** automatic handling is a release test (`EvmDuplicateHandlingTest`: equal movements in one transaction, both sides of an owned transfer linked with their cost). The duplicate-review screen is still absent; ambiguous overlaps stay separate.
+- **Native harness:** `ReliabilityInstrumentation` on a disposable Android 15 emulator: 25 checks, 0 failures at `b15f250`.
+- **Duplicates:** automatic handling is a release test (`EvmDuplicateHandlingTest`: equal movements in one transaction, both sides of an owned transfer read in the same millisecond and linked with their cost); repeated CSV and exchange-export imports in the packaged Android app added nothing. The duplicate-review screen is still absent; ambiguous overlaps stay separate.
 - **Screen reader:** every interactive element of the main Android screens has a spoken label, charts have spoken summaries and Hide amounts removes amounts from accessibility output; a TalkBack walk-through on a phone is still open.
-- **Upgrade:** in-place updates from `1b2fb64` through `b1d0e9e` to the `fb18396` candidate with the release key kept a manual account, its transaction and settings.
+- **Upgrade:** in-place updates from `1b2fb64` through `b1d0e9e` and `fb18396` to the `b15f250` candidate with the release key kept a manual account, its transaction and settings.
 
 ## Verdict
 
