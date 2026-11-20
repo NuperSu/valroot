@@ -98,6 +98,13 @@ abstract class ExchangeConnector(
                     ) {
                         notes += "Some older ${kind.label} history could not be read; it is tried again later"
                     }
+                    if (app.exchanges
+                            .streamEnds(account)
+                            .values
+                            .any { it.reason == StreamEndReason.GAP }
+                    ) {
+                        notes += "${kind.label} no longer provides some of this account's history"
+                    }
                     JobState.COMPLETED
                 } catch (cancelled: io.valroot.core.application.RefreshCancelled) {
                     throw cancelled

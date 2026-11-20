@@ -34,6 +34,9 @@ class ExchangeService internal constructor(
      * The coin each of an exchange's [symbols] is, as its shared exchange asset. Symbols matched before keep their coin;
      * new ones are matched by [io.valroot.core.exchange.ExchangeAssets.resolve] and saved. A symbol that cannot be matched
      * is saved without a coin and left out of the result until the user chooses one with [chooseCoin].
+     *
+     * An exchange that names tokens by identity (Hyperliquid, see [ExchangeKind.matchesBySymbol]) is matched only through
+     * [contracts]; a token they do not match is counted without a price.
      */
     fun assets(
         exchange: String,
@@ -53,10 +56,14 @@ class ExchangeService internal constructor(
                 .orEmpty()
                 .sortedBy { it.rank ?: Int.MAX_VALUE }
                 .map { it.coinId }
+        val bySymbol =
+            io.valroot.core.exchange.ExchangeKind.entries
+                .firstOrNull { it.id == exchange }
+                ?.matchesBySymbol ?: true
         val result = mutableMapOf<String, AssetId>()
         db.transaction {
             symbols.forEach { symbol ->
-                if (symbol.uppercase() in EXCHANGE_CURRENCIES) {
+                if (bySymbol && symbol.uppercase() in EXCHANGE_CURRENCIES) {
                     val definition =
                         io.valroot.core.exchange.ExchangeAssets
                             .currencyDefinition(symbol)
@@ -81,7 +88,11 @@ class ExchangeService internal constructor(
                 val known = saved[symbol]?.first?.takeIf { it.isNotEmpty() }
                 val coin =
                     known ?: io.valroot.core.exchange.ExchangeAssets
-                        .resolve(symbol, catalog, ranked, contracts[symbol].orEmpty())
+                        .resolve(symbol, catalog, ranked, contracts[symbol].orEmpty(), bySymbol)
+                if (!bySymbol && coin == null) {
+                    result[symbol] = registerUnlistedAsset(exchange, symbol)
+                    return@forEach
+                }
                 if (known == null && (coin != null || symbol !in saved)) {
                     exchangeCoins.save(exchange, symbol, coin.orEmpty(), io.valroot.core.exchange.CoinChoice.AUTOMATIC)
                 }
@@ -281,10 +292,11 @@ class ExchangeService internal constructor(
             .filter { it.enabled && it.identity.networkId == kind.network && it.identity.kind == "uid" }
             .map { it.accountId to it.identity.canonicalKey }
 
+    /** Whether the account can be read: it has its API key, or its exchange needs none. */
     fun hasKey(
         kind: io.valroot.core.exchange.ExchangeKind,
         account: AccountId,
-    ): Boolean = key(kind, account) != null
+    ): Boolean = kind.credentials == io.valroot.core.exchange.ExchangeCredentials.ADDRESS || key(kind, account) != null
 
     /** An exchange account's API key and secret; sealed device settings, not part of backups. */
     fun key(
@@ -407,6 +419,14 @@ class ExchangeService internal constructor(
 
     fun status(account: AccountId): io.valroot.core.exchange.ExchangeAccountStatus = exchangeSync.status(account)
 
+    /** The balances the account's last refresh read, by wallet; empty before its first refresh. */
+    fun latestBalances(account: AccountId): List<io.valroot.core.exchange.ExchangeBalance> =
+        exchangeSync
+            .snapshot(account)
+            ?.first
+            ?.balances
+            .orEmpty()
+
     /**
      * Where the account's history begins and whether it is complete; READING until the first refresh reads it and while
      * a refresh leaves records unread.
@@ -414,7 +434,10 @@ class ExchangeService internal constructor(
     fun coverage(account: AccountId): io.valroot.core.exchange.ExchangeCoverage {
         val streams = exchangeSync.streams(account).values
         val unread = exchangeSync.cursors(account)[io.valroot.core.exchange.ExchangeConnector.UNREAD_CURSOR] == "1"
-        val refused = exchangeSync.streamEnds(account).values.filter { it.reason == io.valroot.core.exchange.StreamEndReason.REFUSED }
+        val refused =
+            exchangeSync.streamEnds(account).values.filter {
+                it.reason == io.valroot.core.exchange.StreamEndReason.REFUSED || it.reason == io.valroot.core.exchange.StreamEndReason.GAP
+            }
         val coverage =
             when {
                 refused.isNotEmpty() -> io.valroot.core.exchange.HistoryCoverage.INCOMPLETE
@@ -424,7 +447,7 @@ class ExchangeService internal constructor(
         return io.valroot.core.exchange.ExchangeCoverage(
             exchangeSync.status(account).historyFromMillis,
             coverage,
-            refused.minOfOrNull { it.retryAtMillis },
+            refused.filter { it.reason == io.valroot.core.exchange.StreamEndReason.REFUSED }.minOfOrNull { it.retryAtMillis },
         )
     }
 

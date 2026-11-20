@@ -6,6 +6,8 @@ import io.valroot.core.exchange.binance.BinanceProvider
 import io.valroot.core.exchange.binance.BinanceTransport
 import io.valroot.core.exchange.bybit.BybitProvider
 import io.valroot.core.exchange.bybit.BybitTransport
+import io.valroot.core.exchange.hyperliquid.HyperliquidProvider
+import io.valroot.core.exchange.hyperliquid.HyperliquidTransport
 import io.valroot.core.exchange.mexc.MexcProvider
 import io.valroot.core.exchange.mexc.MexcTransport
 import io.valroot.core.model.AccountId
@@ -29,6 +31,12 @@ class ExchangeBinding<R>(
         val transport = transport({ key to secret }, {})
         return provider.checkKey { transport.get(KEY_CHECK_ACCOUNT, it) }
     }
+
+    /** Checks an address before an account read by address ([ExchangeCredentials.ADDRESS]) is tracked. */
+    fun checkAddress(address: String): ExchangeKeyInfo {
+        val transport = transport({ null }, {})
+        return provider.checkAddress(address) { transport.get(KEY_CHECK_ACCOUNT, it) }
+    }
 }
 
 /** Every supported exchange bound to its transport, for the desktop and Android hosts. */
@@ -38,6 +46,7 @@ object JvmExchanges {
             ExchangeBinding(BybitProvider) { credentials, before -> BybitTransport(credentials, before) },
             ExchangeBinding(BinanceProvider) { credentials, before -> BinanceTransport(credentials, before) },
             ExchangeBinding(MexcProvider) { credentials, before -> MexcTransport(credentials, before) },
+            ExchangeBinding(HyperliquidProvider) { _, before -> HyperliquidTransport(before) },
         )
 
     fun of(kind: ExchangeKind): ExchangeBinding<*> = all.single { it.provider.kind == kind }

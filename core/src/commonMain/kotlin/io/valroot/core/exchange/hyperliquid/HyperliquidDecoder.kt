@@ -1,0 +1,254 @@
+package io.valroot.core.exchange.hyperliquid
+
+import io.valroot.core.exchange.ExchangeDecoded
+import io.valroot.core.exchange.ExchangeHistory
+import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.ExchangeLedgerBuilder
+import io.valroot.core.exchange.ExchangeRow
+import io.valroot.core.exchange.ExchangeSnapshot
+import io.valroot.core.exchange.ExchangeStreamState
+import io.valroot.core.exchange.FuturesMove
+import io.valroot.core.exchange.hyperliquid.Hyperliquid.text
+import io.valroot.core.ledger.ActivityKind
+import io.valroot.core.ledger.MovementRole
+import io.valroot.core.model.AccountId
+import io.valroot.core.model.AssetId
+import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.SourceRecordId
+
+/**
+ * Turns a Hyperliquid account's saved fills and ledger updates into activities of its spot balance:
+ *
+ * - **Spot fills** are trades of the market's base and quote token; the fee is a movement in the fee token, a rebate
+ *   (negative fee) a reward. Perpetual fills are not saved.
+ * - **Spot transfers and sends** that debit or credit the address's spot balance are transfers out or in, with the
+ *   sender's fee as a fee.
+ * - **Spot↔perpetual transfers** (`accountClassTransfer`, or a `send` between the address's own spot and perp
+ *   balances) are transfers out of or into spot, and the only records that count as futures flows ([futuresFlows]).
+ * - **Staking transfers** of HYPE are transfers out of or into spot; **genesis distributions** are rewards; HYPE paid
+ *   in gossip priority auctions is a fee.
+ * - Everything else (bridge deposits and withdrawals, vaults, liquidations, USDC moves between perp balances, unknown
+ *   types) changes perpetual or pooled balances, so it is kept as a record but moves nothing in spot.
+ *
+ * **Balance check:** each coin's running balance is filled 1 ms before it would fall below zero. Only balances read in
+ * standard mode ([WALLET_SPOT]) are then brought to Hyperliquid's total; pooled collateral ([WALLET_POOLED]) and
+ * balances read while the mode is unknown ([WALLET_UNVERIFIED]) are never used for adjustments.
+ */
+object HyperliquidDecoder : ExchangeHistory {
+    const val VERSION = "hyperliquid-1"
+    const val FILLS = "fills"
+    const val LEDGER = "ledger"
+
+    /** Snapshot wallet of balances read in standard mode, which describe spot holdings alone. */
+    const val WALLET_SPOT = "spot"
+
+    /** Snapshot wallet of collateral pooled with perpetuals (unified and portfolio-margin accounts). */
+    const val WALLET_POOLED = "pooled"
+
+    /** Snapshot wallet of balances read while the account's mode is unknown. */
+    const val WALLET_UNVERIFIED = "unverified"
+
+    /** HyperCore's quote and fee coin; `accountClassTransfer` moves only USDC. */
+    const val USDC = "USDC"
+
+    /** HyperCore's native token, in which `nativeTokenFee` is charged. */
+    const val HYPE = "HYPE"
+
+    /** One record's effect on spot: movements as coin, signed amount and role, and the activity kind. */
+    internal data class SpotEffect(
+        val kind: ActivityKind,
+        val movements: List<Triple<String, ExactDecimal, MovementRole>>,
+        val futures: FuturesMove? = null,
+    )
+
+    override val version: String get() = VERSION
+
+    override fun coins(
+        rows: List<ExchangeRow>,
+        pairs: Map<String, Pair<String, String>>,
+    ): Set<String> =
+        rows
+            .filterNot(io.valroot.core.exchange.ImportedEvents::owns)
+            .flatMap { row ->
+                when (row.stream) {
+                    FILLS -> {
+                        val o = Hyperliquid.row(row.payload)
+                        listOfNotNull(pairs[o.text("coin")]?.first, pairs[o.text("coin")]?.second, o.text("feeToken"))
+                    }
+                    LEDGER -> spotEffect(entry(row), "").movements.map { it.first }
+                    else -> emptyList()
+                }
+            }.filter { it.isNotBlank() }
+            .toSet()
+
+    override fun balanceRecord(snapshot: ExchangeSnapshot): String =
+        "hyperliquid-balances-1\n" +
+            snapshot.held
+                .sortedWith(compareBy({ it.wallet }, { it.coin }))
+                .joinToString("\n") { "${it.wallet}|${it.coin}|${it.amount}" }
+
+    /** The earliest record of the fills and ledger streams. */
+    override fun recordsFrom(
+        streams: Map<String, ExchangeStreamState>,
+        snapshot: ExchangeSnapshot,
+    ): Long? = streams.values.filter { it.stream == FILLS || it.stream == LEDGER }.minOfOrNull { it.fromMillis }
+
+    override fun futuresFlows(
+        uid: String,
+        rows: List<ExchangeRow>,
+    ): List<FuturesMove> =
+        rows
+            .filter {
+                it.stream == LEDGER &&
+                    !io.valroot.core.exchange.ImportedEvents
+                        .owns(it)
+            }.mapNotNull { spotEffect(entry(it), uid).futures }
+
+    override fun decode(
+        account: AccountId,
+        uid: String,
+        rows: List<ExchangeRow>,
+        assets: Map<String, AssetId>,
+        snapshot: ExchangeSnapshot,
+        source: SourceRecordId,
+        recordsFrom: Long?,
+        decimals: (AssetId) -> Int,
+    ): ExchangeDecoded {
+        val ledger = ExchangeLedgerBuilder(ExchangeKind.HYPERLIQUID, account, uid, assets, decimals, VERSION)
+        rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns).forEach { row ->
+            val sources = setOf(SourceRecordId(row.source))
+            when (row.stream) {
+                FILLS -> {
+                    val fill = Hyperliquid.parseFills("[${row.payload}]").single()
+                    val (base, quote) =
+                        snapshot.pairs[fill.coin] ?: run {
+                            ledger.failures += "Hyperliquid market ${fill.coin} is not listed, so its trade is left out"
+                            return@forEach
+                        }
+                    val notional = fill.px * fill.sz
+                    ledger.build("fill:${row.key}", fill.atMillis, sources) {
+                        add(base, if (fill.buy) fill.sz else negate(fill.sz), MovementRole.TRADE_LEG)
+                        add(quote, if (fill.buy) negate(notional) else notional, MovementRole.TRADE_LEG)
+                        if (fill.feeToken.isNotBlank()) fee(fill.feeToken, fill.fee)
+                        ActivityKind.TRADE
+                    }
+                }
+                LEDGER -> {
+                    val entry = entry(row)
+                    val effect = spotEffect(entry, uid)
+                    if (effect.movements.isEmpty()) return@forEach
+                    ledger.build("ledger:${row.key}", entry.atMillis, sources) {
+                        effect.movements.forEach { (coin, amount, role) -> add(coin, amount, role) }
+                        effect.kind
+                    }
+                }
+            }
+        }
+        io.valroot.core.exchange.ImportedEvents
+            .apply(ledger, rows)
+        if (snapshot.balancesKnown) {
+            // Gaps are filled in every mode; only standard-mode balances describe spot alone, so only they adjust.
+            ledger.settleByRunningBalance(
+                snapshot.held.filter { it.wallet == WALLET_SPOT }.associate { it.coin to it.amount },
+                source,
+                snapshot.atMillis,
+                rows.maxOfOrNull { it.atMillis },
+                snapshot.coveredFrom[FILLS],
+                reconcile = snapshot.reconcilable,
+            )
+        }
+        return ledger.result()
+    }
+
+    private fun entry(row: ExchangeRow): HyperliquidLedgerEntry = Hyperliquid.parseLedger("[${row.payload}]").single()
+
+    /**
+     * What one ledger update does to [address]'s spot balance. With an empty [address] only the coins matter, as when
+     * listing the coins records move.
+     */
+    internal fun spotEffect(
+        entry: HyperliquidLedgerEntry,
+        address: String,
+    ): SpotEffect {
+        val d = entry.delta
+        val none = SpotEffect(ActivityKind.OTHER, emptyList())
+
+        fun amount(key: String) = runCatching { Hyperliquid.decimal(d.text(key)) }.getOrNull()
+        val user = d.text("user").lowercase()
+        val destination = d.text("destination").lowercase()
+        val any = address.isEmpty()
+        return when (entry.type) {
+            "accountClassTransfer" -> {
+                val usdc = amount("usdc") ?: return none
+                val toPerp = d.text("toPerp") == "true"
+                SpotEffect(
+                    ActivityKind.TRANSFER,
+                    listOf(Triple(USDC, if (toPerp) negate(usdc) else usdc, MovementRole.TRANSFER)),
+                    FuturesMove(USDC, toPerp, magnitude(usdc)),
+                )
+            }
+            "send" -> {
+                val token = d.text("token").ifBlank { return none }
+                val value = amount("amount") ?: return none
+                val fromSpot = d.text("sourceDex") == "spot"
+                val toSpot = d.text("destinationDex") == "spot"
+                val fromMe = any || user == address
+                val toMe = any || destination == address
+                val moves = mutableListOf<Triple<String, ExactDecimal, MovementRole>>()
+                if (fromMe && fromSpot) moves += Triple(token, negate(value), MovementRole.TRANSFER)
+                if (toMe && toSpot) moves += Triple(token, value, MovementRole.TRANSFER)
+                if (fromMe && fromSpot) moves += senderFees(d)
+                val own = !any && user == address && destination == address && fromSpot != toSpot
+                SpotEffect(
+                    ActivityKind.TRANSFER,
+                    moves.filter { it.second.coefficient.sign != 0 },
+                    if (own) FuturesMove(token, fromSpot, magnitude(value)) else null,
+                )
+            }
+            "spotTransfer" -> {
+                val token = d.text("token").ifBlank { return none }
+                val value = amount("amount") ?: return none
+                val fromMe = any || user == address
+                val toMe = any || destination == address
+                val moves = mutableListOf<Triple<String, ExactDecimal, MovementRole>>()
+                if (fromMe) moves += Triple(token, negate(value), MovementRole.TRANSFER)
+                if (toMe) moves += Triple(token, value, MovementRole.TRANSFER)
+                if (fromMe) moves += senderFees(d)
+                SpotEffect(ActivityKind.TRANSFER, moves.filter { it.second.coefficient.sign != 0 })
+            }
+            "cStakingTransfer" -> {
+                val token = d.text("token").ifBlank { return none }
+                val value = amount("amount") ?: return none
+                val deposit = d.text("isDeposit") == "true"
+                SpotEffect(ActivityKind.TRANSFER, listOf(Triple(token, if (deposit) negate(value) else value, MovementRole.TRANSFER)))
+            }
+            "gossipPriorityGasAuction" -> {
+                val token = d.text("token").ifBlank { return none }
+                val value = amount("amount") ?: return none
+                SpotEffect(ActivityKind.PAYMENT, listOf(Triple(token, negate(value), MovementRole.FEE)))
+            }
+            "spotGenesis" -> {
+                val token = d.text("token").ifBlank { return none }
+                val value = amount("amount") ?: return none
+                SpotEffect(ActivityKind.REWARD, listOf(Triple(token, value, MovementRole.REWARD)))
+            }
+            else -> none
+        }
+    }
+
+    /** The sender's fees of a transfer: `fee` in `feeToken` (USDC when not named) and `nativeTokenFee` in HYPE. */
+    private fun senderFees(d: kotlinx.serialization.json.JsonObject): List<Triple<String, ExactDecimal, MovementRole>> =
+        listOfNotNull(
+            runCatching {
+                Hyperliquid.decimal(
+                    d.text("fee"),
+                )
+            }.getOrNull()?.let { Triple(d.text("feeToken").ifBlank { USDC }, it, MovementRole.FEE) },
+            runCatching { Hyperliquid.decimal(d.text("nativeTokenFee")) }.getOrNull()?.let { Triple(HYPE, it, MovementRole.FEE) },
+        ).filter { it.second.coefficient.sign > 0 }
+            .map { Triple(it.first, negate(it.second), it.third) }
+
+    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
+
+    private fun magnitude(value: ExactDecimal) = if (value.coefficient.sign < 0) negate(value) else value
+}

@@ -53,8 +53,8 @@ class SolanaIdsTest {
         assertEquals("usd-coin", catalog.platformCoin("solana", usdc))
         assertNull(catalog.platformCoin("solana", usdc.lowercase()))
         assertEquals("usd-coin", catalog.tokenCoin(1, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"))
-        assertTrue(CoingeckoCatalog.decode(catalog.encode()).casePreserved)
+        assertTrue(CoingeckoCatalog.decode(catalog.encode()).currentFormat)
         // A cache written before case was kept is refetched.
-        assertFalse(CoingeckoCatalog.decode("C\tsolana\t${usdc.lowercase()}\tusd-coin\n").casePreserved)
+        assertFalse(CoingeckoCatalog.decode("C\tsolana\t${usdc.lowercase()}\tusd-coin\n").currentFormat)
     }
 }

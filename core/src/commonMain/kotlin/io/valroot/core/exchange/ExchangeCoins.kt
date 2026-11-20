@@ -148,6 +148,7 @@ object ExchangeAssets {
             "SUI" to "sui",
             "APTOS" to "aptos",
             "APT" to "aptos",
+            "HYPERCORE" to "hyperliquid",
         )
 
     /**
@@ -155,15 +156,16 @@ object ExchangeAssets {
      * exchange's token [contracts] to, when they all agree; the only catalog coin with that symbol; the one among
      * several that ranks highest by market capitalization in [ranked] (coin IDs, largest first); the one among several
      * whose ID is the symbol itself, which CoinGecko gives the original coin. Null when none of these decides; the user
-     * then chooses.
+     * then chooses. Without [bySymbol], only the contracts decide.
      */
     fun resolve(
         symbol: String,
         catalog: CoingeckoCatalog?,
         ranked: List<String>,
         contracts: List<ExchangeContract> = emptyList(),
+        bySymbol: Boolean = true,
     ): String? {
-        WELL_KNOWN[symbol.uppercase()]?.let { return it }
+        if (bySymbol) WELL_KNOWN[symbol.uppercase()]?.let { return it }
         if (catalog != null) {
             val byContract =
                 contracts
@@ -176,6 +178,7 @@ object ExchangeAssets {
                     }.distinct()
             if (byContract.size == 1) return byContract.single()
         }
+        if (!bySymbol) return null
         val candidates = catalog?.coinsWithSymbol(symbol).orEmpty().map { it.first }
         return when {
             candidates.size == 1 -> candidates.single()

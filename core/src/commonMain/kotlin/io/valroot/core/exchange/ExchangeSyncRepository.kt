@@ -25,6 +25,12 @@ enum class StreamEndReason {
 
     /** An older window was refused for an unconfirmed reason; history is not complete and the window is tried again. */
     REFUSED,
+
+    /**
+     * Records the exchange no longer provides, or cannot page through, are missing from the stream; history stays
+     * incomplete, and reading the stream again cannot recover them.
+     */
+    GAP,
 }
 
 /** A refused older window of one stream: what the exchange answered and when the window is read again. */
@@ -332,6 +338,7 @@ internal object SnapshotCodec {
                             snapshot.coveredFrom.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) },
                         ),
                     "keyExpires" to kotlinx.serialization.json.JsonPrimitive(snapshot.keyExpiresAtMillis),
+                    "reconcilable" to kotlinx.serialization.json.JsonPrimitive(snapshot.reconcilable),
                 ),
             ).toString()
 
@@ -360,6 +367,7 @@ internal object SnapshotCodec {
                 },
             coveredFrom = (o["coveredFrom"] as kotlinx.serialization.json.JsonObject).mapValues { primitive(it.value)!!.toLong() },
             keyExpiresAtMillis = primitive(o["keyExpires"])?.takeIf { it != "null" }?.toLong(),
+            reconcilable = primitive(o["reconcilable"]) != "false",
         )
     }
 }

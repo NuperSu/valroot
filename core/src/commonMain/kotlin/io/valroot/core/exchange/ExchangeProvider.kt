@@ -4,6 +4,7 @@ import io.valroot.core.application.SourceConnector
 import io.valroot.core.connectors.IntegrationManifest
 import io.valroot.core.exchange.binance.BinanceProvider
 import io.valroot.core.exchange.bybit.BybitProvider
+import io.valroot.core.exchange.hyperliquid.HyperliquidProvider
 import io.valroot.core.exchange.mexc.MexcProvider
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.AssetId
@@ -27,13 +28,22 @@ interface ExchangeProvider<R> {
     /** Whose account the key behind [send] reads, and whether it can only read. */
     fun checkKey(send: (R) -> String): ExchangeKeyInfo
 
+    /**
+     * For exchanges read by address ([ExchangeCredentials.ADDRESS]): checks that [address] names an account that can be
+     * tracked and returns its identity.
+     */
+    fun checkAddress(
+        address: String,
+        send: (R) -> String,
+    ): ExchangeKeyInfo = throw UnsupportedOperationException("${kind.label} accounts are connected with an API key")
+
     /** This exchange's export files, which extend its accounts beyond what the API still returns; null when none are read. */
     val exports: io.valroot.core.exchange.imports.ExchangeExportAdapter? get() = null
 }
 
 /** The exchanges Valroot supports. */
 object ExchangeProviders {
-    val all: List<ExchangeProvider<*>> = listOf(BybitProvider, BinanceProvider, MexcProvider)
+    val all: List<ExchangeProvider<*>> = listOf(BybitProvider, BinanceProvider, MexcProvider, HyperliquidProvider)
 
     fun of(kind: ExchangeKind): ExchangeProvider<*> = all.single { it.kind == kind }
 }
@@ -62,6 +72,11 @@ data class ExchangeSnapshot(
     val keyExpiresAtMillis: Long? = null,
     /** False for an account known only from export files: its current balances are unknown, so nothing is filled to them. */
     val balancesKnown: Boolean = true,
+    /**
+     * False when the balances include amounts the records cannot explain (Hyperliquid collateral pooled with
+     * perpetuals, or an unknown account mode): gaps are still filled, but nothing is adjusted to the balances.
+     */
+    val reconcilable: Boolean = true,
 ) {
     /** Balances that are not zero. */
     val held: List<ExchangeBalance> get() = balances.filter { it.amount.coefficient.sign != 0 }
@@ -70,6 +85,13 @@ data class ExchangeSnapshot(
     val totals: Map<String, ExactDecimal>
         get() = held.groupBy { it.coin }.mapValues { (_, list) -> list.map { it.amount }.reduce { a, b -> a + b } }
 }
+
+/** One proven transfer between an account's spot and futures balances: its coin, direction and amount (positive). */
+data class FuturesMove(
+    val coin: String,
+    val toFutures: Boolean,
+    val amount: ExactDecimal,
+)
 
 /** How one exchange's saved records and balances become activities. */
 interface ExchangeHistory {
@@ -90,6 +112,15 @@ interface ExchangeHistory {
         streams: Map<String, ExchangeStreamState>,
         snapshot: ExchangeSnapshot,
     ): Long?
+
+    /**
+     * Coins the saved [rows] move across the account's own spot↔futures boundary, as each record proves it; empty for
+     * exchanges whose API records are not read into the futures report.
+     */
+    fun futuresFlows(
+        uid: String,
+        rows: List<ExchangeRow>,
+    ): List<FuturesMove> = emptyList()
 
     fun decode(
         account: AccountId,

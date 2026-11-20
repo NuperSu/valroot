@@ -128,7 +128,7 @@ internal class ExchangeLedgerBuilder(
      * coin's running balance would fall below zero, then the rest of the difference to the exchange's [totals]. A
      * positive rest is recorded at [openingAt] when given (coins nothing explains were most likely held before the
      * records start); otherwise, and when negative, after the [latest] record. Both are marked with the [source]
-     * holding the balances.
+     * holding the balances. Without [reconcile], only the gaps are filled.
      */
     fun settleByRunningBalance(
         totals: Map<String, ExactDecimal>,
@@ -136,6 +136,7 @@ internal class ExchangeLedgerBuilder(
         balancesAt: Long,
         latest: Long?,
         openingAt: Long? = null,
+        reconcile: Boolean = true,
     ) {
         val byCoin = changes.groupBy { it.coin }
         (byCoin.keys + totals.keys).sorted().forEach { coin ->
@@ -160,7 +161,7 @@ internal class ExchangeLedgerBuilder(
                 }
             }
             val rest = (totals[coin] ?: ZERO) - running
-            if (rest.coefficient.sign != 0 && coin !in unresolved) {
+            if (reconcile && rest.coefficient.sign != 0 && coin !in unresolved) {
                 val earliest = byCoin[coin]?.minOf { it.atMillis }
                 val at =
                     if (openingAt != null && rest.coefficient.sign > 0) {

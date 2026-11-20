@@ -32,7 +32,7 @@ class EvmService internal constructor(
             now() - cached.first > 7 * 86_400_000L ||
             !cached.second.hasSymbols ||
             !cached.second.hasOtherPlatforms ||
-            !cached.second.casePreserved
+            !cached.second.currentFormat
         ) {
             val key = app.market.coingeckoApiKey()
             val platforms = CoingeckoCatalog.parsePlatforms(transport(baseUrl + CoingeckoCatalog.PLATFORMS_PATH, key))

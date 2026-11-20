@@ -27,11 +27,11 @@ class CoingeckoCatalog(
     private val natives: Map<String, Pair<String, String>> = emptyMap(),
     /** Upper-case symbol → every coin with that symbol, as ID and name. */
     private val symbols: Map<String, List<Pair<String, String>>> = emptyMap(),
-    /** The cache format; caches before [FORMAT] lower-cased every contract, which breaks case-sensitive addresses. */
+    /** The cache format; see [FORMAT]. */
     val format: Int = FORMAT,
 ) {
-    /** True when contract keys keep the case of case-sensitive addresses (Solana, Tron, TON). */
-    val casePreserved: Boolean get() = format >= FORMAT
+    /** True when the cache has the current format, so it is read again only when it is a week old. */
+    val currentFormat: Boolean get() = format >= FORMAT
 
     /** True when the catalog carries coin symbols; catalogs cached before symbols were kept do not. */
     val hasSymbols: Boolean get() = symbols.isNotEmpty()
@@ -75,8 +75,11 @@ class CoingeckoCatalog(
     companion object {
         const val PLATFORMS_PATH = "/asset_platforms"
 
-        /** The current cache format: contract keys from [contractKey]. */
-        const val FORMAT = 2
+        /**
+         * The current cache format: contract keys from [contractKey], which keeps the case of case-sensitive addresses
+         * (Solana, Tron, TON), and HyperCore token IDs (platform `hyperliquid`).
+         */
+        const val FORMAT = 3
         private val HEX_ADDRESS = Regex("0x[0-9a-fA-F]+")
 
         /**
@@ -91,7 +94,7 @@ class CoingeckoCatalog(
         private val SYMBOL = Regex("[A-Z0-9]{1,20}")
 
         /** Non-EVM platforms whose token contracts are kept, so exchange coins on them can be matched. */
-        val OTHER_PLATFORMS = setOf("the-open-network", "solana", "tron", "near-protocol", "sui", "aptos")
+        val OTHER_PLATFORMS = setOf("the-open-network", "solana", "tron", "near-protocol", "sui", "aptos", "hyperliquid")
         private val OTHER_CONTRACT = Regex("[A-Za-z0-9_:.\\-]{3,120}")
 
         fun parsePlatforms(payload: String): List<EvmPlatform> =

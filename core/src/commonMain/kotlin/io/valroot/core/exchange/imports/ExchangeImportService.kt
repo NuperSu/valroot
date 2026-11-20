@@ -430,7 +430,10 @@ class ExchangeImportService internal constructor(
                 FuturesFlow(key.first, key.second, sum(RecordKind.FUTURES_IN), sum(RecordKind.FUTURES_OUT))
             }
 
-    /** Coins moved across each exchange's futures boundary by the imports in [account]'s history. */
+    /**
+     * Coins moved across [account]'s futures boundary: by the imports in its history, and by the API records its
+     * exchange proves to be such transfers ([io.valroot.core.exchange.ExchangeHistory.futuresFlows]).
+     */
     fun futuresFlows(account: AccountId): List<FuturesFlow> {
         val kind =
             ExchangeKind.entries.firstOrNull { kind -> app.exchanges.targets(kind).any { it.first == account } } ?: return emptyList()
@@ -440,22 +443,35 @@ class ExchangeImportService internal constructor(
                 .targets(kind)
                 .single { it.first == account }
                 .second
-        val assets = app.exchanges.historyAssets(kind, account)
-        val outcomes = app.exchanges.decodeWith(kind, account, uid, emptyList(), assets).imports
+        // Only imported rows need the decode, which tells which of them stand for an activity of their own.
+        val outcomes =
+            if (rows.any { it.stream == ImportedEvents.STREAM }) {
+                app.exchanges.decodeWith(kind, account, uid, emptyList(), app.exchanges.historyAssets(kind, account)).imports
+            } else {
+                emptyMap()
+            }
         val seen = mutableSetOf<String>()
-        return rows
-            .filter { it.stream == ImportedEvents.STREAM }
-            .filter { row ->
-                val activity =
-                    when (val outcome = outcomes[row.key]) {
-                        is ImportOutcome.New -> outcome.activity.value
-                        is ImportOutcome.Same -> outcome.activity.value
-                        else -> null
-                    }
-                activity != null && seen.add(activity)
-            }.map { ImportedEvents.parse(it.payload) }
-            .filter { it.moves && (it.kind == RecordKind.FUTURES_IN || it.kind == RecordKind.FUTURES_OUT) }
-            .flatMap { record -> record.legs.map { Triple(it.coin, record.kind, it.amount) } }
+        val api =
+            ExchangeProviders
+                .of(kind)
+                .history
+                .futuresFlows(uid, rows)
+                .map { Triple(it.coin, if (it.toFutures) RecordKind.FUTURES_IN else RecordKind.FUTURES_OUT, it.amount) }
+        val imported =
+            rows
+                .filter { it.stream == ImportedEvents.STREAM }
+                .filter { row ->
+                    val activity =
+                        when (val outcome = outcomes[row.key]) {
+                            is ImportOutcome.New -> outcome.activity.value
+                            is ImportOutcome.Same -> outcome.activity.value
+                            else -> null
+                        }
+                    activity != null && seen.add(activity)
+                }.map { ImportedEvents.parse(it.payload) }
+                .filter { it.moves && (it.kind == RecordKind.FUTURES_IN || it.kind == RecordKind.FUTURES_OUT) }
+                .flatMap { record -> record.legs.map { Triple(it.coin, record.kind, it.amount) } }
+        return (imported + api)
             .groupBy { it.first }
             .map { (coin, list) ->
                 fun sum(of: RecordKind) = list.filter { it.second == of }.map { magnitude(it.third) }.fold(ZERO) { a, b -> a + b }
