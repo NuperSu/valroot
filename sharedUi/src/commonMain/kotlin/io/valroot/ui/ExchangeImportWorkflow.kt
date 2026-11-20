@@ -299,8 +299,12 @@ private fun FuturesSummary(flows: List<FuturesFlow>) {
     Column {
         Text("Futures transfers", fontWeight = FontWeight.SemiBold)
         Text("Transfers only. Futures balances are outside portfolio totals; returns have unknown cost basis.")
+        val hidden = LocalAmountsHidden.current
         flows.forEach { flow ->
-            Text("${flow.exchange.label} ${flow.coin}: to futures ${flow.toFutures}, from futures ${flow.fromFutures}, net ${flow.net}")
+            Text(
+                "${flow.exchange.label} ${flow.coin}: to futures ${"${flow.toFutures}".hiddenIf(hidden)}, " +
+                    "from futures ${"${flow.fromFutures}".hiddenIf(hidden)}, net ${"${flow.net}".hiddenIf(hidden)}",
+            )
         }
     }
 }
