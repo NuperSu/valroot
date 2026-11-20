@@ -605,6 +605,7 @@ private fun HyperliquidSpotSummary(
     state: HyperliquidSpotState,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val hidden = LocalAmountsHidden.current
     state.mode?.let { mode ->
         Text(
             "Account mode: ${mode.label}. " +
@@ -619,7 +620,10 @@ private fun HyperliquidSpotSummary(
     }
     if (state.pooled.isNotEmpty()) {
         Text(
-            "Pooled collateral (not in spot totals): " + state.pooled.joinToString(", ") { "${it.amount} ${it.coin}" },
+            "Pooled collateral (not in spot totals): " +
+                state.pooled.joinToString(
+                    ", ",
+                ) { "${"${it.amount}".hiddenIf(hidden)} ${it.coin}" },
             style = MaterialTheme.typography.bodySmall,
             color = muted,
             modifier = Modifier.testTag("${kind.id}-pooled"),
@@ -627,7 +631,8 @@ private fun HyperliquidSpotSummary(
     }
     if (state.unverified.isNotEmpty()) {
         Text(
-            "Balances as Hyperliquid reports them: " + state.unverified.joinToString(", ") { "${it.amount} ${it.coin}" },
+            "Balances as Hyperliquid reports them: " +
+                state.unverified.joinToString(", ") { "${"${it.amount}".hiddenIf(hidden)} ${it.coin}" },
             style = MaterialTheme.typography.bodySmall,
             color = muted,
         )
@@ -642,7 +647,8 @@ private fun HyperliquidSpotSummary(
         )
         state.futures.forEach { flow ->
             Text(
-                "${flow.coin}: to perps ${flow.toFutures}, from perps ${flow.fromFutures}, net ${flow.net}",
+                "${flow.coin}: to perps ${"${flow.toFutures}".hiddenIf(hidden)}, from perps ${"${flow.fromFutures}".hiddenIf(hidden)}, " +
+                    "net ${"${flow.net}".hiddenIf(hidden)}",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("${kind.id}-futures-${flow.coin}"),
             )

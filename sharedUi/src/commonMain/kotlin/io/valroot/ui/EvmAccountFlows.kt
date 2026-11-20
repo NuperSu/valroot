@@ -615,6 +615,9 @@ internal fun EvmAddressDetails(
                 val status =
                     when {
                         error != null -> error
+                        state.balancePending -> "Balance check pending: ${state.balanceDifference.orEmpty().removePrefix(
+                            EvmChainState.BALANCE_PENDING,
+                        )}"
                         state.balanceDifference != null -> "Balance differs from Alchemy"
                         state.lastSuccessMillis == null -> "Not synced yet"
                         else -> "Balances match Alchemy"
@@ -623,14 +626,19 @@ internal fun EvmAddressDetails(
                     status,
                     color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
-                if (state.balanceDifference != null) {
+                if (state.balanceDifference != null && !state.balancePending) {
                     TextButton(
                         onClick = {
                             expanded = if (open) expanded - state.chainId else expanded + state.chainId
                         },
                         modifier = Modifier.testTag("evm-difference-${state.chainId}"),
                     ) { Text(if (open) "Hide difference" else "Show difference") }
-                    if (open) Text(state.balanceDifference.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    if (open) {
+                        Text(
+                            state.balanceDifference.orEmpty().hiddenIf(LocalAmountsHidden.current),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
                 state.coverage?.let {
                     Text(
