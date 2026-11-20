@@ -1,0 +1,325 @@
+package io.valroot.core.evm
+
+import io.valroot.core.application.ActivityFilter
+import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.application.SourceRefreshOptions
+import io.valroot.core.model.AccountId
+import io.valroot.core.model.AssetId
+import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.OwnerId
+import io.valroot.core.model.TrackingTargetId
+import io.valroot.core.ownership.Account
+import io.valroot.core.ownership.AccountKind
+import io.valroot.core.ownership.Owner
+import io.valroot.core.ownership.TargetIdentity
+import io.valroot.core.ownership.TargetRole
+import io.valroot.core.ownership.TrackingTarget
+import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.core.sync.JobState
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.math.BigInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** An address on HyperEVM replayed through fakes of Alchemy's per-network API, HyperEVM's RPC and Etherscan. */
+class HyperEvmSyncTest {
+    private val me = "0x1111111111111111111111111111111111111111"
+    private val other = "0x4444444444444444444444444444444444444444"
+    private val router = "0x3333333333333333333333333333333333333333"
+    private val tokenSystem = "0x20000000000000000000000000000000000000c8"
+    private val token = "0x" + "c".repeat(40)
+    private val latest = 12_000_000L
+    private val hype = "1000000000000000000"
+
+    private fun h(n: Int) = "0x" + n.toString(16).padStart(64, '0')
+
+    private fun hex(value: BigInteger) = "0x" + value.toString(16)
+
+    private fun hex(value: Long) = "0x" + value.toString(16)
+
+    private fun blockHash(n: Long) = "0x" + "b" + n.toString(16).padStart(63, '0')
+
+    private data class Transfer(
+        val n: Int,
+        val block: Long,
+        val from: String,
+        val to: String,
+        val value: BigInteger,
+        val contract: String? = null,
+    )
+
+    private inner class Fake {
+        val transfers =
+            listOf(
+                // HyperCore credits: HYPE from the HYPE system address, a token from its token's system address.
+                Transfer(1, 6_000_001, HyperEvm.HYPE_SYSTEM, me, BigInteger(hype) * BigInteger.valueOf(5)),
+                Transfer(2, 6_000_002, tokenSystem, me, BigInteger.valueOf(100_000_000), token),
+                Transfer(3, 7_000_000, me, other, BigInteger(hype)),
+                Transfer(4, 7_000_001, me, router, BigInteger.valueOf(50_000_000), token),
+                // A credit no system transaction of its block makes.
+                Transfer(5, 8_000_000, HyperEvm.HYPE_SYSTEM, me, BigInteger(hype)),
+            )
+
+        /** Transactions the address sent, by nonce: two listed, and a failed approval no transfer lists. */
+        val sent = listOf(h(3) to 7_000_000L, h(4) to 7_000_001L, h(6) to 9_000_000L)
+
+        /** A contract paying the address 2 HYPE in someone else's transaction, with no transfer or log of the address. */
+        val payment = 10_500_000L
+        val blocks = transfers.associate { h(it.n) to it.block } + sent.toMap() + (h(7) to payment)
+        val nativeBalance: BigInteger = BigInteger(hype) * BigInteger.valueOf(7) - BigInteger.valueOf(300)
+        val systemRequests = mutableListOf<String>()
+        var etherscanAnswer: String? = null
+
+        fun post(
+            url: String,
+            body: String,
+        ): String {
+            require(url == Alchemy.rpcUrl(HyperEvm.CHAIN)) { "Unexpected $url" }
+            val parsed = Json.parseToJsonElement(body)
+            if (parsed is JsonObject) return """{"jsonrpc":"2.0","id":1,"result":${single(parsed)}}"""
+            return parsed.jsonArray
+                .mapIndexed { index, call -> """{"jsonrpc":"2.0","id":$index,"result":${batched(call.jsonObject)}}""" }
+                .joinToString(",", "[", "]")
+        }
+
+        private fun single(call: JsonObject): String {
+            val params = call["params"]!!.jsonArray
+            return when (call["method"]!!.jsonPrimitive.content) {
+                "eth_blockNumber" -> "\"${hex(latest)}\""
+                "eth_getTransactionCount" -> {
+                    val at = params[1].jsonPrimitive.content
+                    val block = if (at == "latest") latest else at.removePrefix("0x").toLong(16)
+                    "\"${hex(sent.count { it.second <= block }.toLong())}\""
+                }
+                "eth_getBlockByNumber" -> {
+                    val block =
+                        params[0]
+                            .jsonPrimitive.content
+                            .removePrefix("0x")
+                            .toLong(16)
+                    val mine =
+                        sent.withIndex().filter { it.value.second == block }.joinToString("") { (nonce, tx) ->
+                            """,{"hash":"${tx.first}","from":"$me","to":"$token","nonce":"${hex(
+                                nonce.toLong(),
+                            )}","transactionIndex":"0x1","value":"0x0"}"""
+                        }
+                    """{"number":"${hex(
+                        block,
+                    )}","timestamp":"${hex(1_760_000_000L + block)}","hash":"${blockHash(block)}","transactions":[""" +
+                        """{"hash":"${h(999)}","from":"$other","to":"$me","nonce":"0x5","transactionIndex":"0x0","value":"0x0"}$mine]}"""
+                }
+                "alchemy_getAssetTransfers" -> {
+                    val p = params[0].jsonObject
+                    val from =
+                        p["fromBlock"]!!
+                            .jsonPrimitive.content
+                            .removePrefix("0x")
+                            .toLong(16)
+                    val to = p["toBlock"]!!.jsonPrimitive.content.let { if (it == "latest") latest else it.removePrefix("0x").toLong(16) }
+                    val listed =
+                        transfers
+                            .filter { it.block in from..to }
+                            .filter { t ->
+                                (p["fromAddress"]?.jsonPrimitive?.content == t.from) || (p["toAddress"]?.jsonPrimitive?.content == t.to)
+                            }.joinToString(",") { t ->
+                                val erc20 = t.contract != null
+                                """{"blockNum":"${hex(
+                                    t.block,
+                                )}","uniqueId":"${h(t.n)}:${if (erc20) "log:3" else "external"}","hash":"${h(t.n)}",""" +
+                                    """"from":"${t.from}","to":"${t.to}","value":1.0,"asset":"${if (erc20) "USDT0" else "ETH"}",""" +
+                                    """"category":"${if (erc20) "erc20" else "external"}","rawContract":{"value":"${hex(t.value)}",""" +
+                                    """"address":${if (erc20) "\"${t.contract}\"" else "null"},"decimal":"${if (erc20) "0x6" else "0x12"}"},"metadata":null}"""
+                            }
+                    """{"transfers":[$listed]}"""
+                }
+                else -> error("Unexpected ${call["method"]}")
+            }
+        }
+
+        private fun batched(call: JsonObject): String {
+            val params = call["params"]!!.jsonArray
+            return when (call["method"]!!.jsonPrimitive.content) {
+                "eth_getBlockByNumber" -> {
+                    val block =
+                        params[0]
+                            .jsonPrimitive.content
+                            .removePrefix("0x")
+                            .toLong(16)
+                    """{"number":"${hex(block)}","timestamp":"${hex(1_760_000_000L + block)}","hash":"${blockHash(block)}"}"""
+                }
+                "eth_getTransactionReceipt" -> {
+                    val hash = params[0].jsonPrimitive.content
+                    val mine = sent.any { it.first == hash }
+                    """{"transactionHash":"$hash","from":"${if (mine) me else other}","blockNumber":"${hex(blocks.getValue(hash))}",""" +
+                        """"blockHash":"${blockHash(
+                            blocks.getValue(hash),
+                        )}","transactionIndex":"0x1","status":"${if (hash == h(6)) "0x0" else "0x1"}",""" +
+                        """"gasUsed":"${if (mine) "0x64" else "0x0"}","effectiveGasPrice":"0x1"}"""
+                }
+                "eth_getTransactionByHash" -> {
+                    val hash = params[0].jsonPrimitive.content
+                    """{"hash":"$hash","nonce":"${hex(sent.indexOfFirst { it.first == hash }.toLong())}"}"""
+                }
+                "eth_getBalance" -> {
+                    assertEquals(hex(latest), params[1].jsonPrimitive.content)
+                    "\"${hex(nativeBalance)}\""
+                }
+                "eth_call" -> {
+                    assertEquals(hex(latest), params[1].jsonPrimitive.content)
+                    "\"0x${BigInteger.valueOf(50_000_000).toString(16).padStart(64, '0')}\""
+                }
+                else -> error("Unexpected ${call["method"]}")
+            }
+        }
+
+        fun system(body: String): String {
+            systemRequests += body
+            return Json
+                .parseToJsonElement(body)
+                .jsonArray
+                .mapIndexed { index, call ->
+                    val block =
+                        call.jsonObject["params"]!!
+                            .jsonArray[0]
+                            .jsonPrimitive.content
+                            .removePrefix("0x")
+                            .toLong(16)
+                    val txs =
+                        when (block) {
+                            6_000_001L -> """[{"from":"${HyperEvm.HYPE_SYSTEM}","to":"$me","value":"${hex(
+                                BigInteger(hype) * BigInteger.valueOf(5),
+                            )}","input":"0x"}]"""
+                            6_000_002L ->
+                                """[{"from":"$tokenSystem","to":"$token","value":"0x0","input":"0xa9059cbb${me.drop(
+                                    2,
+                                ).padStart(64, '0')}""" +
+                                    """${BigInteger.valueOf(100_000_000).toString(16).padStart(64, '0')}"}]"""
+                            else -> "[]"
+                        }
+                    """{"jsonrpc":"2.0","id":$index,"result":$txs}"""
+                }.joinToString(",", "[", "]")
+        }
+
+        fun etherscan(query: String): String {
+            assertTrue(Etherscan.allowed(query))
+            val from = Regex("startblock=(\\d+)").find(query)!!.groupValues[1].toLong()
+            val to = Regex("endblock=(\\d+)").find(query)!!.groupValues[1].toLong()
+            etherscanAnswer?.let { return it }
+
+            fun entry(
+                n: Int,
+                block: Long,
+                from: String,
+                to: String,
+                value: BigInteger,
+                trace: String,
+                error: String,
+            ) = """{"blockNumber":"$block","timeStamp":"${1_760_000_000L + block}","hash":"${h(n)}","from":"$from","to":"$to",""" +
+                """"value":"$value","contractAddress":"","input":"","type":"call","gas":"0","gasUsed":"0","traceId":"$trace","isError":"$error","errCode":""}"""
+            val entries =
+                listOf(
+                    payment to entry(7, payment, router, me, BigInteger(hype) * BigInteger.valueOf(2), "0_1", "0"),
+                    // A reverted call moved nothing, and a top-level call duplicates the transfer Alchemy lists.
+                    payment to entry(8, payment, router, me, BigInteger.valueOf(9), "0_1", "1"),
+                    7_000_000L to entry(3, 7_000_000, me, other, BigInteger(hype), "0", "0"),
+                ).filter { it.first in from..to }.map { it.second }
+            return if (entries.isEmpty()) {
+                """{"status":"0","message":"No transactions found","result":[]}"""
+            } else {
+                """{"status":"1","message":"OK","result":[${entries.joinToString(",")}]}"""
+            }
+        }
+    }
+
+    private fun setUp(db: BundledSqliteDatabase): PortfolioApplication {
+        val app = PortfolioApplication(db) { 1_800_000_000_000L }
+        app.snapshot()
+        app.accounts.saveOwner(Owner(OwnerId("owner"), "Owner"))
+        app.accounts.saveAccountAndTarget(
+            Account(AccountId("evm"), OwnerId("owner"), "EVM", AccountKind.WALLET),
+            TrackingTarget(TrackingTargetId("evm"), AccountId("evm"), TargetIdentity(EVM_FAMILY, "address", me), TargetRole.LEAF, "EVM"),
+        )
+        app.evm.setConsent(true)
+        app.evm.addChains(me, listOf(HyperEvm.CHAIN))
+        app.evm.recordDiscovery(me)
+        return app
+    }
+
+    private fun native(app: PortfolioApplication): ExactInteger =
+        app
+            .snapshot()
+            .balances.quantities
+            .filterKeys { it.asset == AssetId("eip155:999/native") }
+            .values
+            .fold(ExactInteger.ZERO) { a, b -> a + b }
+
+    private fun activityIds(app: PortfolioApplication) =
+        app.snapshot(ActivityFilter(account = AccountId("evm"), limit = 500)).activities.map { it.activity.id.value }
+
+    private fun state(app: PortfolioApplication) = app.evm.chainStates(me).single { it.chainId == HyperEvm.CHAIN }
+
+    @Test
+    fun alchemyAloneReportsMissingContractPaymentsAndEtherscanImportsThemOnce() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake()
+            val alchemyOnly = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            assertEquals(listOf(JobState.COMPLETED), alchemyOnly.refresh(app, SourceRefreshOptions()).jobs)
+            // Credits and sends, the failed approval's fee from its receipt (found by nonce), each fee counted once.
+            val expected = ExactInteger.parse(BigInteger(hype).multiply(BigInteger.valueOf(5)).subtract(BigInteger.valueOf(300)).toString())
+            assertEquals(expected, native(app))
+            assertTrue(activityIds(app).any { it.startsWith("eip155:999:${h(6)}") })
+            val coverage = state(app).coverage.orEmpty()
+            assertTrue(HyperEvmSync.CONTRACT_NOTE in coverage, coverage)
+            assertTrue("1 transfer from HyperCore was not found" in coverage, coverage)
+            // The difference is reported, not filled.
+            assertTrue(state(app).balanceDifference.orEmpty().contains("eip155:999/native"))
+            assertFalse(activityIds(app).any { it.startsWith("eip155:999:${h(7)}") })
+            // HyperEVM's RPC is asked for block numbers only.
+            assertTrue(fake.systemRequests.isNotEmpty() && fake.systemRequests.none { me.drop(2) in it })
+
+            val withEtherscan = EvmConnector(fake::post, HyperEvmSources(fake::system, fake::etherscan))
+            withEtherscan.refresh(app, SourceRefreshOptions())
+            withEtherscan.refresh(app, SourceRefreshOptions())
+            assertEquals(1, activityIds(app).count { it.startsWith("eip155:999:${h(7)}") })
+            assertFalse(activityIds(app).any { it.startsWith("eip155:999:${h(8)}") })
+            assertEquals(
+                ExactInteger.parse(BigInteger(hype).multiply(BigInteger.valueOf(7)).subtract(BigInteger.valueOf(300)).toString()),
+                native(app),
+            )
+            assertNull(state(app).balanceDifference)
+            assertFalse(HyperEvmSync.CONTRACT_NOTE in state(app).coverage.orEmpty(), state(app).coverage)
+        }
+    }
+
+    @Test
+    fun aRefusedEtherscanPlanLeavesAlchemyHistoryAndPartialCoverage() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake()
+            fake.etherscanAnswer =
+                """{"status":"0","message":"NOTOK","result":"Free API access is not supported for this chain. Please upgrade your api plan"}"""
+            val connector = EvmConnector(fake::post, HyperEvmSources(fake::system, fake::etherscan))
+            assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
+            assertTrue(activityIds(app).any { it.startsWith("eip155:999:${h(3)}") })
+            assertTrue("The Etherscan plan does not include HyperEVM" in state(app).coverage.orEmpty(), state(app).coverage)
+        }
+    }
+
+    @Test
+    fun systemAddressesAndCreditsAreRecognised() {
+        assertTrue(HyperEvm.isSystem(HyperEvm.HYPE_SYSTEM))
+        assertTrue(HyperEvm.isSystem(tokenSystem))
+        assertFalse(HyperEvm.isSystem(me))
+        assertFalse(HyperEvm.isSystem("0x21000000000000000000000000000000000000c8"))
+        assertTrue(Etherscan.allowed(Etherscan.internalQuery(me, 0, 10)))
+        assertFalse(Etherscan.allowed(Etherscan.internalQuery(me, 0, 10).replace("txlistinternal", "txlist")))
+    }
+}

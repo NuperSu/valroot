@@ -179,7 +179,7 @@ class EvmConnectorTest : EvmConnectorTestFixture() {
                     else -> traces.getValue(path.substringAfter("/tx-hash/"))
                 }
             }
-            val connector = EvmConnector(provider.post, oneInch)
+            val connector = EvmConnector(provider.post, oneInch = oneInch)
             app.evm.addChains(me, setOf(56L))
             app.evm.recordDiscovery(me)
             assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
@@ -303,7 +303,7 @@ class EvmConnectorTest : EvmConnectorTestFixture() {
             }
             app.evm.addChains(me, setOf(chain))
             app.evm.recordDiscovery(me)
-            EvmConnector(provider.post, oneInch).refresh(app, SourceRefreshOptions())
+            EvmConnector(provider.post, oneInch = oneInch).refresh(app, SourceRefreshOptions())
             val usdcAsset = EvmAssets.token(chain, usdc)
             // USD Coin has a CoinGecko coin, but 1inch's history of the address leaves it out.
             assertTrue(usdcAsset in app.assets.hidden())
@@ -315,7 +315,7 @@ class EvmConnectorTest : EvmConnectorTestFixture() {
                 val fresh = setUp(other)
                 fresh.evm.addChains(me, setOf(chain))
                 listed = listOf(usdc)
-                EvmConnector(FakeAlchemy().post, oneInch).refresh(fresh, SourceRefreshOptions())
+                EvmConnector(FakeAlchemy().post, oneInch = oneInch).refresh(fresh, SourceRefreshOptions())
                 assertTrue(usdcAsset !in fresh.assets.hidden())
             }
         }

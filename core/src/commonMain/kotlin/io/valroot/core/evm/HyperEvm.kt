@@ -1,0 +1,326 @@
+package io.valroot.core.evm
+
+import io.valroot.core.model.ExactInteger
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+/** One transfer from Alchemy's per-network `alchemy_getAssetTransfers`, as saved: external HYPE or an ERC-20. */
+data class HyperEvmTransfer(
+    val uniqueId: String,
+    val hash: String,
+    val blockNumber: Long,
+    val from: String,
+    val to: String?,
+    val erc20: Boolean,
+    val value: ExactInteger,
+    val contract: String?,
+    val decimals: Int?,
+    val symbol: String,
+    /** The JSON Alchemy returned, which is what is saved. */
+    val raw: String,
+) {
+    /** The log index of a token transfer (`<hash>:log:<n>`), or null for a coin transfer. */
+    val logIndex: Int? get() = uniqueId.substringAfter(":log:", "").toIntOrNull()
+}
+
+/** A block's identity: its time and hash. */
+data class HyperEvmBlock(
+    val number: Long,
+    val timestampMillis: Long,
+    val hash: String,
+)
+
+/** A HyperEVM system transaction: how HyperCore credits the EVM (a native payment, or a token `transfer` call). */
+data class HyperEvmSystemTransaction(
+    val from: String,
+    val to: String?,
+    val value: ExactInteger,
+    val input: String,
+)
+
+/**
+ * HyperEVM (chain 999). Alchemy serves it through per-network JSON-RPC only: its wallet-wide transfer list does not
+ * cover the chain, and it lists no contract-made transfers. History is read with `alchemy_getAssetTransfers` over fixed
+ * block ranges, once to and once from the address. Transfers HyperCore sends come from system addresses as system
+ * transactions; HyperEVM's own RPC lists those per block (`eth_getSystemTxsByBlockNumber`), which confirms each credit.
+ */
+object HyperEvm {
+    const val CHAIN = 999L
+
+    /** HyperEVM's official RPC, used only for system transactions; requests carry block numbers and no address. */
+    const val SYSTEM_RPC_URL = "https://rpc.hyperliquid.xyz/evm"
+    const val SYSTEM_METHOD = "eth_getSystemTxsByBlockNumber"
+
+    /** The address HyperCore credits HYPE from. */
+    const val HYPE_SYSTEM = "0x2222222222222222222222222222222222222222"
+
+    /** Blocks one transfer request covers; history is read range by range, and progress is saved after each. */
+    const val RANGE_BLOCKS = 5_000_000L
+
+    const val PAGE_SIZE = 1000
+    const val BATCH = 50
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Whether [address] is a HyperCore system address: HYPE's, or `0x20` followed by zeros and a token index. Transfers
+     * from these are credits from HyperCore.
+     */
+    fun isSystem(address: String): Boolean =
+        address == HYPE_SYSTEM || (address.length == 42 && address.startsWith("0x20") && address.substring(4, 26).all { it == '0' })
+
+    /**
+     * Transfers [from] (when [outgoing]) or to [address] in blocks [fromBlock]..[toBlock] (null: the latest), oldest first.
+     * NFTs are not read on HyperEVM.
+     */
+    fun transfersBody(
+        address: String,
+        outgoing: Boolean,
+        fromBlock: Long,
+        toBlock: Long?,
+        pageKey: String? = null,
+        maxCount: Int = PAGE_SIZE,
+    ): String {
+        require(fromBlock >= 0 && (toBlock == null || toBlock >= fromBlock) && maxCount in 1..PAGE_SIZE)
+        val params =
+            buildJsonObject {
+                put("fromBlock", hex(fromBlock))
+                put("toBlock", toBlock?.let(::hex) ?: "latest")
+                put(if (outgoing) "fromAddress" else "toAddress", evmAddress(address))
+                put("category", buildJsonArray { listOf("external", "erc20").forEach { add(JsonPrimitive(it)) } })
+                put("order", "asc")
+                put("excludeZeroValue", false)
+                put("withMetadata", false)
+                put("maxCount", hex(maxCount.toLong()))
+                pageKey?.let { put("pageKey", it) }
+            }
+        return buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", 1)
+            put("method", "alchemy_getAssetTransfers")
+            put("params", buildJsonArray { add(params) })
+        }.toString()
+    }
+
+    /** One page of transfers and the key of the next, or null on the last page. */
+    fun parseTransfers(payload: String): Pair<List<HyperEvmTransfer>, String?> {
+        val root = json.parseToJsonElement(payload).jsonObject
+        root["error"]?.let { throw IllegalStateException("Alchemy could not list HyperEVM transfers") }
+        val result = requireNotNull(root["result"] as? JsonObject) { "Transfers not available" }
+        val transfers = result["transfers"]!!.jsonArray.mapNotNull { parseTransfer(it.toString()) }
+        return transfers to (result["pageKey"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    }
+
+    /** A saved transfer; null for categories not read here. */
+    fun parseTransfer(raw: String): HyperEvmTransfer? {
+        val item = json.parseToJsonElement(raw).jsonObject
+        val category = item.text("category")
+        if (category != "external" && category != "erc20") return null
+        val contract = item["rawContract"] as? JsonObject
+        val erc20 = category == "erc20"
+        return HyperEvmTransfer(
+            requireNotNull(item.text("uniqueId")),
+            Alchemy.hash(item.text("hash")),
+            evmQuantity(item.text("blockNum")!!).toString().toLong(),
+            evmAddress(item.text("from")!!),
+            item.text("to")?.let(::evmAddress),
+            erc20,
+            contract?.text("value")?.let(::evmQuantity) ?: ExactInteger.ZERO,
+            if (erc20) evmAddress(requireNotNull(contract?.text("address")) { "Token transfer without contract" }) else null,
+            if (erc20) {
+                requireNotNull(contract?.text("decimal")?.let { evmQuantity(it).toString().toIntOrNull() }?.takeIf { it in 0..255 }) {
+                    "Token without decimals"
+                }
+            } else {
+                null
+            },
+            (item.text("asset") ?: "?").filter { it.isLetterOrDigit() || it in "._-" }.take(20).ifEmpty { "?" },
+            raw,
+        )
+    }
+
+    /** The saved transfers as the decoder's coin and token transfers, dated by [blocks]. */
+    fun toLists(
+        transfers: Collection<HyperEvmTransfer>,
+        blocks: Map<Long, HyperEvmBlock>,
+    ): Pair<List<EvmTransaction>, List<EvmTokenTransfer>> {
+        val coins = mutableListOf<EvmTransaction>()
+        val tokens = mutableListOf<EvmTokenTransfer>()
+        transfers.sortedWith(compareBy({ it.blockNumber }, { it.uniqueId })).forEach { t ->
+            val time = requireNotNull(blocks[t.blockNumber]) { "Block time not available" }.timestampMillis
+            if (t.erc20) {
+                tokens +=
+                    EvmTokenTransfer(
+                        t.hash,
+                        t.blockNumber,
+                        t.logIndex ?: 0,
+                        time,
+                        t.from,
+                        t.to ?: Alchemy.ZERO_ADDRESS,
+                        t.contract!!,
+                        EvmTokenStandard.ERC20,
+                        null,
+                        t.value,
+                        t.decimals,
+                        t.symbol,
+                        t.symbol,
+                        flagged = false,
+                    )
+            } else {
+                // A listed coin transfer moved value, so it succeeded; fee and position come from the receipt.
+                coins += EvmTransaction(t.hash, t.blockNumber, null, time, t.from, t.to, t.value, ExactInteger.ZERO, success = true)
+            }
+        }
+        return coins.distinctBy { it.hash } to tokens
+    }
+
+    /** A batch of block headers. */
+    fun blocksBody(numbers: List<Long>): String = batch(numbers.map { "eth_getBlockByNumber" to listOf(hex(it), "false") })
+
+    fun parseBlocks(payload: String): List<HyperEvmBlock> =
+        results(payload).map { result ->
+            val block = requireNotNull(result as? JsonObject) { "Block not available" }
+            HyperEvmBlock(
+                evmQuantity(block.text("number")!!).toString().toLong(),
+                evmQuantity(block.text("timestamp")!!).toString().toLong() * 1000,
+                Alchemy.hash(block.text("hash")),
+            )
+        }
+
+    /** HYPE at [block] and each of [contracts]' `balanceOf(address)` at the same block, in one batch. */
+    fun balancesBody(
+        address: String,
+        contracts: List<String>,
+        block: Long,
+    ): String {
+        require(contracts.size < BATCH)
+        val owner = evmAddress(address)
+        return batch(
+            listOf("eth_getBalance" to listOf(owner, hex(block))) +
+                contracts.map { contract ->
+                    "eth_call" to
+                        listOf("""{"to":"${evmAddress(contract)}","data":"0x70a08231${owner.drop(2).padStart(64, '0')}"}""", hex(block))
+                },
+        )
+    }
+
+    /**
+     * The native balance, then each contract's balance, or null for a contract whose `balanceOf` failed (a token that
+     * is not a plain ERC-20). An unavailable native balance fails the whole check.
+     */
+    fun parseBalances(payload: String): List<ExactInteger?> {
+        val answers =
+            json
+                .parseToJsonElement(payload)
+                .jsonArray
+                .map { it.jsonObject }
+                .sortedBy { it.text("id")?.toIntOrNull() ?: 0 }
+        return answers.mapIndexed { index, answer ->
+            val text = (answer["result"] as? JsonPrimitive)?.content?.takeIf { answer["error"] == null }
+            when {
+                text == null && index == 0 -> throw IllegalStateException("Balance at this block is not available")
+                text == null -> null
+                text == "0x" -> ExactInteger.ZERO
+                else -> runCatching { evmQuantity("0x" + text.removePrefix("0x").trimStart('0').ifEmpty { "0" }) }.getOrNull()
+            }
+        }
+    }
+
+    /** System transactions of [blocks], one request each in a batch. */
+    fun systemBody(blocks: List<Long>): String {
+        require(blocks.size in 1..BATCH)
+        return batch(blocks.map { SYSTEM_METHOD to listOf(hex(it)) })
+    }
+
+    fun parseSystem(
+        payload: String,
+        blocks: List<Long>,
+    ): Map<Long, List<HyperEvmSystemTransaction>> =
+        results(payload)
+            .mapIndexed { index, result ->
+                blocks[index] to
+                    (result as? JsonArray ?: throw IllegalStateException("System transactions not available")).map { element ->
+                        val tx = element.jsonObject
+                        HyperEvmSystemTransaction(
+                            evmAddress(tx.text("from")!!),
+                            tx.text("to")?.let(::evmAddress),
+                            evmQuantity(tx.text("value") ?: "0x0"),
+                            (tx.text("input") ?: "0x").lowercase(),
+                        )
+                    }
+            }.toMap()
+
+    /**
+     * Whether one of its block's system transactions makes [credit] to [address]: HYPE paid by the HYPE system address,
+     * or a token `transfer(address, amount)` the token's system address called on its contract. Hashes are not compared:
+     * providers hash system transactions differently.
+     */
+    fun confirms(
+        credit: HyperEvmTransfer,
+        address: String,
+        system: List<HyperEvmSystemTransaction>,
+    ): Boolean =
+        system.any { tx ->
+            tx.from == credit.from &&
+                if (credit.erc20) {
+                    tx.to == credit.contract &&
+                        tx.input.length == 2 + 8 + 128 &&
+                        tx.input.startsWith("0xa9059cbb" + address.drop(2).padStart(64, '0')) &&
+                        evmQuantity(
+                            "0x" +
+                                tx.input
+                                    .takeLast(64)
+                                    .trimStart('0')
+                                    .ifEmpty { "0" },
+                        ) == credit.value
+                } else {
+                    tx.to == address && tx.value == credit.value
+                }
+        }
+
+    private fun hex(value: Long) = "0x" + value.toString(16)
+
+    private fun batch(calls: List<Pair<String, List<String>>>): String =
+        buildJsonArray {
+            calls.forEachIndexed { index, (method, params) ->
+                add(
+                    buildJsonObject {
+                        put("jsonrpc", "2.0")
+                        put("id", index)
+                        put("method", method)
+                        put(
+                            "params",
+                            buildJsonArray {
+                                params.forEach { param ->
+                                    if (param.startsWith("{")) {
+                                        add(json.parseToJsonElement(param))
+                                    } else if (param == "false") {
+                                        add(JsonPrimitive(false))
+                                    } else {
+                                        add(JsonPrimitive(param))
+                                    }
+                                }
+                            },
+                        )
+                    },
+                )
+            }
+        }.toString()
+
+    /** The results of a batch in request order; an error in any answer fails it. */
+    private fun results(payload: String): List<kotlinx.serialization.json.JsonElement?> {
+        val answers = json.parseToJsonElement(payload).jsonArray.map { it.jsonObject }
+        answers.forEach { require(it["error"] == null) { "HyperEVM request failed" } }
+        return answers.sortedBy { it.text("id")?.toIntOrNull() ?: 0 }.map { it["result"] }
+    }
+
+    private fun JsonObject.text(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+}

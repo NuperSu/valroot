@@ -18,6 +18,8 @@ data class AlchemyNetwork(
     val chainId: Long,
     val name: String,
     val internalTransfers: Boolean,
+    /** Whether Alchemy's wallet-wide transfer list covers the network; HyperEVM is read per network instead. */
+    val walletTransfers: Boolean = true,
 )
 
 /** A per-network problem in an otherwise successful Alchemy response. */
@@ -70,6 +72,7 @@ object Alchemy {
             AlchemyNetwork("gnosis-mainnet", 100, "Gnosis", internalTransfers = false),
             AlchemyNetwork("celo-mainnet", 42220, "Celo", internalTransfers = false),
             AlchemyNetwork("ronin-mainnet", 2020, "Ronin", internalTransfers = false),
+            AlchemyNetwork("hyperliquid-mainnet", HyperEvm.CHAIN, "HyperEVM", internalTransfers = false, walletTransfers = false),
         )
 
     private val bySlug = NETWORKS.associateBy { it.slug }
@@ -94,6 +97,7 @@ object Alchemy {
         require(chains.size in 1..MAX_NETWORKS && maxCount in 1..PAGE_SIZE)
         val networks = chains.map { requireNotNull(network(it)) { "Unsupported network" } }
         require(!internal || networks.all { it.internalTransfers }) { "Contract transfers are not listed on this network" }
+        require(networks.all { it.walletTransfers }) { "Transfers on this network are read per network" }
         return buildJsonObject {
             put("address", evmAddress(address))
             put("networks", buildJsonArray { networks.forEach { add(JsonPrimitive(it.slug)) } })
@@ -433,7 +437,7 @@ object Alchemy {
             AlchemyPartialError(item.text("network") ?: "?", item.text("state") ?: "error", item.text("message").orEmpty().take(200))
         }
 
-    private fun hash(value: String?): String {
+    internal fun hash(value: String?): String {
         require(value != null && value.matches(Regex("0x[0-9a-fA-F]{64}"))) { "Invalid transaction hash" }
         return value.lowercase()
     }

@@ -215,6 +215,8 @@ abstract class EvmConnectorTestFixture {
                 url.endsWith("/transfers/by-address") -> transfersResponse(body)
                 url.endsWith("/tokens/by-address") -> tokensResponse(body)
                 url.startsWith("https://$slug.g.alchemy.com/v2/") -> rpcResponse(body)
+                // Discovery asks HyperEVM, which the wallet-wide list does not cover, for one transfer each way.
+                url.startsWith("https://hyperliquid-mainnet.g.alchemy.com/v2/") -> """{"jsonrpc":"2.0","id":1,"result":{"transfers":[]}}"""
                 else -> error("Unexpected request $url")
             }
         }

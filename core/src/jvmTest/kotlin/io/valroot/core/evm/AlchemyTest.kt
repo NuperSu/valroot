@@ -92,7 +92,9 @@ class AlchemyTest {
         // Contract-made transfers are listed only on some networks.
         assertFails { Alchemy.transfersBody(wallet, listOf(56), internal = true) }
         assertEquals("https://bnb-mainnet.g.alchemy.com/v2/{key}", Alchemy.rpcUrl(56))
-        assertFails { Alchemy.rpcUrl(999) }
+        assertFails { Alchemy.rpcUrl(12345) }
+        // HyperEVM is read per network: the wallet-wide transfer list does not cover it.
+        assertFails { Alchemy.transfersBody(wallet, listOf(999)) }
         assertFails { Alchemy.receiptsBody(List(51) { "0x" + "c".repeat(64) }) }
     }
 

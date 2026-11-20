@@ -84,6 +84,18 @@ class EvmService internal constructor(
         secrets.put("oneinch_api_key", trimmed)
     }
 
+    /**
+     * The optional Etherscan API key that reads HYPE contracts pay HyperEVM addresses, which Alchemy does not list; a
+     * device setting, not part of backups.
+     */
+    fun etherscanApiKey(): String? = secrets.get("etherscan_api_key")
+
+    fun setEtherscanApiKey(key: String?) {
+        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() }
+        require(trimmed == null || trimmed.matches(Regex("[A-Za-z0-9]{20,64}"))) { "That does not look like an Etherscan API key" }
+        secrets.put("etherscan_api_key", trimmed)
+    }
+
     /** The Alchemy API key for EVM history; a device setting, not part of backups. */
     fun alchemyApiKey(): String? = secrets.get("alchemy_api_key")
 

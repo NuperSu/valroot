@@ -20,6 +20,9 @@ data class OneInchListing(
  * - **nonce:** a sent transaction found by its nonce, or none when the search found no transaction with it.
  * - **listing:** the token contracts 1inch's history moves, for spam detection.
  * - **position:** the block position of a transaction the address did not send, read from its receipt.
+ * - **HyperEVM** ([HyperEvmSync]): `hyperevm-transfer` (Alchemy's transfer JSON by unique ID), `hyperevm-block` (block
+ *   time and hash), `hyperevm-progress` (the last block read per stream, with its hash) and `hyperevm-credit` (whether
+ *   a HyperCore credit was found among its block's system transactions).
  */
 class EvmRecoveredRepository(
     private val db: SqliteDatabase,
@@ -182,4 +185,35 @@ class EvmRecoveredRepository(
                 val lines = row[1]!!.lines()
                 OneInchListing(lines.first().toLong(), lines.drop(1).filter { it.isNotEmpty() }.toSet())
             }
+
+    /** Saved items of one [kind] (HyperEVM transfers, blocks and progress), by item. */
+    fun items(
+        address: String,
+        chainId: Long,
+        kind: String,
+    ): Map<String, String> = rows(address, chainId, kind).toMap()
+
+    /** Saves [items] of [kind] and the [progress] items together, in one transaction. */
+    fun saveItems(
+        address: String,
+        chainId: Long,
+        kind: String,
+        items: Map<String, String>,
+        progress: Map<String, String> = emptyMap(),
+        progressKind: String = kind,
+    ) = db.transaction {
+        items.forEach { (item, payload) -> put(address, chainId, kind, item, payload) }
+        progress.forEach { (item, payload) -> put(address, chainId, progressKind, item, payload) }
+    }
+
+    /** Forgets every item of [kinds] on the chain. */
+    fun forgetKinds(
+        address: String,
+        chainId: Long,
+        kinds: Set<String>,
+    ) = db.transaction {
+        kinds.forEach { kind ->
+            db.execute("DELETE FROM evm_recovered WHERE address=? AND chain_id=? AND kind=?", listOf(address, chainId.toString(), kind))
+        }
+    }
 }

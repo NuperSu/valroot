@@ -11,6 +11,15 @@ import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.sync.JobState
 
+/**
+ * HyperEVM's sources besides Alchemy: [system] posts system-transaction batches to HyperEVM's own RPC, and [etherscan]
+ * requests an [Etherscan] query with the optional Etherscan key; each is null when not available.
+ */
+class HyperEvmSources(
+    val system: ((body: String) -> String)? = null,
+    val etherscan: ((query: String) -> String)? = null,
+)
+
 /** EVM addresses on the networks Alchemy serves: discovery of used chains, history with decoding, balance checks. */
 val EVM_MANIFEST =
     IntegrationManifest(
@@ -44,10 +53,11 @@ val EVM_MANIFEST =
  *
  * A failing chain is recorded and the others continue. [post] sends a JSON body to a URL whose `{key}` placeholder the
  * host replaces with the API key; [oneInch] requests a path on [OneInch.BASE_URL] with the 1inch key, or is null
- * without one.
+ * without one. HyperEVM is read by [HyperEvmSync] with [hyperEvm]'s further sources.
  */
 class EvmConnector(
     private val post: (url: String, body: String) -> String,
+    private val hyperEvm: HyperEvmSources = HyperEvmSources(),
     private val oneInch: ((path: String) -> String)? = null,
 ) : SourceConnector {
     override val manifest = EVM_MANIFEST
@@ -115,15 +125,28 @@ class EvmConnector(
                             Alchemy.parseTokenBalances(
                                 post(Alchemy.tokensUrl(), Alchemy.tokensBody(address, group)),
                             )
+                        val listed = group.filter { Alchemy.network(it)!!.walletTransfers }
                         val transfers =
-                            Alchemy.parseTransfers(
-                                post(Alchemy.transfersUrl(), Alchemy.transfersBody(address, group, maxCount = 1)),
-                            )
-                        if (balanceErrors.isNotEmpty() || transfers.errors.isNotEmpty()) complete = false
+                            listed.takeIf { it.isNotEmpty() }?.let {
+                                Alchemy.parseTransfers(post(Alchemy.transfersUrl(), Alchemy.transfersBody(address, it, maxCount = 1)))
+                            }
+                        if (balanceErrors.isNotEmpty() || transfers?.errors.orEmpty().isNotEmpty()) complete = false
+                        // A network outside the wallet-wide list is asked for one transfer to or from the address.
+                        val perNetwork =
+                            (group - listed.toSet()).filter { chain ->
+                                listOf(false, true).any { outgoing ->
+                                    HyperEvm
+                                        .parseTransfers(
+                                            post(Alchemy.rpcUrl(chain), HyperEvm.transfersBody(address, outgoing, 0, null, maxCount = 1)),
+                                        ).first
+                                        .isNotEmpty()
+                                }
+                            }
                         val slugs =
                             balances.filter { it.second.value.sign > 0 }.map { it.first } +
-                                transfers.transactions.map { it.first } +
-                                transfers.tokens.map { it.first }
+                                transfers?.transactions.orEmpty().map { it.first } +
+                                transfers?.tokens.orEmpty().map { it.first } +
+                                perNetwork.map { Alchemy.network(it)!!.slug }
                         group.filter { chain -> Alchemy.network(chain)!!.slug in slugs }
                     } catch (cancelled: io.valroot.core.application.RefreshCancelled) {
                         throw cancelled
@@ -143,6 +166,10 @@ class EvmConnector(
         force: Boolean,
     ) {
         val chain = state.chainId
+        if (chain == HyperEvm.CHAIN) {
+            HyperEvmSync(this, post, hyperEvm.system, hyperEvm.etherscan).refresh(app, account, address, force)
+            return
+        }
         val network = Alchemy.network(chain)!!
         if (force) app.evm.clearChainHead(address, chain)
         val newest = Alchemy.parseTransfers(post(Alchemy.transfersUrl(), Alchemy.transfersBody(address, listOf(chain), maxCount = 1)))
@@ -305,7 +332,7 @@ class EvmConnector(
      * puts the transaction elsewhere at the same height cannot leave a stale position behind; newer ones are read on
      * every full read. A transaction without a receipt keeps an unknown position.
      */
-    private fun positions(
+    internal fun positions(
         app: PortfolioApplication,
         address: String,
         chain: Long,
@@ -460,7 +487,7 @@ class EvmConnector(
      * passes the nonce holds the transaction, and its receipt gives fee and status. Results, including nonces no
      * transaction in that block uses (such as a delegation authorization), are saved. Returns every found transaction.
      */
-    private fun recoverSentTransactions(
+    internal fun recoverSentTransactions(
         app: PortfolioApplication,
         address: String,
         chain: Long,

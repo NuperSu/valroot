@@ -5,7 +5,9 @@ import io.valroot.core.bitcoin.EsploraTransport
 import io.valroot.core.evm.AlchemyTransport
 import io.valroot.core.evm.EVM_FAMILY
 import io.valroot.core.evm.EVM_MANIFEST
+import io.valroot.core.evm.EtherscanTransport
 import io.valroot.core.evm.EvmConnector
+import io.valroot.core.evm.HyperEvmSystemTransport
 import io.valroot.core.evm.OneInchTransport
 import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.exchange.ExchangeProviders
@@ -81,7 +83,22 @@ class HostRefresh(
             }
             val alchemy = AlchemyTransport(apiKey = { app.evm.alchemyApiKey() }, beforeRequest = check)
             val oneInch = app.evm.oneInchApiKey()?.let { OneInchTransport(apiKey = { app.evm.oneInchApiKey() }, beforeRequest = check) }
-            connectors += EvmConnector(alchemy::post, oneInch?.let { it::get })
+            // HyperEVM's own RPC confirms HyperCore credits by block number; it is asked only when chain 999 is tracked.
+            val system = HyperEvmSystemTransport(beforeRequest = check)
+            val etherscan =
+                app.evm.etherscanApiKey()?.let {
+                    EtherscanTransport(
+                        apiKey = { app.evm.etherscanApiKey() },
+                        beforeRequest = check,
+                    )
+                }
+            connectors +=
+                EvmConnector(
+                    alchemy::post,
+                    io.valroot.core.evm
+                        .HyperEvmSources(system::post, etherscan?.let { it::get }),
+                    oneInch?.let { it::get },
+                )
         }
         if (solanaOn && !recoverHistory) {
             val check = {
