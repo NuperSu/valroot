@@ -295,7 +295,7 @@ private fun ImportCounts(counts: Map<ImportStatus, Int>) {
 }
 
 @Composable
-private fun FuturesSummary(flows: List<FuturesFlow>) {
+internal fun FuturesSummary(flows: List<FuturesFlow>) {
     if (flows.isEmpty()) return
     Column {
         Text("Futures transfers", fontWeight = FontWeight.SemiBold)

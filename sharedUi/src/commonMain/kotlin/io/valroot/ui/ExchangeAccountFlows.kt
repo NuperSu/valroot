@@ -600,7 +600,7 @@ internal fun hyperliquidSpotState(
 
 /** What the account's mode means for its balances, collateral shown apart from spot, and transfers to and from perps. */
 @Composable
-private fun HyperliquidSpotSummary(
+internal fun HyperliquidSpotSummary(
     kind: ExchangeKind,
     state: HyperliquidSpotState,
 ) {
