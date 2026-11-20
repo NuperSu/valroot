@@ -108,6 +108,8 @@ class ProductPresentationTest {
                     this,
                 ) { time }
             presenter.loadChart(1)
+            kotlinx.coroutines.yield()
+            assertEquals(1, calls)
             val original = presenter.state.chart
             presenter.dispatch(ProductEvent.Navigate(Page.ACCOUNTS))
             presenter.loadChart(1)

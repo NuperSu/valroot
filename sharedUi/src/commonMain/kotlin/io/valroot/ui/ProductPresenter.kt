@@ -204,7 +204,6 @@ internal class ProductPresenter(
             update { copy(chart = cached.points, chartCurrency = cached.currency, chartLoading = false, chartError = false) }
             return
         }
-        prefetch?.cancel()
         update { copy(chartLoading = true, chartError = false) }
         try {
             val started = now()
@@ -213,20 +212,6 @@ internal class ProductPresenter(
                 cacheChart(key, loaded)
                 update { copy(chart = loaded.second, chartCurrency = loaded.first) }
                 println("valroot:CHART_LOADED period=${selected.period} ms=${now() - started}")
-                // Other ranges load in the background, one at a time, so switching to them is immediate.
-                prefetch =
-                    scope.launch {
-                        for (period in listOf(1, 7, 30, -1, 90, -2, 365, 0)) {
-                            if (request != chartRequest) break
-                            val other = key.copy(period = period)
-                            if (period == selected.period || charts[other]?.let { now() - it.at < CHART_CACHE_MILLIS } == true) continue
-                            val points =
-                                runCatching {
-                                    withContext(dispatcher) { computeChart(period, selected.selectedPortfolio, hostRevision) }
-                                }.getOrNull() ?: break
-                            if (request == chartRequest) cacheChart(other, points)
-                        }
-                    }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -239,8 +224,6 @@ internal class ProductPresenter(
             if (request == chartRequest) update { copy(chartLoading = false) }
         }
     }
-
-    private var prefetch: kotlinx.coroutines.Job? = null
 
     private fun cacheChart(
         key: ChartKey,
