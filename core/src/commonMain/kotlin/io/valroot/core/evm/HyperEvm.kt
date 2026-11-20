@@ -259,7 +259,7 @@ object HyperEvm {
         return answers.mapIndexed { index, answer ->
             val text = (answer["result"] as? JsonPrimitive)?.content?.takeIf { answer["error"] == null }
             when {
-                text == null && index == 0 -> throw IllegalStateException("Balance at this block is not available")
+                (text == null || text == "0x") && index == 0 -> throw IllegalStateException("Balance at this block is not available")
                 text == null || text == "0x" -> null
                 else -> runCatching { evmQuantity("0x" + text.removePrefix("0x").trimStart('0').ifEmpty { "0" }) }.getOrNull()
             }

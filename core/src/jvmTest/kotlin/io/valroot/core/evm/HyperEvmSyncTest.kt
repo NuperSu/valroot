@@ -87,6 +87,11 @@ class HyperEvmSyncTest {
         var emptyAirdrop = false
         var airdropBalance: BigInteger = hype * BigInteger.valueOf(3)
         var failReceipts = false
+        var emptyNative = false
+
+        /** After this many transfer requests the chain is reorganised: hashes change and the first credit is replaced. */
+        var reorgAfter: Int? = null
+        private var transferRequests = 0
         var failListing = false
 
         /** Changes every block hash, as a reorganisation does. */
@@ -161,6 +166,7 @@ class HyperEvmSyncTest {
                         """{"hash":"${h(999)}","from":"$other","to":"$me","nonce":"0x5","transactionIndex":"0x0","value":"0x0"}$mine]}"""
                 }
                 "alchemy_getAssetTransfers" -> {
+                    transferRequests++
                     val p = params[0].jsonObject
                     val from =
                         p["fromBlock"]!!
@@ -189,6 +195,10 @@ class HyperEvmSyncTest {
                                 """"metadata":null}"""
                         }
                     val next = if (start + size < matching.size) ""","pageKey":"${start + size}"""" else ""
+                    if (transferRequests == reorgAfter) {
+                        chainVersion = "e"
+                        transfers[0] = Transfer(9, 6_000_001, HyperEvm.HYPE_SYSTEM, me, hype * BigInteger.valueOf(5))
+                    }
                     """{"transfers":[$listed]$next}"""
                 }
                 else -> error("Unexpected ${call["method"]}")
@@ -221,7 +231,11 @@ class HyperEvmSyncTest {
                 }
                 "eth_getBalance" -> {
                     assertEquals(hex(latest), params[1].jsonPrimitive.content)
-                    if (failBalances) null else "\"${hex(nativeBalance)}\""
+                    when {
+                        failBalances -> null
+                        emptyNative -> "\"0x\""
+                        else -> "\"${hex(nativeBalance)}\""
+                    }
                 }
                 "eth_call" -> {
                     assertEquals(hex(latest), params[1].jsonPrimitive.content)
@@ -556,6 +570,34 @@ class HyperEvmSyncTest {
             assertEquals(units(fake.nativeBalance), held(app, "eip155:999/native"))
             assertTrue(state(app).balancePending)
             assertEquals(units(hype * BigInteger.valueOf(3)), held(app, "eip155:999/erc20:$airdrop"))
+        }
+    }
+
+    @Test
+    fun aReorganisationDuringARefreshSavesNothingFromTheOldFork() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            // The second transfer request is answered from the old fork, and the chain changes right after it.
+            val fake = Fake().apply { reorgAfter = 2 }
+            val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            assertEquals(listOf(JobState.FAILED), connector.refresh(app, SourceRefreshOptions()).jobs)
+            assertFalse(h(1) + ":external" in app.evm.recovered().items(me, HyperEvm.CHAIN, HyperEvmSync.TRANSFER))
+            assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
+            val saved = app.evm.recovered().items(me, HyperEvm.CHAIN, HyperEvmSync.TRANSFER)
+            assertFalse(h(1) + ":external" in saved)
+            assertTrue(h(9) + ":external" in saved)
+            assertFalse(activityIds(app).any { it.startsWith("eip155:999:${h(1)}") })
+        }
+    }
+
+    @Test
+    fun anEmptyHypeBalanceLeavesTheCheckPending() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake().apply { emptyNative = true }
+            val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
+            assertTrue(state(app).balancePending)
         }
     }
 

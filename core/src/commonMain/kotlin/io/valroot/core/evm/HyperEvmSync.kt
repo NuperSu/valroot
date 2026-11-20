@@ -11,7 +11,9 @@ import io.valroot.core.model.ExactInteger
  *   block that is newest when the refresh starts. Each range's transfers are saved with the stream's progress in one
  *   transaction; a refresh that runs out of requests continues from there next time.
  * - **Block identity:** each stream's last block is saved with its hash. A hash that no longer matches means the chain
- *   changed under the saved history, so everything is read again.
+ *   changed under the saved history, so everything is read again. Within a refresh, the target block's hash is read
+ *   before the first page and again with each page's checkpoint header; a change means the chain moved while the page
+ *   was read, so the page is not saved and the refresh fails, to be read again next time.
  * - **History:** every saved transfer up to the block both streams have reached is decoded again, with receipts for
  *   what the address sent (fee once, status, position) and sent transactions found by nonce search (approvals, failed
  *   calls) as on other chains.
@@ -75,6 +77,9 @@ internal class HyperEvmSync(
         val chain = HyperEvm.CHAIN
         val recovered = app.evm.recovered()
         var marks = marks(recovered.items(address, chain, PROGRESS))
+        // The target block's hash, read before any page: each page's checkpoint header is read together with it again,
+        // and a different hash means the chain changed while the page was read, so the page is not saved.
+        val pinned = blocks(rpc, listOf(target)).getValue(target).hash
         if (marks.isNotEmpty()) {
             val current = blocks(rpc, marks.values.map { it.first }.distinct())
             if (marks.values.any { (block, hash) -> current[block]?.hash != hash }) {
@@ -122,8 +127,10 @@ internal class HyperEvmSync(
                     val complete = if (key == null) all else all.filter { it.blockNumber <= reached }
                     held = all - complete.toSet()
                     if (reached > (marks[stream]?.first ?: -1L)) {
-                        val end = blocks(rpc, listOf(reached)).getValue(reached)
+                        val headers = blocks(rpc, listOf(reached, target).distinct())
                         requests++
+                        check(headers[target]?.hash == pinned) { REORGANISED }
+                        val end = headers.getValue(reached)
                         recovered.saveItems(
                             address,
                             chain,
@@ -409,7 +416,7 @@ internal class HyperEvmSync(
                 contracts.chunked(HyperEvm.BATCH - 1).ifEmpty { listOf(emptyList()) }.forEachIndexed { index, group ->
                     val values = HyperEvm.parseBalances(post(rpc, HyperEvm.balancesBody(address, group, block)))
                     require(values.size == group.size + 1) { "Balance at this block is not available" }
-                    if (index == 0) native = values.first()!!
+                    if (index == 0) native = values.first() ?: throw IllegalStateException("Balance at this block is not available")
                     group.zip(values.drop(1)).forEach { (contract, value) ->
                         if (value != null) read += EvmTokenBalance(contract, EvmTokenStandard.ERC20, null, value)
                     }
@@ -490,6 +497,7 @@ internal class HyperEvmSync(
         const val MAX_CREDIT_BLOCKS = 200
 
         const val CONTRACT_NOTE = "Contract-made HYPE payments may be missing"
+        const val REORGANISED = "HyperEVM changed while it was being read; it is read again next refresh"
         const val STILL_READING = "Older HyperEVM history is still being read; it continues with the next refresh"
     }
 }
