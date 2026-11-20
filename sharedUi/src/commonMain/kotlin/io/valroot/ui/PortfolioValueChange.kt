@@ -3,7 +3,14 @@ package io.valroot.ui
 import io.valroot.core.application.HistoryPoint
 import io.valroot.core.model.AssetId
 
-/** Change compares complete endpoint valuations within the displayed period. */
+internal const val REPORTED_BALANCE_HISTORY_NOTE =
+    "Current value uses reported balances; earlier values use recorded activity. Value change is unavailable while these quantities differ."
+
+internal fun historyBoundariesDiffer(points: List<HistoryPoint>): Boolean =
+    points.firstOrNull()?.reportedBalanceDifferences?.isNotEmpty() == true ||
+        points.lastOrNull()?.reportedBalanceDifferences?.isNotEmpty() == true
+
+/** Change compares endpoint valuations with matching reported and recorded quantities. */
 internal fun portfolioValueChange(
     points: List<HistoryPoint>,
     currency: AssetId,
@@ -12,10 +19,11 @@ internal fun portfolioValueChange(
     val first = points.firstOrNull()?.let(::historyTotal)
     val last = points.lastOrNull()?.let(::historyTotal)
     return "Value change · $period · " +
-        if (points.size >= 2 && first != null && last != null) money(last - first, currency) else "—"
+        if (!historyBoundariesDiffer(points) && points.size >= 2 && first != null && last != null) money(last - first, currency) else "—"
 }
 
 internal fun portfolioValuePercent(points: List<HistoryPoint>): String {
+    if (historyBoundariesDiffer(points)) return "—"
     val first = points.firstOrNull()?.let(::historyTotal) ?: return "—"
     val last = points.lastOrNull()?.let(::historyTotal) ?: return "—"
     if (points.size < 2 || first.coefficient.sign <= 0) return "—"
@@ -53,6 +61,7 @@ internal fun portfolioValueDelta(
     points: List<HistoryPoint>,
     currency: AssetId,
 ): String {
+    if (historyBoundariesDiffer(points)) return "—"
     val first = points.firstOrNull()?.let(::historyTotal) ?: return "—"
     val last = points.lastOrNull()?.let(::historyTotal) ?: return "—"
     return if (points.size >= 2) money(last - first, currency) else "—"

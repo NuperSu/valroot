@@ -56,7 +56,7 @@ internal fun returnState(
         }
     val incomplete =
         result.incompleteHistoryAssets.takeIf { it > 0 }?.let { count ->
-            "Excludes affected holdings in $count ${if (count == 1) "coin" else "coins"} with incomplete Solana history."
+            "Excludes affected holdings in $count ${if (count == 1) "coin" else "coins"} with incomplete activity history."
         }
     val status =
         when (result.status) {
@@ -151,14 +151,18 @@ internal fun insightsState(
             val valuation = data.valuations.find { it.asset == asset }
             val symbol = valuation?.metadata?.symbol ?: asset.value
             val unrealized =
-                total(
-                    report
-                        ?.report
-                        ?.valuations
-                        .orEmpty()
-                        .filter { it.lot.asset == asset }
-                        .map { it.unrealizedGain },
-                )
+                if (data.balances.reportedBalanceDifferences.any { it.asset == asset }) {
+                    null
+                } else {
+                    total(
+                        report
+                            ?.report
+                            ?.valuations
+                            .orEmpty()
+                            .filter { it.lot.asset == asset }
+                            .map { it.unrealizedGain },
+                    )
+                }
             val realized =
                 total(
                     report
@@ -251,6 +255,7 @@ internal fun insightsState(
         range = range,
         ranges = ranges,
         history = portfolioChartData(chart, currency, hidden),
+        historyNote = REPORTED_BALANCE_HISTORY_NOTE.takeIf { historyBoundariesDiffer(chart) },
         performance =
             if (historyError) {
                 ModelReturnState(status = "Historical values could not be loaded for this period.")
@@ -264,6 +269,8 @@ internal fun insightsState(
             when {
                 report == null -> "Calculating cost basis…"
                 uncertain -> "Some transactions need a classification; affected figures show —."
+                data.balances.reportedBalanceDifferences.isNotEmpty() ->
+                    "Unrealized gains are unavailable for holdings whose reported balance differs from recorded activity."
                 report.estimatedAssets.isNotEmpty() -> ESTIMATED_COST_NOTE
                 else -> null
             },

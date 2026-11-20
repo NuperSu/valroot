@@ -1,12 +1,17 @@
 package io.valroot.core.evm
 
 import io.valroot.core.application.ActivityFilter
+import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.SourceRefreshOptions
+import io.valroot.core.holdings.BalanceKey
+import io.valroot.core.market.PriceObservation
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.AssetId
+import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.OwnerId
+import io.valroot.core.model.Price
 import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
@@ -395,6 +400,72 @@ class HyperEvmSyncTest {
             assertEquals(units(fake.nativeBalance), history(app))
             assertNull(state(app).balanceDifference)
             assertFalse(HyperEvmSync.CONTRACT_NOTE in state(app).coverage.orEmpty(), state(app).coverage)
+        }
+    }
+
+    @Test
+    fun reportedHoldingsAgreeAcrossCurrentViewsWithoutTurningMissingHistoryIntoGains() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake()
+            val alchemyOnly = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            alchemyOnly.refresh(app, SourceRefreshOptions())
+
+            val account = AccountId("evm")
+            val asset = EvmAssets.native(HyperEvm.CHAIN)
+            val key = BalanceKey(account, asset)
+            val current = app.analytics.evaluationTimeMillis()
+            val past = current - 86_400_000L
+            val observed = units(fake.nativeBalance)
+            val recorded = history(app)
+            val currency = app.snapshot().currency
+            listOf(past, current).forEach { at ->
+                app.prices.recordManual(PriceObservation("hype-$at", Price(asset, currency, ExactDecimal.parse("20")), null, at, at, true))
+            }
+
+            fun quantity(values: List<AssetValuation>) = values.single { it.asset == asset }.amount.atomicUnits
+
+            assertEquals(observed, app.snapshot().balances.quantities[key])
+            assertTrue(key in app.snapshot().balances.reportedBalanceDifferences)
+            assertEquals(observed, quantity(app.analytics.history(current)))
+            assertEquals(recorded, quantity(app.analytics.history(past)))
+            val (earlier, present) = app.analytics.historySeries(listOf(past, current))
+            assertEquals(recorded, quantity(earlier.valuations))
+            assertTrue(earlier.reportedBalanceDifferences.isEmpty())
+            assertEquals(observed, quantity(present.valuations))
+            assertEquals(setOf(key), present.reportedBalanceDifferences)
+            val report = app.analytics.report(current)
+            assertEquals(setOf(key), report.reportedBalanceDifferences)
+            assertEquals(observed, quantity(report.allocation))
+            assertEquals(observed, quantity(report.accounts.single { it.account == account }.valuations))
+            assertEquals(
+                observed,
+                quantity(
+                    app.analytics
+                        .accountOverview()
+                        .single { it.account.id == account }
+                        .holdings,
+                ),
+            )
+
+            val measurement = app.analytics.moneyWeightedReturn(null, past, current)
+            assertEquals(1, measurement.incompleteHistoryAssets)
+            assertEquals(0, measurement.flowCount)
+            assertNull(measurement.periodReturn)
+            assertNull(measurement.gain)
+            assertNull(measurement.endValue)
+            assertEquals(recorded, history(app))
+
+            EvmConnector(fake::post, HyperEvmSources(fake::system, fake::etherscan)).refresh(app, SourceRefreshOptions())
+            assertTrue(
+                app.analytics
+                    .report(current)
+                    .reportedBalanceDifferences
+                    .isEmpty(),
+            )
+            val restored = app.analytics.moneyWeightedReturn(null, past, current)
+            assertEquals(0, restored.incompleteHistoryAssets)
+            assertEquals(0, restored.gain?.compareTo(ExactDecimal.parse("0")))
         }
     }
 

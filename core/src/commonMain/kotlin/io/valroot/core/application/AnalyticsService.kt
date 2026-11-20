@@ -2,8 +2,10 @@ package io.valroot.core.application
 
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.bitcoin.bitcoinMainnetAddress
+import io.valroot.core.evm.HyperEvm
 import io.valroot.core.holdings.BalanceCoverage
 import io.valroot.core.holdings.BalanceKey
+import io.valroot.core.holdings.BalanceView
 import io.valroot.core.ledger.Activity
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
@@ -20,18 +22,20 @@ import kotlin.math.pow
 
 /** Portfolio values over time: history series, analytics, money-weighted return, insights and account overviews. */
 class AnalyticsService internal constructor(
-    ctx: AppContext,
-) : AppService(ctx) {
+    private val context: AppContext,
+) : AppService(context) {
     fun history(
         atMillis: Long,
         portfolio: PortfolioId? = null,
     ): List<AssetValuation> {
         val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
-        val balance = holdings.historical(ledger().activities.map { it.activity }, atMillis, BalanceCoverage.UNKNOWN)
+        val knownAt = now()
+        val history = holdings.historical(ledger().activities.map { it.activity }, atMillis, BalanceCoverage.UNKNOWN)
+        val balance = displayBalance(history, knownAt).scoped { it.account in selected }
         return app.assets.valuations(
-            balance.copy(quantities = balance.quantities.filterKeys { it.account in selected }),
+            balance,
             app.assets.portfolioCurrency(portfolio),
-            now(),
+            knownAt,
         )
     }
 
@@ -44,6 +48,19 @@ class AnalyticsService internal constructor(
         at: Long,
         knownAt: Long,
     ) = at >= knownAt - CURRENT_SAMPLE_SLACK_MILLIS
+
+    /** Present balances use the saved chain observations; earlier samples use confirmed activity. */
+    private fun displayBalance(
+        view: BalanceView,
+        knownAt: Long,
+    ): BalanceView = if (isCurrent(view.atMillis, knownAt)) context.withReportedHoldings(view) else view
+
+    /** A hidden asset cannot account for a change in the displayed portfolio value. */
+    private fun visibleDifferences(view: BalanceView): Set<BalanceKey> {
+        val differences = view.reportedBalanceDifferences
+        val hidden = app.assets.hiddenAmong(differences.map { it.asset }.toSet())
+        return differences.filterNot { it.asset in hidden }.toSet()
+    }
 
     /** Evaluation instant shared by financial projections and their presentation. */
     fun evaluationTimeMillis(): Long = now()
@@ -62,12 +79,13 @@ class AnalyticsService internal constructor(
     fun historySeries(
         times: List<Long>,
         portfolio: PortfolioId? = null,
-    ): List<HistoryPoint> = historySeries(times, portfolio, null)
+    ): List<HistoryPoint> = historySeries(times, portfolio, displayReported = true) { true }
 
     private fun historySeries(
         times: List<Long>,
         portfolio: PortfolioId?,
-        included: ((BalanceKey) -> Boolean)?,
+        displayReported: Boolean,
+        included: (BalanceKey) -> Boolean,
     ): List<HistoryPoint> {
         val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
         val entries = ledger().activities.map { it.activity }
@@ -75,7 +93,8 @@ class AnalyticsService internal constructor(
         val knownAt = now()
         val balances =
             holdings.historicalSeries(entries, times, BalanceCoverage.UNKNOWN).map { balance ->
-                balance.copy(quantities = balance.quantities.filterKeys { it.account in selected && included?.invoke(it) != false })
+                val view = if (displayReported) displayBalance(balance, knownAt) else balance
+                view.scoped { it.account in selected && included(it) }
             }
         // Prices and metadata for every instant are read once per asset instead of once per asset and instant.
         val instants = balances.map { it.atMillis }
@@ -104,6 +123,7 @@ class AnalyticsService internal constructor(
                     metadataAt = { asset -> metadata[asset]?.firstOrNull { it.effectiveAtMillis <= at } },
                     solanaGaps = solanaGaps,
                 ),
+                visibleDifferences(balance),
             )
         }
     }
@@ -131,13 +151,13 @@ class AnalyticsService internal constructor(
         val quote = app.assets.portfolioCurrency(portfolio)
         val knownAt = now()
         val entries = ledger().activities.map { it.activity }
-        val balance = holdings.historical(entries, atMillis, BalanceCoverage.UNKNOWN)
-        val scoped = balance.copy(quantities = balance.quantities.filterKeys { it.account in selected })
+        val history = holdings.historical(entries, atMillis, BalanceCoverage.UNKNOWN)
+        val scoped = displayBalance(history, knownAt).scoped { it.account in selected }
         val accounts =
             catalog.accounts
                 .filter { it.id in selected }
                 .map { account ->
-                    val view = scoped.copy(quantities = scoped.quantities.filterKeys { it.account == account.id })
+                    val view = scoped.scoped { it.account == account.id }
                     AccountAnalytics(account.id, account.label, app.assets.valuations(view, quote, knownAt))
                 }.filter { it.valuations.isNotEmpty() }
         val rows =
@@ -167,6 +187,7 @@ class AnalyticsService internal constructor(
             accounts,
             categories,
             BalanceCoverage.UNKNOWN,
+            visibleDifferences(scoped),
         )
     }
 
@@ -227,6 +248,32 @@ class AnalyticsService internal constructor(
         return if (result.status == PriceStatus.FRESH) result.value(amount, decimals) else null
     }
 
+    private fun hyperEvmReturnGaps(
+        accounts: Set<AccountId>,
+        startMillis: Long,
+        endMillis: Long,
+        knownAt: Long,
+    ): Set<BalanceKey> {
+        val provider = HyperEvm.BALANCE_PROVIDER
+        val observed =
+            (holdings.latestReported(provider, startMillis).values + holdings.reportedBetween(provider, startMillis, endMillis))
+                .filter { it.account in accounts }
+        if (observed.isEmpty()) return emptySet()
+        // Also check the amount shown at the current end point, in case the latest observation is behind the ledger.
+        val current =
+            if (isCurrent(endMillis, knownAt)) {
+                observed
+                    .groupBy { BalanceKey(it.account, it.asset) }
+                    .values
+                    .map { group -> group.maxBy { it.atMillis }.copy(atMillis = endMillis) }
+            } else {
+                emptyList()
+            }
+        val differences = holdings.reportedDifferences(ledger().activities.map { it.activity }, observed + current)
+        val hidden = app.assets.hiddenAmong(differences.map { it.asset }.toSet())
+        return differences.filterNot { it.asset in hidden }.toSet()
+    }
+
     /**
      * Money-weighted return of [portfolio] from [startMillis] to [endMillis]. See [MoneyWeightedReturn] for what counts as
      * a contribution. An asset without a fresh price at any point the return needs (its holding at the start or end, or
@@ -258,17 +305,24 @@ class AnalyticsService internal constructor(
                     }
                 }
         val coverage = solanaCoverage.read()
-        val incomplete = mutableSetOf<AssetId>()
+        val hyperEvmGaps = hyperEvmReturnGaps(selected, startMillis, endMillis, knownAt)
+        val incomplete = hyperEvmGaps.map { it.asset }.toMutableSet()
 
         fun measured(key: BalanceKey): Boolean {
-            val verified = coverage[key.account].orEmpty().none { it.excludes(key.asset, endMillis) }
+            val verified = key !in hyperEvmGaps && coverage[key.account].orEmpty().none { it.excludes(key.asset, endMillis) }
             if (!verified) incomplete += key.asset
             return verified
         }
 
         fun measuredMovement(movement: io.valroot.core.ledger.Movement): Boolean =
             measured(BalanceKey(movement.accountId, movement.amount.assetId))
-        val (startPoint, endPoint) = historySeries(listOf(startMillis, endMillis), portfolio, ::measured)
+        val (startPoint, endPoint) =
+            historySeries(
+                listOf(startMillis, endMillis),
+                portfolio,
+                displayReported = false,
+                included = ::measured,
+            )
         val start = holdings(startPoint)
         val end = holdings(endPoint)
 
@@ -359,7 +413,8 @@ class AnalyticsService internal constructor(
             start.keys + end.keys + flows.map { it.asset } +
                 trades.flatMap { (_, legs) -> legs.filter(::measuredMovement).map { it.amount.assetId } } - hidden
         val priced = assets.isEmpty() || assets.any { it !in leftOut }
-        val gain = if (priced) endValue - startValue - contributions + withdrawals else null
+        val measuredValues = priced && (assets.isNotEmpty() || incomplete.isEmpty())
+        val gain = if (measuredValues) endValue - startValue - contributions + withdrawals else null
         val year = 365.25 * 86_400_000.0
         val span = (endMillis - startMillis) / year
         val (rate, status) =
@@ -385,10 +440,10 @@ class AnalyticsService internal constructor(
             startMillis,
             endMillis,
             quote,
-            startValue.takeIf { priced },
-            endValue.takeIf { priced },
-            contributions.takeIf { priced },
-            withdrawals.takeIf { priced },
+            startValue.takeIf { measuredValues },
+            endValue.takeIf { measuredValues },
+            contributions.takeIf { measuredValues },
+            withdrawals.takeIf { measuredValues },
             gain,
             rate?.let { (1 + it).pow(span) - 1 },
             rate?.takeIf { span >= 365.0 / 365.25 },
@@ -466,8 +521,9 @@ class AnalyticsService internal constructor(
         val catalog = ownership.load()
         val unarchived = catalog.copy(accounts = catalog.accounts.map { it.copy(tags = it.tags - "valroot:archived") })
         val membership = catalog.portfolios.associate { it.id to app.assets.scopedAccounts(unarchived, it.id) }
-        val entries = ledger().activities.map { it.activity }
-        val balance = holdings.historical(entries, now(), BalanceCoverage.UNKNOWN)
+        val knownAt = now()
+        val history = holdings.historical(ledger().activities.map { it.activity }, knownAt, BalanceCoverage.UNKNOWN)
+        val balance = displayBalance(history, knownAt)
         val projection = AccountHistoryProjection(db)
         val endpoints = app.bitcoin.providerEndpoints()
         val quote = app.assets.portfolioCurrency(portfolio)
@@ -488,7 +544,7 @@ class AnalyticsService internal constructor(
                 catalog.targets.filter { it.accountId == account.id && (it.identity.networkId != BITCOIN_MAINNET || it.walletId == null) },
                 targets.count { it.walletId != null },
                 catalog.portfolios.filter { account.id in membership.getValue(it.id) }.map { it.label },
-                app.assets.valuations(balance.copy(quantities = balance.quantities.filterKeys { it.account == account.id }), quote, now()),
+                app.assets.valuations(balance.scoped { it.account == account.id }, quote, knownAt),
                 accepted,
                 discovered &&
                     active.isNotEmpty() &&

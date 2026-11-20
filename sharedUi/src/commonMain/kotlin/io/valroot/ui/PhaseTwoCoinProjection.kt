@@ -17,6 +17,7 @@ internal fun coinAccountingMetrics(
 internal fun coinAccountingMetrics(
     view: AccountingView?,
     held: List<AssetValuation>,
+    reportedBalanceDifference: Boolean = false,
 ): List<ModelMetric> {
     val assets = held.map { it.asset }.toSet()
     val heldAssets = held.filter { it.amount.atomicUnits.sign != 0 }.map { it.asset }
@@ -36,9 +37,10 @@ internal fun coinAccountingMetrics(
             ?.valuations
             .orEmpty()
             .filter { it.lot.asset in assets }
-    val basis = if (heldAssets.any { a -> lots.none { it.asset == a } }) null else total(lots.map { it.basis })
+    val basis = if (reportedBalanceDifference || heldAssets.any { a -> lots.none { it.asset == a } }) null else total(lots.map { it.basis })
     val unrealized =
-        if (heldAssets.any { a ->
+        if (reportedBalanceDifference ||
+            heldAssets.any { a ->
                 valuations.none { it.lot.asset == a }
             }
         ) {

@@ -21,9 +21,16 @@ internal fun portfolioMovementSummary(
                 "${row.kind.name.lowercase()} · ${row.asset.value}: $incoming incoming / $outgoing outgoing atomic units"
             }
         }
-    return if (lines.isEmpty()) {
-        "No deposit or payment movements in the accepted records for this period."
-    } else {
-        lines.joinToString("\n") + "\nNative movements include recorded fees; they are not quote-currency returns."
-    }
+    val movements =
+        if (lines.isEmpty()) {
+            "No deposit or payment movements in the accepted records for this period."
+        } else {
+            lines.joinToString("\n") + "\nNative movements include recorded fees; they are not quote-currency returns."
+        }
+    return listOfNotNull(
+        REPORTED_BALANCE_HISTORY_NOTE.takeIf {
+            before.reportedBalanceDifferences.isNotEmpty() || after.reportedBalanceDifferences.isNotEmpty()
+        },
+        movements,
+    ).joinToString("\n")
 }

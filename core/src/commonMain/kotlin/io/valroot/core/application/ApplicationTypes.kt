@@ -2,6 +2,7 @@ package io.valroot.core.application
 
 import io.valroot.core.accounting.AccountingReport
 import io.valroot.core.holdings.BalanceCoverage
+import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.holdings.BalanceView
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
@@ -66,6 +67,7 @@ data class MarketPricePoint(
 data class HistoryPoint(
     val atMillis: Long,
     val valuations: List<AssetValuation>,
+    val reportedBalanceDifferences: Set<BalanceKey> = emptySet(),
 )
 
 data class AccountAnalytics(
@@ -89,6 +91,7 @@ data class AnalyticsSnapshot(
     val accounts: List<AccountAnalytics>,
     val categories: List<CategoryAnalytics>,
     val coverage: BalanceCoverage,
+    val reportedBalanceDifferences: Set<BalanceKey> = emptySet(),
 )
 
 data class AccountingView(

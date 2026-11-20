@@ -258,7 +258,8 @@ internal fun ColumnScope.ModelPortfolioPages(
             ).takeIf { it.isNotEmpty() }?.let { notes ->
                 Text(notes.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
-            val performance = portfolioPerformance(accounting?.takeIf { it.report.quoteAsset == data.currency })
+            val reportedDifference = data.balances.reportedBalanceDifferences.any { key -> data.valuations.any { it.asset == key.asset } }
+            val performance = portfolioPerformance(accounting?.takeIf { it.report.quoteAsset == data.currency }, reportedDifference)
             if (performance != null) {
                 fun amount(value: io.valroot.core.model.Rational?) =
                     (value?.let { signedMoney(it, data.currency) } ?: "—").hiddenIf(amountsHidden)
@@ -279,8 +280,10 @@ internal fun ColumnScope.ModelPortfolioPages(
                     ),
                     wide,
                     listOfNotNull(
+                        "Open cost basis and unrealized gains are unavailable where reported balances differ from recorded activity."
+                            .takeIf { reportedDifference },
                         "Figures needing a missing classification show —.".takeIf {
-                            performance.total == null || performance.basis == null
+                            !reportedDifference && (performance.total == null || performance.basis == null)
                         },
                         "Leaves out ${performance.leftOut} without a historical price.".takeIf { performance.leftOut > 0 },
                     ).joinToString(" ").ifEmpty { null },

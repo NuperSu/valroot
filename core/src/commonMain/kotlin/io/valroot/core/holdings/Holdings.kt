@@ -24,7 +24,11 @@ data class BalanceView(
     val quantities: Map<BalanceKey, ExactInteger>,
     val coverage: BalanceCoverage,
     val atMillis: Long,
-)
+    val reportedBalanceDifferences: Set<BalanceKey> = emptySet(),
+) {
+    fun scoped(include: (BalanceKey) -> Boolean): BalanceView =
+        copy(quantities = quantities.filterKeys(include), reportedBalanceDifferences = reportedBalanceDifferences.filter(include).toSet())
+}
 
 data class ReportedBalance(
     val account: AccountId,
@@ -207,6 +211,44 @@ class HoldingsRepository(
                 key to ReportedBalance(key.account, key.asset, ExactInteger.parse(row[3]!!), row[2]!!.toLong(), provider)
             }
 
+    /** Observations after [start] through [end], inclusive of the end. */
+    fun reportedBetween(
+        provider: ProviderId,
+        start: Long,
+        end: Long,
+    ): List<ReportedBalance> =
+        db
+            .query(
+                "SELECT account, asset, at_millis, units FROM balance_observations WHERE provider=? AND at_millis>? AND at_millis<=?",
+                listOf(provider.value, start.toString(), end.toString()),
+            ).map { row ->
+                ReportedBalance(AccountId(row[0]!!), AssetId(row[1]!!), ExactInteger.parse(row[3]!!), row[2]!!.toLong(), provider)
+            }
+
+    /** Compares observations with confirmed activity at their own times, replaying the affected balances once. */
+    fun reportedDifferences(
+        activities: List<Activity>,
+        observations: List<ReportedBalance>,
+    ): Set<BalanceKey> {
+        if (observations.isEmpty()) return emptySet()
+        val watched = observations.map { BalanceKey(it.account, it.asset) }.toSet()
+        val events = activities.filter { it.status == ActivityStatus.CONFIRMED }.sortedBy { it.occurredAtEpochMillis }
+        val amounts = mutableMapOf<BalanceKey, ExactInteger>()
+        val differences = mutableSetOf<BalanceKey>()
+        var cursor = 0
+        observations.sortedBy { it.atMillis }.forEach { observation ->
+            while (cursor < events.size && events[cursor].occurredAtEpochMillis <= observation.atMillis) {
+                events[cursor++].movements.forEach { movement ->
+                    val key = BalanceKey(movement.accountId, movement.amount.assetId)
+                    if (key in watched) amounts[key] = (amounts[key] ?: ExactInteger.ZERO) + movement.amount.atomicUnits
+                }
+            }
+            val key = BalanceKey(observation.account, observation.asset)
+            if ((amounts[key] ?: ExactInteger.ZERO) != observation.quantity) differences += key
+        }
+        return differences
+    }
+
     /**
      * [view] with the latest balances [providers] reported in place of what history adds up to, for accounts and assets
      * whose current balance is read directly rather than derived (HyperEVM): history stays as observed.
@@ -217,7 +259,8 @@ class HoldingsRepository(
     ): BalanceView {
         val reported = providers.flatMap { latestReported(it, view.atMillis).entries }.associate { it.key to it.value.quantity }
         if (reported.isEmpty()) return view
-        return view.copy(quantities = view.quantities + reported)
+        val differences = reported.filter { (key, amount) -> (view.quantities[key] ?: ExactInteger.ZERO) != amount }.keys
+        return view.copy(quantities = view.quantities + reported, reportedBalanceDifferences = differences)
     }
 
     fun reconcile(

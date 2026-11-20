@@ -49,8 +49,8 @@ internal fun tone(value: Rational?): ModelChangeTone =
 
 /**
  * Portfolio-wide FIFO results. Each figure sums the lots and disposals whose value is known; [leftOut] counts priced
- * lots and disposals whose basis is unknown (no historical price when acquired). A figure is null only when an
- * activity could not be classified.
+ * lots and disposals whose basis is unknown (no historical price when acquired). Missing classifications leave figures
+ * unavailable. Open cost basis and unrealized gain require balances that agree with history.
  */
 internal data class PortfolioPerformance(
     val basis: Rational?,
@@ -69,14 +69,17 @@ internal data class PortfolioPerformance(
         }
 }
 
-internal fun portfolioPerformance(view: AccountingView?): PortfolioPerformance? {
+internal fun portfolioPerformance(
+    view: AccountingView?,
+    reportedBalanceDifference: Boolean = false,
+): PortfolioPerformance? {
     if (view == null) return null
     val uncertain = view.missingTreatments.isNotEmpty() || view.invalidTreatments.isNotEmpty()
 
     fun total(values: List<Rational?>): Rational? = if (uncertain) null else values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
     return PortfolioPerformance(
-        total(view.report.lots.map { it.basis }),
-        total(view.report.valuations.map { it.unrealizedGain }),
+        if (reportedBalanceDifference) null else total(view.report.lots.map { it.basis }),
+        if (reportedBalanceDifference) null else total(view.report.valuations.map { it.unrealizedGain }),
         total(view.report.disposals.map { it.gain }),
         // Coins without any price are already left out of totals; only priced figures missing a basis are counted.
         view.report.valuations.count { it.value != null && it.unrealizedGain == null } +

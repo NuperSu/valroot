@@ -78,8 +78,10 @@ internal class AppContext(
     fun currentHoldings(
         coverage: io.valroot.core.holdings.BalanceCoverage,
         at: Long,
-    ): io.valroot.core.holdings.BalanceView =
-        holdings.withReported(holdings.current(coverage, at), listOf(io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER))
+    ): io.valroot.core.holdings.BalanceView = withReportedHoldings(holdings.current(coverage, at))
+
+    fun withReportedHoldings(view: io.valroot.core.holdings.BalanceView): io.valroot.core.holdings.BalanceView =
+        holdings.withReported(view, listOf(io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER))
 
     /** Rebuild when writes or the clock change which confirmed activities have happened. */
     fun ensureCurrentHoldings(at: Long) {

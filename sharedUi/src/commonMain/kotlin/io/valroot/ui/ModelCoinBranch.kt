@@ -268,7 +268,13 @@ internal fun ColumnScope.ModelCoinBranch(
                 ) +
                     if (tracked) {
                         // Gains and cost basis cover the same assets as Owned; amounts hide, a percentage would stay visible.
-                        coinAccountingMetrics(accounting, coinHoldings.ifEmpty { listOf(asset) }).map {
+                        coinAccountingMetrics(
+                            accounting,
+                            coinHoldings.ifEmpty { listOf(asset) },
+                            data.balances.reportedBalanceDifferences.any { key ->
+                                coinHoldings.ifEmpty { listOf(asset) }.any { it.asset == key.asset }
+                            },
+                        ).map {
                             if (it.value.endsWith("%")) it else it.copy(value = it.value.hiddenIf(amountsHidden))
                         }
                     } else if (listing != null) {

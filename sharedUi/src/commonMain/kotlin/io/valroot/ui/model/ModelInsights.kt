@@ -76,6 +76,7 @@ data class ModelInsightsState(
     val range: String = "1M",
     val ranges: List<String> = emptyList(),
     val history: ChartData? = null,
+    val historyNote: String? = null,
     val performance: ModelReturnState = ModelReturnState(),
     val diversity: List<ModelSlice> = emptyList(),
     val diversityNote: String? = null,
@@ -138,6 +139,7 @@ fun ModelInsights(
                         Modifier.fillMaxWidth().height(if (wide) 240.dp else 180.dp).testTag("insights-history"),
                     )
                 } ?: Text("History unavailable", color = c.onSurfaceVariant)
+                state.historyNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
                 RangeRow(state.ranges, state.range) { onAction(ModelInsightsAction.Range(it)) }
             }
         }

@@ -104,6 +104,22 @@ class PhaseTwoProjectionTest {
     @Test
     fun valueChangesUseEndpointsAndRejectUnpricedOrStaleBoundaries() {
         val points = listOf(HistoryPoint(0, listOf(valuation("100"))), HistoryPoint(1000, listOf(valuation("125"))))
+        val mismatched =
+            points.last().copy(
+                reportedBalanceDifferences =
+                    setOf(
+                        io.valroot.core.holdings
+                            .BalanceKey(
+                                io.valroot.core.model
+                                    .AccountId("account"),
+                                AssetId("HYPE"),
+                            ),
+                    ),
+            )
+        val inconsistent = listOf(points.first(), mismatched)
+        assertEquals("—", portfolioValuePercent(inconsistent))
+        assertEquals("—", portfolioValueDelta(inconsistent, AssetId("USD")))
+        assertTrue(portfolioValueChange(inconsistent, AssetId("USD"), "1D").endsWith("—"))
         assertEquals("25.00%", portfolioValuePercent(points))
         assertTrue(portfolioValueChange(points, AssetId("USD"), "1D").contains("25.00"))
         assertEquals("—", portfolioValuePercent(listOf(points.first(), HistoryPoint(1000, listOf(valuation(null))))))

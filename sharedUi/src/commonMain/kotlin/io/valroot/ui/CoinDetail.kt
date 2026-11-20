@@ -137,7 +137,15 @@ internal fun AssetDialog(
                             CoinMetric("Market value", asset.value?.let { money(it, data.currency) } ?: "—", Modifier.weight(1f))
                         }
                         if (breakdown) {
-                            CoinAccountingSummary(accounting, asset, accountingError)
+                            CoinAccountingSummary(
+                                accounting,
+                                asset,
+                                accountingError,
+                                data.balances.reportedBalanceDifferences.any {
+                                    it.asset ==
+                                        asset.asset
+                                },
+                            )
                         }
                         TextButton(onClick = { breakdown = !breakdown }) {
                             Text(if (breakdown) "Hide cost & gains breakdown" else "Show cost & gains breakdown")
@@ -266,6 +274,7 @@ private fun CoinAccountingSummary(
     view: AccountingView?,
     asset: AssetValuation,
     error: Boolean,
+    reportedBalanceDifference: Boolean,
 ) {
     if (view == null) {
         Text(
@@ -287,8 +296,16 @@ private fun CoinAccountingSummary(
         } else {
             values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
         }
-    val basis = if (lots.isEmpty() && asset.amount.atomicUnits.sign != 0) null else sum(lots.map { it.basis })
-    val unrealized = if (valuations.isEmpty() && asset.amount.atomicUnits.sign != 0) null else sum(valuations.map { it.unrealizedGain })
+    val basis = if (reportedBalanceDifference || lots.isEmpty() && asset.amount.atomicUnits.sign != 0) null else sum(lots.map { it.basis })
+    val unrealized =
+        if (reportedBalanceDifference ||
+            valuations.isEmpty() &&
+            asset.amount.atomicUnits.sign != 0
+        ) {
+            null
+        } else {
+            sum(valuations.map { it.unrealizedGain })
+        }
     val realized = sum(disposals.map { it.gain })
     val total = if (unrealized == null || realized == null) null else unrealized + realized
 
@@ -307,6 +324,9 @@ private fun CoinAccountingSummary(
             "Classification or correction is needed; cost basis and gains are unknown.",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+    if (reportedBalanceDifference) {
+        Text("The reported balance differs from recorded activity.", style = MaterialTheme.typography.bodySmall)
     }
     if (asset.asset in view.estimatedAssets) Text(ESTIMATED_COST_NOTE, style = MaterialTheme.typography.bodySmall)
 }

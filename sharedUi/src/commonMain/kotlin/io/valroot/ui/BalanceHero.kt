@@ -70,7 +70,15 @@ internal fun BalanceHero(
         val firstValue = points.firstOrNull()?.let(::historyTotal)
         val lastValue = points.lastOrNull()?.let(::historyTotal)
         Text(
-            "Value change · " + if (firstValue != null && lastValue != null) money(lastValue - firstValue, data.currency) else "—",
+            "Value change · " +
+                if (!historyBoundariesDiffer(points) &&
+                    firstValue != null &&
+                    lastValue != null
+                ) {
+                    money(lastValue - firstValue, data.currency)
+                } else {
+                    "—"
+                },
             color = Muted,
             fontSize = 12.sp,
         )
@@ -114,7 +122,10 @@ internal fun BalanceHero(
         Text("Historical portfolio value · not investment return", color = Muted, fontSize = 11.sp)
         var chartDetails by rememberSaveable { mutableStateOf(false) }
         TextButton(onClick = { chartDetails = !chartDetails }) { Text(if (chartDetails) "Hide chart details" else "Chart details") }
-        if (chartDetails && !chartLoading && !chartError) HistoryInspector(points, data.currency)
+        if (chartDetails && !chartLoading && !chartError) {
+            if (historyBoundariesDiffer(points)) Text(REPORTED_BALANCE_HISTORY_NOTE, color = Muted, fontSize = 12.sp)
+            HistoryInspector(points, data.currency)
+        }
         val missing = pricing.missing
         if (missing >
             0
