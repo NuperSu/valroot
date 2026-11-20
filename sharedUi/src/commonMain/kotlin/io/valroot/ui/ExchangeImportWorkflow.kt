@@ -145,7 +145,8 @@ private fun ExchangeImportContent(
                 HorizontalDivider()
                 Text("${group.exchange.label} · ${group.kind.name.lowercase()} · ${importTimestamp(group.atMillis)}")
                 Text("${group.records} records may match ${group.candidates} existing events")
-                Text(group.coins.entries.joinToString { "${it.value} ${it.key}" })
+                val hidden = LocalAmountsHidden.current
+                Text(group.coins.entries.joinToString { "${"${it.value}".hiddenIf(hidden)} ${it.key}" })
                 GroupDecision.entries.forEach { decision ->
                     TextButton(onClick = { choices = choices.copy(decisions = choices.decisions + (group.key to decision)) }) {
                         Text(
