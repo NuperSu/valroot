@@ -97,7 +97,7 @@ class AutomaticPriceWorker(
                     // Market lists ride on the same schedule; a failure here never fails the price refresh.
                     if (app.market.consent()) {
                         runCatching { app.market.refreshFeeds(MarketFeedRefresher.transport::feed, MARKET_SCHEDULED_AGE_MILLIS) }
-                        MarketFeedRefresher.refreshEvmCatalogAndPrices(app)
+                        MarketFeedRefresher.refreshCatalogAndPrices(app)
                     }
                 } catch (failure: Exception) {
                     if (!isStopped &&

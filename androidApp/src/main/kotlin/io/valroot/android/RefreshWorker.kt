@@ -172,10 +172,11 @@ class RefreshWorker(
                             plan.connectors(
                                 bitcoin = { HostRefresh.bitcoinConnector(transport, endpoint, report) },
                                 refreshCatalog = { MarketFeedRefresher.refreshCatalog(app) },
+                                recoverHistory = recoverHistory,
                             )
                         val outcomes = plan.run(connectors, recoverHistory, report)
                         // Once a chain has refreshed, new tokens are linked to coins and priced.
-                        if (plan.catalogChanged(outcomes)) MarketFeedRefresher.refreshEvmCatalogAndPrices(app)
+                        if (plan.catalogChanged(outcomes)) MarketFeedRefresher.refreshCatalogAndPrices(app)
                         val summary = plan.summary(outcomes, recoverHistory, listOfNotNull(discoveryNotice))
                         SyncStatus(
                             when (summary.state) {

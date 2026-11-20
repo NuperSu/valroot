@@ -10,6 +10,10 @@ import io.valroot.core.evm.OneInchTransport
 import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.exchange.ExchangeProviders
 import io.valroot.core.exchange.JvmExchanges
+import io.valroot.core.solana.HeliusTransport
+import io.valroot.core.solana.SOLANA_MANIFEST
+import io.valroot.core.solana.SolanaConnector
+import io.valroot.core.solana.SolanaIds
 import io.valroot.core.sync.JobState
 
 /** How a refresh ended, in the words the hosts show. */
@@ -37,6 +41,7 @@ class HostRefresh(
             !withoutBitcoin &&
             (account == null || app.accounts.targets(account).any { it.enabled && it.identity.networkId == BITCOIN_MAINNET })
     val evmOn: Boolean = app.evm.consent() && app.evm.targets().any { account == null || it.first == account }
+    val solanaOn: Boolean = app.solana.consent() && app.solana.targets().any { account == null || it.first == account }
     val exchanges: List<ExchangeKind> =
         ExchangeKind.entries.filter {
             app.exchanges.targets(it).any { target ->
@@ -46,7 +51,7 @@ class HostRefresh(
         }
 
     /** Whether any source may refresh; with none, nothing is fetched. Matches [SourceService.anyHistorySource] with Bitcoin. */
-    val anySource: Boolean get() = bitcoinOn || evmOn || exchanges.isNotEmpty()
+    val anySource: Boolean get() = bitcoinOn || evmOn || solanaOn || exchanges.isNotEmpty()
 
     /**
      * The connectors of every source that takes part. Exchange symbols are matched to coins through the catalog, so
@@ -55,6 +60,7 @@ class HostRefresh(
     fun connectors(
         bitcoin: (() -> SourceConnector)?,
         refreshCatalog: () -> Unit,
+        recoverHistory: Boolean = false,
     ): List<SourceConnector> {
         // A host's check only throws to cancel, so whatever it throws stops the refresh as a cancellation.
         fun cancelCheck(source: String) {
@@ -68,7 +74,7 @@ class HostRefresh(
         }
         val connectors = mutableListOf<SourceConnector>()
         if (bitcoinOn && bitcoin != null) connectors += bitcoin()
-        if (evmOn) {
+        if (evmOn && !recoverHistory) {
             val check = {
                 cancelCheck("EVM")
                 if (!app.evm.consent()) throw RefreshCancelled("EVM refresh was cancelled. Retry if needed.")
@@ -77,8 +83,19 @@ class HostRefresh(
             val oneInch = app.evm.oneInchApiKey()?.let { OneInchTransport(apiKey = { app.evm.oneInchApiKey() }, beforeRequest = check) }
             connectors += EvmConnector(alchemy::post, oneInch?.let { it::get })
         }
-        if (exchanges.isNotEmpty()) runCatching(refreshCatalog)
-        exchanges.forEach { kind -> connectors += JvmExchanges.of(kind).connector(app) { cancelCheck(kind.label) } }
+        if (solanaOn && !recoverHistory) {
+            val check = {
+                cancelCheck("Solana")
+                if (!app.solana.consent()) throw RefreshCancelled("Solana refresh was cancelled. Retry if needed.")
+            }
+            val helius = HeliusTransport(apiKey = { app.solana.heliusApiKey() }, beforeRequest = check)
+            connectors += SolanaConnector(helius::post)
+        }
+        if (!recoverHistory && exchanges.isNotEmpty()) runCatching(refreshCatalog)
+        exchanges.filter { !recoverHistory }.forEach { kind ->
+            connectors +=
+                JvmExchanges.of(kind).connector(app) { cancelCheck(kind.label) }
+        }
         return connectors
     }
 
@@ -89,25 +106,35 @@ class HostRefresh(
         onProgress: (String) -> Unit,
     ): List<SourceRefreshOutcome> =
         app.sources.refresh(
-            SourceRegistry(connectors),
+            SourceRegistry(connectors.filter { !recoverHistory || BITCOIN_MAINNET in it.manifest.networks }),
             SourceRefreshOptions(
                 recoverHistory = recoverHistory,
                 accounts = account?.let { setOf(it) },
                 onProgress = { detail ->
-                    onProgress(if (ExchangeKind.entries.any { detail.startsWith(it.label) }) detail else "EVM · $detail")
+                    onProgress(
+                        if (detail.startsWith("Solana") ||
+                            ExchangeKind.entries.any { detail.startsWith(it.label) }
+                        ) {
+                            detail
+                        } else {
+                            "EVM · $detail"
+                        },
+                    )
                 },
                 withoutConsent =
-                    setOfNotNull(
-                        // A refresh without Bitcoin skips it like a source without consent, without a "no connector" note.
-                        BITCOIN_MAINNET.takeIf { withoutBitcoin || !app.sources.consent() },
-                        EVM_FAMILY.takeIf { !app.evm.consent() },
-                    ),
+                    (if (recoverHistory) app.sources.trackedNetworks() - BITCOIN_MAINNET else emptySet()) +
+                        setOfNotNull(
+                            // A refresh without Bitcoin skips it like a source without consent, without a "no connector" note.
+                            BITCOIN_MAINNET.takeIf { withoutBitcoin || !app.sources.consent() },
+                            EVM_FAMILY.takeIf { recoverHistory || !app.evm.consent() },
+                            SolanaIds.NETWORK_ID.takeIf { recoverHistory || !app.solana.consent() },
+                        ),
             ),
         )
 
     /** Whether a source that brings new tokens or coins completed, so they are linked to coins and priced next. */
     fun catalogChanged(outcomes: List<SourceRefreshOutcome>): Boolean {
-        val linking = setOf(EVM_MANIFEST.id) + ExchangeProviders.all.map { it.manifest.id }
+        val linking = setOf(EVM_MANIFEST.id, SOLANA_MANIFEST.id) + ExchangeProviders.all.map { it.manifest.id }
         return outcomes.any { it.connector in linking && JobState.COMPLETED in it.jobs }
     }
 

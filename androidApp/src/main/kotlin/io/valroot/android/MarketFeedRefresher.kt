@@ -25,7 +25,7 @@ internal object MarketFeedRefresher {
     ) {
         val market = market(context) { false }
         executor.execute {
-            val message = market.refreshMarkets(maxAgeMillis, ::refreshEvmCatalogAndPrices)
+            val message = market.refreshMarkets(maxAgeMillis, ::refreshCatalogAndPrices)
             RefreshWorker.dataRevision.update { it + 1 }
             onResult(message)
         }
@@ -33,17 +33,17 @@ internal object MarketFeedRefresher {
 
     /** Refreshes the CoinGecko catalog when it is due, so exchange symbols can be matched to coins. Never fails the caller. */
     fun refreshCatalog(app: PortfolioApplication) {
-        if (app.market.consent()) runCatching { app.evm.refreshCatalog(transport::feed) }
+        if (app.market.consent()) runCatching { app.solanaAssetLinks.refreshCatalog(transport::feed) }
     }
 
     /**
-     * Refreshes the CoinGecko chain catalog, then the prices of Bitcoin and linked coins (CoinGecko first, DefiLlama's
+     * Refreshes the CoinGecko catalog and links EVM and Solana assets, then the prices of Bitcoin and linked coins (CoinGecko first, DefiLlama's
      * US dollar prices as the fallback), logos and missing price history. Each step is isolated, so a failure never fails the caller. Does
      * nothing without market data consent.
      */
-    fun refreshEvmCatalogAndPrices(app: PortfolioApplication) {
+    fun refreshCatalogAndPrices(app: PortfolioApplication) {
         if (!app.market.consent()) return
-        runCatching { app.evm.refreshCatalog(transport::feed) }
+        runCatching { app.solanaAssetLinks.refreshCatalog(transport::feed) }
         runCatching { app.linkedCoins.refreshUsdPrices(defiLlama::get) }
         runCatching { app.linkedCoins.refreshPrices(transport::feed) }
         runCatching { app.linkedCoins.refreshLogos(transport::feed) }

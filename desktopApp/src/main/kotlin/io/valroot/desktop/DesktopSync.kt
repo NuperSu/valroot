@@ -242,12 +242,19 @@ internal class DesktopSync(
                                 state.syncStatus.value = SyncStatus(SyncPhase.SYNCING, it)
                             }
                         },
-                        refreshCatalog = { if (application.market.consent()) application.evm.refreshCatalog(state.priceTransport::feed) },
+                        refreshCatalog = {
+                            if (application.market.consent()) {
+                                application.solanaAssetLinks.refreshCatalog(
+                                    state.priceTransport::feed,
+                                )
+                            }
+                        },
+                        recoverHistory = recoverHistory,
                     )
                 val outcomes =
                     plan.run(connectors, recoverHistory) { state.syncStatus.value = SyncStatus(SyncPhase.SYNCING, it) }
                 // Once a chain has refreshed, new tokens are linked to coins and priced.
-                if (plan.catalogChanged(outcomes)) prices.refreshEvmCatalogAndPrices(application)
+                if (plan.catalogChanged(outcomes)) prices.refreshCatalogAndPrices(application)
                 plan.summary(outcomes, recoverHistory).toSyncStatus()
             }.getOrElse {
                 SyncStatus(

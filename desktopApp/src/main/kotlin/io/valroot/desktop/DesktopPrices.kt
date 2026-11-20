@@ -52,7 +52,7 @@ internal class DesktopPrices(
         }
         try {
             state.priceExecutor.execute {
-                val message = market.refreshMarkets(maxAgeMillis, ::refreshEvmCatalogAndPrices)
+                val message = market.refreshMarkets(maxAgeMillis, ::refreshCatalogAndPrices)
                 state.dataRevision.update { it + 1 }
                 SwingUtilities.invokeLater { onResult(message) }
             }
@@ -96,13 +96,13 @@ internal class DesktopPrices(
     }
 
     /**
-     * Refreshes the CoinGecko chain catalog, then the prices of Bitcoin and linked coins (CoinGecko first, DefiLlama's
+     * Refreshes the CoinGecko catalog and links EVM and Solana assets, then the prices of Bitcoin and linked coins (CoinGecko first, DefiLlama's
      * US dollar prices as the fallback), logos and missing price history. Each step is isolated, so a failure leaves the caller's refresh
      * successful. Does nothing without market data consent.
      */
-    internal fun refreshEvmCatalogAndPrices(application: PortfolioApplication) {
+    internal fun refreshCatalogAndPrices(application: PortfolioApplication) {
         if (!application.market.consent()) return
-        runCatching { application.evm.refreshCatalog(state.priceTransport::feed) }
+        runCatching { application.solanaAssetLinks.refreshCatalog(state.priceTransport::feed) }
         runCatching { application.linkedCoins.refreshUsdPrices(state.defiLlamaTransport::get) }
         runCatching { application.linkedCoins.refreshPrices(state.priceTransport::feed) }
         runCatching { application.linkedCoins.refreshLogos(state.priceTransport::feed) }

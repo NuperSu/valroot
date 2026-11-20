@@ -190,12 +190,13 @@ class SourceService internal constructor(
     fun consent(): Boolean = setting("source_consent") == "true"
 
     /**
-     * Whether any history source can refresh now: Bitcoin with its consent, EVM addresses with theirs, or a tracked
+     * Whether any history source can refresh now: Bitcoin with its consent, EVM and Solana addresses with theirs, or a tracked
      * exchange account. Automatic history refresh is scheduled when this holds, not only for Bitcoin.
      */
     fun anyHistorySource(): Boolean =
         consent() ||
             (app.evm.consent() && app.evm.targets().isNotEmpty()) ||
+            (app.solana.consent() && app.solana.targets().isNotEmpty()) ||
             io.valroot.core.exchange.ExchangeKind.entries
                 .any { app.exchanges.targets(it).isNotEmpty() }
 

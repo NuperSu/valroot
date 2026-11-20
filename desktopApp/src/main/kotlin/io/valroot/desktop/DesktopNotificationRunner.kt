@@ -176,7 +176,7 @@ internal class DesktopNotificationRunner(
                             // Market lists ride on the same schedule; a failure here never fails the price refresh.
                             if (application.market.consent()) {
                                 runCatching { application.market.refreshFeeds(state.priceTransport::feed, MARKET_SCHEDULED_AGE_MILLIS) }
-                                prices.refreshEvmCatalogAndPrices(application)
+                                prices.refreshCatalogAndPrices(application)
                             }
                         } catch (failure: Exception) {
                             if (!state.closing.get() &&
