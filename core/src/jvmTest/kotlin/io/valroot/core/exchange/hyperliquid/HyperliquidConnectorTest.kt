@@ -385,6 +385,8 @@ class HyperliquidConnectorTest {
             assertEquals(t + 110, ends.getValue(HyperliquidDecoder.FILLS).toMillis)
             assertEquals(HistoryCoverage.INCOMPLETE, app.exchanges.coverage(account).coverage)
             assertEquals(null, app.exchanges.coverage(account).nextRetryMillis)
+            // Known gaps leave history as read: the 100 HYPE the records miss is not inferred.
+            assertTrue(activities(app).none { ":balance:" in it.id.value || ":gap:" in it.id.value })
         }
     }
 

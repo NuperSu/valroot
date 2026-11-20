@@ -93,21 +93,21 @@ class HyperliquidConnector(
                 ledgerItems(Hyperliquid.parseLedger(budget.send(Hyperliquid.ledger(uid, from, to))))
             }
 
-        val fillsFrom =
+        val gaps =
             app.exchanges
-                .streamEnds(account)[HyperliquidDecoder.FILLS]
-                ?.takeIf { it.reason == StreamEndReason.GAP }
-                ?.toMillis
+                .streamEnds(account)
+                .values
+                .any { it.reason == StreamEndReason.GAP }
         val snapshot =
             ExchangeSnapshot(
                 now,
                 balances.map { ExchangeBalance(wallet(mode, it), it.coin, it.total) },
                 meta.pairNames(),
                 meta.tokens.associate { it.name to listOf(ExchangeContract(TOKEN_CHAIN, "hyperliquid", it.tokenId)) },
-                coveredFrom = listOfNotNull(fillsFrom?.let { HyperliquidDecoder.FILLS to it }).toMap(),
-                // Balances are inferred only from a complete read of a standard-mode account: elsewhere a missing page or
-                // a collateral movement no record shows would appear as money entering or leaving.
-                reconcilable = mode == HyperliquidMode.STANDARD && fillsDone && ledgerDone,
+                // Balances are inferred only from a complete read, without gaps, of a standard-mode account: elsewhere a
+                // missing page, fills Hyperliquid no longer lists, or a collateral movement no record shows would appear
+                // as money entering or leaving.
+                reconcilable = mode == HyperliquidMode.STANDARD && fillsDone && ledgerDone && !gaps,
             )
         app.exchanges.applyHistory(ExchangeKind.HYPERLIQUID, account, uid, snapshot)
         return !fillsDone || !ledgerDone

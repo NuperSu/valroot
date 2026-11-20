@@ -30,10 +30,10 @@ import io.valroot.core.model.SourceRecordId
  * - Everything else (bridge deposits and withdrawals, vaults, liquidations, USDC moves between perp balances, unknown
  *   types) changes perpetual or pooled balances, so it is kept as a record but moves nothing in spot.
  *
- * **Balance check:** only after a refresh read the whole history of a standard-mode account ([ExchangeSnapshot.reconcilable])
- * is each coin's running balance filled 1 ms before it would fall below zero and the rest brought to Hyperliquid's
- * spot total ([WALLET_SPOT]). Pooled collateral ([WALLET_POOLED]), balances read while the mode is unknown
- * ([WALLET_UNVERIFIED]) and partly read history infer nothing.
+ * **Balance check:** only after a refresh read the whole history of a standard-mode account, with no recorded gap
+ * ([ExchangeSnapshot.reconcilable]), is each coin's running balance filled 1 ms before it would fall below zero and the
+ * rest brought to Hyperliquid's spot total ([WALLET_SPOT]). Pooled collateral ([WALLET_POOLED]), balances read while
+ * the mode is unknown ([WALLET_UNVERIFIED]), partly read history and history with gaps infer nothing.
  */
 object HyperliquidDecoder : ExchangeHistory {
     const val VERSION = "hyperliquid-1"
@@ -155,7 +155,6 @@ object HyperliquidDecoder : ExchangeHistory {
                 source,
                 snapshot.atMillis,
                 rows.maxOfOrNull { it.atMillis },
-                snapshot.coveredFrom[FILLS],
             )
         }
         return ledger.result()
