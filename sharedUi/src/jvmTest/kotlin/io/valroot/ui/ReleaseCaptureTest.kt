@@ -129,6 +129,55 @@ class ReleaseCaptureTest {
         }
     }
 
+    /**
+     * Loading states: the host's database queue is held by a task that waits, so every screen shows what it shows before
+     * its data arrives; releasing it lets the same screens finish loading.
+     */
+    private fun loading(
+        width: Int,
+        height: Int,
+    ) {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { now }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.demo.seed()
+                val opening = java.util.concurrent.CountDownLatch(1)
+                val screens = java.util.concurrent.CountDownLatch(1)
+
+                fun hold(latch: java.util.concurrent.CountDownLatch) =
+                    host.dispatcher.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { latch.await() })
+                hold(opening)
+                val prefix = "loading-${width}x$height-1.0"
+                try {
+                    runDesktopComposeUiTest(width = width, height = height) {
+                        setContent { ValrootApp(app, host) }
+                        mainClock.advanceTimeBy(1_000)
+                        waitForIdle()
+                        capture(prefix, "opening")
+                        opening.countDown()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
+                        waitForIdle()
+                        // Screens opened while the queue is busy (for example during a refresh) show their loading state.
+                        hold(screens)
+                        onNodeWithTag("model-PORTFOLIO").performClick()
+                        mainClock.advanceTimeBy(1_000)
+                        capture(prefix, "portfolio")
+                        onNodeWithTag("model-INSIGHTS").performClick()
+                        mainClock.advanceTimeBy(1_000)
+                        capture(prefix, "insights")
+                        screens.countDown()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Balance").fetchSemanticsNodes().isNotEmpty() }
+                        capture(prefix, "insights-loaded")
+                    }
+                } finally {
+                    opening.countDown()
+                    screens.countDown()
+                }
+            }
+        }
+    }
+
     @Test fun captureReleaseReviewStates() {
         val folder = output ?: return
         folder.mkdirs()
@@ -136,6 +185,7 @@ class ReleaseCaptureTest {
         for ((width, height, scale) in listOf(Triple(360, 800, 1f), Triple(1440, 900, 1f))) {
             journey(width, height, scale, State.EMPTY)
             journey(width, height, scale, State.PARTIAL)
+            loading(width, height)
         }
     }
 }
