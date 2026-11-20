@@ -157,8 +157,7 @@ class ActivityRepository(
 
     /**
      * The latest revision of every activity, in ID order, as [currentById] reads each. One statement selects the
-     * revisions; movements, sources and fees are then read for a few hundred activities at a time and matched to exactly
-     * those revisions, which are never rewritten.
+     * revisions; indexed child reads then use those exact revision keys, which are never rewritten.
      */
     fun current(): List<Activity> {
         val rows =
@@ -166,28 +165,31 @@ class ActivityRepository(
                 "SELECT a.* FROM ledger_activities a WHERE a.revision=(SELECT MAX(b.revision) FROM ledger_activities b WHERE b.id=a.id) ORDER BY a.id",
             )
         return rows.chunked(CURRENT_CHUNK).flatMap { chunk ->
-            val ids = chunk.map { it[0]!! }
-            val placeholders = ids.joinToString(",") { "?" }
+            val keys = chunk.flatMap { listOf(it[0]!!, it[1]!!) }
+            val placeholders = chunk.joinToString(",") { "(?, CAST(? AS INTEGER))" }
 
-            fun children(sql: String) = db.query(sql, ids).groupBy { it[0]!! to it[1]!! }
+            fun childRows(
+                table: String,
+                columns: String,
+                order: String,
+            ) = db.query(
+                "WITH selected(activity_id, revision) AS (VALUES $placeholders) " +
+                    "SELECT child.activity_id, child.revision, $columns FROM selected " +
+                    "CROSS JOIN $table AS child ON child.activity_id=selected.activity_id AND child.revision=selected.revision " +
+                    "ORDER BY child.activity_id, child.revision, $order",
+                keys,
+            )
+
             val movements =
-                children(
-                    "SELECT activity_id, revision, event_id, account_id, asset_id, units, role, counterparty FROM ledger_movements " +
-                        "WHERE activity_id IN ($placeholders) ORDER BY activity_id, revision, position",
-                )
-            val sources = children("SELECT activity_id, revision, source_id FROM ledger_sources WHERE activity_id IN ($placeholders)")
+                childRows("ledger_movements", "event_id, account_id, asset_id, units, role, counterparty", "position")
+                    .groupBy { it[0]!! to it[1]!! }
+            val sources = childRows("ledger_sources", "source_id", "source_id").groupBy { it[0]!! to it[1]!! }
             val fees =
-                children(
-                    "SELECT activity_id, revision, position, asset_id, units, reason FROM ledger_unallocated_fees " +
-                        "WHERE activity_id IN ($placeholders) ORDER BY activity_id, revision, position",
-                )
+                childRows("ledger_unallocated_fees", "position, asset_id, units, reason", "position")
+                    .groupBy { it[0]!! to it[1]!! }
             val candidates =
-                db
-                    .query(
-                        "SELECT activity_id, revision, fee_position, account_id FROM ledger_fee_candidates " +
-                            "WHERE activity_id IN ($placeholders) ORDER BY activity_id, revision, fee_position, account_id",
-                        ids,
-                    ).groupBy({ Triple(it[0]!!, it[1]!!, it[2]!!) }, { AccountId(it[3]!!) })
+                childRows("ledger_fee_candidates", "fee_position, account_id", "fee_position, account_id")
+                    .groupBy({ Triple(it[0]!!, it[1]!!, it[2]!!) }, { AccountId(it[3]!!) })
             chunk.map { row ->
                 val key = row[0]!! to row[1]!!
                 decode(
@@ -207,5 +209,5 @@ class ActivityRepository(
     }
 }
 
-/** Activities whose movements, sources and fees are read together, well under SQLite's bound-parameter limit. */
+/** Two bound parameters per activity keep each query below SQLite's 999-parameter limit. */
 private const val CURRENT_CHUNK = 400

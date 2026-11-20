@@ -8,6 +8,7 @@ import io.valroot.core.model.EventId
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.SourceRecordId
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.core.storage.SqliteDatabase
 import io.valroot.core.storage.Store
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -66,11 +67,25 @@ class CurrentActivitiesTest {
             (0 until 450).forEach { index ->
                 repeat(if (index % 7 == 0) 3 else 1) { revision -> repository.save(activity(index, revision)) }
             }
-            val current = repository.current()
+            var childRows = 0
+            val measured =
+                object : SqliteDatabase by db {
+                    override fun query(
+                        sql: String,
+                        arguments: List<String?>,
+                    ): List<List<String?>> = db.query(sql, arguments).also { if (arguments.isNotEmpty()) childRows += it.size }
+                }
+            val current = ActivityRepository(measured).current()
             assertEquals(450, current.size)
             assertEquals(current.map { it.id }, current.map { it.id }.sortedBy { it.value })
             assertEquals(current.map { requireNotNull(repository.currentById(it.id)) }, current)
             assertEquals(activity(7, 2), current[7])
+            assertEquals(
+                current.sumOf { entry ->
+                    entry.movements.size + entry.sources.size + entry.unallocatedFees.sumOf { 1 + it.candidateAccounts.size }
+                },
+                childRows,
+            )
         }
     }
 }
