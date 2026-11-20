@@ -3,6 +3,7 @@ package io.valroot.core.application
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.bitcoin.bitcoinMainnetAddress
 import io.valroot.core.holdings.BalanceCoverage
+import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.ledger.Activity
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
@@ -61,6 +62,12 @@ class AnalyticsService internal constructor(
     fun historySeries(
         times: List<Long>,
         portfolio: PortfolioId? = null,
+    ): List<HistoryPoint> = historySeries(times, portfolio, null)
+
+    private fun historySeries(
+        times: List<Long>,
+        portfolio: PortfolioId?,
+        included: ((BalanceKey) -> Boolean)?,
     ): List<HistoryPoint> {
         val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
         val entries = ledger().activities.map { it.activity }
@@ -68,11 +75,12 @@ class AnalyticsService internal constructor(
         val knownAt = now()
         val balances =
             holdings.historicalSeries(entries, times, BalanceCoverage.UNKNOWN).map { balance ->
-                balance.copy(quantities = balance.quantities.filterKeys { it.account in selected })
+                balance.copy(quantities = balance.quantities.filterKeys { it.account in selected && included?.invoke(it) != false })
             }
         // Prices and metadata for every instant are read once per asset instead of once per asset and instant.
         val instants = balances.map { it.atMillis }
         val assets = balances.flatMap { balance -> balance.quantities.keys.map { it.asset } }.toSet()
+        val solanaGaps = if (assets.any { it.value.startsWith("solana:mainnet/") }) solanaCoverage.read() else emptyMap()
         val prices =
             (assets - quote).associateWith { asset ->
                 instants
@@ -94,6 +102,7 @@ class AnalyticsService internal constructor(
                     app.prices.policy(current = isCurrent(at, knownAt)),
                     priceAt = { asset -> prices[asset]?.get(at) },
                     metadataAt = { asset -> metadata[asset]?.firstOrNull { it.effectiveAtMillis <= at } },
+                    solanaGaps = solanaGaps,
                 ),
             )
         }
@@ -181,6 +190,7 @@ class AnalyticsService internal constructor(
     private fun internalTransferSides(
         activities: List<Activity>,
         accounts: Set<AccountId>,
+        measured: (io.valroot.core.ledger.Movement) -> Boolean,
     ): Set<Pair<io.valroot.core.model.ActivityId, io.valroot.core.model.EventId>> {
         val byId = activities.associateBy { it.id }
 
@@ -193,7 +203,7 @@ class AnalyticsService internal constructor(
             .filter { link ->
                 val out = movement(link.outgoingActivity, link.outgoingEvent)
                 val into = movement(link.incomingActivity, link.incomingEvent)
-                out != null && into != null && out.accountId in accounts && into.accountId in accounts
+                out != null && into != null && out.accountId in accounts && into.accountId in accounts && measured(out) && measured(into)
             }.flatMap { listOf(it.outgoingActivity to it.outgoingEvent, it.incomingActivity to it.incomingEvent) }
             .toSet()
     }
@@ -247,7 +257,18 @@ class AnalyticsService internal constructor(
                         values.fold(zero) { sum, valuation -> sum + valuation.value!! }
                     }
                 }
-        val (startPoint, endPoint) = historySeries(listOf(startMillis, endMillis), portfolio)
+        val coverage = solanaCoverage.read()
+        val incomplete = mutableSetOf<AssetId>()
+
+        fun measured(key: BalanceKey): Boolean {
+            val verified = coverage[key.account].orEmpty().none { it.excludes(key.asset, endMillis) }
+            if (!verified) incomplete += key.asset
+            return verified
+        }
+
+        fun measuredMovement(movement: io.valroot.core.ledger.Movement): Boolean =
+            measured(BalanceKey(movement.accountId, movement.amount.assetId))
+        val (startPoint, endPoint) = historySeries(listOf(startMillis, endMillis), portfolio, ::measured)
         val start = holdings(startPoint)
         val end = holdings(endPoint)
 
@@ -261,7 +282,7 @@ class AnalyticsService internal constructor(
             val incoming: Boolean,
         )
         val period = activitiesBetween(selected, startMillis, endMillis)
-        val internal = internalTransferSides(period, selected)
+        val internal = internalTransferSides(period, selected, ::measuredMovement)
 
         fun tradeLeg(
             activity: io.valroot.core.ledger.Activity,
@@ -285,6 +306,7 @@ class AnalyticsService internal constructor(
                     activity,
                     activity.movements.filter {
                         it.accountId in selected &&
+                            measuredMovement(it) &&
                             it.role == io.valroot.core.ledger.MovementRole.TRANSFER &&
                             !tradeLeg(activity, it) &&
                             (activity.id to it.id) !in internal
@@ -316,10 +338,11 @@ class AnalyticsService internal constructor(
         while (true) {
             boundary =
                 trades.flatMap { (activity, legs) ->
-                    if (legs.none { it.amount.assetId in leftOut } || legs.all { it.amount.assetId in leftOut }) {
+                    val included = legs.filter { it.amount.assetId !in leftOut && measuredMovement(it) }
+                    if (included.isEmpty() || included.size == legs.size) {
                         emptyList()
                     } else {
-                        netFlows(activity, legs.filter { it.amount.assetId !in leftOut })
+                        netFlows(activity, included)
                     }
                 }
             val unpriced = boundary.filter { it.value == null }.map { it.asset }
@@ -333,7 +356,8 @@ class AnalyticsService internal constructor(
         val withdrawals = counted.filter { !it.incoming }.fold(zero) { sum, flow -> sum + flow.value!! }
         // Measurable when at least one asset has every price it needs, or when there is nothing at all (no investment).
         val assets =
-            start.keys + end.keys + flows.map { it.asset } + trades.flatMap { (_, legs) -> legs.map { it.amount.assetId } } - hidden
+            start.keys + end.keys + flows.map { it.asset } +
+                trades.flatMap { (_, legs) -> legs.filter(::measuredMovement).map { it.amount.assetId } } - hidden
         val priced = assets.isEmpty() || assets.any { it !in leftOut }
         val gain = if (priced) endValue - startValue - contributions + withdrawals else null
         val year = 365.25 * 86_400_000.0
@@ -371,6 +395,7 @@ class AnalyticsService internal constructor(
             status,
             (leftOut - hidden).size,
             counted.size,
+            incomplete.size,
         )
     }
 
@@ -460,7 +485,7 @@ class AnalyticsService internal constructor(
                 }
             AccountOverview(
                 account,
-                targets.filter { it.walletId == null },
+                catalog.targets.filter { it.accountId == account.id && (it.identity.networkId != BITCOIN_MAINNET || it.walletId == null) },
                 targets.count { it.walletId != null },
                 catalog.portfolios.filter { account.id in membership.getValue(it.id) }.map { it.label },
                 app.assets.valuations(balance.copy(quantities = balance.quantities.filterKeys { it.account == account.id }), quote, now()),

@@ -2,6 +2,7 @@ package io.valroot.core.solana
 
 import io.valroot.core.application.AppContext
 import io.valroot.core.application.AppService
+import io.valroot.core.ledger.Activity
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.market.AssetDefinition
 import io.valroot.core.market.AssetIdentity
@@ -12,6 +13,8 @@ import io.valroot.core.model.SourceRecordId
 import io.valroot.core.storage.RawObservation
 import io.valroot.core.storage.sha256
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.time.Instant
 
 /**
@@ -55,6 +58,77 @@ class SolanaService internal constructor(
         wallet: String,
         stream: String = wallet,
     ): SolanaStream = repository.stream(wallet, stream)
+
+    fun scheduledStreams(wallet: String): List<SolanaStream> = repository.scheduledStreams(wallet)
+
+    fun served(
+        wallet: String,
+        stream: String,
+    ) = db.transaction { repository.served(wallet, stream) }
+
+    fun streams(wallet: String): List<SolanaStream> = repository.streams(wallet)
+
+    fun saveStream(stream: SolanaStream) = db.transaction { repository.saveStream(stream) }
+
+    fun registerStreams(
+        wallet: String,
+        addresses: Collection<String>,
+    ) = db.transaction {
+        (listOf(wallet) + addresses).distinct().forEach { repository.saveStream(repository.stream(wallet, it)) }
+    }
+
+    fun pendingRewards(wallet: String): List<SolanaStakeReward> = repository.pendingRewards(wallet)
+
+    fun rewards(wallet: String): List<SolanaStakeReward> = repository.rewards(wallet)
+
+    fun saveReward(
+        wallet: String,
+        reward: SolanaStakeReward,
+    ) = db.transaction {
+        if (reward.state == SolanaRewardState.RECORDED) {
+            val id = rewardSource(reward).value
+            val payload =
+                buildJsonObject {
+                    put("stakeAccount", reward.stakeAccount)
+                    put("epoch", reward.epoch)
+                    put("amount", reward.amount.toString())
+                    put("effectiveSlot", reward.effectiveSlot)
+                    put("blockTimeMillis", reward.blockTimeMillis)
+                }.toString()
+            store.ingestInTransaction(
+                RawObservation(
+                    id,
+                    SolanaIds.NETWORK_ID.value,
+                    "${reward.stakeAccount}:${reward.epoch}",
+                    SolanaIds.NETWORK_ID.value,
+                    "helius",
+                    Instant.fromEpochMilliseconds(now()).toString(),
+                    payload,
+                    "helius-reward-1",
+                    sha256(payload),
+                    "staking",
+                ),
+            )
+        }
+        repository.saveReward(wallet, reward)
+    }
+
+    private fun rewardSource(reward: SolanaStakeReward) = SourceRecordId("solana:reward:${reward.stakeAccount}:${reward.epoch}")
+
+    fun epochSchedule(): SolanaEpochSchedule? = repository.epochSchedule()
+
+    fun saveEpochSchedule(schedule: SolanaEpochSchedule) = db.transaction { repository.saveEpochSchedule(schedule) }
+
+    fun snapshotTargets(wallet: String): List<String> = repository.snapshotTargets(wallet)
+
+    fun saveSnapshotTargets(
+        wallet: String,
+        addresses: List<String>,
+    ) = db.transaction { repository.saveSnapshotTargets(wallet, addresses) }
+
+    fun stakeAccounts(wallet: String): Map<String, SolanaStakeAccount> =
+        SolanaBalances.at(transactions(wallet), Long.MAX_VALUE).ownership.stakeAccounts +
+            snapshot(wallet).flatMap { it.accounts.entries }.mapNotNull { (address, chain) -> chain?.stake?.let { address to it } }.toMap()
 
     /** Starts history again from the provider; stored transactions stay and are deduplicated by signature. */
     fun restartHistory(wallet: String) =
@@ -104,23 +178,9 @@ class SolanaService internal constructor(
                 val position =
                     transaction?.let { SolanaPosition(it.signature, it.slot, it.index) }
                         ?: (parsed as UnsupportedSolanaTransaction).position
-                val payload = entry.toString()
-                val checksum = sha256(payload)
-                val record =
-                    store.ingestInTransaction(
-                        RawObservation(
-                            "${SolanaIds.TRANSACTION_PREFIX}${position.signature}",
-                            SolanaIds.NETWORK_ID.value,
-                            position.signature,
-                            SolanaIds.NETWORK_ID.value,
-                            "helius",
-                            retrieved,
-                            payload,
-                            PAYLOAD_VERSION,
-                            checksum,
-                            "address=$wallet",
-                        ),
-                    )
+                val (record, checksum) = ingestRaw(entry, position.signature, retrieved)
+                val mint = stream.stream.takeIf { it.startsWith(MINT_STREAM_PREFIX) }?.removePrefix(MINT_STREAM_PREFIX)
+                val associate = mint == null || transaction == null || SolanaMintFeeHistory.isEvidence(mint, transaction)
                 val better =
                     repository.index(
                         wallet,
@@ -129,12 +189,14 @@ class SolanaService internal constructor(
                         checksum,
                         transaction?.quality ?: UNSUPPORTED_QUALITY,
                         (parsed as? UnsupportedSolanaTransaction)?.version,
+                        associate = associate,
                     )
-                if (transaction == null) return@forEach
+                if (transaction == null || !associate) return@forEach
                 when {
                     position.signature !in kept -> {
-                        kept[position.signature] = transaction
-                        added += transaction
+                        val indexed = repository.payload(position.signature)?.let(SolanaTransaction::parse) ?: transaction
+                        kept[position.signature] = indexed
+                        added += indexed
                     }
                     better -> {
                         // A more complete response for a stored signature, such as one with its position: replay again.
@@ -145,10 +207,65 @@ class SolanaService internal constructor(
             }
             repository.saveStream(stream)
             val all = kept.values.sortedWith(SolanaDecoder.CHAIN_ORDER)
-            replay = projectInTransaction(account, wallet, all, if (replaced) null else previous?.let { it to added })
+            replay =
+                projectInTransaction(
+                    account,
+                    wallet,
+                    all,
+                    if (replaced ||
+                        stream.stream.startsWith(MINT_STREAM_PREFIX)
+                    ) {
+                        null
+                    } else {
+                        previous?.let { it to added }
+                    },
+                )
         }
         invalidate()
         return kept.values.sortedWith(SolanaDecoder.CHAIN_ORDER) to replay
+    }
+
+    /** Retains a finalized fallback response while its place in the block is still being recovered. */
+    fun saveUnprojectedRaw(
+        wallet: String,
+        entry: JsonObject,
+    ) {
+        requireTarget(targets().first { it.second == wallet }.first, wallet)
+        val signature = SolanaTransaction.positionOf(entry).signature
+        db.transaction { ingestRaw(entry, signature, Instant.fromEpochMilliseconds(now()).toString()) }
+    }
+
+    private fun ingestRaw(
+        entry: JsonObject,
+        signature: String,
+        retrieved: String,
+    ): Pair<SourceRecordId, String> {
+        val payload = entry.toString()
+        val checksum = sha256(payload)
+        val id = "${SolanaIds.TRANSACTION_PREFIX}$signature"
+        val context =
+            db
+                .query(
+                    "SELECT context FROM raw_observations WHERE record_id=? AND checksum=? AND source_id='helius' AND retrieved_at=?",
+                    listOf(id, checksum, retrieved),
+                ).singleOrNull()
+                ?.single() ?: "finalized"
+        val record =
+            store.ingestInTransaction(
+                RawObservation(
+                    id,
+                    SolanaIds.NETWORK_ID.value,
+                    signature,
+                    SolanaIds.NETWORK_ID.value,
+                    "helius",
+                    retrieved,
+                    payload,
+                    PAYLOAD_VERSION,
+                    checksum,
+                    context,
+                ),
+            )
+        return record to checksum
     }
 
     /** Saves a block time recovered for a slot whose transactions had none; activities are re-projected next. */
@@ -196,26 +313,122 @@ class SolanaService internal constructor(
             sources.getOrPut(transaction.signature) { SourceRecordId("${SolanaIds.TRANSACTION_PREFIX}${transaction.signature}") }
         val nfts = repository.mints().filterValues { it.kind == SolanaMintKind.NFT }.keys
         val times = repository.blockTimes()
-        val continued =
+        val streams = repository.streams(wallet)
+        val certifiedMints =
+            streams
+                .mapNotNull { stream ->
+                    if (!stream.stream.startsWith(MINT_STREAM_PREFIX)) return@mapNotNull null
+                    stream.scannedThrough?.let { stream.stream.removePrefix(MINT_STREAM_PREFIX) to it }
+                }.toMap()
+        val schedule = epochSchedule()
+        val fees = SolanaMintFeeHistory.build(all, certifiedMints, schedule)
+        val unsupportedSlot = repository.firstUnsupportedSlot(wallet)
+        val rewardsThrough =
+            minOf(
+                streams.filterNot { it.stream.startsWith(MINT_STREAM_PREFIX) }.minOfOrNull { it.scannedThrough ?: -1 } ?: -1,
+                unsupportedSlot?.minus(1) ?: Long.MAX_VALUE,
+            )
+        val rewards = repository.rewards(wallet).filter { it.settled && (it.effectiveSlot ?: Long.MAX_VALUE) <= rewardsThrough }
+        val evidence =
+            SolanaReplayCheckpoints.Evidence(
+                nfts,
+                times,
+                "$schedule:${certifiedMints.toList().sortedBy { it.first }}",
+                rewards,
+            )
+        val available = if (unsupportedSlot == null) all else all.takeWhile { it.slot < unsupportedSlot }
+        val memory =
             resume
-                ?.takeIf { (replay, added) -> SolanaDecoder.canContinue(replay, added, nfts, times) }
-                ?.let { (replay, added) -> SolanaDecoder.replay(wallet, account, added, nfts, replay, times, ::source) }
-        val replay = continued ?: SolanaDecoder.replay(wallet, account, all, nfts, null, times, ::source)
-        val fresh = if (continued != null) replay.activities.drop(resume!!.first.activities.size) else replay.activities
+                ?.takeIf { (replay, added) ->
+                    unsupportedSlot == null &&
+                        rewards.isEmpty() &&
+                        certifiedMints.isEmpty() &&
+                        SolanaDecoder.canContinue(replay, added, nfts, times)
+                }
+        val existing = if (memory == null) currentActivities(wallet) else emptyList()
+        val checkpoint = if (memory == null) solanaCheckpoints.restore(wallet, available, evidence, existing) else null
+        val prefix = memory?.first ?: checkpoint
+        val suffix = memory?.second ?: available.filter { it.slot > (prefix?.last?.slot ?: -1) }
+        val projected =
+            SolanaDecoder.replay(
+                wallet,
+                account,
+                suffix,
+                nfts,
+                prefix,
+                times,
+                fees,
+                rewards = rewards.filter { (it.effectiveSlot ?: -1) > (prefix?.last?.slot ?: -1) },
+                rewardSource = ::rewardSource,
+                source = ::source,
+            )
+        val replay =
+            if (unsupportedSlot != null && projected.deferredFromSlot == null) {
+                projected.copy(deferredFromSlot = unsupportedSlot)
+            } else {
+                projected
+            }
+        val fresh = replay.activities.drop(prefix?.activities?.size ?: 0)
         registerAssets(all, replay)
         fresh.forEach { activity -> if (activities.currentById(activity.id) != activity) activities.saveInTransaction(activity) }
-        if (continued == null) {
+        if (memory == null) {
             val ids = replay.activities.mapTo(mutableSetOf()) { it.id }
             val deferred = replay.deferredFromSlot
-            activities
-                .current()
-                .filter { it.id !in ids && SolanaIds.signatureOf(it.id.value) != null && it.id.value.endsWith(":$wallet") }
+            existing
+                .filter { it.id !in ids }
                 .filter { it.status == ActivityStatus.CONFIRMED || it.status == ActivityStatus.PENDING }
                 .filter { deferred == null || slotOf(it.orderingKey) < deferred }
                 .filter { slotOf(it.orderingKey) !in replay.undatedSlots }
                 .forEach { activities.saveInTransaction(it.copy(status = ActivityStatus.SUPERSEDED)) }
         }
+        if (memory == null || suffix.isNotEmpty()) solanaCheckpoints.save(wallet, available, replay, evidence)
+        recordValuationCoverage(account, wallet, all, replay, times)
         return replay
+    }
+
+    private fun currentActivities(wallet: String): List<Activity> =
+        db
+            .query(
+                "SELECT DISTINCT id FROM ledger_activities WHERE id LIKE 'solana:mainnet:%' AND substr(id,-length(?))=?",
+                listOf(":$wallet", ":$wallet"),
+            ).mapNotNull {
+                activities.currentById(
+                    io.valroot.core.model
+                        .ActivityId(requireNotNull(it.single())),
+                )
+            }.filter { it.status == ActivityStatus.CONFIRMED || it.status == ActivityStatus.PENDING }
+
+    private fun recordValuationCoverage(
+        account: AccountId,
+        wallet: String,
+        transactions: List<SolanaTransaction>,
+        replay: SolanaDecoder.Replay,
+        times: Map<Long, Long>,
+    ) {
+        val bySignature = transactions.associateBy { it.signature }
+        val bySlot = transactions.groupBy { it.slot }
+        val gaps =
+            buildList {
+                replay.gaps.forEach { gap ->
+                    val tx = bySignature[gap.signature]
+                    add(SolanaCoverageGap(gap.asset, tx?.blockTimeMillis ?: tx?.let { times[it.slot] }, tokensOnly = true))
+                }
+                val unknownSlots = replay.undatedSlots + listOfNotNull(replay.deferredFromSlot)
+                unknownSlots.forEach { slot ->
+                    add(SolanaCoverageGap(null, times[slot] ?: bySlot[slot]?.firstNotNullOfOrNull { it.blockTimeMillis }))
+                }
+                unresolvedRewards(wallet, transactions, observedThrough(wallet, transactions)).forEach { reward ->
+                    val slot = reward.effectiveSlot ?: epochSchedule()?.firstSlotOf(reward.epoch + 1)
+                    val before =
+                        slot?.let { boundary ->
+                            times[boundary] ?: transactions.asReversed().firstNotNullOfOrNull { tx ->
+                                tx.blockTimeMillis?.takeIf { tx.slot <= boundary }
+                            }
+                        }
+                    add(SolanaCoverageGap(SolanaIds.NATIVE, reward.blockTimeMillis ?: before))
+                }
+            }
+        solanaCoverage.replaceInTransaction(account, gaps)
     }
 
     private fun slotOf(orderingKey: String): Long = orderingKey.split(':').getOrNull(1)?.toLongOrNull() ?: Long.MAX_VALUE
@@ -237,6 +450,7 @@ class SolanaService internal constructor(
                 AssetMetadata("SOL", "Solana", SolanaIds.NATIVE_DECIMALS, 0),
             )
         }
+        if (SolanaIds.NATIVE in used && assetLinks.coinOf(SolanaIds.NATIVE) == null) assetLinks.link(SolanaIds.NATIVE, "solana")
         val missing = used.filter { it !in known }.mapNotNull { asset -> SolanaIds.mintOf(asset)?.let { asset to it } }
         if (missing.isEmpty()) return
         val decimals =
@@ -254,11 +468,30 @@ class SolanaService internal constructor(
         }
     }
 
+    /** Every account ever identified as owned, including accounts closed or re-authorized later. */
+    fun historyAccounts(
+        wallet: String,
+        stored: List<SolanaTransaction>,
+    ): Set<String> {
+        val addresses = mutableSetOf<String>()
+        var ownership = SolanaOwnership()
+        stored.sortedWith(SolanaDecoder.CHAIN_ORDER).forEach { transaction ->
+            (transaction.preTokens + transaction.postTokens).filter { it.owner == wallet }.forEach {
+                addresses +=
+                    transaction.accounts[it.accountIndex]
+            }
+            ownership = ownership.after(transaction)
+            addresses += ownership.tokenAccounts.filterValues { it.owner == wallet }.keys
+            addresses += ownership.stakeAccounts.filterValues { it.withdrawer == wallet || it.staker == wallet }.keys
+        }
+        return addresses
+    }
+
     /** The account of every open token account [wallet] owns as of the latest stored history. */
     fun openAccounts(
         wallet: String,
         stored: List<SolanaTransaction>,
-    ): List<String> = SolanaBalances.openAccounts(wallet, SolanaBalances.at(stored, Long.MAX_VALUE))
+    ): List<String> = SolanaBalances.openAccounts(wallet, SolanaBalances.at(stored, Long.MAX_VALUE, repository.rewards(wallet)))
 
     fun saveSnapshot(
         wallet: String,
@@ -282,38 +515,105 @@ class SolanaService internal constructor(
         val batches = repository.snapshot(wallet)
         val current = repository.state(wallet)
         if (batches.isEmpty()) return current
-        val readThrough = streams.minOfOrNull { it.scannedThrough ?: -1 } ?: -1
+        val accountStreams = streams.filterNot { it.stream.startsWith(MINT_STREAM_PREFIX) }
+        val readThrough = accountStreams.minOfOrNull { it.scannedThrough ?: -1 } ?: -1
         val latest = batches.maxOf { it.slot }
         // History must be both read and projected through the snapshot: a replay stopped at an unordered slot, an
         // activity waiting for its block time, or a stored transaction this parser cannot read would compare a partial
         // ledger. The snapshot is kept until they are resolved.
+        val captured = batches.flatMap { it.accounts.keys }.toSet().containsAll(repository.snapshotTargets(wallet))
+        val untracedStake =
+            batches.any { batch ->
+                val owned = batch.accounts.filterValues { it?.stake?.withdrawer == wallet }.keys
+                owned.isNotEmpty() &&
+                    !SolanaBalances
+                        .at(stored, batch.slot)
+                        .ownership.stakeAccounts.keys
+                        .containsAll(owned)
+            }
+        val rewards = repository.rewards(wallet)
+        val rewardsSettled = !needsRewardSchedule(wallet, stored, latest) && unresolvedRewards(wallet, stored, latest).isEmpty()
         val projected =
             (replay.deferredFromSlot?.let { it > latest } ?: true) &&
                 replay.undatedSlots.none { it <= latest } &&
                 (repository.firstUnsupportedSlot(wallet)?.let { it > latest } ?: true)
+        var balanceGaps: List<SolanaCoverageGap>? = null
         val state =
-            if (streams.isEmpty() || latest > readThrough || !projected) {
+            if (accountStreams.isEmpty() || latest > readThrough || !projected || !captured || untracedStake || !rewardsSettled) {
                 current.copy(balanceState = PENDING)
             } else {
                 // Each batch against history at its own slot, then the ledger against the accounts at the latest one.
                 val differences =
-                    batches.flatMap { SolanaBalances.differences(wallet, it, SolanaBalances.at(stored, it.slot)) } +
+                    batches.flatMap {
+                        SolanaBalances.differences(wallet, it, SolanaBalances.at(stored, it.slot, rewards), replay.ignoredMints)
+                    } +
                         SolanaBalances.unexplained(
                             wallet,
-                            SolanaBalances.at(stored, latest),
+                            SolanaBalances.at(stored, latest, rewards),
                             replay.activities.filter { slotOf(it.orderingKey) <= latest },
                             replay.ignoredMints,
                         )
+                balanceGaps = differences.map { SolanaCoverageGap(it.asset, null) }.distinct()
                 current.copy(
-                    balanceState = if (differences.isEmpty()) MATCHED else DIFFERENT,
-                    balanceDifference = differences.take(MAX_DIFFERENCES).joinToString("; ").ifEmpty { null },
+                    balanceState =
+                        when {
+                            differences.isNotEmpty() -> DIFFERENT
+                            replay.gaps.isNotEmpty() -> INCOMPLETE
+                            else -> MATCHED
+                        },
+                    balanceDifference = differences.take(MAX_DIFFERENCES).joinToString("; ") { it.detail }.ifEmpty { null },
                 )
             }
+        val account = targets().firstOrNull { it.second == wallet }?.first
         db.transaction {
             repository.saveState(state)
+            if (account != null) balanceGaps?.let { solanaCoverage.replaceInTransaction(account, it, balanceCheck = true) }
             if (state.balanceState != PENDING) repository.clearSnapshot(wallet)
         }
         return state
+    }
+
+    private fun needsRewardSchedule(
+        wallet: String,
+        transactions: List<SolanaTransaction>,
+        through: Long,
+    ): Boolean {
+        if (epochSchedule() != null) return false
+        var stakes = emptyMap<String, SolanaStakeAccount>()
+        for (transaction in transactions) {
+            if (transaction.slot > through) break
+            stakes = SolanaStakes.after(stakes, transaction)
+            if (stakes.values.any { it.withdrawer == wallet }) return true
+        }
+        return false
+    }
+
+    private fun observedThrough(
+        wallet: String,
+        stored: List<SolanaTransaction>,
+    ): Long =
+        maxOf(
+            stored.lastOrNull()?.slot ?: -1,
+            repository.snapshot(wallet).maxOfOrNull { it.slot } ?: -1,
+            repository
+                .streams(wallet)
+                .filterNot { it.stream.startsWith(MINT_STREAM_PREFIX) }
+                .mapNotNull { it.scannedThrough }
+                .maxOrNull()
+                ?: -1,
+        )
+
+    private fun unresolvedRewards(
+        wallet: String,
+        stored: List<SolanaTransaction>,
+        through: Long,
+    ): List<SolanaStakeReward> {
+        val schedule = epochSchedule() ?: return emptyList()
+        val known = repository.rewards(wallet).associateBy { it.stakeAccount to it.epoch }
+        return SolanaStakeRewards.ownedEpochs(wallet, stored, schedule, through).mapNotNull { key ->
+            val reward = known[key] ?: SolanaStakeReward(key.first, key.second, SolanaRewardState.TEMPORARILY_UNAVAILABLE)
+            reward.takeUnless { it.settled || (it.effectiveSlot ?: -1) > through }
+        }
     }
 
     /** Records a finished refresh of [wallet] with what its replay could not determine. */
@@ -330,6 +630,7 @@ class SolanaService internal constructor(
                 .toSet()
         val touched = stored.flatMap { it.preTokens + it.postTokens }.filter { it.owner == wallet }.mapTo(mutableSetOf()) { it.mint }
         val gaps = replay.gaps.groupBy { it.reason }
+        val pendingRewards = unresolvedRewards(wallet, stored, observedThrough(wallet, stored))
 
         fun tokens(reason: SolanaGapReason) =
             gaps[reason]
@@ -364,6 +665,15 @@ class SolanaService internal constructor(
                 repository.unsupportedCount(wallet).takeIf { it > 0 }?.let {
                     "${plural(it, "transaction")} in a format Valroot cannot read yet; their changes are not counted"
                 },
+                pendingRewards.count { it.state == SolanaRewardState.HISTORY_UNAVAILABLE }.takeIf { it > 0 }?.let {
+                    "Staking reward history is unavailable for $it stake-account epochs"
+                },
+                pendingRewards
+                    .count { it.state != SolanaRewardState.HISTORY_UNAVAILABLE }
+                    .takeIf { it > 0 }
+                    ?.let {
+                        "Waiting for staking reward evidence for $it stake-account epochs"
+                    },
             )
         db.transaction {
             repository.saveState(
@@ -390,10 +700,12 @@ class SolanaService internal constructor(
 
     companion object {
         const val PAYLOAD_VERSION = "helius-jsonParsed-1"
+        internal const val MINT_STREAM_PREFIX = "mint:"
         private const val UNSUPPORTED_QUALITY = -1
         const val MATCHED = "matched"
         const val PENDING = "pending"
         const val DIFFERENT = "different"
+        const val INCOMPLETE = "incomplete"
         private const val MAX_DIFFERENCES = 10
     }
 }

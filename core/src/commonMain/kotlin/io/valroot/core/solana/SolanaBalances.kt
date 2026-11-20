@@ -1,5 +1,6 @@
 package io.valroot.core.solana
 
+import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactInteger
 
 /** An account as stored history last left it: lamports, and for a token account its mint and raw amount. */
@@ -9,10 +10,15 @@ data class SolanaReplayedAccount(
     val amount: ExactInteger?,
 )
 
-/** Stored history replayed up to one slot: each account as the latest transaction left it, and token-account owners. */
+/** Stored history replayed up to one slot: each account as the latest transaction left it, and token/stake authorities. */
 data class SolanaReplayedState(
     val accounts: Map<String, SolanaReplayedAccount>,
     val ownership: SolanaOwnership,
+)
+
+data class SolanaBalanceDifference(
+    val asset: AssetId,
+    val detail: String,
 )
 
 /**
@@ -24,10 +30,30 @@ object SolanaBalances {
     fun at(
         transactions: List<SolanaTransaction>,
         slot: Long,
+        rewards: List<SolanaStakeReward> = emptyList(),
     ): SolanaReplayedState {
         val accounts = mutableMapOf<String, SolanaReplayedAccount>()
         var ownership = SolanaOwnership()
-        transactions.takeWhile { it.slot <= slot }.forEach { transaction ->
+        val pending =
+            rewards
+                .distinctBy { it.stakeAccount to it.epoch }
+                .filter {
+                    it.settled &&
+                        it.state == SolanaRewardState.RECORDED &&
+                        it.effectiveSlot!! <= slot
+                }.sortedBy { it.effectiveSlot }
+                .iterator()
+        var reward = if (pending.hasNext()) pending.next() else null
+
+        fun applyRewards(through: Long) {
+            while (reward != null && reward!!.effectiveSlot!! <= through) {
+                val current = reward!!
+                accounts[current.stakeAccount]?.let { accounts[current.stakeAccount] = it.copy(lamports = it.lamports + current.amount) }
+                reward = if (pending.hasNext()) pending.next() else null
+            }
+        }
+        transactions.sortedWith(SolanaDecoder.CHAIN_ORDER).takeWhile { it.slot <= slot }.forEach { transaction ->
+            applyRewards(transaction.slot)
             val post = transaction.postTokens.associateBy { transaction.accounts[it.accountIndex] }
             transaction.accounts.forEachIndexed { index, key ->
                 val token = post[key]
@@ -41,17 +67,23 @@ object SolanaBalances {
             }
             ownership = ownership.after(transaction)
         }
+        applyRewards(slot)
         return SolanaReplayedState(accounts, ownership)
     }
 
-    /** Token accounts [wallet] owns in [state] that still hold lamports: the ones a balance check reads. */
+    /** Token and stake accounts [wallet] owns in [state] that still hold lamports: the ones a balance check reads. */
     fun openAccounts(
         wallet: String,
         state: SolanaReplayedState,
     ): List<String> =
-        state.ownership.tokenAccounts
-            .filter { (key, account) -> account.owner == wallet && (state.accounts[key]?.lamports?.sign ?: 0) > 0 }
-            .keys
+        (
+            state.ownership.tokenAccounts
+                .filterValues { it.owner == wallet }
+                .keys +
+                state.ownership.stakeAccounts
+                    .filterValues { it.withdrawer == wallet }
+                    .keys
+        ).filter { (state.accounts[it]?.lamports?.sign ?: 0) > 0 }
             .sorted()
 
     /**
@@ -62,21 +94,28 @@ object SolanaBalances {
         wallet: String,
         batch: SolanaAccountBatch,
         state: SolanaReplayedState,
-    ): List<String> =
-        batch.accounts.mapNotNull { (key, chain) ->
+        ignoredMints: Set<String> = emptySet(),
+    ): List<SolanaBalanceDifference> =
+        batch.accounts.flatMap { (key, chain) ->
             val replayed = state.accounts[key]
-            val ownedInHistory = key == wallet || state.ownership.tokenAccounts[key]?.owner == wallet
-            val ownedOnChain = chain != null && (key == wallet || chain.owner == wallet)
+            val ownedInHistory =
+                key == wallet ||
+                    state.ownership.tokenAccounts[key]?.owner == wallet ||
+                    state.ownership.stakeAccounts[key]?.withdrawer == wallet
+            val ownedOnChain = chain != null && (key == wallet || chain.owner == wallet || chain.stake?.withdrawer == wallet)
             val label = "${key.take(4)}…${key.takeLast(4)}"
-            when {
-                !ownedOnChain && !ownedInHistory -> null
-                !ownedOnChain -> if ((replayed?.lamports?.sign ?: 0) == 0) null else "$label is no longer held but history still has it"
-                !ownedInHistory -> "$label is held but missing from history"
-                chain!!.lamports != (replayed?.lamports ?: ExactInteger.ZERO) -> "SOL in $label differs"
-                chain.mint != null &&
-                    chain.mint !in SolanaIds.WRAPPED_SOL_MINTS &&
-                    (chain.amount ?: ExactInteger.ZERO) != (replayed?.amount ?: ExactInteger.ZERO) -> "Token amount in $label differs"
-                else -> null
+            val before = replayed.takeIf { ownedInHistory }
+            val after = chain.takeIf { ownedOnChain }
+            buildList {
+                if ((after?.lamports ?: ExactInteger.ZERO) != (before?.lamports ?: ExactInteger.ZERO)) {
+                    add(SolanaBalanceDifference(SolanaIds.NATIVE, "SOL in $label differs"))
+                }
+                val mints = listOfNotNull(before?.mint, after?.mint).distinct() - SolanaIds.WRAPPED_SOL_MINTS - ignoredMints
+                for (mint in mints) {
+                    val expected = before?.takeIf { it.mint == mint }?.amount ?: ExactInteger.ZERO
+                    val actual = after?.takeIf { it.mint == mint }?.amount ?: ExactInteger.ZERO
+                    if (actual != expected) add(SolanaBalanceDifference(SolanaIds.token(mint), "Token amount in $label differs"))
+                }
             }
         }
 
@@ -90,7 +129,7 @@ object SolanaBalances {
         state: SolanaReplayedState,
         activities: List<io.valroot.core.ledger.Activity>,
         ignoredMints: Set<String>,
-    ): List<String> {
+    ): List<SolanaBalanceDifference> {
         val held = mutableMapOf<io.valroot.core.model.AssetId, ExactInteger>()
 
         fun add(
@@ -101,7 +140,12 @@ object SolanaBalances {
             to[asset] = (to[asset] ?: ExactInteger.ZERO) + amount
         }
         state.accounts.forEach { (key, account) ->
-            if (key != wallet && state.ownership.tokenAccounts[key]?.owner != wallet) return@forEach
+            if (key != wallet &&
+                state.ownership.tokenAccounts[key]?.owner != wallet &&
+                state.ownership.stakeAccounts[key]?.withdrawer != wallet
+            ) {
+                return@forEach
+            }
             add(held, SolanaIds.NATIVE, account.lamports)
             val mint = account.mint
             if (mint != null && mint !in SolanaIds.WRAPPED_SOL_MINTS && mint !in ignoredMints) {
@@ -114,7 +158,7 @@ object SolanaBalances {
             .filter { (held[it] ?: ExactInteger.ZERO) != (ledger[it] ?: ExactInteger.ZERO) }
             .map { asset ->
                 val name = SolanaIds.mintOf(asset)?.let { "${it.take(4)}…${it.takeLast(4)}" } ?: "SOL"
-                "History does not explain all $name held"
+                SolanaBalanceDifference(asset, "History does not explain all $name held")
             }
     }
 }

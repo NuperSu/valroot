@@ -191,6 +191,7 @@ class AssetService internal constructor(
         metadataAt: ((AssetId) -> AssetMetadata?)? = null,
         // Hidden assets (unknown tokens, NFTs) stay in the ledger but out of values and totals unless asked for.
         hidden: Boolean = false,
+        solanaGaps: Map<AccountId, List<io.valroot.core.solana.SolanaCoverageGap>>? = null,
     ): List<AssetValuation> {
         val hiddenSet =
             hiddenAmong(
@@ -198,11 +199,18 @@ class AssetService internal constructor(
                     .map { it.asset }
                     .toSet(),
             )
+        val gaps =
+            solanaGaps ?: if (balance.quantities.keys.any { it.asset.value.startsWith("solana:mainnet/") }) {
+                solanaCoverage.read()
+            } else {
+                emptyMap()
+            }
         return balance.quantities.entries
             .filter { (it.key.asset in hiddenSet) == hidden }
             .groupBy { it.key.asset }
             .map { (asset, rows) ->
-                val units = rows.fold(io.valroot.core.model.ExactInteger.ZERO) { sum, row -> sum + row.value }
+                val verified = rows.filter { row -> gaps[row.key.account].orEmpty().none { it.excludes(asset, balance.atMillis) } }
+                val units = verified.ifEmpty { rows }.fold(io.valroot.core.model.ExactInteger.ZERO) { sum, row -> sum + row.value }
                 val amount = AtomicAmount(asset, units)
                 val metadata = if (metadataAt != null) metadataAt(asset) else market.metadataAt(asset, balance.atMillis)
                 // A currency held on an exchange is worth one of the same currency.
@@ -211,13 +219,15 @@ class AssetService internal constructor(
                         io.valroot.core.exchange.ExchangeAssets
                             .currencyOf(asset) == currency
                 val result =
-                    if (own) {
+                    if (own || verified.isEmpty()) {
                         null
                     } else {
                         priceAt?.invoke(asset) ?: market.lookup(asset, currency, balance.atMillis, knownAt, policy)
                     }
                 val value =
-                    if (own) {
+                    if (verified.isEmpty()) {
+                        null
+                    } else if (own) {
                         metadata?.let { amount.decimal(it.decimals) }
                     } else {
                         metadata?.let { result?.value(amount, it.decimals) }
@@ -226,7 +236,7 @@ class AssetService internal constructor(
                     asset,
                     amount,
                     metadata,
-                    if (own && metadata != null) {
+                    if (own && verified.isNotEmpty() && metadata != null) {
                         PriceStatus.FRESH
                     } else {
                         result?.status ?: PriceStatus.MISSING

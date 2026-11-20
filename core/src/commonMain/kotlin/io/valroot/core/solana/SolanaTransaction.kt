@@ -45,6 +45,8 @@ data class SolanaInstruction(
     val program: String?,
     val type: String?,
     val info: JsonObject,
+    val programId: String? = null,
+    val accountKeys: List<String> = emptyList(),
 ) {
     fun text(key: String): String? = (info[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 }
@@ -128,9 +130,20 @@ data class SolanaTransaction(
                 val transaction = entry.getValue("transaction").jsonObject
                 val message = transaction.getValue("message").jsonObject
                 val meta = entry.getValue("meta").jsonObject
-                val accounts =
+                val messageAccounts =
                     message.getValue("accountKeys").jsonArray.map { key ->
                         (if (key is JsonObject) key.getValue("pubkey") else key).jsonPrimitive.content
+                    }
+                // Parsed RPC normally includes lookup keys in accountKeys. Accept a separately supplied suffix as well.
+                val loaded = meta["loadedAddresses"] as? JsonObject
+                val accounts =
+                    if (messageAccounts.size < meta.getValue("preBalances").jsonArray.size && loaded != null) {
+                        messageAccounts +
+                            listOf("writable", "readonly").flatMap { key ->
+                                (loaded[key] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+                            }
+                    } else {
+                        messageAccounts
                     }
                 val inner =
                     (meta["innerInstructions"] as? JsonArray)
@@ -207,6 +220,9 @@ data class SolanaTransaction(
                     ) {
                         "Balances do not match accounts"
                     }
+                    require((it.preTokens + it.postTokens).all { balance -> balance.accountIndex in it.accounts.indices }) {
+                        "Token balance references an unknown account"
+                    }
                 }
             } catch (failure: IllegalArgumentException) {
                 throw failure
@@ -224,6 +240,8 @@ data class SolanaTransaction(
                 (node["program"] as? JsonPrimitive)?.content,
                 (parsed?.get("type") as? JsonPrimitive)?.content,
                 parsed?.get("info") as? JsonObject ?: JsonObject(emptyMap()),
+                (node["programId"] as? JsonPrimitive)?.content,
+                (node["accounts"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content },
             )
         }
     }

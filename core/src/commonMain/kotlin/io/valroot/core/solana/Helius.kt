@@ -19,6 +19,7 @@ import kotlinx.serialization.json.putJsonObject
 data class SolanaHistoryPage(
     val entries: List<JsonObject>,
     val paginationToken: String?,
+    val blocked: Boolean = false,
 )
 
 /** An account as the chain holds it: lamports, and for a token account its mint, owner and raw amount. */
@@ -27,6 +28,7 @@ data class SolanaChainAccount(
     val mint: String? = null,
     val owner: String? = null,
     val amount: ExactInteger? = null,
+    val stake: SolanaStakeAccount? = null,
 )
 
 /** Accounts read in one request, all at its context [slot]; a null value is an account that does not exist. */
@@ -67,12 +69,203 @@ object Helius {
     const val TOKEN_ACCOUNTS = "getTokenAccountsByOwner"
     const val ASSETS = "getAssetBatch"
     const val BLOCK_TIME = "getBlockTime"
-    val METHODS = setOf(HISTORY, SLOT, ACCOUNTS, TOKEN_ACCOUNTS, ASSETS, BLOCK_TIME)
+    const val SIGNATURES = "getSignaturesForAddress"
+    const val TRANSACTION = "getTransaction"
+    const val BLOCK = "getBlock"
+    const val PROGRAM_ACCOUNTS = "getProgramAccounts"
+    const val INFLATION_REWARD = "getInflationReward"
+    const val EPOCH_INFO = "getEpochInfo"
+    const val EPOCH_SCHEDULE = "getEpochSchedule"
+    val METHODS =
+        setOf(
+            HISTORY,
+            SLOT,
+            ACCOUNTS,
+            TOKEN_ACCOUNTS,
+            ASSETS,
+            BLOCK_TIME,
+            SIGNATURES,
+            TRANSACTION,
+            BLOCK,
+            PROGRAM_ACCOUNTS,
+            INFLATION_REWARD,
+            EPOCH_INFO,
+            EPOCH_SCHEDULE,
+        )
+
+    fun stakeAccountsBody(
+        wallet: String,
+        withdrawer: Boolean,
+    ): String =
+        request(PROGRAM_ACCOUNTS) {
+            require(SolanaIds.isAddress(wallet))
+            add(JsonPrimitive("Stake11111111111111111111111111111111111111"))
+            add(
+                buildJsonObject {
+                    put("encoding", "jsonParsed")
+                    put("commitment", "finalized")
+                    put("withContext", true)
+                    putJsonArray("filters") {
+                        add(buildJsonObject { put("dataSize", 200) })
+                        add(
+                            buildJsonObject {
+                                putJsonObject("memcmp") {
+                                    put("offset", if (withdrawer) 44 else 12)
+                                    put("bytes", wallet)
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+
+    fun parseStakeAccounts(text: String): Map<String, SolanaChainAccount> =
+        result(text).jsonObject.getValue("value").jsonArray.associate {
+            val item = it.jsonObject
+            item.getValue("pubkey").jsonPrimitive.content to account(item.getValue("account").jsonObject)
+        }
+
+    fun epochInfoBody(): String = request(EPOCH_INFO) { add(buildJsonObject { put("commitment", "finalized") }) }
+
+    fun parseEpoch(text: String): Long =
+        result(text)
+            .jsonObject
+            .getValue("epoch")
+            .jsonPrimitive.content
+            .toLong()
+
+    fun epochScheduleBody(): String = request(EPOCH_SCHEDULE) {}
+
+    fun parseEpochSchedule(text: String): SolanaEpochSchedule =
+        result(text).jsonObject.let {
+            SolanaEpochSchedule(
+                it
+                    .getValue("slotsPerEpoch")
+                    .jsonPrimitive.content
+                    .toLong(),
+                it
+                    .getValue("firstNormalEpoch")
+                    .jsonPrimitive.content
+                    .toLong(),
+                it
+                    .getValue("firstNormalSlot")
+                    .jsonPrimitive.content
+                    .toLong(),
+            )
+        }
+
+    fun inflationRewardBody(
+        addresses: List<String>,
+        epoch: Long,
+    ): String =
+        request(INFLATION_REWARD) {
+            require(addresses.size in 1..ACCOUNT_BATCH && addresses.all(SolanaIds::isAddress))
+            add(buildJsonArray { addresses.forEach { add(JsonPrimitive(it)) } })
+            add(
+                buildJsonObject {
+                    put("epoch", epoch)
+                    put("commitment", "finalized")
+                },
+            )
+        }
+
+    fun parseRewards(
+        text: String,
+        addresses: List<String>,
+        epoch: Long,
+        currentEpoch: Long,
+    ): List<SolanaStakeReward> {
+        val values = result(text).jsonArray
+        require(values.size == addresses.size)
+        return addresses.zip(values).map { (address, value) ->
+            val item = value as? JsonObject
+            if (item == null) {
+                SolanaStakeRewards.absent(address, epoch, currentEpoch)
+            } else {
+                SolanaStakeReward(
+                    address,
+                    epoch,
+                    SolanaRewardState.RECORDED,
+                    ExactInteger.parse(item.getValue("amount").jsonPrimitive.content),
+                    item
+                        .getValue("effectiveSlot")
+                        .jsonPrimitive.content
+                        .toLong(),
+                )
+            }
+        }
+    }
+
+    fun signaturesBody(
+        address: String,
+        before: String?,
+        until: String?,
+    ): String =
+        request(SIGNATURES) {
+            require(SolanaIds.isAddress(address))
+            add(JsonPrimitive(address))
+            add(
+                buildJsonObject {
+                    put("commitment", "finalized")
+                    put("limit", PAGE_SIZE)
+                    before?.let { put("before", it) }
+                    until?.let { put("until", it) }
+                },
+            )
+        }
+
+    fun transactionBody(signature: String): String =
+        request(TRANSACTION) {
+            add(JsonPrimitive(signature))
+            add(
+                buildJsonObject {
+                    put("encoding", "jsonParsed")
+                    put("commitment", "finalized")
+                    put("maxSupportedTransactionVersion", 1)
+                },
+            )
+        }
+
+    fun blockBody(slot: Long): String =
+        request(BLOCK) {
+            add(JsonPrimitive(slot))
+            add(
+                buildJsonObject {
+                    put("transactionDetails", "signatures")
+                    put("rewards", false)
+                    put("commitment", "finalized")
+                    put("maxSupportedTransactionVersion", 1)
+                },
+            )
+        }
+
+    fun parseSignatures(text: String): List<Pair<String, Long>> =
+        result(text).jsonArray.map {
+            it.jsonObject.let { item ->
+                item.getValue("signature").jsonPrimitive.content to
+                    item
+                        .getValue("slot")
+                        .jsonPrimitive.content
+                        .toLong()
+            }
+        }
+
+    fun parseTransaction(text: String): JsonObject = result(text).jsonObject
+
+    fun parseBlockSignatures(text: String): List<String> =
+        result(text)
+            .jsonObject
+            .getValue("signatures")
+            .jsonArray
+            .map { it.jsonPrimitive.content }
 
     /** The address's finalized transactions oldest first, with token-account activity and every instruction parsed. */
     fun historyBody(
         address: String,
         paginationToken: String?,
+        maxSlot: Long? = null,
+        minSlot: Long? = null,
     ): String {
         require(SolanaIds.isAddress(address)) { "Invalid Solana address" }
         return request(HISTORY) {
@@ -85,7 +278,15 @@ object Helius {
                     put("limit", PAGE_SIZE)
                     put("commitment", "finalized")
                     put("maxSupportedTransactionVersion", 1)
-                    putJsonObject("filters") { put("tokenAccounts", "balanceChanged") }
+                    putJsonObject("filters") {
+                        put("tokenAccounts", "balanceChanged")
+                        if (maxSlot != null || minSlot != null) {
+                            putJsonObject("slot") {
+                                maxSlot?.let { put("lte", it) }
+                                minSlot?.let { put("gt", it) }
+                            }
+                        }
+                    }
                     paginationToken?.let { put("paginationToken", it) }
                 },
             )
@@ -105,7 +306,7 @@ object Helius {
             runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
                 ?: throw IllegalStateException("Helius returned an unreadable response.")
         (response["error"] as? JsonObject)?.let { error ->
-            throw IllegalStateException("Helius could not answer (error ${(error["code"] as? JsonPrimitive)?.content ?: "unknown"}).")
+            throw HeliusRpcException((error["code"] as? JsonPrimitive)?.content?.toIntOrNull())
         }
         return (response["result"] as? JsonPrimitive)
             ?.takeIf { it !is JsonNull }
@@ -242,11 +443,18 @@ object Helius {
         val parsed = ((value["data"] as? JsonObject)?.get("parsed") as? JsonObject)
         val info = parsed?.takeIf { (it["type"] as? JsonPrimitive)?.content == "account" }?.get("info") as? JsonObject
         val amount = (info?.get("tokenAmount") as? JsonObject)?.get("amount") as? JsonPrimitive
+        val stakeInfo = parsed?.get("info") as? JsonObject
+        val authorized = ((stakeInfo?.get("meta") as? JsonObject)?.get("authorized") as? JsonObject)
+        val stake =
+            authorized?.let {
+                SolanaStakeAccount(it.getValue("staker").jsonPrimitive.content, it.getValue("withdrawer").jsonPrimitive.content)
+            }
         return SolanaChainAccount(
             lamports,
             (info?.get("mint") as? JsonPrimitive)?.content,
             (info?.get("owner") as? JsonPrimitive)?.content,
             amount?.content?.let(ExactInteger::parse),
+            stake,
         )
     }
 
@@ -265,7 +473,7 @@ object Helius {
                 ?: throw IllegalStateException("Helius returned an unreadable response.")
         (response["error"] as? JsonObject)?.let { error ->
             val code = (error["code"] as? JsonPrimitive)?.content
-            throw IllegalStateException("Helius could not answer (error ${code ?: "unknown"}).")
+            throw HeliusRpcException(code?.toIntOrNull())
         }
         return response["result"]?.takeIf { it !is JsonNull } ?: throw IllegalStateException("Helius returned no result.")
     }
@@ -280,4 +488,11 @@ object Helius {
             put("method", method)
             put("params", buildJsonArray(params))
         }.toString()
+}
+
+/** Credential-safe RPC failure; only explicit method/permission refusals permit the history fallback. */
+class HeliusRpcException(
+    val code: Int?,
+) : IllegalStateException("Helius could not answer (error ${code ?: "unknown"}).") {
+    val historyRefused: Boolean get() = code in setOf(-32601, 403)
 }

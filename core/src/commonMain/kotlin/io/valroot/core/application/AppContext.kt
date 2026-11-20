@@ -53,6 +53,12 @@ internal class AppContext(
     val solanaRepository =
         io.valroot.core.solana
             .SolanaRepository(db)
+    val solanaCoverage =
+        io.valroot.core.solana
+            .SolanaValuationCoverage(db)
+    val solanaCheckpoints =
+        io.valroot.core.solana
+            .SolanaReplayCheckpoints(db)
     val assetLinks = AssetLinkRepository(db)
     val exchangeCoins = ExchangeCoinRepository(db)
     val exchangeSync = ExchangeSyncRepository(db)
@@ -184,6 +190,8 @@ abstract class AppService internal constructor(
     protected val evmChains get() = ctx.evmChains
     protected val evmRecovered get() = ctx.evmRecovered
     protected val solanaRepository get() = ctx.solanaRepository
+    internal val solanaCoverage get() = ctx.solanaCoverage
+    internal val solanaCheckpoints get() = ctx.solanaCheckpoints
     protected val assetLinks get() = ctx.assetLinks
     protected val exchangeCoins get() = ctx.exchangeCoins
     protected val exchangeSync get() = ctx.exchangeSync

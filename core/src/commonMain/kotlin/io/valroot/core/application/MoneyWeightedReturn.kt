@@ -49,6 +49,8 @@ data class MoneyWeightedReturn(
     /** Assets left out because they lack a price at their start or end holding or at one of their flows. */
     val leftOutAssets: Int = 0,
     val flowCount: Int = 0,
+    /** Assets dropped from one or more accounts because the chain history is incomplete. */
+    val incompleteHistoryAssets: Int = 0,
 )
 
 /** Fees paid in one asset over a period, in that asset's atomic units, with their value when it is known. */

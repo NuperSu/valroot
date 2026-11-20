@@ -22,11 +22,12 @@ data class SolanaTokenAccount(
 )
 
 /**
- * Token-account ownership derived by replaying transactions in chain order from an empty state. It is never changed
+ * Token and stake-account ownership derived by replaying transactions in chain order from an empty state. It is never changed
  * from instructions out of order: a newly found older transaction means replaying again from before it.
  */
 data class SolanaOwnership(
     val tokenAccounts: Map<String, SolanaTokenAccount> = emptyMap(),
+    val stakeAccounts: Map<String, SolanaStakeAccount> = emptyMap(),
 ) {
     /**
      * This state after [transaction]: first the owners the node recorded before it, then token-program instructions
@@ -56,12 +57,12 @@ data class SolanaOwnership(
             }
         }
         observe(transaction, transaction.postTokens, accounts)
-        return SolanaOwnership(accounts)
+        return SolanaOwnership(accounts, SolanaStakes.after(stakeAccounts, transaction))
     }
 
     /** This state with the owners the node recorded before [transaction]: what was true when it started. */
     fun before(transaction: SolanaTransaction): SolanaOwnership =
-        SolanaOwnership(tokenAccounts.toMutableMap().also { observe(transaction, transaction.preTokens, it) })
+        SolanaOwnership(tokenAccounts.toMutableMap().also { observe(transaction, transaction.preTokens, it) }, stakeAccounts)
 
     private fun observe(
         transaction: SolanaTransaction,
@@ -110,8 +111,8 @@ data class SolanaDecoded(
  * after the transaction when the wallet owns its account after it, and before when it owned it before, so an owner
  * change moves a whole token balance even though its amount does not change.
  *
- * - SOL: the lamport change over the wallet and the token accounts it owns, so rent locked in its own token accounts
- *   stays SOL held. When the wallet pays the fee, the fee is a FEE movement and the rest a TRANSFER.
+ * - SOL: the lamport change over the wallet and its token and stake accounts, so rent locked in its own token accounts
+ *   stays SOL held. When an owned account pays the fee, the fee is a FEE movement and the rest a TRANSFER.
  * - Tokens: the amount change per mint over owned token accounts. Wrapped SOL (both native mints) counts by lamports
  *   only, so its token amount is ignored.
  * - Token-2022 transfer fees on transfers from the wallet come only from evidence in the transaction: the fee stated
@@ -121,7 +122,7 @@ data class SolanaDecoded(
  * - A failed transaction carries only its fee.
  */
 object SolanaDecoder {
-    const val VERSION = "solana-2"
+    const val VERSION = "solana-3"
     private val TRANSFERS = setOf("transfer", "transferChecked", "transferCheckedWithFee")
 
     fun decode(
@@ -131,13 +132,16 @@ object SolanaDecoder {
         known: SolanaOwnership,
         source: SourceRecordId,
         ignoredMints: Set<String> = emptySet(),
+        feeHistory: SolanaMintFeeHistory? = null,
     ): SolanaDecoded {
         val before = known.before(transaction)
         val after = known.after(transaction)
 
-        fun ownedBefore(key: String) = key == wallet || before.tokenAccounts[key]?.owner == wallet
+        fun ownedBefore(key: String) =
+            key == wallet || before.tokenAccounts[key]?.owner == wallet || before.stakeAccounts[key]?.withdrawer == wallet
 
-        fun ownedAfter(key: String) = key == wallet || after.tokenAccounts[key]?.owner == wallet
+        fun ownedAfter(key: String) =
+            key == wallet || after.tokenAccounts[key]?.owner == wallet || after.stakeAccounts[key]?.withdrawer == wallet
         val deltas = linkedMapOf<AssetId, ExactInteger>()
         val fees = linkedMapOf<AssetId, ExactInteger>()
         val gaps = linkedSetOf<SolanaGap>()
@@ -188,7 +192,7 @@ object SolanaDecoder {
                 if (!ownedBefore(from)) return@forEach
                 val mint = instruction.text("mint") ?: tokens.mintOf(from)
                 if (mint in skipped) return@forEach
-                val fee = tokens.transferFee(instruction)
+                val fee = tokens.transferFee(instruction) ?: mint?.let { feeHistory?.fee(it, transaction, instruction) }
                 when {
                     mint == null -> gaps += SolanaGap(transaction.signature, null, SolanaGapReason.TRANSFER_FEE_UNKNOWN)
                     fee == null -> gaps += SolanaGap(transaction.signature, SolanaIds.token(mint), SolanaGapReason.TRANSFER_FEE_UNKNOWN)
@@ -199,9 +203,9 @@ object SolanaDecoder {
         val id = SolanaIds.transactionActivity(transaction.signature, wallet).value
         // The network fee left the wallet's SOL along with any transfer, and a withheld token fee left with the tokens
         // sent: the transfer is the rest.
-        if (transaction.feePayer == wallet && transaction.fee.sign > 0) add(fees, SolanaIds.NATIVE, transaction.fee)
+        if (ownedBefore(transaction.feePayer) && transaction.fee.sign > 0) add(fees, SolanaIds.NATIVE, transaction.fee)
         fees.forEach { (asset, fee) -> add(deltas, asset, fee) }
-        val values = deltas.filterValues { it.sign != 0 }
+        val values = if (transaction.failed) emptyMap() else deltas.filterValues { it.sign != 0 }
         val swap =
             values.values.any { it.sign > 0 } &&
                 values.values.any { it.sign < 0 } &&
@@ -252,6 +256,9 @@ object SolanaDecoder {
         ignoredMints: Set<String> = emptySet(),
         resume: Replay? = null,
         blockTimes: Map<Long, Long> = emptyMap(),
+        feeHistory: SolanaMintFeeHistory? = null,
+        rewards: List<SolanaStakeReward> = emptyList(),
+        rewardSource: (SolanaStakeReward) -> SourceRecordId = { SourceRecordId("solana:reward:${it.stakeAccount}:${it.epoch}") },
         source: (SolanaTransaction) -> SourceRecordId,
     ): Replay {
         val ordered =
@@ -267,25 +274,54 @@ object SolanaDecoder {
                         it
                     }
                 }
+        require(resume == null || rewards.all { it.effectiveSlot != null && it.effectiveSlot > (resume.last?.slot ?: -1) }) {
+            "Resumed rewards must follow the checkpoint slot"
+        }
         require(resume == null || canContinue(resume, ordered, ignoredMints, blockTimes)) { "This replay cannot be continued" }
         val base = resume ?: Replay(emptyList(), emptyList(), SolanaOwnership(), null, null, ignoredMints)
-        val ambiguous = ordered.groupBy { it.slot }.filterValues { group -> group.size > 1 && group.any { it.index == null } }.keys
+        val ambiguous =
+            ordered
+                .groupBy { it.slot }
+                .filterValues { group ->
+                    group.size > 1 && (group.any { it.index == null } || group.map { it.index }.distinct().size != group.size)
+                }.keys
         var ownership = base.ownership
         var last = base.last
         val activities = base.activities.toMutableList()
         val gaps = base.gaps.toMutableList()
         val undated = base.undatedSlots.toMutableSet()
+        val pendingRewards =
+            rewards
+                .distinctBy {
+                    it.stakeAccount to it.epoch
+                }.filter {
+                    it.settled && it.effectiveSlot != null
+                }.sortedWith(compareBy({ it.effectiveSlot }, { it.stakeAccount }, { it.epoch }))
+                .iterator()
+        var reward = if (pendingRewards.hasNext()) pendingRewards.next() else null
+
+        fun applyRewards(through: Long) {
+            while (reward != null && reward!!.effectiveSlot!! <= through) {
+                val current = reward!!
+                SolanaStakeRewards.activity(wallet, account, current, ownership, rewardSource(current))?.let(activities::add)
+                reward = if (pendingRewards.hasNext()) pendingRewards.next() else null
+            }
+        }
         for (transaction in ordered) {
-            if (transaction.slot in ambiguous || (last != null && last.slot == transaction.slot && last.index == null)) {
+            if (transaction.slot in ambiguous ||
+                (last != null && last.slot == transaction.slot && (last.index == null || last.index == transaction.index))
+            ) {
                 return Replay(activities, gaps, ownership, transaction.slot, last, ignoredMints, undated)
             }
-            val decoded = decode(wallet, account, transaction, ownership, source(transaction), ignoredMints)
+            applyRewards(transaction.slot)
+            val decoded = decode(wallet, account, transaction, ownership, source(transaction), ignoredMints, feeHistory)
             decoded.activity?.let(activities::add)
             if (decoded.undated) undated += transaction.slot
             gaps += decoded.gaps
             ownership = ownership.after(transaction)
             last = transaction
         }
+        applyRewards(Long.MAX_VALUE)
         return Replay(activities, gaps, ownership, null, last, ignoredMints, undated)
     }
 

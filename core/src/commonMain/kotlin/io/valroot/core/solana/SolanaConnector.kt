@@ -10,6 +10,8 @@ import io.valroot.core.connectors.Coverage
 import io.valroot.core.connectors.IntegrationManifest
 import io.valroot.core.model.AccountId
 import io.valroot.core.sync.JobState
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Solana mainnet addresses through Helius: history with decoding and balance checks. */
 val SOLANA_MANIFEST =
@@ -49,7 +51,7 @@ class SolanaConnector(
         app: PortfolioApplication,
         options: SourceRefreshOptions,
     ): SourceRefreshOutcome {
-        val targets = app.solana.targets()
+        val targets = app.solana.targets().filter { options.accounts == null || it.first in options.accounts }
         if (targets.isEmpty()) return SourceRefreshOutcome(manifest.id, emptyList())
         require(app.solana.consent()) { "Solana consent required" }
         val jobs = mutableListOf<JobState>()
@@ -61,6 +63,9 @@ class SolanaConnector(
                     if (!refreshWallet(app, account, wallet, options.recoverHistory)) {
                         notes += "History of ${wallet.take(6)}… is still being read; it continues next refresh"
                     }
+                    JobState.COMPLETED
+                } catch (_: BudgetUsed) {
+                    notes += "History of ${wallet.take(6)}… is still being read; it continues next refresh"
                     JobState.COMPLETED
                 } catch (cancelled: RefreshCancelled) {
                     throw cancelled
@@ -82,7 +87,7 @@ class SolanaConnector(
         var requests = 0
 
         fun call(body: String): String {
-            check(requests < maxRequests) { "Request budget used" }
+            if (requests >= maxRequests) throw BudgetUsed()
             requests++
             return post(body)
         }
@@ -92,29 +97,90 @@ class SolanaConnector(
         classify(app, wallet, stored, asked, ::call)
         var replay = app.solana.project(account, wallet, stored)
 
-        if (app.solana.snapshot(wallet).isEmpty()) {
+        if (app.solana.snapshotTargets(wallet).isEmpty()) {
             val discovered =
                 SolanaOwnership.TOKEN_PROGRAM_IDS.flatMap {
-                    Helius
-                        .parseTokenAccounts(
-                            call(Helius.tokenAccountsBody(wallet, it)),
-                        ).keys
+                    Helius.parseTokenAccounts(call(Helius.tokenAccountsBody(wallet, it))).keys
                 }
-            val addresses = (listOf(wallet) + discovered + app.solana.openAccounts(wallet, stored)).distinct()
-            val batches =
-                addresses.chunked(Helius.ACCOUNT_BATCH).map { batch ->
-                    Helius.parseAccounts(call(Helius.accountsBody(batch)), batch)
+            val stakes =
+                listOf(false, true).flatMap {
+                    Helius.parseStakeAccounts(call(Helius.stakeAccountsBody(wallet, it))).keys
                 }
+            app.solana.registerStreams(wallet, discovered + stakes)
+            app.solana.saveSnapshotTargets(
+                wallet,
+                (listOf(wallet) + discovered + stakes + app.solana.openAccounts(wallet, stored)).distinct(),
+            )
+        }
+        var batches = app.solana.snapshot(wallet)
+        val captured = batches.flatMap { it.accounts.keys }.toSet()
+        for (batch in app.solana
+            .snapshotTargets(wallet)
+            .filter { it !in captured }
+            .chunked(Helius.ACCOUNT_BATCH)) {
+            if (requests + 3 > maxRequests) break
+            batches = batches + Helius.parseAccounts(call(Helius.accountsBody(batch)), batch)
             app.solana.saveSnapshot(wallet, batches)
         }
 
+        app.solana.registerStreams(
+            wallet,
+            app.solana.openAccounts(wallet, stored) + app.solana.snapshot(wallet).flatMap { it.accounts.keys },
+        )
         val target = Helius.parseSlot(call(Helius.slotBody()))
-        var stream = app.solana.stream(wallet)
+        app.solana.registerStreams(
+            wallet,
+            replay.gaps.filter { it.reason == SolanaGapReason.TRANSFER_FEE_UNKNOWN }.mapNotNull {
+                it.asset?.let(SolanaIds::mintOf)?.let { mint ->
+                    "mint:$mint"
+                }
+            },
+        )
+        if (app.solana.streams(wallet).any { it.stream.startsWith("mint:") } &&
+            app.solana.epochSchedule() == null &&
+            requests < maxRequests
+        ) {
+            val schedule = Helius.parseEpochSchedule(call(Helius.epochScheduleBody()))
+            app.solana.saveEpochSchedule(schedule)
+        }
+        val completed = mutableSetOf<String>()
         var finished = false
-        // Two requests are kept back for the page's mint lookup and one for the page itself.
-        while (requests + 2 <= maxRequests) {
-            val page = Helius.parseHistory(call(Helius.historyBody(wallet, stream.cursor)))
-            // Entries in a version this parser does not read are stored raw by the service and reported, not decoded.
+        while (requests + 2 <= maxRequests - minOf(8, maxRequests / 5)) {
+            val due = app.solana.scheduledStreams(wallet).filter { it.stream !in completed }
+            if (due.isEmpty()) {
+                finished = true
+                break
+            }
+            var stream = due.first()
+            if (stream.targetSlot == null) {
+                stream =
+                    stream.copy(targetSlot = target, fallbackUntil = if (stream.fallback) stream.newestSignature else stream.fallbackUntil)
+                app.solana.saveStream(stream)
+            }
+            app.solana.served(wallet, stream.stream)
+            if (stream.fallback && maxRequests - requests < 3) break
+            val page =
+                if (stream.fallback) {
+                    fallbackPage(stream, maxRequests - requests, ::call) { app.solana.saveUnprojectedRaw(wallet, it) }
+                } else {
+                    try {
+                        Helius.parseHistory(
+                            call(
+                                Helius.historyBody(
+                                    stream.stream.removePrefix("mint:"),
+                                    stream.cursor,
+                                    stream.targetSlot,
+                                    stream.scannedThrough,
+                                ),
+                            ),
+                        )
+                    } catch (failure: HeliusRpcException) {
+                        if (!failure.historyRefused) throw failure
+                        stream = stream.copy(fallback = true, cursor = null, fallbackUntil = null)
+                        app.solana.saveStream(stream)
+                        continue
+                    }
+                }
             val parsed =
                 page.entries.mapNotNull {
                     try {
@@ -123,19 +189,105 @@ class SolanaConnector(
                         null
                     }
                 }
-            classify(app, wallet, parsed, asked, ::call)
-            val last = page.entries.map(SolanaTransaction::positionOf).maxWithOrNull(compareBy({ it.slot }, { it.index ?: -1 }))
-            finished = page.paginationToken == null
+            val positions = page.entries.map(SolanaTransaction::positionOf)
+            require(
+                positions.all { it.slot <= requireNotNull(stream.targetSlot) },
+            ) { "Helius returned history outside the finalized range" }
+            require(page.paginationToken == null || page.paginationToken != stream.cursor || page.blocked) {
+                "Helius history stopped advancing"
+            }
+            classify(app, wallet, parsed, asked) { body -> if (requests < maxRequests) call(body) else throw BudgetUsed() }
+            val terminal = page.paginationToken == null && !page.blocked
             stream =
                 stream.copy(
-                    // At the end, the next refresh continues after the newest transaction read.
-                    cursor = page.paginationToken ?: last?.index?.let { "${last.slot}:$it" } ?: stream.cursor,
-                    scannedThrough = if (finished) target else stream.scannedThrough,
+                    cursor = page.paginationToken,
+                    scannedThrough = if (terminal) stream.targetSlot else stream.scannedThrough,
+                    targetSlot = if (terminal) null else stream.targetSlot,
+                    newestSignature =
+                        if (stream.fallback &&
+                            stream.cursor == null
+                        ) {
+                            page.entries.firstOrNull()?.let { SolanaTransaction.positionOf(it).signature }
+                                ?: stream.newestSignature
+                        } else {
+                            stream.newestSignature
+                        },
                 )
             val applied = app.solana.applyPage(account, wallet, stream, page.entries, stored, replay)
             stored = applied.first
             replay = applied.second
-            if (finished) break
+            app.solana.registerStreams(wallet, app.solana.historyAccounts(wallet, stored))
+            if (terminal) completed += stream.stream
+            if (page.blocked) break
+        }
+        finished = finished || app.solana.streams(wallet).all { it.stream in completed }
+        app.solana.snapshot(wallet).maxOfOrNull { it.slot }?.let { snapshotSlot ->
+            val open = SolanaBalances.openAccounts(wallet, SolanaBalances.at(stored, snapshotSlot, app.solana.rewards(wallet)))
+            val targets = app.solana.snapshotTargets(wallet)
+            if (!targets.containsAll(open)) app.solana.saveSnapshotTargets(wallet, (targets + open).distinct())
+        }
+        val hasStakes = stored.any { tx -> tx.instructions.any { it.program == "stake" } }
+        if (hasStakes && requests + 2 <= maxRequests) {
+            val epoch = Helius.parseEpoch(call(Helius.epochInfoBody()))
+            val schedule = app.solana.epochSchedule() ?: Helius.parseEpochSchedule(call(Helius.epochScheduleBody()))
+            app.solana.saveEpochSchedule(schedule)
+            val required = SolanaStakeRewards.ownedEpochs(wallet, stored, schedule, target)
+            val known = app.solana.rewards(wallet).associateBy { it.stakeAccount to it.epoch }
+            for ((stake, e) in required - known.keys) {
+                app.solana.saveReward(wallet, SolanaStakeReward(stake, e, SolanaRewardState.TEMPORARILY_UNAVAILABLE))
+            }
+            val dueRewards =
+                app.solana
+                    .pendingRewards(wallet)
+                    .filter { it.stakeAccount to it.epoch in required }
+                    .take(MAX_REWARDS)
+            for (reward in dueRewards) {
+                if (requests >= maxRequests) break
+                var result =
+                    if (reward.state == SolanaRewardState.RECORDED) {
+                        reward
+                    } else {
+                        try {
+                            Helius
+                                .parseRewards(
+                                    call(Helius.inflationRewardBody(listOf(reward.stakeAccount), reward.epoch)),
+                                    listOf(reward.stakeAccount),
+                                    reward.epoch,
+                                    epoch,
+                                ).single()
+                        } catch (cancelled: RefreshCancelled) {
+                            throw cancelled
+                        } catch (failure: HeliusRpcException) {
+                            reward.copy(
+                                state =
+                                    if (failure.code in
+                                        setOf(-32001, -32004, -32007, -32009, -32011)
+                                    ) {
+                                        SolanaRewardState.HISTORY_UNAVAILABLE
+                                    } else {
+                                        SolanaRewardState.TEMPORARILY_UNAVAILABLE
+                                    },
+                            )
+                        } catch (_: Exception) {
+                            reward.copy(state = SolanaRewardState.TEMPORARILY_UNAVAILABLE)
+                        }
+                    }
+                if (result.state == SolanaRewardState.RECORDED && requests < maxRequests) {
+                    val time =
+                        try {
+                            Helius.parseBlockTime(call(Helius.blockTimeBody(requireNotNull(result.effectiveSlot))))
+                        } catch (
+                            cancelled: RefreshCancelled,
+                        ) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                    result = result.copy(blockTimeMillis = time)
+                }
+                app.solana.saveReward(wallet, result)
+            }
+            replay = app.solana.project(account, wallet, stored)
         }
         // Activities without a block time wait for it; the block's time is asked for, a few slots per refresh.
         // Each lookup stands alone: a found time is saved at once, and a slot that fails or has no time yet is asked
@@ -162,6 +314,56 @@ class SolanaConnector(
         app.solana.checkBalances(wallet, stored, replay)
         app.solana.recordSuccess(wallet, stored, replay)
         return finished
+    }
+
+    private class BudgetUsed : IllegalStateException("Request budget used")
+
+    /** Reverse signature pages use block signatures for authoritative intra-slot positions. */
+    private fun fallbackPage(
+        stream: SolanaStream,
+        remaining: Int,
+        call: (String) -> String,
+        saveUnprojected: (JsonObject) -> Unit,
+    ): SolanaHistoryPage {
+        val signatures =
+            Helius.parseSignatures(
+                call(Helius.signaturesBody(stream.stream.removePrefix("mint:"), stream.cursor, stream.fallbackUntil)),
+            )
+        val entries = mutableListOf<JsonObject>()
+        val orders = mutableMapOf<Long, List<String>>()
+        var spent = 1
+        var cursor = stream.cursor
+        for ((signature, slot) in signatures) {
+            if (slot > requireNotNull(stream.targetSlot)) {
+                cursor = signature
+                continue
+            }
+            if (spent + 2 > remaining) {
+                if (cursor == null) throw BudgetUsed()
+                return SolanaHistoryPage(entries, cursor)
+            }
+            val raw = Helius.parseTransaction(call(Helius.transactionBody(signature)))
+            val position = SolanaTransaction.positionOf(raw)
+            require(position.signature == signature && position.slot == slot) { "Helius returned a different transaction" }
+            spent++
+            if (slot !in orders) {
+                orders[slot] =
+                    try {
+                        Helius.parseBlockSignatures(call(Helius.blockBody(slot)))
+                    } catch (_: HeliusRpcException) {
+                        emptyList()
+                    }
+                spent++
+            }
+            val index = orders.getValue(slot).indexOf(signature)
+            if (index < 0) {
+                saveUnprojected(raw)
+                return SolanaHistoryPage(entries, cursor, blocked = true)
+            }
+            entries += JsonObject(raw + ("transactionIndex" to JsonPrimitive(index)))
+            cursor = signature
+        }
+        return SolanaHistoryPage(entries, if (signatures.size < Helius.PAGE_SIZE) null else cursor)
     }
 
     /**
@@ -202,5 +404,6 @@ class SolanaConnector(
 
         /** Block times asked for per address and refresh. */
         const val MAX_BLOCK_TIMES = 20
+        const val MAX_REWARDS = 4
     }
 }

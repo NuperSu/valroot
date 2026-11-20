@@ -63,6 +63,13 @@ class HeliusTransportTest {
                 Helius.tokenAccountsBody(wallet, SolanaOwnership.TOKEN_PROGRAM_IDS.first()),
                 Helius.assetsBody(listOf(wallet)),
                 Helius.blockTimeBody(7),
+                Helius.signaturesBody(wallet, null, null),
+                Helius.transactionBody("1".repeat(64)),
+                Helius.blockBody(7),
+                Helius.stakeAccountsBody(wallet, false),
+                Helius.inflationRewardBody(listOf(wallet), 1),
+                Helius.epochInfoBody(),
+                Helius.epochScheduleBody(),
             )
         bodies.forEach(transport::post)
         assertEquals(Helius.METHODS, bodies.map { Helius.methodOf(it) }.toSet())

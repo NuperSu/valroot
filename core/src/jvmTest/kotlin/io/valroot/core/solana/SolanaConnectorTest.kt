@@ -4,6 +4,7 @@ import fr.acinq.bitcoin.Base58
 import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.SourceRefreshOptions
+import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.OwnerId
@@ -117,8 +118,12 @@ class SolanaConnectorTest {
         private val pageSize: Int = 2,
     ) {
         var slot = 1_000L
+        var refuseHistory = false
+        var missingBlockOrder = false
         var chain = mutableMapOf<String, String>()
         var tokenAccounts = mutableMapOf<String, String>()
+        var stakeAccounts = mutableMapOf<String, String>()
+        var rewardResults = mutableMapOf<Long, String>()
         var assets = mutableMapOf<String, String>()
         var blockTimes = mutableMapOf<Long, Long>()
         val failingBlockTimes = mutableSetOf<Long>()
@@ -143,6 +148,7 @@ class SolanaConnectorTest {
             val method = request.getValue("method").jsonPrimitive.content
             methods += method
             val params = request.getValue("params")
+            if (method == Helius.HISTORY && refuseHistory) return """{"error":{"code":-32601}}"""
             if (method == Helius.BLOCK_TIME &&
                 params.jsonArray[0]
                     .jsonPrimitive.content
@@ -152,6 +158,70 @@ class SolanaConnectorTest {
             }
             val result =
                 when (method) {
+                    Helius.SIGNATURES -> {
+                        val config = params.jsonArray[1].jsonObject
+                        val before = config["before"]?.jsonPrimitive?.content
+                        val until = config["until"]?.jsonPrimitive?.content
+                        val sorted = entries.sortedWith(compareByDescending<Entry> { it.slot }.thenByDescending { it.index ?: -1 })
+                        val after =
+                            if (before ==
+                                null
+                            ) {
+                                sorted
+                            } else {
+                                sorted.dropWhile { SolanaTransaction.positionOf(it.json).signature != before }.drop(1)
+                            }
+                        after
+                            .takeWhile {
+                                SolanaTransaction
+                                    .positionOf(
+                                        it.json,
+                                    ).signature != until
+                            }.take(Helius.PAGE_SIZE)
+                            .joinToString(",", "[", "]") {
+                                """{"signature":"${SolanaTransaction.positionOf(it.json).signature}","slot":${it.slot}}"""
+                            }
+                    }
+                    Helius.TRANSACTION -> {
+                        val sig = params.jsonArray[0].jsonPrimitive.content
+                        entries
+                            .single {
+                                SolanaTransaction
+                                    .positionOf(
+                                        it.json,
+                                    ).signature == sig
+                            }.without("transactionIndex")
+                            .json
+                            .toString()
+                    }
+                    Helius.BLOCK -> {
+                        if (missingBlockOrder) return """{"error":{"code":-32009}}"""
+                        val block =
+                            params.jsonArray[0]
+                                .jsonPrimitive.content
+                                .toLong()
+                        val signatures =
+                            entries
+                                .filter {
+                                    it.slot == block
+                                }.sortedBy { it.index }
+                                .joinToString(",", "[", "]") { "\"${SolanaTransaction.positionOf(it.json).signature}\"" }
+                        """{"signatures":$signatures}"""
+                    }
+                    Helius.PROGRAM_ACCOUNTS -> """{"context":{"slot":$slot},"value":${stakeAccounts.entries.joinToString(",", "[", "]") {
+                        """{"pubkey":"${it.key}","account":${it.value}}"""
+                    }}}"""
+                    Helius.EPOCH_INFO -> """{"epoch":${slot / 100L}}"""
+                    Helius.EPOCH_SCHEDULE -> """{"slotsPerEpoch":100,"firstNormalSlot":0,"firstNormalEpoch":0}"""
+                    Helius.INFLATION_REWARD -> {
+                        val epoch =
+                            params.jsonArray[1]
+                                .jsonObject
+                                .getValue("epoch")
+                                .jsonPrimitive.content
+                                .toLong()
+                        "[${rewardResults[epoch] ?: "null"}]"
+                    }
                     Helius.SLOT -> slot.toString()
                     Helius.BLOCK_TIME ->
                         blockTimes[
@@ -192,9 +262,33 @@ class SolanaConnectorTest {
                                 ?.jsonPrimitive
                                 ?.content
                                 ?.split(':')
+                        val maximum =
+                            params.jsonArray[1]
+                                .jsonObject["filters"]
+                                ?.jsonObject
+                                ?.get(
+                                    "slot",
+                                )?.jsonObject
+                                ?.get("lte")
+                                ?.jsonPrimitive
+                                ?.content
+                                ?.toLong()
+                        val minimum =
+                            params.jsonArray[1]
+                                .jsonObject["filters"]
+                                ?.jsonObject
+                                ?.get(
+                                    "slot",
+                                )?.jsonObject
+                                ?.get("gt")
+                                ?.jsonPrimitive
+                                ?.content
+                                ?.toLong()
                         val after =
                             entries
                                 .sortedWith(compareBy({ it.slot }, { it.index ?: -1 }))
+                                .filter { maximum == null || it.slot <= maximum }
+                                .filter { minimum == null || it.slot > minimum }
                                 .filter { token == null || it.slot to (it.index ?: -1) > token[0].toLong() to token[1].toInt() }
                         val page = after.take(pageSize)
                         val next = if (after.size > pageSize) page.last().let { "\"${it.slot}:${it.index ?: -1}\"" } else "null"
@@ -224,6 +318,58 @@ class SolanaConnectorTest {
         )
         app.solana.setConsent(true)
         return app
+    }
+
+    @Test fun stakeDiscoveryAndRewardTimeGateTheSavedSnapshot() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val stake = address(11)
+            val initialize =
+                entry(
+                    12,
+                    20,
+                    0,
+                    listOf(wallet, stake),
+                    listOf(1_000_000_000, 0),
+                    listOf(499_995_000, 500_000_000),
+                    instructions =
+                        listOf(
+                            """{"program":"stake","programId":"x","parsed":{"type":"initialize","info":""" +
+                                """{"stakeAccount":"$stake","authorized":{"staker":"$wallet","withdrawer":"$wallet"}}}}""",
+                        ),
+                )
+            val helius =
+                FakeHelius(listOf(receiveSol, initialize)).apply {
+                    slot = 200
+                    hold(wallet, 499_995_000)
+                    val raw =
+                        """{"lamports":500000099,"owner":"Stake11111111111111111111111111111111111111","data":""" +
+                            """{"program":"stake","parsed":{"type":"delegated","info":{"meta":{"authorized":""" +
+                            """{"staker":"$wallet","withdrawer":"$wallet"}}}}}}"""
+                    chain[stake] = raw
+                    stakeAccounts[stake] = raw
+                    rewardResults[0] = """{"epoch":0,"amount":99,"effectiveSlot":121,"postBalance":500000099}"""
+                }
+            val connector = SolanaConnector(helius::post)
+            connector.refresh(app, SourceRefreshOptions())
+            assertEquals(SolanaService.PENDING, app.solana.state(wallet).balanceState)
+            assertTrue(activities(app).none { it.kind == ActivityKind.REWARD })
+
+            helius.slot = 300
+            helius.blockTimes[121] = 1_700_000_121
+            connector.refresh(app, SourceRefreshOptions())
+            val reward = activities(app).single { it.kind == ActivityKind.REWARD }
+            assertEquals(SolanaIds.rewardActivity(stake, 0, wallet), reward.id)
+            assertEquals(
+                "99",
+                reward.movements
+                    .single()
+                    .amount.atomicUnits
+                    .toString(),
+            )
+            assertEquals(SolanaService.MATCHED, app.solana.state(wallet).balanceState)
+            assertTrue(db.query("SELECT id FROM raw_records WHERE id=?", listOf(reward.sources.single().value)).isNotEmpty())
+        }
     }
 
     private fun fakeWithChain(pageSize: Int = 2) =
@@ -270,7 +416,7 @@ class SolanaConnectorTest {
             // A second refresh reads only what is new and changes nothing.
             val before = helius.methods.count { it == Helius.HISTORY }
             SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
-            assertEquals(1, helius.methods.count { it == Helius.HISTORY } - before)
+            assertEquals(2, helius.methods.count { it == Helius.HISTORY } - before)
             assertEquals(3, activities(app).size)
             assertEquals(3, app.solana.transactions(wallet).size)
             assertEquals(SolanaService.MATCHED, app.solana.state(wallet).balanceState)
@@ -281,8 +427,8 @@ class SolanaConnectorTest {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
             val helius = fakeWithChain(pageSize = 2)
-            // Budget for the snapshot (3), the target slot (1), one page and its mint lookup.
-            val outcome = SolanaConnector(helius::post, maxRequests = 6).refresh(app, SourceRefreshOptions())
+            // Budget for discovery, the snapshot, target slot, one page and its mint lookup.
+            val outcome = SolanaConnector(helius::post, maxRequests = 9).refresh(app, SourceRefreshOptions())
             assertTrue(outcome.notes.single().contains("still being read"))
             assertEquals(2, activities(app).size)
             assertNull(app.solana.stream(wallet).scannedThrough)
@@ -296,6 +442,76 @@ class SolanaConnectorTest {
             assertEquals(SolanaService.MATCHED, app.solana.state(wallet).balanceState)
             assertTrue(app.solana.snapshot(wallet).isEmpty())
             assertEquals(1, helius.methods.count { it == Helius.ACCOUNTS }, "the saved snapshot is the target until history reaches it")
+        }
+    }
+
+    @Test fun aScanKeepsItsFinalizedBoundAcrossRefreshes() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val helius = fakeWithChain()
+            SolanaConnector(helius::post, maxRequests = 9).refresh(app, SourceRefreshOptions())
+            val bounded = app.solana.streams(wallet).first { it.targetSlot != null }
+            assertEquals(1_000L, bounded.targetSlot)
+            helius.slot = 2_000L
+            SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
+            assertEquals(1_000L, app.solana.stream(wallet, bounded.stream).scannedThrough)
+        }
+    }
+
+    @Test fun aRefusedHistoryMethodUsesSignatureHistoryAndBlockOrder() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val helius = fakeWithChain().apply { refuseHistory = true }
+            SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
+            assertEquals(3, activities(app).size)
+            assertEquals(SolanaService.MATCHED, app.solana.state(wallet).balanceState)
+            assertTrue(app.solana.stream(wallet).fallback)
+            assertTrue(helius.methods.contains(Helius.BLOCK))
+            assertEquals(listOf(0, 0, 1), app.solana.transactions(wallet).map { it.index })
+            SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
+            assertEquals(3, activities(app).size)
+        }
+    }
+
+    @Test fun missingFallbackBlockOrderKeepsProjectionPending() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val helius =
+                fakeWithChain().apply {
+                    refuseHistory = true
+                    missingBlockOrder = true
+                }
+            SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
+            assertEquals(SolanaService.PENDING, app.solana.state(wallet).balanceState)
+            assertTrue(activities(app).isEmpty())
+            assertNull(app.solana.stream(wallet).scannedThrough)
+            helius.missingBlockOrder = false
+            SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
+            assertEquals(3, activities(app).size)
+            assertEquals(SolanaService.MATCHED, app.solana.state(wallet).balanceState)
+        }
+    }
+
+    @Test fun rpcFailuresFallbackOnlyOnExplicitMethodRefusal() {
+        assertTrue(HeliusRpcException(-32601).historyRefused)
+        assertTrue(!HeliusRpcException(-32005).historyRefused)
+        assertTrue(!HeliusRpcException(-32603).historyRefused)
+    }
+
+    @Test fun moreThanTwoHundredAccountsCaptureBatchesAcrossRefreshes() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val helius =
+                FakeHelius(emptyList()).apply {
+                    repeat(201) { hold(address(20 + it), rent, usdc to 0) }
+                }
+            SolanaConnector(helius::post, maxRequests = 8).refresh(app, SourceRefreshOptions())
+            assertEquals(listOf(100, 100), app.solana.snapshot(wallet).map { it.accounts.size })
+            assertEquals(SolanaService.PENDING, app.solana.state(wallet).balanceState)
+            assertEquals(202, app.solana.snapshotTargets(wallet).size)
+            SolanaConnector(helius::post, maxRequests = 400).refresh(app, SourceRefreshOptions())
+            assertEquals(3, helius.methods.count { it == Helius.ACCOUNTS }, "completed batches are retained across refreshes")
+            assertTrue(app.solana.snapshot(wallet).isEmpty())
         }
     }
 

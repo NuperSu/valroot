@@ -103,7 +103,8 @@ class HeliusTransport(
                     pacer.rateLimited(retryAfterMillis(connection))
                     throw IllegalStateException(RATE_LIMIT_MESSAGE)
                 }
-                401, 403 -> throw IllegalStateException(REJECTED_KEY_MESSAGE)
+                401 -> throw IllegalStateException(REJECTED_KEY_MESSAGE)
+                403 -> if (method == Helius.HISTORY) throw HeliusRpcException(403) else throw IllegalStateException(REJECTED_KEY_MESSAGE)
                 !in 200..299 -> throw IllegalStateException("Helius is unavailable.")
             }
             return connection.inputStream.use { readCapped(it) }
