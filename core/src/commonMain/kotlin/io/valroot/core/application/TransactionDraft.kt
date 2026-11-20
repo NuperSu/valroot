@@ -15,6 +15,7 @@ import io.valroot.core.model.AtomicAmount
 import io.valroot.core.model.EventId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.Rational
+import io.valroot.core.model.Rounding
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -123,13 +124,12 @@ object TransactionDrafts {
         fun amount(
             asset: AssetId,
             quantity: ExactDecimal,
-        ) = AtomicAmount.fromDecimal(
-            asset,
-            quantity,
-            requireNotNull(decimals[asset]) {
-                "Unknown asset precision"
-            },
-        )
+            tooPrecise: (Int) -> String = { "Amount has more than $it decimal places" },
+        ): AtomicAmount {
+            val places = requireNotNull(decimals[asset]) { "Unknown asset precision" }
+            require(quantity.rescale(places, Rounding.DOWN).compareTo(quantity) == 0) { tooPrecise(places) }
+            return AtomicAmount.fromDecimal(asset, quantity, places)
+        }
 
         fun add(
             suffix: String,
@@ -148,7 +148,11 @@ object TransactionDrafts {
         val quantity = amount(draft.asset, draft.quantity)
         when (draft.type) {
             TransactionType.BUY, TransactionType.SELL -> {
-                val consideration = amount(draft.quote, draft.quantity * requireNotNull(draft.unitPrice))
+                // The quote leg moves whole units of the quote asset; a total finer than that is refused, not rounded.
+                val consideration =
+                    amount(draft.quote, draft.quantity * requireNotNull(draft.unitPrice)) {
+                        "Price × amount has more than $it decimal places in the quote currency; adjust the price or amount"
+                    }
                 require(consideration.atomicUnits.sign > 0) { "Consideration must be positive" }
                 val gross = QuoteValue(draft.quote, Rational.fromDecimal(draft.quantity * draft.unitPrice))
                 val buy = draft.type == TransactionType.BUY
@@ -196,7 +200,13 @@ object TransactionDrafts {
             ) {
                 require(draft.feeUnitPrice?.coefficient?.sign == 1) { "A third-asset fee needs an evidenced conversion price" }
             }
-            val fee = add("fee", draft.account, negative(amount(asset, draft.feeQuantity)), MovementRole.FEE)
+            val fee =
+                add(
+                    "fee",
+                    draft.account,
+                    negative(amount(asset, draft.feeQuantity) { "Fee has more than $it decimal places" }),
+                    MovementRole.FEE,
+                )
             treatments += Treatment.Dispose(fee, zero(), fee = true)
         } else {
             require(draft.feeAsset == null && draft.feeUnitPrice == null) { "Fee amount is required" }

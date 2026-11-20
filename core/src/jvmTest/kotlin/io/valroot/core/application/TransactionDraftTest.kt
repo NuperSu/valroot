@@ -48,6 +48,21 @@ class TransactionDraftTest {
         io.valroot.testing.verifyManualTransactionWorkflow { BundledSqliteDatabase(":memory:") }
     }
 
+    @Test fun aTotalOrAmountFinerThanItsAssetIsRefusedWithAMessageNamingIt() {
+        fun refusal(draft: TransactionDraft) =
+            assertFailsWith<IllegalArgumentException> { TransactionDrafts.prepare(draft, scales) }.message
+        // 0.12345678 × 40000 = 4938.2712, which is not a whole number of cents.
+        assertEquals(
+            "Price × amount has more than 2 decimal places in the quote currency; adjust the price or amount",
+            refusal(draft("buy", TransactionType.BUY, "0.12345678", "40000")),
+        )
+        assertEquals("Amount has more than 8 decimal places", refusal(draft("buy", TransactionType.BUY, "0.123456789", "1")))
+        assertEquals(
+            "Fee has more than 2 decimal places",
+            refusal(draft("buy", TransactionType.BUY, "0.5", "40000").copy(feeAsset = usd, feeQuantity = ExactDecimal.parse("0.001"))),
+        )
+    }
+
     @Test fun exactLinkedLegsAndFeesNeverBecomeSingleLegTrades() {
         val buy =
             TransactionDrafts.prepare(
