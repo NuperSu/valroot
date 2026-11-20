@@ -124,6 +124,7 @@ object HyperliquidDecoder : ExchangeHistory {
                             !io.valroot.core.exchange.ImportedEvents
                                 .owns(it)
                     }.map { Hyperliquid.parseFills("[${it.payload}]").single() },
+                snapshot.pairs,
             )
         rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns).forEach { row ->
             val sources = setOf(SourceRecordId(row.source))
@@ -170,34 +171,98 @@ object HyperliquidDecoder : ExchangeHistory {
     }
 
     /**
-     * The order fills of one moment were executed in, as a sequence key per fill. Within one market, each fill starts at
-     * the base position the one before it ended at (`startPosition`), which chains them; where the chain does not decide,
-     * the numeric trade ID does. Markets of one moment follow each other by name.
+     * The order fills of one moment were executed in, as a sequence key per fill. Fills of one base token (over every
+     * market it trades in) each start at the position the one before ended at (`startPosition`; the end subtracts a fee
+     * only when it is charged in the base token), so an order is searched in which every fill follows the previous one.
+     * The search starts with the fill that begins where the token's previous fill ended, or, before any is known, with
+     * the lowest starting position, so a buy and a sale that return to the same position are not replayed backwards.
+     * Where no order chains every fill (a position missing, or more fills than the search covers), each next fill is the
+     * one that follows the previous where one does, otherwise the lowest numeric trade ID.
      */
-    internal fun executionOrder(fills: List<HyperliquidFill>): Map<String, String> {
+    internal fun executionOrder(
+        fills: List<HyperliquidFill>,
+        pairs: Map<String, Pair<String, String>>,
+    ): Map<String, String> {
         val result = mutableMapOf<String, String>()
-        fills.groupBy { it.atMillis to it.coin }.forEach { (moment, group) ->
-            val remaining = group.sortedBy { it.tid.padStart(20, '0') }.toMutableList()
+        val last = mutableMapOf<String, ExactDecimal>()
+        fills
+            .groupBy { it.atMillis to (pairs[it.coin]?.first ?: it.coin) }
+            .entries
+            .sortedWith(compareBy({ it.key.first }, { it.key.second }))
+            .forEach { (moment, group) ->
+                val base = moment.second
 
-            fun follows(
-                before: HyperliquidFill,
-                after: HyperliquidFill,
-            ): Boolean = after.startPosition != null && before.endPositions().any { it.compareTo(after.startPosition) == 0 }
-            var current: HyperliquidFill? = null
-            var index = 0
-            while (remaining.isNotEmpty()) {
-                val next =
-                    current?.let { previous -> remaining.firstOrNull { follows(previous, it) } }
-                        ?: remaining.firstOrNull { fill -> remaining.none { it !== fill && follows(it, fill) } }
-                        ?: remaining.first()
-                remaining.remove(next)
-                result[next.key] = "${moment.second}:${index.toString().padStart(6, '0')}"
-                index++
-                current = next
+                fun end(fill: HyperliquidFill): ExactDecimal? =
+                    fill.startPosition?.let { start ->
+                        (if (fill.buy) start + fill.sz else start - fill.sz) - (if (fill.feeToken == base) fill.fee else ZERO)
+                    }
+
+                fun follows(
+                    before: HyperliquidFill,
+                    after: HyperliquidFill,
+                ): Boolean = after.startPosition != null && end(before)?.compareTo(after.startPosition) == 0
+                val ordered = chain(group, last[base], ::follows) ?: greedy(group, ::follows)
+                ordered.forEachIndexed { index, fill -> result[fill.key] = "$base:${index.toString().padStart(6, '0')}" }
+                end(ordered.last())?.let { last[base] = it }
             }
-        }
         return result
     }
+
+    /** An order of [group] in which each fill [follows] the one before, or null when none is found within the search's limit. */
+    private fun chain(
+        group: List<HyperliquidFill>,
+        before: ExactDecimal?,
+        follows: (HyperliquidFill, HyperliquidFill) -> Boolean,
+    ): List<HyperliquidFill>? {
+        if (group.any { it.startPosition == null }) return null
+        val candidates =
+            group.sortedWith(
+                compareBy<HyperliquidFill>(
+                    { if (before != null && it.startPosition!!.compareTo(before) == 0) 0 else 1 },
+                    { it.startPosition!! },
+                    { it.tid.padStart(20, '0') },
+                ),
+            )
+        val used = BooleanArray(candidates.size)
+        val path = mutableListOf<HyperliquidFill>()
+        var steps = 0
+
+        fun search(): Boolean {
+            if (path.size == candidates.size) return true
+            if (++steps > CHAIN_SEARCH_STEPS) return false
+            candidates.forEachIndexed { index, fill ->
+                if (!used[index] && (path.isEmpty() || follows(path.last(), fill))) {
+                    used[index] = true
+                    path += fill
+                    if (search()) return true
+                    path.removeAt(path.lastIndex)
+                    used[index] = false
+                }
+            }
+            return false
+        }
+        return if (search()) path.toList() else null
+    }
+
+    /** Each next fill is one that [follows] the previous, otherwise the lowest numeric trade ID left. */
+    private fun greedy(
+        group: List<HyperliquidFill>,
+        follows: (HyperliquidFill, HyperliquidFill) -> Boolean,
+    ): List<HyperliquidFill> {
+        val remaining = group.sortedBy { it.tid.padStart(20, '0') }.toMutableList()
+        val ordered = mutableListOf<HyperliquidFill>()
+        while (remaining.isNotEmpty()) {
+            val next = ordered.lastOrNull()?.let { previous -> remaining.firstOrNull { follows(previous, it) } } ?: remaining.first()
+            remaining.remove(next)
+            ordered += next
+        }
+        return ordered
+    }
+
+    /** How many steps the search for a chaining order may take for one moment before falling back to [greedy]. */
+    private const val CHAIN_SEARCH_STEPS = 100_000
+
+    private val ZERO = ExactDecimal.parse("0")
 
     private fun entry(row: ExchangeRow): HyperliquidLedgerEntry = Hyperliquid.parseLedger("[${row.payload}]").single()
 

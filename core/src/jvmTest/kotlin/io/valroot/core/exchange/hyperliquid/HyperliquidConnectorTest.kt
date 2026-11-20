@@ -419,6 +419,47 @@ class HyperliquidConnectorTest {
     }
 
     @Test
+    fun aBuyAndASaleBackToTheSamePositionAreNotReplayedBackwards() {
+        val t = now - 1_000_000L
+
+        fun fill(
+            tid: Long,
+            side: String,
+            sz: String,
+            fee: String,
+            feeToken: String,
+            start: String,
+        ) = Hyperliquid
+            .parseFills(
+                """[{"coin":"@107","px":"20","sz":"$sz","side":"$side","time":$t,"startPosition":"$start","hash":"0x1","oid":1,""" +
+                    """"fee":"$fee","tid":$tid,"feeToken":"$feeToken"}]""",
+            ).single()
+        val pairs = mapOf("@107" to ("HYPE" to "USDC"))
+
+        fun order(fills: List<HyperliquidFill>) =
+            HyperliquidDecoder
+                .executionOrder(
+                    fills,
+                    pairs,
+                ).entries
+                .sortedBy { it.value }
+                .map { it.key.substringAfter(":").substringBefore(':') }
+        // 0 → 1 → 0: the sale's smaller trade ID must not put it first.
+        assertEquals(listOf("9", "5"), order(listOf(fill(9, "B", "1", "0", "HYPE", "0"), fill(5, "A", "1", "0", "USDC", "1"))))
+        // A fee in USDC does not move the HYPE position: 0 → 1 → 0.5 → 1.5, not 0 → 1 then the fill starting at 0.5.
+        assertEquals(
+            listOf("1", "3", "2"),
+            order(
+                listOf(
+                    fill(1, "B", "1", "0.5", "USDC", "0"),
+                    fill(2, "B", "1", "0", "USDC", "0.5"),
+                    fill(3, "A", "0.5", "0", "USDC", "1"),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun gapsOfOneMomentAreOneInflow() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)

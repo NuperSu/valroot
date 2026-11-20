@@ -111,13 +111,6 @@ data class HyperliquidFill(
     /** The account's position in the fill's base token before it, which chains fills of one moment in execution order. */
     val startPosition: ExactDecimal? = null,
 ) {
-    /** The base position after the fill, without and with a fee charged in the base token. */
-    fun endPositions(): List<ExactDecimal> {
-        val start = startPosition ?: return emptyList()
-        val after = if (buy) start + sz else start - sz
-        return listOfNotNull(after, if (fee.coefficient.sign > 0) after - fee else null)
-    }
-
     /** Spot markets are named `BASE/QUOTE` or `@<index>`; perpetuals never contain `/` or start with `@`. */
     val spot: Boolean get() = coin.startsWith("@") || '/' in coin
 
