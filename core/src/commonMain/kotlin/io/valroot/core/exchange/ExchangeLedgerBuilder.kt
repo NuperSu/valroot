@@ -70,11 +70,15 @@ internal class ExchangeLedgerBuilder(
         if (index >= 0) activities[index] = activities[index].let { it.copy(sources = it.sources + source) }
     }
 
-    /** Builds one activity from [block]'s movements; returns null when it moved nothing or could not be built. */
+    /**
+     * Builds one activity from [block]'s movements; returns null when it moved nothing or could not be built. Records of
+     * one moment are ordered by [sequence] when given (the order the exchange executed them in), otherwise by [key].
+     */
     fun build(
         key: String,
         atMillis: Long,
         sources: Set<SourceRecordId>,
+        sequence: String? = null,
         block: ExchangeMovements.() -> ActivityKind?,
     ): ActivityId? {
         val movements = ExchangeMovements()
@@ -100,7 +104,7 @@ internal class ExchangeLedgerBuilder(
                 return null
             }
         if (built.isEmpty()) return null
-        val order = "${kind.id}:${atMillis.toString().padStart(20, '0')}:$key"
+        val order = "${kind.id}:${atMillis.toString().padStart(20, '0')}:${sequence?.let { "$it:" }.orEmpty()}$key"
         movements.items.forEach { (coin, amount, _) ->
             totals[coin] = (totals[coin] ?: ZERO) + amount
             if (amount.coefficient.sign != 0) changes += Change(coin, atMillis, order, amount)
@@ -154,9 +158,10 @@ internal class ExchangeLedgerBuilder(
                         running = ZERO
                     }
                 }
-            gaps.forEach { (at, amount) ->
+            // Records of one moment can each need a fill: they are one inflow at that moment, under one ID.
+            gaps.groupBy { it.first }.forEach { (at, amounts) ->
                 build("gap:$coin:$at", at, setOf(source)) {
-                    add(coin, amount, MovementRole.TRANSFER)
+                    add(coin, amounts.map { it.second }.reduce { a, b -> a + b }, MovementRole.TRANSFER)
                     null
                 }
             }
