@@ -81,6 +81,16 @@ internal class ProductPresenter(
 
     private val charts = mutableMapOf<ChartKey, CachedChart>()
 
+    private data class SnapshotKey(
+        val filter: ActivityFilter,
+        val revision: Int,
+        val hostRevision: Long,
+    )
+
+    /** What the snapshot on screen was loaded for, and when; switching pages reuses it instead of loading it again. */
+    private var loadedSnapshot: SnapshotKey? = null
+    private var loadedSnapshotAt = 0L
+
     fun dispatch(event: ProductEvent) {
         if (event is ProductEvent.Portfolio && event.value != state.selectedPortfolio) snapshotRequest++
         update { reduce(event) }
@@ -139,8 +149,18 @@ internal class ProductPresenter(
     }
 
     suspend fun loadSnapshot(hostRevision: Long) {
-        val request = ++snapshotRequest
         val filter = state.requestedFilter()
+        val key = SnapshotKey(filter, state.revision, hostRevision)
+        val currentTime = now()
+        if (state.snapshot != null &&
+            state.snapshotFilter == filter &&
+            loadedSnapshot == key &&
+            currentTime >= loadedSnapshotAt &&
+            currentTime - loadedSnapshotAt < CHART_CACHE_MILLIS
+        ) {
+            return
+        }
+        val request = ++snapshotRequest
         update { copy(snapshotLoading = true) }
         try {
             val loaded =
@@ -148,7 +168,11 @@ internal class ProductPresenter(
                     invalidate(hostRevision)
                     queries.snapshot(filter)
                 }
-            if (request == snapshotRequest) update { copy(snapshot = loaded, snapshotFilter = filter) }
+            if (request == snapshotRequest) {
+                loadedSnapshot = key
+                loadedSnapshotAt = currentTime
+                update { copy(snapshot = loaded, snapshotFilter = filter) }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -412,5 +436,8 @@ private fun applicationQueries(app: PortfolioApplication): ProductQueries =
         override fun currency(portfolio: PortfolioId?) = app.assets.displayCurrency(portfolio)
     }
 
-/** Charts depend on the data revision as well, so a cached range is reused for at most five minutes. */
+/**
+ * Charts and snapshots depend on the clock as well as the data revision, so a cached range or snapshot is reused for at
+ * most five minutes.
+ */
 private const val CHART_CACHE_MILLIS = 300_000L

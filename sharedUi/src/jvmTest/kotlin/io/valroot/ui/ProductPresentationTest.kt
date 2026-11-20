@@ -24,6 +24,57 @@ import kotlin.test.assertTrue
 
 class ProductPresentationTest {
     @Test
+    fun switchingPagesReusesTheSnapshotUntilDataScopeOrTimeChanges() =
+        runBlocking {
+            var time = 100_000_000L
+            var loads = 0
+            val snapshot = BundledSqliteDatabase(":memory:").use { PortfolioApplication(it) { time }.snapshot() }
+            val queries =
+                object : ProductQueries {
+                    override fun reload() = Unit
+
+                    override fun snapshot(filter: ActivityFilter): PortfolioSnapshot {
+                        loads++
+                        return snapshot
+                    }
+
+                    override fun history(
+                        times: List<Long>,
+                        portfolio: PortfolioId?,
+                    ): List<HistoryPoint> = emptyList()
+                }
+            val presenter =
+                ProductPresenter(ProductPresentation(page = Page.HOME), queries, kotlinx.coroutines.Dispatchers.Unconfined, this) { time }
+            presenter.loadSnapshot(1)
+            assertEquals(1, loads)
+            // Main and Portfolio ask for the same snapshot; moving between them does not load it again.
+            presenter.dispatch(ProductEvent.Navigate(Page.OVERVIEW))
+            presenter.loadSnapshot(1)
+            presenter.dispatch(ProductEvent.Navigate(Page.REPORTS))
+            presenter.loadSnapshot(1)
+            assertEquals(1, loads)
+            // New data from the host or from this screen, a different scope, and age each load it again.
+            presenter.loadSnapshot(2)
+            assertEquals(2, loads)
+            presenter.update { copy(revision = revision + 1) }
+            presenter.loadSnapshot(2)
+            assertEquals(3, loads)
+            presenter.dispatch(ProductEvent.Navigate(Page.ACTIVITY))
+            presenter.loadSnapshot(2)
+            assertEquals(4, loads)
+            presenter.dispatch(ProductEvent.Navigate(Page.OVERVIEW))
+            presenter.loadSnapshot(2)
+            assertEquals(5, loads)
+            time += 299_999
+            presenter.loadSnapshot(2)
+            assertEquals(5, loads)
+            time += 1
+            presenter.loadSnapshot(2)
+            assertEquals(6, loads)
+            assertFalse(presenter.state.snapshotLoading)
+        }
+
+    @Test
     fun chartCacheRespectsScopeRevisionsAndExpiry() =
         runBlocking {
             var time = 100_000_000L

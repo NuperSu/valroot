@@ -389,14 +389,23 @@ internal fun ModelWorkspace(
     var coinRange by coinRangeState
     val accountingState = remember(app, selectedPortfolio, snapshot?.currency) { mutableStateOf<AccountingView?>(null) }
     var accounting by accountingState
+    // The revision and time the report on screen was calculated at; moving between pages that show it reuses it.
+    val accountingLoadedState = remember(app, selectedPortfolio, snapshot?.currency) { mutableStateOf<Pair<Long, Long>?>(null) }
+    var accountingLoaded by accountingLoadedState
     // The same report feeds Portfolio performance, Insights gains and an owned coin's cost and gains.
     LaunchedEffect(app, selectedPortfolio, snapshot?.currency, selectedAsset?.asset, dataRevision, page) {
         val ownedCoin = selectedAsset != null && snapshot?.valuations?.any { it.asset == selectedAsset.asset } == true
-        if (ownedCoin || ((page == Page.OVERVIEW || page == Page.REPORTS) && selectedAsset == null && snapshot != null)) {
+        val started = app.analytics.evaluationTimeMillis()
+        val reusable =
+            accounting != null &&
+                accountingLoaded?.let { (revision, at) -> revision == dataRevision && started - at in 0 until ACCOUNTING_REUSE_MILLIS } ==
+                true
+        if (!reusable && (ownedCoin || ((page == Page.OVERVIEW || page == Page.REPORTS) && selectedAsset == null && snapshot != null))) {
             accountingLoading = true
             accountingError = false
             try {
                 accounting = withContext(host.dispatcher) { app.accounting.report(selectedPortfolio) }
+                accountingLoaded = dataRevision to started
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -683,3 +692,6 @@ internal fun identity(
     ).take(1),
     id,
 )
+
+/** The accounting report depends on the clock through current prices, so an unchanged one is reused for five minutes. */
+private const val ACCOUNTING_REUSE_MILLIS = 300_000L
