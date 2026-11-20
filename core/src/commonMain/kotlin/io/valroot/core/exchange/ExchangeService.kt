@@ -340,6 +340,16 @@ class ExchangeService internal constructor(
         end: io.valroot.core.exchange.StreamEnd,
     ) = exchangeSync.saveStreamEnd(account, end)
 
+    /** Saves [end] (when not null) and [cursors] in one transaction. */
+    fun saveStreamEndAndCursors(
+        account: AccountId,
+        end: io.valroot.core.exchange.StreamEnd?,
+        cursors: Map<String, String>,
+    ) = db.transaction {
+        end?.let { exchangeSync.saveStreamEnd(account, it) }
+        cursors.forEach { (key, value) -> exchangeSync.saveCursor(account, key, value) }
+    }
+
     fun clearStreamEnd(
         account: AccountId,
         stream: String,

@@ -165,16 +165,23 @@ class HyperliquidConnector(
             save(kept.mapNotNull { it.row }, state, mapOf(throughKey to next.toString(), countKey to read.toString()))
             from = next
         }
-        app.exchanges.saveCursor(account, countKey, "0")
-        if (countsFills && read >= Hyperliquid.FILL_RETENTION) {
-            gap(
-                app,
-                account,
-                stream,
-                earliestRead ?: end,
-                "${ExchangeKind.HYPERLIQUID.label} lists only an account's most recent fills; older ones may be missing",
-            )
-        }
+        // The pass's count is cleared together with the gap it shows, so an interruption cannot lose the gap.
+        val gap =
+            if (countsFills && read >= Hyperliquid.FILL_RETENTION) {
+                StreamEnd(
+                    stream,
+                    StreamEndReason.GAP,
+                    0,
+                    "${ExchangeKind.HYPERLIQUID.label} lists only an account's most recent fills; older ones may be missing",
+                    0L,
+                    earliestRead ?: end,
+                    Long.MAX_VALUE,
+                    1,
+                )
+            } else {
+                null
+            }
+        app.exchanges.saveStreamEndAndCursors(account, gap, mapOf(countKey to "0"))
         return true
     }
 
