@@ -64,7 +64,7 @@ class PortfolioApplication(
         val ledger = ctx.ledger()
         ctx.ensureCurrentHoldings(at)
         val coverage = if (ctx.setting("source_last_success") != null) BalanceCoverage.PARTIAL else BalanceCoverage.UNKNOWN
-        val fullBalance = ctx.holdings.current(coverage, at)
+        val fullBalance = ctx.currentHoldings(coverage, at)
         val balance = fullBalance.copy(quantities = fullBalance.quantities.filterKeys { it.account in selected })
         val currency =
             filter.portfolio?.let { id -> displayCurrency(catalog.portfolios.single { it.id == id }.valuationCurrency) }

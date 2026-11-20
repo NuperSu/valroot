@@ -71,6 +71,16 @@ internal class AppContext(
     private var holdingsAt = Long.MIN_VALUE
     private var nextHoldingsAt: Long? = null
 
+    /**
+     * Current balances: history's quantities, with balances read directly from a chain in place of them where a source
+     * reports current balances independently of history ([io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER]).
+     */
+    fun currentHoldings(
+        coverage: io.valroot.core.holdings.BalanceCoverage,
+        at: Long,
+    ): io.valroot.core.holdings.BalanceView =
+        holdings.withReported(holdings.current(coverage, at), listOf(io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER))
+
     /** Rebuild when writes or the clock change which confirmed activities have happened. */
     fun ensureCurrentHoldings(at: Long) {
         if (!holdingsCurrent || at < holdingsAt || nextHoldingsAt?.let { at >= it } == true) {
@@ -183,6 +193,13 @@ abstract class AppService internal constructor(
     protected val marketFeeds get() = ctx.marketFeeds
     internal val secrets get() = ctx.secrets
     protected val holdings get() = ctx.holdings
+
+    /** Current balances with independently reported ones in place; see [AppContext.currentHoldings]. */
+    protected fun currentHoldings(
+        coverage: io.valroot.core.holdings.BalanceCoverage,
+        at: Long,
+    ) = ctx.currentHoldings(coverage, at)
+
     protected val market get() = ctx.market
     protected val treatments get() = ctx.treatments
     protected val notifications get() = ctx.notifications

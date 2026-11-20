@@ -69,3 +69,13 @@ data class EvmTokenBalance(
     val tokenId: ExactInteger?,
     val value: ExactInteger,
 )
+
+/** A token balance read directly from a chain, with what the provider says about the token. */
+data class ReportedToken(
+    val contract: String,
+    val amount: ExactInteger,
+    val symbol: String,
+    val name: String,
+    /** Null when the provider does not know them; such a token is recorded only once its history registers it. */
+    val decimals: Int?,
+)

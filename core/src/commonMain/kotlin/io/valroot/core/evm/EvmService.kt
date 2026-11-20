@@ -545,6 +545,84 @@ class EvmService internal constructor(
         return differences
     }
 
+    /**
+     * Records the balances read on [chainId] at one block (time [atMillis]) as the address's current holdings there,
+     * independently of its history: HYPE and each token in [tokens] (contract, amount, symbol, name, decimals). Assets
+     * the history has not registered yet are registered; a token no longer listed is recorded as zero. Nothing is added
+     * to the history.
+     */
+    fun recordReportedBalances(
+        account: AccountId,
+        address: String,
+        chainId: Long,
+        atMillis: Long,
+        native: io.valroot.core.model.ExactInteger,
+        tokens: List<io.valroot.core.evm.ReportedToken>,
+    ) {
+        require(targets().any { it.first == account && it.second == address }) { "Unknown EVM address" }
+        val network =
+            io.valroot.core.evm
+                .evmNetwork(chainId)
+        val catalog = marketFeeds.catalog()?.second
+        db.transaction {
+            val nativeAsset = EvmAssets.native(chainId)
+            if (market.metadataAt(nativeAsset, Long.MAX_VALUE) == null) {
+                val (symbol, name) = catalog?.nativeLabel(chainId) ?: ("COIN" to "Native coin (chain $chainId)")
+                market.registerAssetInTransaction(
+                    io.valroot.core.market.AssetDefinition(
+                        nativeAsset,
+                        io.valroot.core.market
+                            .AssetIdentity(io.valroot.core.market.AssetKind.NATIVE, network, "native"),
+                    ),
+                    io.valroot.core.market
+                        .AssetMetadata(symbol, name, 18, 0),
+                )
+            }
+            val current = mutableMapOf(nativeAsset to native)
+            tokens.forEach { token ->
+                val asset = EvmAssets.token(chainId, token.contract)
+                if (market.metadataAt(asset, Long.MAX_VALUE) == null) {
+                    val decimals = token.decimals ?: return@forEach
+                    market.registerAssetInTransaction(
+                        io.valroot.core.market.AssetDefinition(
+                            asset,
+                            io.valroot.core.market
+                                .AssetIdentity(io.valroot.core.market.AssetKind.TOKEN, network, token.contract),
+                        ),
+                        io.valroot.core.market
+                            .AssetMetadata(token.symbol, token.name, decimals, 0),
+                    )
+                }
+                current[asset] = token.amount
+            }
+            val previous =
+                holdings
+                    .latestReported(io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER)
+                    .keys
+                    .filter { it.account == account && EvmAssets.chainOf(it.asset) == chainId }
+                    .map { it.asset }
+            (previous + current.keys).distinct().forEach { asset ->
+                holdings.observe(
+                    io.valroot.core.holdings.ReportedBalance(
+                        account,
+                        asset,
+                        current[asset] ?: io.valroot.core.model.ExactInteger.ZERO,
+                        atMillis,
+                        io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER,
+                    ),
+                )
+            }
+        }
+        invalidate()
+    }
+
+    /** Records that the chain's balance check is pending, replacing any earlier match or difference. */
+    fun recordBalancePending(
+        address: String,
+        chainId: Long,
+        reason: String,
+    ) = evmChains.recordBalanceDifference(address, chainId, io.valroot.core.evm.EvmChainState.BALANCE_PENDING + reason)
+
     /** Payments, transactions and token listings recovered beyond Alchemy's lists; see [EvmConnector]. */
     fun recovered(): EvmRecoveredRepository = evmRecovered
 

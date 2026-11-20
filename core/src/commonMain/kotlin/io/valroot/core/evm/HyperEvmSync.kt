@@ -21,8 +21,10 @@ import io.valroot.core.model.ExactInteger
  *   read on a cursor of their own in the same block ranges (a full answer splits its range) and saved; reverted calls
  *   and top-level calls Alchemy already lists are left out. A missing key, a refusal or an outage leaves the rest of
  *   the refresh as it is, with the payments reported as possibly missing.
- * - **Balances** of HYPE and every token the history moves are read at that same block and compared. A difference is
- *   reported; nothing is added to make it match.
+ * - **Balances** of HYPE, every token the history moves and every token Alchemy lists as held are read at that same
+ *   block. They are compared with the ledger, and recorded as the address's current holdings on the chain, so the
+ *   portfolio shows what the chain holds even where history misses a payment. A difference is reported; nothing is
+ *   added to the history to make it match. A balance read that fails leaves the check pending.
  */
 internal class HyperEvmSync(
     private val connector: EvmConnector,
@@ -42,14 +44,16 @@ internal class HyperEvmSync(
         val recovered = app.evm.recovered()
         // Until this read and its balance check finish, the chain has no accepted head.
         app.evm.clearChainHead(address, chain)
-        if (force) recovered.forgetKinds(address, chain, ALL_KINDS)
+        if (force) recovered.forgetKinds(address, chain, RESET_KINDS)
         val target = Alchemy.parseQuantity(post(rpc, Alchemy.blockNumberBody()))
 
         var marks = marks(recovered.items(address, chain, PROGRESS))
         if (marks.isNotEmpty()) {
             val current = blocks(rpc, marks.values.map { it.first }.distinct())
             if (marks.values.any { (block, hash) -> current[block]?.hash != hash }) {
-                recovered.forgetKinds(address, chain, ALL_KINDS)
+                // The chain changed under the saved history: everything derived from it is read again, including
+                // Etherscan's payments and cursor and the sent transactions found by nonce.
+                recovered.forgetKinds(address, chain, RESET_KINDS)
                 marks = emptyMap()
             }
         }
@@ -58,23 +62,29 @@ internal class HyperEvmSync(
         STREAMS.forEach { stream ->
             var from = (marks[stream]?.first ?: -1L) + 1
             while (from <= target) {
-                if (requests >= maxRequests) {
-                    unread = true
-                    return@forEach
-                }
                 val to = minOf(from + HyperEvm.RANGE_BLOCKS - 1, target)
-                val found = mutableMapOf<String, String>()
                 var key: String? = null
+                // Pages are oldest first: after a page, every block before its last one is complete. Each page is saved
+                // with that progress, so an interrupted range resumes from there and no page is read twice.
                 do {
+                    if (requests >= maxRequests) {
+                        unread = true
+                        return@forEach
+                    }
                     val (page, next) = HyperEvm.parseTransfers(post(rpc, HyperEvm.transfersBody(address, stream == OUT, from, to, key)))
                     requests++
-                    page.forEach { found[it.uniqueId] = it.raw }
                     key = next
+                    val reached = if (key == null) to else (page.maxOfOrNull { it.blockNumber } ?: from) - 1
+                    val found = page.associate { it.uniqueId to it.raw }
+                    if (reached > (marks[stream]?.first ?: -1L)) {
+                        val end = blocks(rpc, listOf(reached)).getValue(reached)
+                        requests++
+                        recovered.saveItems(address, chain, TRANSFER, found, mapOf(stream to "$reached|${end.hash}"), PROGRESS)
+                        marks = marks + (stream to (reached to end.hash))
+                    } else {
+                        recovered.saveItems(address, chain, TRANSFER, found)
+                    }
                 } while (key != null)
-                val end = blocks(rpc, listOf(to)).getValue(to)
-                requests++
-                recovered.saveItems(address, chain, TRANSFER, found, mapOf(stream to "$to|${end.hash}"), PROGRESS)
-                marks = marks + (stream to (to to end.hash))
                 from = to + 1
             }
         }
@@ -178,7 +188,7 @@ internal class HyperEvmSync(
 
         val balancePending =
             try {
-                checkBalances(app, account, address, rpc, tokens.map { it.contract }.distinct(), through)
+                readBalances(app, account, address, rpc, tokens, through)
                 false
             } catch (cancelled: io.valroot.core.application.RefreshCancelled) {
                 throw cancelled
@@ -187,6 +197,7 @@ internal class HyperEvmSync(
             } catch (_: IllegalStateException) {
                 true
             }
+        if (balancePending) app.evm.recordBalancePending(address, chain, "HyperEVM did not report balances at block $through")
 
         val searched = recovered.nonces(address, chain)
         val unresolved = searched.count { it.value == null }
@@ -232,16 +243,16 @@ internal class HyperEvmSync(
                     null
                 },
                 if (unread) STILL_READING else null,
-                if (balancePending) "The balance check is pending: HyperEVM did not report balances at block $through" else null,
             ).joinToString(". "),
         )
         app.evm.recordChainSuccess(address, chain, "b$through")
     }
 
     /**
-     * Reads Etherscan's internal transactions of [address] forward from their own cursor up to [through], one block range
-     * at a time; each range's entries are saved with the cursor. Returns the coverage note, or null when every
-     * contract-made payment up to [through] has been read.
+     * Reads Etherscan's internal transactions of [address] forward from their own cursor up to [through]. Windows start at
+     * [HyperEvm.RANGE_BLOCKS] blocks, halve while an answer is full and grow again after; each window's entries are saved
+     * with the cursor. A single block whose answer is full is saved as read and recorded as a gap, which stays until
+     * a reset. Returns the coverage note, or null when every contract-made payment up to [through] has been read.
      */
     private fun readInternal(
         app: PortfolioApplication,
@@ -251,78 +262,96 @@ internal class HyperEvmSync(
         val fetch = etherscan ?: return CONTRACT_NOTE
         val recovered = app.evm.recovered()
         var from = (recovered.items(address, HyperEvm.CHAIN, INTERNAL_PROGRESS)[INTERNAL_STREAM]?.toLongOrNull() ?: -1L) + 1
+        var size = HyperEvm.RANGE_BLOCKS
         var budget = MAX_ETHERSCAN_REQUESTS
         var failure: String? = null
-        var gap = false
-
-        fun read(
-            start: Long,
-            end: Long,
-            into: MutableMap<String, String>,
-        ): Boolean {
-            if (budget <= 0) return false
+        while (from <= through && budget > 0) {
+            val to = minOf(from + size - 1, through)
             budget--
             val answer =
                 try {
-                    Etherscan.parseInternal(fetch(Etherscan.internalQuery(address, start, end)))
+                    Etherscan.parseInternal(fetch(Etherscan.internalQuery(address, from, to)))
                 } catch (cancelled: io.valroot.core.application.RefreshCancelled) {
                     throw cancelled
                 } catch (outage: IllegalStateException) {
                     EtherscanAnswer.Refused(outage.message ?: "Etherscan is unavailable")
                 }
-            return when (answer) {
-                is EtherscanAnswer.Refused -> {
-                    failure = answer.reason
-                    false
-                }
-                is EtherscanAnswer.Entries ->
-                    if (answer.entries.size >= Etherscan.MAX_RESULTS && start < end) {
-                        val middle = start + (end - start) / 2
-                        read(start, middle, into) && read(middle + 1, end, into)
-                    } else {
-                        if (answer.entries.size >= Etherscan.MAX_RESULTS) gap = true
-                        answer.entries.forEach { (entry, raw) -> into[entry.key] = raw }
-                        true
-                    }
+            if (answer is EtherscanAnswer.Refused) {
+                failure = answer.reason
+                break
             }
-        }
-        while (from <= through) {
-            val to = minOf(from + HyperEvm.RANGE_BLOCKS - 1, through)
-            val found = mutableMapOf<String, String>()
-            if (!read(from, to, found)) break
-            recovered.saveItems(address, HyperEvm.CHAIN, INTERNAL, found, mapOf(INTERNAL_STREAM to to.toString()), INTERNAL_PROGRESS)
+            val entries = (answer as EtherscanAnswer.Entries).entries
+            val full = entries.size >= Etherscan.MAX_RESULTS
+            if (full && to > from) {
+                size = maxOf(1L, (to - from + 1) / 2)
+                continue
+            }
+            recovered.saveItems(
+                address,
+                HyperEvm.CHAIN,
+                INTERNAL,
+                entries.associate { (entry, raw) -> entry.key to raw },
+                mapOf(INTERNAL_STREAM to to.toString()) + if (full) mapOf("$INTERNAL_GAP$from" to "1") else emptyMap(),
+                INTERNAL_PROGRESS,
+            )
             from = to + 1
+            size = minOf(size * 2, HyperEvm.RANGE_BLOCKS)
         }
-        return when {
-            failure != null -> "$CONTRACT_NOTE: $failure"
-            from <= through -> "$CONTRACT_NOTE until Etherscan's history is read; it continues with the next refresh"
-            gap -> "Some contract-made HYPE payments could not be read from Etherscan"
-            else -> null
-        }
+        val gaps = recovered.items(address, HyperEvm.CHAIN, INTERNAL_PROGRESS).keys.count { it.startsWith(INTERNAL_GAP) }
+        return listOfNotNull(
+            when {
+                failure != null -> "$CONTRACT_NOTE: $failure"
+                from <= through -> "$CONTRACT_NOTE until Etherscan's history is read; it continues with the next refresh"
+                else -> null
+            },
+            if (gaps > 0) {
+                "Contract-made HYPE payments in $gaps block${if (gaps == 1) "" else "s"} could not all be read from Etherscan"
+            } else {
+                null
+            },
+        ).joinToString(". ").ifEmpty { null }
     }
 
-    /** HYPE and [contracts]' balances at [block], compared with the ledger, which holds nothing after that block. */
-    private fun checkBalances(
+    /**
+     * Reads HYPE and token balances at [block]: every token the history moves and every token Alchemy lists as held, so
+     * a token that arrived without a listed transfer is not left out. They are compared with the ledger, which holds
+     * nothing after that block, and recorded as the address's current holdings on the chain. A token whose balance
+     * cannot be read is left out rather than counted as zero.
+     */
+    private fun readBalances(
         app: PortfolioApplication,
         account: AccountId,
         address: String,
         rpc: String,
-        contracts: List<String>,
+        history: List<EvmTokenTransfer>,
         block: Long,
     ) {
+        val held = HyperEvm.parseHeldTokens(post(Alchemy.tokensUrl(), Alchemy.tokensBody(address, listOf(HyperEvm.CHAIN))))
+        val labels = held + history.associate { it.contract to Triple(it.symbol, it.name, it.decimals) }
+        val contracts = (history.map { it.contract } + held.keys).distinct()
         var native = ExactInteger.ZERO
         val tokens = mutableListOf<EvmTokenBalance>()
-        val groups = contracts.chunked(HyperEvm.BATCH - 1).ifEmpty { listOf(emptyList()) }
-        groups.forEachIndexed { index, group ->
+        contracts.chunked(HyperEvm.BATCH - 1).ifEmpty { listOf(emptyList()) }.forEachIndexed { index, group ->
             val values = HyperEvm.parseBalances(post(rpc, HyperEvm.balancesBody(address, group, block)))
             require(values.size == group.size + 1) { "Balance at this block is not available" }
             if (index == 0) native = values.first()!!
-            // A token whose balance cannot be read is left out of the comparison rather than counted as zero.
             group.zip(values.drop(1)).forEach { (contract, value) ->
                 if (value != null) tokens += EvmTokenBalance(contract, EvmTokenStandard.ERC20, null, value)
             }
         }
+        val at = blocks(rpc, listOf(block)).getValue(block).timestampMillis
         app.evm.checkBalances(account, address, HyperEvm.CHAIN, native, tokens)
+        app.evm.recordReportedBalances(
+            account,
+            address,
+            HyperEvm.CHAIN,
+            at,
+            native,
+            tokens.map { token ->
+                val (symbol, name, decimals) = labels.getValue(token.contract)
+                ReportedToken(token.contract, token.value, symbol, name, decimals)
+            },
+        )
     }
 
     private fun blocks(
@@ -344,7 +373,14 @@ internal class HyperEvmSync(
         const val INTERNAL = "hyperevm-internal"
         const val INTERNAL_PROGRESS = "hyperevm-internal-progress"
         const val INTERNAL_STREAM = "internal"
-        val ALL_KINDS = setOf(TRANSFER, BLOCK, PROGRESS, CREDIT)
+        const val NONCE = "nonce"
+        const val POSITION = "position"
+
+        /** Everything saved for the chain that a reorganisation or a forced recovery makes stale. */
+        val RESET_KINDS = setOf(TRANSFER, BLOCK, PROGRESS, CREDIT, INTERNAL, INTERNAL_PROGRESS, NONCE, POSITION)
+
+        /** Item of [INTERNAL_PROGRESS] marking a block whose internal transactions Etherscan could not list in full. */
+        const val INTERNAL_GAP = "gap:"
 
         /** Etherscan requests per refresh; the rest continues next refresh. */
         const val MAX_ETHERSCAN_REQUESTS = 60

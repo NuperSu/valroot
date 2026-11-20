@@ -191,6 +191,35 @@ class HoldingsRepository(
         )
     }
 
+    /** The latest observation of each account and asset by [provider], at or before [at]. */
+    fun latestReported(
+        provider: ProviderId,
+        at: Long = Long.MAX_VALUE,
+    ): Map<BalanceKey, ReportedBalance> =
+        db
+            .query(
+                "SELECT account, asset, at_millis, units FROM balance_observations o WHERE provider=? AND at_millis<=? " +
+                    "AND at_millis=(SELECT MAX(at_millis) FROM balance_observations p WHERE p.account=o.account " +
+                    "AND p.asset=o.asset AND p.provider=o.provider AND p.at_millis<=?)",
+                listOf(provider.value, at.toString(), at.toString()),
+            ).associate { row ->
+                val key = BalanceKey(AccountId(row[0]!!), AssetId(row[1]!!))
+                key to ReportedBalance(key.account, key.asset, ExactInteger.parse(row[3]!!), row[2]!!.toLong(), provider)
+            }
+
+    /**
+     * [view] with the latest balances [providers] reported in place of what history adds up to, for accounts and assets
+     * whose current balance is read directly rather than derived (HyperEVM): history stays as observed.
+     */
+    fun withReported(
+        view: BalanceView,
+        providers: Collection<ProviderId>,
+    ): BalanceView {
+        val reported = providers.flatMap { latestReported(it, view.atMillis).entries }.associate { it.key to it.value.quantity }
+        if (reported.isEmpty()) return view
+        return view.copy(quantities = view.quantities + reported)
+    }
+
     fun reconcile(
         observation: ReportedBalance,
         historical: BalanceView,

@@ -39,8 +39,7 @@ class AssetService internal constructor(
     internal fun held(): Set<AssetId> {
         val at = now()
         ensureCurrentHoldings(at)
-        return holdings
-            .current(BalanceCoverage.UNKNOWN, at)
+        return currentHoldings(BalanceCoverage.UNKNOWN, at)
             .quantities
             .filterValues { it.sign != 0 }
             .keys

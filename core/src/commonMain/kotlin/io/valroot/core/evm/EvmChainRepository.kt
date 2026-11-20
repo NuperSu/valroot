@@ -14,7 +14,15 @@ data class EvmChainState(
     val error: String?,
     /** What the provider cannot see on this chain, such as unlisted sent transactions; null when nothing is known missing. */
     val coverage: String? = null,
-)
+) {
+    /** The last balance check could not read balances, so neither a match nor a difference is known. */
+    val balancePending: Boolean get() = balanceDifference?.startsWith(BALANCE_PENDING) == true
+
+    companion object {
+        /** Prefix of [balanceDifference] while the balance check is pending, followed by the reason. */
+        const val BALANCE_PENDING = "pending: "
+    }
+}
 
 /** The chains each tracked EVM address is used on, and their sync state. Part of encrypted backups. */
 class EvmChainRepository(

@@ -65,6 +65,11 @@ object HyperEvm {
     const val RANGE_BLOCKS = 5_000_000L
 
     const val PAGE_SIZE = 1000
+
+    /** The provider of HyperEVM balances read at a block, which stand for the address's current holdings there. */
+    val BALANCE_PROVIDER =
+        io.valroot.core.model
+            .ProviderId("hyperevm-rpc")
     const val BATCH = 50
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -179,6 +184,34 @@ object HyperEvm {
             }
         }
         return coins.distinctBy { it.hash } to tokens
+    }
+
+    /**
+     * Token contracts Alchemy lists as held on HyperEVM, with their symbol, name and decimals where it knows them; a
+     * partial answer fails, so tokens are never left out silently.
+     */
+    fun parseHeldTokens(payload: String): Map<String, Triple<String, String, Int?>> {
+        val root = json.parseToJsonElement(payload).jsonObject
+        require(
+            (root["error"] as? JsonObject)?.get("partialErrors") == null && root["data"] != null,
+        ) { "Alchemy could not list held tokens" }
+        return root["data"]!!
+            .jsonObject["tokens"]!!
+            .jsonArray
+            .mapNotNull { element ->
+                val item = element.jsonObject
+                val contract = item.text("tokenAddress")?.let(::evmAddress) ?: return@mapNotNull null
+                if (item.text("network") != Alchemy.network(CHAIN)!!.slug) return@mapNotNull null
+                val meta = item["tokenMetadata"] as? JsonObject
+                val symbol = (meta?.text("symbol") ?: "?").filter { it.isLetterOrDigit() || it in "._-" }.take(20).ifEmpty { "?" }
+                val name =
+                    (
+                        meta?.text(
+                            "name",
+                        ) ?: symbol
+                    ).filter { !it.isISOControl() && it.code !in 0x200B..0x200F }.take(100).ifEmpty { symbol }
+                contract to Triple(symbol, name, meta?.text("decimals")?.toIntOrNull()?.takeIf { it in 0..255 })
+            }.toMap()
     }
 
     /** A batch of block headers. */
