@@ -58,15 +58,15 @@ internal class DesktopNotificationRunner(
                         emptyList()
                     } else {
                         BundledSqliteDatabase(state.file.toString()).use { connection ->
-                            PortfolioApplication(
-                                connection,
-                                System::currentTimeMillis,
-                                io.valroot.core.storage.StorageCheck.NONE,
-                            ).notifications.runCheck(
-                                state.priceTransport::feed,
-                                LocalDate.now().toString(),
-                                LocalTime.now().hour,
-                            )
+                            io.valroot.core.storage.ProcessStorageCheck
+                                .open { check ->
+                                    PortfolioApplication(connection, System::currentTimeMillis, check)
+                                }.notifications
+                                .runCheck(
+                                    state.priceTransport::feed,
+                                    LocalDate.now().toString(),
+                                    LocalTime.now().hour,
+                                )
                         }
                     }
                 }
@@ -162,7 +162,10 @@ internal class DesktopNotificationRunner(
             state.priceRefreshStatus.value = PriceRefreshPhase.RUNNING
             try {
                 BundledSqliteDatabase(state.file.toString()).use { connection ->
-                    val application = PortfolioApplication(connection, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE)
+                    val application =
+                        io.valroot.core.storage.ProcessStorageCheck.open { check ->
+                            PortfolioApplication(connection, System::currentTimeMillis, check)
+                        }
                     if (application.prices.automaticConsent()) {
                         try {
                             val generation = application.prices.automaticGeneration()

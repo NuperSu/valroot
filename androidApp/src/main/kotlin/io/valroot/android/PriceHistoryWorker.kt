@@ -37,7 +37,7 @@ internal object PriceHistoryWorker {
                 try {
                     withLiveDatabase(context, requestGeneration) { db ->
                         val count =
-                            PortfolioApplication(db, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE).prices.fetchHistory(
+                            io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(db, System::currentTimeMillis, check) }.prices.fetchHistory(
                                 { url ->
                                     checkGeneration(requestGeneration)
                                     transport.get(url, apiKey)
@@ -73,7 +73,7 @@ internal object PriceHistoryWorker {
                 try {
                     withLiveDatabase(context, requestGeneration) { db ->
                         val result =
-                            PortfolioApplication(db, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE).prices.fetchHistorical(
+                            io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(db, System::currentTimeMillis, check) }.prices.fetchHistorical(
                                 { url ->
                                     checkGeneration(requestGeneration)
                                     transport.get(url, apiKey)

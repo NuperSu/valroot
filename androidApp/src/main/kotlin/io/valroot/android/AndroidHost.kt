@@ -70,7 +70,7 @@ internal class AndroidHost(
             try {
                 Files.createDirectories(state.file.parent)
                 state.db = BundledSqliteDatabase(state.file.toString())
-                val opened = PortfolioApplication(state.db, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.QUICK)
+                val opened = io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(state.db, System::currentTimeMillis, check) }
                 opened.settings.lockDelayMillis()?.let { privacyLock.delayMillis = it }
                 if (runCatching { sync.reconcileRefreshPreferences(opened) }.isFailure) {
                     runCatching { opened.prices.recordAutomaticSchedulingFailure() }

@@ -76,7 +76,7 @@ class AutomaticPriceWorker(
     private fun refresh(): Result =
         try {
             BundledSqliteDatabase(applicationContext.getDatabasePath("portfolio.sqlite").path).use { db ->
-                val app = PortfolioApplication(db, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE)
+                val app = io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(db, System::currentTimeMillis, check) }
                 if (!app.prices.automaticConsent() ||
                     (inputData.getBoolean("automatic", false) && app.settings.automaticRefresh() == false)
                 ) {

@@ -108,7 +108,7 @@ class RefreshWorker(
                 val file = context.getDatabasePath("portfolio.sqlite")
                 file.parentFile?.mkdirs()
                 BundledSqliteDatabase(file.path).use { db ->
-                    val app = PortfolioApplication(db, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE)
+                    val app = io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(db, System::currentTimeMillis, check) }
                     if (!shouldStart(app)) return SyncStatus()
                     // Each source needs its own consent. Wallet discovery and order verification are Bitcoin-only.
                     val plan = HostRefresh(app, withoutBitcoin, account) { ensureActive() }

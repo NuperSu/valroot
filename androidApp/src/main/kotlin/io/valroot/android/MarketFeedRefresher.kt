@@ -116,7 +116,7 @@ internal object MarketFeedRefresher {
                 override fun <T> underGate(block: () -> T): T = synchronized(AutomaticPriceGate.lock) { block() }
 
                 override fun <T> withApplication(block: (PortfolioApplication) -> T): T =
-                    BundledSqliteDatabase(path).use { block(PortfolioApplication(it, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE)) }
+                    BundledSqliteDatabase(path).use { block(io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(it, System::currentTimeMillis, check) }) }
             },
             transport::feed,
         ) { beforeRequest -> KrakenPriceTransport(beforeRequest = beforeRequest)::get }

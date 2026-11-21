@@ -83,7 +83,7 @@ class NotificationWorker(
  */
 internal fun checkPriceAlerts(context: Context): List<NotificationMessage>? =
     BundledSqliteDatabase(context.applicationContext.getDatabasePath("portfolio.sqlite").path).use { db ->
-        val notifications = PortfolioApplication(db, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE).notifications
+        val notifications = io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(db, System::currentTimeMillis, check) }.notifications
         if (!notifications.active()) {
             null
         } else {

@@ -38,7 +38,11 @@ internal class DesktopPrices(
 
                 override fun <T> withApplication(block: (PortfolioApplication) -> T): T =
                     BundledSqliteDatabase(state.file.toString()).use {
-                        block(PortfolioApplication(it, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE))
+                        block(
+                            io.valroot.core.storage.ProcessStorageCheck.open { check ->
+                                PortfolioApplication(it, System::currentTimeMillis, check)
+                            },
+                        )
                     }
             },
             state.priceTransport::feed,
@@ -162,7 +166,9 @@ internal class DesktopPrices(
                         if (state.closing.get() || state.priceRestorePaused) return changed
                         BundledSqliteDatabase(state.file.toString()).use { connection ->
                             val application =
-                                PortfolioApplication(connection, System::currentTimeMillis, io.valroot.core.storage.StorageCheck.NONE)
+                                io.valroot.core.storage.ProcessStorageCheck.open { check ->
+                                    PortfolioApplication(connection, System::currentTimeMillis, check)
+                                }
                             if (!application.market.consent()) return changed
                             step(application)
                         }

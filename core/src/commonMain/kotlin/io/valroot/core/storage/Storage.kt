@@ -41,9 +41,10 @@ const val SCHEMA_VERSION = 6
  * How much of an existing database [Store] verifies when it opens.
  * - [FULL]: `PRAGMA integrity_check` and `PRAGMA foreign_key_check`; restored backups are opened this way.
  * - [QUICK]: `PRAGMA quick_check`, which reads every page and row but does not compare indexes with their tables. The
- *   app window's own connection opens this way, so the first screen does not wait for a full check.
- * - [NONE]: schema version and tables only, for further connections to a file the app window's connection has
- *   checked. SQLite still reports corruption on any page such a connection reads.
+ *   first connection in a host process opens this way, whether a window or a background job opens it, so the first
+ *   screen does not wait for a full check.
+ * - [NONE]: schema version and tables only, for further connections in a process that has already checked the file.
+ *   SQLite still reports corruption on any page such a connection reads.
  */
 enum class StorageCheck { FULL, QUICK, NONE }
 
