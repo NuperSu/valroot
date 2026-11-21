@@ -118,8 +118,6 @@ private fun ExchangeKeyFields(
     )
 }
 
-/** Why a key cannot be used, or null when it can. */
-
 /** What an exchange's refusal of a key check means for the user, from its error code and message. */
 private fun exchangeRefusal(
     kind: ExchangeKind,
@@ -133,6 +131,7 @@ private fun exchangeRefusal(
         else -> "${kind.label} refused the key check: ${failure.message.orEmpty().take(200)}"
     }
 
+/** Why a key cannot be used, or null when it can. */
 private fun keyProblem(info: ExchangeKeyInfo): String? =
     if (info.readOnly) null else "This key can trade or withdraw. Create a key with Read-Only permission."
 
