@@ -206,12 +206,10 @@ internal class ProductPresenter(
         }
         update { copy(chartLoading = true, chartError = false) }
         try {
-            val started = now()
             val loaded = withContext(dispatcher) { computeChart(selected.period, selected.selectedPortfolio, hostRevision) }
             if (request == chartRequest) {
                 cacheChart(key, loaded)
                 update { copy(chart = loaded.second, chartCurrency = loaded.first) }
-                println("valroot:CHART_LOADED period=${selected.period} ms=${now() - started}")
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
