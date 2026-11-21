@@ -526,6 +526,49 @@ class ExchangeService internal constructor(
     }
 
     /**
+     * Records [balances] (coin and amount as the exchange reports them, at [atMillis]) as [account]'s current holdings,
+     * independently of its history. Amounts finer than an asset's atomic unit are cut toward zero. A coin recorded
+     * before and no longer reported is recorded as zero. Nothing is added to the history.
+     */
+    fun recordReportedBalances(
+        kind: io.valroot.core.exchange.ExchangeKind,
+        account: AccountId,
+        atMillis: Long,
+        balances: Map<String, io.valroot.core.model.ExactDecimal>,
+        provider: io.valroot.core.model.ProviderId,
+    ) {
+        require(targets(kind).any { it.first == account }) { "Unknown ${kind.label} account" }
+        val assets = historyAssets(kind, account, balances.keys)
+        db.transaction {
+            val current = mutableMapOf<AssetId, io.valroot.core.model.ExactInteger>()
+            balances.forEach { (coin, amount) ->
+                val asset = assets[coin] ?: return@forEach
+                val decimals = market.metadataAt(asset, Long.MAX_VALUE)?.decimals ?: ExchangeAssets.DECIMALS
+                val units = amount.rescale(decimals, io.valroot.core.model.Rounding.DOWN).coefficient
+                current[asset] = (current[asset] ?: io.valroot.core.model.ExactInteger.ZERO) + units
+            }
+            val previous =
+                holdings
+                    .latestReported(provider)
+                    .keys
+                    .filter { it.account == account }
+                    .map { it.asset }
+            (previous + current.keys).distinct().forEach { asset ->
+                holdings.observe(
+                    io.valroot.core.holdings.ReportedBalance(
+                        account,
+                        asset,
+                        current[asset] ?: io.valroot.core.model.ExactInteger.ZERO,
+                        atMillis,
+                        provider,
+                    ),
+                )
+            }
+        }
+        invalidate()
+    }
+
+    /**
      * The assets an exchange account's history needs: the coins of its saved records and [extraCoins] (an import's).
      * Registers new coins in its own transaction, so call it before the transaction that derives the history.
      */

@@ -45,6 +45,7 @@ class HyperliquidConnectorTest {
         val requests = mutableListOf<HyperliquidRequest>()
         var abstraction = "disabled"
         var perpValue = "0.0"
+        var unrealizedPnl = listOf<String>()
         var role = "user"
         val balances = mutableListOf<String>()
         val fills = mutableListOf<Pair<Long, String>>()
@@ -90,7 +91,13 @@ class HyperliquidConnectorTest {
                 "userRole" -> """{"role":"$role"}"""
                 "userAbstraction" -> "\"$abstraction\""
                 "clearinghouseState" ->
-                    """{"marginSummary":{"accountValue":"$perpValue"},"withdrawable":"$perpValue","assetPositions":[]}"""
+                    """{"marginSummary":{"accountValue":"$perpValue"},"withdrawable":"$perpValue","assetPositions":""" +
+                        unrealizedPnl.joinToString(
+                            ",",
+                            "[",
+                            "]",
+                        ) { """{"type":"oneWay","position":{"coin":"BTC","unrealizedPnl":"$it"}}""" } +
+                        "}"
                 "spotMeta" ->
                     """{"tokens":[
                     |{"name":"USDC","szDecimals":8,"weiDecimals":8,"index":0,"tokenId":"$usdcId","isCanonical":true,"evmContract":null},
@@ -289,10 +296,22 @@ class HyperliquidConnectorTest {
                 info.balances.clear()
                 info.balances += balance("USDC", 0, "250000.0", pooled = true)
                 info.balances += balance("HYPE", 150, "12.0", pooled = mode == "portfolioMargin")
+                info.unrealizedPnl = listOf("-40.5", "10.25")
                 refresh(app, info)
                 val all = activities(app)
+                // History is never adjusted; current holdings are what Hyperliquid reports, plus open positions' profit
+                // or loss, because the collateral already sits in the pooled USDC.
                 assertFalse(all.any { ":balance:" in it.id.value }, mode)
-                assertEquals(units("3.8985"), balances(app)["coin:hyperliquid"], mode)
+                assertEquals(
+                    units("3.8985"),
+                    all
+                        .flatMap { it.movements }
+                        .filter { it.amount.assetId.value == "coin:hyperliquid" }
+                        .fold(ExactInteger.ZERO) { sum, movement -> sum + movement.amount.atomicUnits },
+                    mode,
+                )
+                assertEquals(units("12.0"), balances(app)["coin:hyperliquid"], mode)
+                assertEquals(units("249969.75"), balances(app)["coin:usd-coin"], mode)
                 assertEquals(
                     if (mode == "default" ||
                         mode == "dexAbstraction"
@@ -324,6 +343,9 @@ class HyperliquidConnectorTest {
             refresh(app, info)
             assertEquals("STANDARD", app.exchanges.cursors(account)[HyperliquidConnector.MODE_CURSOR])
             assertTrue(activities(app).any { it.id.value == "hyperliquid:$address:balance:HYPE" })
+            // Perps are kept apart in standard mode, so their whole account value is added to the spot USDC.
+            val spotUsdc = Hyperliquid.parseSpotBalances(info.post(Hyperliquid.spotState(address))).single { it.coin == "USDC" }.total
+            assertEquals(units((spotUsdc + ExactDecimal.parse("42.0")).toString()), balances(app)["coin:usd-coin"])
         }
     }
 

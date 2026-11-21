@@ -54,6 +54,12 @@ enum class HyperliquidMode(
     val pooled: Boolean get() = this == UNIFIED || this == PORTFOLIO_MARGIN
 }
 
+/** The first perp DEX's account value and its open positions' unrealized profit or loss, in USDC. */
+data class HyperliquidPerpState(
+    val accountValue: ExactDecimal,
+    val unrealizedPnl: ExactDecimal,
+)
+
 /** A HyperCore spot token: its index, name, on-chain token ID, wei decimals and linked HyperEVM contract. */
 data class HyperliquidToken(
     val index: Int,
@@ -239,8 +245,37 @@ object Hyperliquid {
     fun parseAbstraction(payload: String): String = ((body(payload) as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "").take(40)
 
     /** The perpetual account value of the first perp DEX; zero when the account holds nothing there. */
-    fun parsePerpValue(payload: String): ExactDecimal =
-        decimal(((body(payload) as JsonObject)["marginSummary"] as? JsonObject)?.text("accountValue") ?: "0")
+    fun parsePerpValue(payload: String): ExactDecimal = parsePerpState(payload).accountValue
+
+    /** The first perp DEX's account value and the unrealized profit or loss of its open positions, in USDC. */
+    fun parsePerpState(payload: String): HyperliquidPerpState {
+        val root = body(payload) as JsonObject
+        val value = decimal((root["marginSummary"] as? JsonObject)?.text("accountValue") ?: "0")
+        val unrealized =
+            (root["assetPositions"] as? JsonArray)
+                .orEmpty()
+                .mapNotNull {
+                    ((it as? JsonObject)?.get("position") as? JsonObject)?.text("unrealizedPnl")?.takeIf { pnl ->
+                        pnl.isNotBlank()
+                    }
+                }.fold(ExactDecimal.parse("0")) { sum, pnl -> sum + decimal(pnl) }
+        return HyperliquidPerpState(value, unrealized)
+    }
+
+    /**
+     * USDC the perp DEX adds to the account's value beyond its spot balances. A standard account keeps perps apart, so
+     * all of their account value counts; pooled and unknown modes already hold the collateral in spot, so only the open
+     * positions' unrealized profit or loss is added.
+     */
+    fun perpUsdc(
+        mode: HyperliquidMode,
+        state: HyperliquidPerpState,
+    ): ExactDecimal = if (mode == HyperliquidMode.STANDARD) state.accountValue else state.unrealizedPnl
+
+    /** The provider of HyperCore balances as Hyperliquid reports them, which stand for the account's current holdings. */
+    val BALANCE_PROVIDER =
+        io.valroot.core.model
+            .ProviderId("hyperliquid-info")
 
     /**
      * The mode spot balances are read in. `disabled` is standard mode. `default` means the account never chose one;

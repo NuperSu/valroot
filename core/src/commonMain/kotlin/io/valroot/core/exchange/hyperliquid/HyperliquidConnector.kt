@@ -21,6 +21,7 @@ import io.valroot.core.exchange.RequestBudget
 import io.valroot.core.exchange.StreamEnd
 import io.valroot.core.exchange.StreamEndReason
 import io.valroot.core.model.AccountId
+import io.valroot.core.model.ExactDecimal
 import io.valroot.core.storage.sha256
 
 /** Hyperliquid spot accounts, read through the public info API by address. */
@@ -66,8 +67,8 @@ class HyperliquidConnector(
         val now = app.clockMillis()
         options.onProgress("Hyperliquid · balances")
         val abstraction = Hyperliquid.parseAbstraction(budget.send(Hyperliquid.abstraction(uid)))
-        val perpValue = if (abstraction == "default") Hyperliquid.parsePerpValue(budget.send(Hyperliquid.perpState(uid))) else null
-        val mode = Hyperliquid.mode(abstraction, perpValue)
+        val perps = Hyperliquid.parsePerpState(budget.send(Hyperliquid.perpState(uid)))
+        val mode = Hyperliquid.mode(abstraction, perps.accountValue)
         app.exchanges.saveCursor(account, MODE_CURSOR, mode.name)
         val meta = Hyperliquid.parseSpotMeta(budget.send(Hyperliquid.spotMeta()))
         val balances = Hyperliquid.parseSpotBalances(budget.send(Hyperliquid.spotState(uid)))
@@ -110,6 +111,17 @@ class HyperliquidConnector(
                 reconcilable = mode == HyperliquidMode.STANDARD && fillsDone && ledgerDone && !gaps,
             )
         app.exchanges.applyHistory(ExchangeKind.HYPERLIQUID, account, uid, snapshot)
+        // The account's current holdings are what Hyperliquid reports, perps included; history stays as recorded.
+        val reported =
+            balances
+                .groupBy { it.coin }
+                .mapValues { (_, list) -> list.fold(ExactDecimal.parse("0")) { sum, balance -> sum + balance.total } }
+                .toMutableMap()
+        val perpUsdc = Hyperliquid.perpUsdc(mode, perps)
+        if (perpUsdc.coefficient.sign != 0) {
+            reported[HyperliquidDecoder.USDC] = (reported[HyperliquidDecoder.USDC] ?: ExactDecimal.parse("0")) + perpUsdc
+        }
+        app.exchanges.recordReportedBalances(ExchangeKind.HYPERLIQUID, account, now, reported, Hyperliquid.BALANCE_PROVIDER)
         return !fillsDone || !ledgerDone
     }
 

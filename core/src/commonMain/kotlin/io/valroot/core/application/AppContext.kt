@@ -73,8 +73,8 @@ internal class AppContext(
     private var nextHoldingsAt: Long? = null
 
     /**
-     * Current balances: history's quantities, with balances read directly from a chain in place of them where a source
-     * reports current balances independently of history ([io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER]).
+     * Current balances: history's quantities, with balances read directly in place of them where a source reports
+     * current balances independently of history ([REPORTED_BALANCE_PROVIDERS]).
      */
     fun currentHoldings(
         coverage: io.valroot.core.holdings.BalanceCoverage,
@@ -82,7 +82,7 @@ internal class AppContext(
     ): io.valroot.core.holdings.BalanceView = withReportedHoldings(holdings.current(coverage, at))
 
     fun withReportedHoldings(view: io.valroot.core.holdings.BalanceView): io.valroot.core.holdings.BalanceView =
-        holdings.withReported(view, listOf(io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER))
+        holdings.withReported(view, REPORTED_BALANCE_PROVIDERS)
 
     /** Rebuild when writes or the clock change which confirmed activities have happened. */
     fun ensureCurrentHoldings(at: Long) {
@@ -240,3 +240,10 @@ abstract class AppService internal constructor(
 
     protected fun fetcher(block: (HistoryRequest) -> HistoryPage) = ctx.fetcher(block)
 }
+
+/** Sources whose latest reported balances stand for current holdings: HyperEVM chain reads and HyperCore accounts. */
+internal val REPORTED_BALANCE_PROVIDERS =
+    listOf(
+        io.valroot.core.evm.HyperEvm.BALANCE_PROVIDER,
+        io.valroot.core.exchange.hyperliquid.Hyperliquid.BALANCE_PROVIDER,
+    )

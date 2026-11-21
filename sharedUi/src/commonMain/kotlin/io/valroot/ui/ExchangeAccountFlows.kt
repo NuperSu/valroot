@@ -608,8 +608,8 @@ internal fun HyperliquidSpotSummary(
             "Account mode: ${mode.label}. " +
                 when {
                     mode == HyperliquidMode.STANDARD -> "Spot balances are checked against the records."
-                    mode.pooled -> "Collateral is pooled with perps, so spot balances are not adjusted to it."
-                    else -> "Hyperliquid does not show whether spot and perps share collateral, so balances are not adjusted."
+                    mode.pooled -> "Collateral is pooled with perps, so the records are not adjusted to it."
+                    else -> "Hyperliquid does not show whether spot and perps share collateral, so the records are not adjusted."
                 },
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.testTag("${kind.id}-mode"),
@@ -617,7 +617,7 @@ internal fun HyperliquidSpotSummary(
     }
     if (state.pooled.isNotEmpty()) {
         Text(
-            "Pooled collateral (not in spot totals): " +
+            "Pooled collateral: " +
                 state.pooled.joinToString(
                     ", ",
                 ) { "${"${it.amount}".hiddenIf(hidden)} ${it.coin}" },
@@ -637,7 +637,7 @@ internal fun HyperliquidSpotSummary(
     if (state.futures.isNotEmpty()) {
         Text("Futures transfers", fontWeight = FontWeight.SemiBold)
         Text(
-            "Transfers between spot and perps only; perp balances are outside portfolio totals, and coins returning from " +
+            "Transfers between spot and perps only. Holdings count the perps value in USDC; coins returning from " +
                 "perps have unknown cost basis.",
             style = MaterialTheme.typography.bodySmall,
             color = muted,

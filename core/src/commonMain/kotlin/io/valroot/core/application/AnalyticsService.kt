@@ -2,7 +2,6 @@ package io.valroot.core.application
 
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.bitcoin.bitcoinMainnetAddress
-import io.valroot.core.evm.HyperEvm
 import io.valroot.core.holdings.BalanceCoverage
 import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.holdings.BalanceView
@@ -253,16 +252,17 @@ class AnalyticsService internal constructor(
         return if (result.status == PriceStatus.FRESH) result.value(amount, decimals) else null
     }
 
-    private fun hyperEvmReturnGaps(
+    private fun reportedReturnGaps(
         accounts: Set<AccountId>,
         startMillis: Long,
         endMillis: Long,
         knownAt: Long,
     ): Set<BalanceKey> {
-        val provider = HyperEvm.BALANCE_PROVIDER
         val observed =
-            (holdings.latestReported(provider, startMillis).values + holdings.reportedBetween(provider, startMillis, endMillis))
-                .filter { it.account in accounts }
+            REPORTED_BALANCE_PROVIDERS
+                .flatMap { provider ->
+                    holdings.latestReported(provider, startMillis).values + holdings.reportedBetween(provider, startMillis, endMillis)
+                }.filter { it.account in accounts }
         if (observed.isEmpty()) return emptySet()
         // Also check the amount shown at the current end point, in case the latest observation is behind the ledger.
         val current =
@@ -310,11 +310,11 @@ class AnalyticsService internal constructor(
                     }
                 }
         val coverage = solanaCoverage.read()
-        val hyperEvmGaps = hyperEvmReturnGaps(selected, startMillis, endMillis, knownAt)
-        val incomplete = hyperEvmGaps.map { it.asset }.toMutableSet()
+        val reportedGaps = reportedReturnGaps(selected, startMillis, endMillis, knownAt)
+        val incomplete = reportedGaps.map { it.asset }.toMutableSet()
 
         fun measured(key: BalanceKey): Boolean {
-            val verified = key !in hyperEvmGaps && coverage[key.account].orEmpty().none { it.excludes(key.asset, endMillis) }
+            val verified = key !in reportedGaps && coverage[key.account].orEmpty().none { it.excludes(key.asset, endMillis) }
             if (!verified) incomplete += key.asset
             return verified
         }
