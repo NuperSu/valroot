@@ -46,6 +46,9 @@ class CoinSearchTest {
             assertEquals("JITOSOL", MarketRepository(db).metadataAt(asset, Long.MAX_VALUE)?.symbol)
             assertEquals("jito-staked-sol", AssetLinkRepository(db).coinOf(asset))
             assertEquals(BITCOIN_ASSET, app.market.coinAsset(app.market.searchCoins("btc").single()))
+            // The picker matches search results to assets already priced as the same coin.
+            assertEquals("jito-staked-sol", app.market.coinLinks()[asset])
+            assertEquals("bitcoin", app.market.coinLinks()[BITCOIN_ASSET])
         }
     }
 }

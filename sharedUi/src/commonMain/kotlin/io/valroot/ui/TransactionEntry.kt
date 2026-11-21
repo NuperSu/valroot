@@ -287,15 +287,15 @@ internal fun TransactionEntry(
             },
             onExchange = onExchange,
             searchAssets = { query ->
-                val found = withContext(host.dispatcher) { app.market.searchCoins(query) }
-                // A coin already recorded keeps its own option; Bitcoin is recorded as the Bitcoin asset.
+                val (found, links) = withContext(host.dispatcher) { app.market.searchCoins(query) to app.market.coinLinks() }
+                // A coin one of the listed assets is priced as is that asset (a held token, an exchange coin, Bitcoin).
+                val known =
+                    options
+                        .mapNotNull { option -> links[AssetId(option.id)]?.let { it to option.id } }
+                        .distinctBy { it.first }
+                        .toMap()
                 found.map { coin ->
-                    val existing =
-                        if (coin.coinId == "bitcoin") {
-                            io.valroot.core.bitcoin.BITCOIN_ASSET.value
-                        } else {
-                            "coin:${coin.coinId}".takeIf { id -> options.any { it.id == id } }
-                        }
+                    val existing = known[coin.coinId]
                     val id = existing ?: "coingecko:${coin.coinId}"
                     if (existing == null) searched = searched + (id to coin)
                     ModelAssetOption(id, coin.symbol, coin.name)

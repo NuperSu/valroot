@@ -111,6 +111,9 @@ class MarketService internal constructor(
             .map { it.third }
     }
 
+    /** The CoinGecko coin each linked asset is priced as (Bitcoin, exchange coins, linked EVM and Solana tokens). */
+    fun coinLinks(): Map<AssetId, String> = assetLinks.links() + (BITCOIN_ASSET to "bitcoin")
+
     /**
      * The asset a manual transaction of CoinGecko coin [coin] records: Bitcoin's own asset for bitcoin, otherwise the
      * shared coin asset exchange imports use (`coin:<id>`), registered and linked for prices if new.
