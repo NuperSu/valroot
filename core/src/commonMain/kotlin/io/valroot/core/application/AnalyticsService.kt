@@ -423,11 +423,19 @@ class AnalyticsService internal constructor(
         val year = 365.25 * 86_400_000.0
         val span = (endMillis - startMillis) / year
         val annualized = span >= 365.0 / 365.25
-        // Under a year the rate is solved over the range itself, so a large move in a day stays within the solver's bounds.
-        val unit = if (annualized || endMillis <= startMillis) year else (endMillis - startMillis).toDouble()
+        // A short range without transfers has a directly measurable change, including a complete loss.
+        val directPeriodRate =
+            if (!annualized && counted.isEmpty() && startValue > zero && endValue >= zero) {
+                gain?.let { (it.toString().toDouble() / startValue.toString().toDouble()).takeIf(Double::isFinite) }
+            } else {
+                null
+            }
+        val unit = if (annualized) year else (endMillis - startMillis).toDouble()
         val (rate, status) =
             if (!priced) {
                 null to ReturnStatus.MISSING_PRICES
+            } else if (directPeriodRate != null) {
+                null to ReturnStatus.OK
             } else {
                 // Investor view: money put in is negative, money taken out and the final value are positive. Flows at
                 // the same instant are summed exactly first, so money in and out at once cancels.
@@ -453,7 +461,7 @@ class AnalyticsService internal constructor(
             contributions.takeIf { measuredValues },
             withdrawals.takeIf { measuredValues },
             gain,
-            if (unit == year) rate?.let { (1 + it).pow(span) - 1 } else rate,
+            directPeriodRate ?: if (annualized) rate?.let { (1 + it).pow(span) - 1 } else rate,
             rate?.takeIf { annualized },
             status,
             (leftOut - hidden).size,

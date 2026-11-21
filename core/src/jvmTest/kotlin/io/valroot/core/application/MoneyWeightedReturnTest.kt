@@ -274,6 +274,21 @@ class MoneyWeightedReturnTest {
         }
     }
 
+    @Test fun shortPeriodWithoutTransfersReportsLossBeyondTheSolverBounds() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val start = now - 1_800_000L
+            app.transactions.saveTransaction(draft("opening", TransactionType.DEPOSIT, btc, "0.1", 200))
+            app.prices.recordManual(
+                PriceObservation("drop", Price(btc, usd, ExactDecimal.parse("0.4")), null, now, now, true),
+            )
+            val result = app.analytics.moneyWeightedReturn(null, start, now)
+            assertEquals(ReturnStatus.OK, result.status)
+            assertEquals(-0.99999, result.periodReturn!!, 1e-9)
+            assertNull(result.annualReturn)
+        }
+    }
+
     @Test fun shortPeriodWithADepositAndALargeMoveHasARate() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
