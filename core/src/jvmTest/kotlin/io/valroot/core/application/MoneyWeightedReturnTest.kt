@@ -274,6 +274,29 @@ class MoneyWeightedReturnTest {
         }
     }
 
+    @Test fun shortPeriodWithADepositAndALargeMoveHasARate() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val minute = 60_000L
+            val start = now - 30 * minute
+            app.transactions.saveTransaction(draft("opening", TransactionType.DEPOSIT, btc, "0.1", 200))
+            app.transactions.saveTransaction(
+                draft("cash", TransactionType.DEPOSIT, usd, "1000", 0).copy(atMillis = now - 15 * minute),
+            )
+            app.prices.recordManual(
+                PriceObservation("drop", Price(btc, usd, ExactDecimal.parse("38000")), null, now, now, true),
+            )
+            // -5% in half an hour is far below -99.99% a year, so the rate is solved over the range itself.
+            val result = app.analytics.moneyWeightedReturn(null, start, now)
+            assertEquals(ReturnStatus.OK, result.status)
+            assertNull(result.annualReturn)
+            val rate = result.periodReturn!!
+            val npv = -4000 - 1000 * (1 + rate).pow(-0.5) + 4800 * (1 + rate).pow(-1.0)
+            assertTrue(abs(npv) < 1e-6, "npv $npv")
+            assertTrue(rate < -0.04 && rate > -0.05, "rate $rate")
+        }
+    }
+
     @Test fun anAcceptedLinkBetweenScopedAccountsIsNotAFlow() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
