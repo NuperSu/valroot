@@ -413,6 +413,39 @@ class EvmConnectorTest : EvmConnectorTestFixture() {
         }
     }
 
+    @Test fun receiptBatchesTooLargeForTheTransportAreReadInHalves() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val provider = FakeAlchemy()
+            var refused = 0
+            // Every receipt batch of more than one transaction is too large, as with airdrops listing every recipient.
+            val capped = { url: String, body: String ->
+                if (Regex("eth_getTransactionReceipt").findAll(body).count() > 1) {
+                    refused++
+                    throw EvmResponseTooLarge("Alchemy returned a response that is too large.")
+                }
+                provider.post(url, body)
+            }
+            EvmConnector(capped).refresh(app, SourceRefreshOptions())
+            assertTrue(refused > 0)
+            val key =
+                app.transactions
+                    .entries(ActivityFilter())
+                    .single {
+                        it.activity.id.value
+                            .contains(h(5))
+                    }.activity.orderingKey
+            assertTrue(key.endsWith(":0000000001:${h(5)}"), key)
+            assertEquals(
+                null,
+                app.evm
+                    .chainStates(me)
+                    .single { it.chainId == chain }
+                    .error,
+            )
+        }
+    }
+
     @Test fun aForcedRecoveryForgetsRecoveredTransactionsNoLongerInTheirBlock() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)

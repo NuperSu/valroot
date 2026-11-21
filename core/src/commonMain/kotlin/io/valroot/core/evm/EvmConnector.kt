@@ -62,6 +62,21 @@ class EvmConnector(
 ) : SourceConnector {
     override val manifest = EVM_MANIFEST
 
+    /**
+     * Receipts of [hashes] by hash. A batch whose answer exceeds the transport's size cap (an airdrop's receipt lists
+     * every recipient) is read again in halves, down to single receipts.
+     */
+    private fun receipts(
+        chain: Long,
+        hashes: List<String>,
+    ): Map<String, EvmReceipt?> =
+        try {
+            Alchemy.parseReceiptsByHash(post(Alchemy.rpcUrl(chain), Alchemy.receiptsBody(hashes)), hashes)
+        } catch (tooLarge: EvmResponseTooLarge) {
+            if (hashes.size == 1) throw tooLarge
+            hashes.chunked((hashes.size + 1) / 2).fold(emptyMap()) { found, half -> found + receipts(chain, half) }
+        }
+
     override fun refresh(
         app: PortfolioApplication,
         options: SourceRefreshOptions,
@@ -200,7 +215,7 @@ class EvmConnector(
             if (headHashes.isEmpty()) {
                 emptyMap()
             } else {
-                Alchemy.parseReceiptsByHash(post(Alchemy.rpcUrl(chain), Alchemy.receiptsBody(headHashes)), headHashes)
+                receipts(chain, headHashes)
             }
 
         fun fingerprint(hash: String?): String =
@@ -272,8 +287,7 @@ class EvmConnector(
             candidates
                 .chunked(Alchemy.RECEIPT_BATCH)
                 .flatMap { batch ->
-                    Alchemy
-                        .parseReceiptsByHash(post(Alchemy.rpcUrl(chain), Alchemy.receiptsBody(batch)), batch)
+                    receipts(chain, batch)
                         .values
                         .map { requireNotNull(it) { "Sent transaction receipt not available" } }
                 }.filter { it.from == address }
@@ -357,7 +371,7 @@ class EvmConnector(
             }
         val positions = saved.mapValues { it.value.second }.toMutableMap()
         blocks.keys.filter { it !in saved }.chunked(Alchemy.RECEIPT_BATCH).forEach { batch ->
-            Alchemy.parseReceiptsByHash(post(Alchemy.rpcUrl(chain), Alchemy.receiptsBody(batch)), batch).forEach { (hash, receipt) ->
+            receipts(chain, batch).forEach { (hash, receipt) ->
                 if (receipt == null || receipt.blockNumber != blocks[hash]) return@forEach
                 positions[hash] = receipt.position
                 if (receipt.blockNumber <=
@@ -391,7 +405,7 @@ class EvmConnector(
                 .distinct()
                 .chunked(Alchemy.RECEIPT_BATCH)
                 .flatMap { batch ->
-                    Alchemy.parseReceiptsByHash(post(Alchemy.rpcUrl(chain), Alchemy.receiptsBody(batch)), batch).entries
+                    receipts(chain, batch).entries
                 }.associate { it.key to it.value }
 
         fun settled(
@@ -523,10 +537,7 @@ class EvmConnector(
                         Alchemy.parseBlockTransaction(post(Alchemy.rpcUrl(chain), Alchemy.blockBody(high)), address, nonce)?.let { tx ->
                             val receipt =
                                 requireNotNull(
-                                    Alchemy.parseReceiptsByHash(
-                                        post(Alchemy.rpcUrl(chain), Alchemy.receiptsBody(listOf(tx.hash))),
-                                        listOf(tx.hash),
-                                    )[tx.hash],
+                                    receipts(chain, listOf(tx.hash))[tx.hash],
                                 ) { "Recovered transaction receipt not available" }
                             tx.copy(fee = receipt.fee, success = receipt.success, position = receipt.position, source = NONCE_SOURCE)
                         }

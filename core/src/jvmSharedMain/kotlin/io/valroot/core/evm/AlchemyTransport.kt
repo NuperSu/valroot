@@ -122,7 +122,7 @@ class AlchemyTransport(
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            check(output.size() + count <= MAX_RESPONSE_BYTES) { "Alchemy returned a response that is too large." }
+            if (output.size() + count > MAX_RESPONSE_BYTES) throw EvmResponseTooLarge("Alchemy returned a response that is too large.")
             output.write(buffer, 0, count)
         }
         return output.toByteArray().toString(Charsets.UTF_8)

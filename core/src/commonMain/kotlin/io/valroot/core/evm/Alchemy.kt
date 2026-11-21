@@ -444,3 +444,8 @@ object Alchemy {
 
     private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 }
+
+/** An answer longer than the transport accepts; a batch request can be repeated in smaller parts. */
+class EvmResponseTooLarge(
+    message: String,
+) : IllegalStateException(message)
