@@ -260,6 +260,12 @@ class ExchangeService internal constructor(
         return definition.id
     }
 
+    /** The shared asset of CoinGecko coin [coinId] (symbol [symbol]), registered and linked for prices if new. */
+    internal fun coinAsset(
+        symbol: String,
+        coinId: String,
+    ): AssetId = db.transaction { registerAsset(symbol, coinId, marketFeeds.catalog()?.second) }
+
     private fun registerAsset(
         symbol: String,
         coinId: String,

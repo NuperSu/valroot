@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -66,6 +67,57 @@ class ModelTransactionDialogTest {
                 keyUp(Key.Escape)
             }
             runOnIdle { assertEquals(1, closed) }
+        }
+    }
+
+    @Test
+    fun theCoinPickerFiltersKnownCoinsAndOffersSearchResults() {
+        val picked = mutableListOf<String>()
+        val queries = mutableListOf<String>()
+        runDesktopComposeUiTest(width = 600, height = 900) {
+            setContent {
+                ModelTransactionDialog(
+                    ModelTransactionDialogState(
+                        manual = true,
+                        assets = listOf(ModelAssetOption("btc", "BTC", "Bitcoin"), ModelAssetOption("eth", "ETH", "Ethereum")),
+                        selectedAsset = "btc",
+                        type = ModelTransactionType.BUY,
+                        exchange = "Venue",
+                        pair = "BTC/USD",
+                        date = "",
+                        price = "",
+                        amount = "",
+                        fee = "",
+                        notes = "",
+                    ),
+                    ModelTransactionDialogActions(
+                        onClose = {},
+                        onWallet = {},
+                        onManual = {},
+                        onImport = {},
+                        onAsset = { picked += it },
+                        onType = {},
+                        onField = { _, _ -> },
+                        onSave = {},
+                        searchAssets = { query ->
+                            queries += query
+                            listOf(ModelAssetOption("coingecko:jito-staked-sol", "JITOSOL", "Jito Staked SOL"))
+                        },
+                    ),
+                )
+            }
+            onNodeWithText("Asset: BTC", substring = true).performClick()
+            onNodeWithTag("asset-search").performTextInput("jito")
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag("asset-option-coingecko:jito-staked-sol").fetchSemanticsNodes().isNotEmpty()
+            }
+            // Known coins that do not match the text are filtered out.
+            assertTrue(onAllNodesWithTag("asset-option-eth").fetchSemanticsNodes().isEmpty())
+            onNodeWithTag("asset-option-coingecko:jito-staked-sol").performClick()
+            runOnIdle {
+                assertEquals(listOf("coingecko:jito-staked-sol"), picked)
+                assertEquals(listOf("jito"), queries)
+            }
         }
     }
 

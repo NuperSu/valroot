@@ -65,6 +65,59 @@ class MarketService internal constructor(
         marketFeeds.saveLogo(url, bytes, now())
     }
 
+    /**
+     * Coins in CoinGecko's cached catalog whose symbol or name matches [query], best first: an exact symbol, then a
+     * symbol or name starting with the query, then one containing it; ties go to the higher market-cap rank in the
+     * cached market list, then the name. Empty without a cached catalog (market data off or not loaded yet).
+     */
+    fun searchCoins(
+        query: String,
+        limit: Int = 50,
+    ): List<CoinChoice> {
+        val wanted = query.trim().lowercase()
+        if (wanted.isEmpty()) return emptyList()
+        val coins =
+            marketFeeds
+                .catalog()
+                ?.second
+                ?.coins()
+                .orEmpty()
+        if (coins.isEmpty()) return emptyList()
+        val ranks =
+            marketFeeds
+                .markets(
+                    app.assets
+                        .currency()
+                        .value
+                        .lowercase(),
+                )?.items
+                .orEmpty()
+                .associate { it.coinId to (it.rank ?: Int.MAX_VALUE) }
+        return coins
+            .mapNotNull { (symbol, id, name) ->
+                val s = symbol.lowercase()
+                val n = name.lowercase()
+                val tier =
+                    when {
+                        s == wanted -> 0
+                        s.startsWith(wanted) || n.startsWith(wanted) -> 1
+                        wanted in s || wanted in n || wanted in id -> 2
+                        else -> return@mapNotNull null
+                    }
+                Triple(tier, ranks[id] ?: Int.MAX_VALUE, CoinChoice(id, symbol, name))
+            }.sortedWith(compareBy({ it.first }, { it.second }, { it.third.name.lowercase() }))
+            .distinctBy { it.third.coinId }
+            .take(limit)
+            .map { it.third }
+    }
+
+    /**
+     * The asset a manual transaction of CoinGecko coin [coin] records: Bitcoin's own asset for bitcoin, otherwise the
+     * shared coin asset exchange imports use (`coin:<id>`), registered and linked for prices if new.
+     */
+    fun coinAsset(coin: CoinChoice): AssetId =
+        if (coin.coinId == "bitcoin") BITCOIN_ASSET else app.exchanges.coinAsset(coin.symbol, coin.coinId)
+
     fun consent(): Boolean = setting("market_data_consent") == "true"
 
     fun setConsent(accepted: Boolean) = putSetting("market_data_consent", accepted.toString())
@@ -314,3 +367,10 @@ class MarketService internal constructor(
         return null
     }
 }
+
+/** A CoinGecko coin: its ID, upper-case symbol and name. */
+data class CoinChoice(
+    val coinId: String,
+    val symbol: String,
+    val name: String,
+)

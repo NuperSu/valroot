@@ -85,11 +85,14 @@ internal fun TransactionEntry(
 ) {
     val scope = rememberCoroutineScope()
     val assets = (data.valuations + data.marketCoins.map { it.detailValuation() }).distinctBy { it.asset }
+    // Coins chosen from the CoinGecko search in this dialog, and the search results by their option ID.
+    var added by remember { mutableStateOf(emptyList<ModelAssetOption>()) }
+    var searched by remember { mutableStateOf(emptyMap<String, io.valroot.core.market.CoinChoice>()) }
     val options =
         (
             assets.map { ModelAssetOption(it.asset.value, it.metadata?.symbol ?: it.asset.value, it.metadata?.name ?: it.asset.value) } +
                 listOf(ModelAssetOption(io.valroot.core.bitcoin.BITCOIN_ASSET.value, "BTC", "Bitcoin")) +
-                listOf("USD", "EUR", "GBP").map { ModelAssetOption(it, it, it) }
+                listOf("USD", "EUR", "GBP").map { ModelAssetOption(it, it, it) } + added
         ).distinctBy { it.id }
     val id by rememberSaveable { mutableStateOf(initialDraft?.id?.value ?: transactionIdentity()) }
     var selected by rememberSaveable {
@@ -174,7 +177,10 @@ internal fun TransactionEntry(
         )
     val scales =
         assets.mapNotNull { a -> a.metadata?.let { a.asset to it.decimals } }.toMap() + mapOf(io.valroot.core.bitcoin.BITCOIN_ASSET to 8) +
-            listOf("USD", "EUR", "GBP").associate { AssetId(it) to 2 }
+            listOf("USD", "EUR", "GBP").associate { AssetId(it) to 2 } +
+            listOfNotNull(
+                AssetId(selected).takeIf { it.value.startsWith("coin:") }?.let { it to io.valroot.core.exchange.ExchangeAssets.DECIMALS },
+            )
 
     fun validate(): TransactionDraft {
         val draft = draft()
@@ -235,7 +241,24 @@ internal fun TransactionEntry(
             onWallet,
             onManual,
             onImport,
-            { selected = it },
+            { choice ->
+                val coin = searched[choice]
+                if (coin == null) {
+                    selected = choice
+                } else {
+                    scope.launch {
+                        try {
+                            val asset = withContext(host.dispatcher) { app.market.coinAsset(coin) }
+                            added = added + ModelAssetOption(asset.value, coin.symbol, coin.name)
+                            selected = asset.value
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            error = "Could not add ${coin.name}. Check available storage, then retry."
+                        }
+                    }
+                }
+            },
             {
                 type = it.name
                 destination = ""
@@ -263,6 +286,21 @@ internal fun TransactionEntry(
                 }
             },
             onExchange = onExchange,
+            searchAssets = { query ->
+                val found = withContext(host.dispatcher) { app.market.searchCoins(query) }
+                // A coin already recorded keeps its own option; Bitcoin is recorded as the Bitcoin asset.
+                found.map { coin ->
+                    val existing =
+                        if (coin.coinId == "bitcoin") {
+                            io.valroot.core.bitcoin.BITCOIN_ASSET.value
+                        } else {
+                            "coin:${coin.coinId}".takeIf { id -> options.any { it.id == id } }
+                        }
+                    val id = existing ?: "coingecko:${coin.coinId}"
+                    if (existing == null) searched = searched + (id to coin)
+                    ModelAssetOption(id, coin.symbol, coin.name)
+                }
+            },
         ),
     ) {
         TransactionChoice("Account", accounts.map { it.id.value to it.label }, account) { account = it }

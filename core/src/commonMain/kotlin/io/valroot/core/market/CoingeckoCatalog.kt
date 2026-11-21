@@ -39,6 +39,10 @@ class CoingeckoCatalog(
     /** Every coin whose symbol is [symbol] (any case), as ID and name. */
     fun coinsWithSymbol(symbol: String): List<Pair<String, String>> = symbols[symbol.uppercase()].orEmpty()
 
+    /** Every coin the catalog lists, as upper-case symbol, CoinGecko ID and name. */
+    fun coins(): List<Triple<String, String, String>> =
+        symbols.flatMap { (symbol, coins) -> coins.map { (id, name) -> Triple(symbol, id, name) } }
+
     /** The upper-case symbol and the name of a chain's native coin, when CoinGecko knows the chain. */
     fun nativeLabel(chainId: Long): Pair<String, String>? = nativeCoin(chainId)?.let { natives[it] }
 

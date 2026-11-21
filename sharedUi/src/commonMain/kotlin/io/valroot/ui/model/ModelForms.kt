@@ -19,8 +19,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -111,6 +109,8 @@ data class ModelTransactionDialogActions(
     val onSupportedManual: (() -> Unit)? = null,
     /** Opens the exchange account choices; null leaves the card unavailable. */
     val onExchange: (() -> Unit)? = null,
+    /** Finds coins beyond [ModelTransactionDialogState.assets] (every coin CoinGecko lists); null searches only those. */
+    val searchAssets: (suspend (String) -> List<ModelAssetOption>)? = null,
 )
 
 @Composable
@@ -251,24 +251,23 @@ fun ModelTransactionDialog(
                             actions.onImport,
                         )
                     } else {
-                        // A dropdown scales to many currencies and coins; a row of capsules does not.
-                        var assetMenu by remember { mutableStateOf(false) }
-                        Box {
+                        // A searchable list scales to every coin CoinGecko lists; a menu or a row of capsules does not.
+                        var picking by remember { mutableStateOf(false) }
+                        Box(Modifier.testTag("asset-choice")) {
                             FormCapsule(
                                 "Asset: ${state.assets.find { it.id == state.selectedAsset }?.ticker ?: state.selectedAsset} ▾",
                                 true,
-                            ) { assetMenu = true }
-                            DropdownMenu(assetMenu, { assetMenu = false }) {
-                                state.assets.forEach { asset ->
-                                    DropdownMenuItem(
-                                        text = { Text(asset.ticker) },
-                                        onClick = {
-                                            assetMenu = false
-                                            actions.onAsset(asset.id)
-                                        },
-                                    )
-                                }
-                            }
+                            ) { picking = true }
+                        }
+                        if (picking) {
+                            ModelAssetPicker(
+                                state.assets,
+                                actions.searchAssets,
+                                {
+                                    picking = false
+                                    actions.onAsset(it)
+                                },
+                            ) { picking = false }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             state.types.forEach { type ->

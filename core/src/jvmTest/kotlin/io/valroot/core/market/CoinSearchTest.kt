@@ -1,0 +1,51 @@
+package io.valroot.core.market
+
+import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.bitcoin.BITCOIN_ASSET
+import io.valroot.core.model.AssetId
+import io.valroot.core.storage.BundledSqliteDatabase
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Manual entry searches every coin in CoinGecko's cached catalog and records a chosen one as its shared coin asset. */
+class CoinSearchTest {
+    private val now = 1_800_000_000_000L
+
+    private fun app(db: BundledSqliteDatabase): PortfolioApplication {
+        val app = PortfolioApplication(db) { now }
+        app.snapshot()
+        val symbols =
+            mapOf(
+                "SOL" to listOf("solana" to "Solana", "solana-wormhole" to "Wormhole SOL"),
+                "JTO" to listOf("jito-governance-token" to "Jito"),
+                "JITOSOL" to listOf("jito-staked-sol" to "Jito Staked SOL"),
+                "BTC" to listOf("bitcoin" to "Bitcoin"),
+            )
+        MarketFeedRepository(db).saveCatalog(CoingeckoCatalog(emptyList(), emptyMap(), emptyMap(), symbols), now)
+        return app
+    }
+
+    @Test fun anExactSymbolComesFirstThenPrefixesThenOtherMatches() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = app(db)
+            assertEquals(listOf("solana", "solana-wormhole", "jito-staked-sol"), app.market.searchCoins("sol").map { it.coinId })
+            assertEquals(listOf("jito-governance-token", "jito-staked-sol"), app.market.searchCoins("jito").map { it.coinId })
+            assertTrue(app.market.searchCoins("  ").isEmpty())
+            assertTrue(app.market.searchCoins("nothing-like-this").isEmpty())
+        }
+    }
+
+    @Test fun aChosenCoinIsRegisteredOnceAndLinkedForPrices() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = app(db)
+            val jito = app.market.searchCoins("jitosol").single()
+            val asset = app.market.coinAsset(jito)
+            assertEquals(AssetId("coin:jito-staked-sol"), asset)
+            assertEquals(asset, app.market.coinAsset(jito))
+            assertEquals("JITOSOL", MarketRepository(db).metadataAt(asset, Long.MAX_VALUE)?.symbol)
+            assertEquals("jito-staked-sol", AssetLinkRepository(db).coinOf(asset))
+            assertEquals(BITCOIN_ASSET, app.market.coinAsset(app.market.searchCoins("btc").single()))
+        }
+    }
+}
