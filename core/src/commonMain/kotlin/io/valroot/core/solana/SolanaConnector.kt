@@ -237,14 +237,14 @@ class SolanaConnector(
                 app.solana.saveReward(wallet, SolanaStakeReward(stake, e, SolanaRewardState.TEMPORARILY_UNAVAILABLE))
             }
             // One request reads every stake account's reward for an epoch, and rewards paid in the same block share
-            // one block-time request, so a long staking history settles in a few refreshes.
+            // one block-time request. Keep the repository's least-attempted order so unavailable old epochs
+            // do not prevent newer rewards from being read.
             val dueEpochs =
                 app.solana
                     .pendingRewards(wallet)
                     .filter { it.stakeAccount to it.epoch in required }
                     .groupBy { it.epoch }
                     .entries
-                    .sortedBy { it.key }
                     .take(MAX_REWARD_EPOCHS)
             val blockTimes = mutableMapOf<Long, Long?>()
             for ((rewardEpoch, rewards) in dueEpochs) {

@@ -124,6 +124,7 @@ class SolanaConnectorTest {
         var tokenAccounts = mutableMapOf<String, String>()
         var stakeAccounts = mutableMapOf<String, String>()
         var rewardResults = mutableMapOf<Long, String>()
+        val unavailableRewardEpochs = mutableSetOf<Long>()
         var assets = mutableMapOf<String, String>()
         var blockTimes = mutableMapOf<Long, Long>()
         val failingBlockTimes = mutableSetOf<Long>()
@@ -155,6 +156,15 @@ class SolanaConnectorTest {
                     .toLong() in failingBlockTimes
             ) {
                 return """{"jsonrpc":"2.0","id":1,"error":{"code":-32009,"message":"Slot skipped"}}"""
+            }
+            if (method == Helius.INFLATION_REWARD &&
+                params.jsonArray[1]
+                    .jsonObject
+                    .getValue("epoch")
+                    .jsonPrimitive.content
+                    .toLong() in unavailableRewardEpochs
+            ) {
+                return """{"jsonrpc":"2.0","id":1,"error":{"code":-32009,"message":"History unavailable"}}"""
             }
             val result =
                 when (method) {
@@ -372,50 +382,64 @@ class SolanaConnectorTest {
         }
     }
 
-    @Test fun oneRefreshReadsEveryStakeAccountsRewardsOneRequestPerEpoch() {
+    private fun stakingHelius(
+        stakes: List<String>,
+        currentSlot: Long,
+    ): FakeHelius {
+        val initialize =
+            entry(
+                21,
+                20,
+                0,
+                listOf(wallet) + stakes,
+                listOf(1_000_000_000, 0, 0),
+                listOf(199_995_000, 400_000_000, 400_000_000),
+                instructions =
+                    stakes.map { stake ->
+                        """{"program":"stake","programId":"x","parsed":{"type":"initialize","info":""" +
+                            """{"stakeAccount":"$stake","authorized":{"staker":"$wallet","withdrawer":"$wallet"}}}}"""
+                    },
+            )
+        return FakeHelius(listOf(receiveSol, initialize)).apply {
+            slot = currentSlot
+            hold(wallet, 199_995_000)
+            stakes.forEach { stake ->
+                val raw =
+                    """{"lamports":400000000,"owner":"Stake11111111111111111111111111111111","data":""" +
+                        """{"program":"stake","parsed":{"type":"delegated","info":{"meta":{"authorized":""" +
+                        """{"staker":"$wallet","withdrawer":"$wallet"}}}}}}"""
+                chain[stake] = raw
+                stakeAccounts[stake] = raw
+            }
+        }
+    }
+
+    @Test fun unavailableOldEpochsDoNotStarveNewRewards() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
             val stakes = listOf(address(21), address(22))
-            val initialize =
-                entry(
-                    21,
-                    20,
-                    0,
-                    listOf(wallet) + stakes,
-                    listOf(1_000_000_000, 0, 0),
-                    listOf(199_995_000, 400_000_000, 400_000_000),
-                    instructions =
-                        stakes.map { stake ->
-                            """{"program":"stake","programId":"x","parsed":{"type":"initialize","info":""" +
-                                """{"stakeAccount":"$stake","authorized":{"staker":"$wallet","withdrawer":"$wallet"}}}}"""
-                        },
-                )
             val helius =
-                FakeHelius(listOf(receiveSol, initialize)).apply {
-                    slot = 1_000
-                    hold(wallet, 199_995_000)
-                    stakes.forEach { stake ->
-                        val raw =
-                            """{"lamports":400000000,"owner":"Stake11111111111111111111111111111111111111","data":""" +
-                                """{"program":"stake","parsed":{"type":"delegated","info":{"meta":{"authorized":""" +
-                                """{"staker":"$wallet","withdrawer":"$wallet"}}}}}}"""
-                        chain[stake] = raw
-                        stakeAccounts[stake] = raw
-                    }
-                    for (epoch in 0L..9L) {
+                stakingHelius(stakes, 4_000).apply {
+                    unavailableRewardEpochs += (0L..29L)
+                    for (epoch in 30L..39L) {
                         val paid = epoch * 100 + 101
                         rewardResults[epoch] = """{"epoch":$epoch,"amount":7,"effectiveSlot":$paid,"postBalance":400000007}"""
                         blockTimes[paid] = 1_700_000_000 + paid
                     }
                 }
-            SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
-            val rewards = app.solana.rewards(wallet)
-            val epochs = rewards.map { it.epoch }.distinct()
-            assertEquals((0L..9L).toList(), epochs.sorted())
-            assertEquals(stakes.size * epochs.size, rewards.size)
-            assertTrue(app.solana.pendingRewards(wallet).isEmpty())
-            assertEquals(epochs.size, helius.methods.count { it == Helius.INFLATION_REWARD })
-            assertEquals(epochs.size, helius.methods.count { it == Helius.BLOCK_TIME })
+            val connector = SolanaConnector(helius::post)
+            connector.refresh(app, SourceRefreshOptions())
+            val old = app.solana.rewards(wallet).filter { it.epoch < 30 }
+            assertEquals(stakes.size * 30, old.size)
+            assertTrue(old.all { it.state == SolanaRewardState.HISTORY_UNAVAILABLE })
+            assertEquals(30, helius.methods.count { it == Helius.INFLATION_REWARD })
+            helius.methods.clear()
+            connector.refresh(app, SourceRefreshOptions())
+            val recent = app.solana.rewards(wallet).filter { it.epoch >= 30 }
+            assertEquals(stakes.size * 10, recent.size)
+            assertTrue(recent.all { it.state == SolanaRewardState.RECORDED && it.blockTimeMillis != null })
+            assertEquals(30, helius.methods.count { it == Helius.INFLATION_REWARD })
+            assertEquals(10, helius.methods.count { it == Helius.BLOCK_TIME })
         }
     }
 
