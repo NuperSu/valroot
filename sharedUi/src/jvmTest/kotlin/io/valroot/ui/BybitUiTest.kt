@@ -4,7 +4,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -74,6 +76,43 @@ class BybitUiTest {
                         assertEquals(SOURCE_SCHEDULE_FAILURE, notice)
                         assertTrue(closed)
                     }
+                }
+            } finally {
+                executor.shutdown()
+            }
+        }
+    }
+
+    @Test
+    fun aKeyBybitRefusesSaysWhyInsteadOfBlamingStorage() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val host = BybitTestHost(executor.asCoroutineDispatcher())
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                runDesktopComposeUiTest(width = 800, height = 1400) {
+                    setContent {
+                        ExchangeConnectDialog(ExchangeKind.BYBIT, app, host, app.snapshot(), null, close = {}, onSaved = {}, notify = {})
+                    }
+                    onNodeWithTag("bybit-key").performTextInput("KEYKEYKEYKEY")
+                    onNodeWithTag("bybit-secret").performTextInput("SECRETSECRETSECRET")
+                    // Bybit's answer for a key bound to other IP addresses.
+                    host.refusal =
+                        io.valroot.core.exchange.bybit.BybitException(
+                            10010,
+                            "Unmatched IP, please check your API key's bound IP addresses.",
+                        )
+                    onNodeWithTag("bybit-connect-confirm").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("bybit-connect-error").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithText("Bybit did not accept this API key", substring = true).assertIsDisplayed()
+                    host.refusal =
+                        io.valroot.core.exchange.bybit
+                            .BybitException(10002, "Timestamp outside the receive window.")
+                    onNodeWithTag("bybit-connect-confirm").performClick()
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodesWithText("rejected this device's clock", substring = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    assertTrue(app.exchanges.targets(ExchangeKind.BYBIT).isEmpty())
                 }
             } finally {
                 executor.shutdown()
@@ -185,6 +224,7 @@ class BybitUiTest {
         }
 
         var info: ExchangeKeyInfo? = null
+        var refusal: Exception? = null
         val checked = mutableListOf<Pair<String, String>>()
         override val dataRevision = MutableStateFlow(0L)
         override val syncStatus = MutableStateFlow(SyncStatus())
@@ -196,6 +236,7 @@ class BybitUiTest {
             secret: String,
         ): ExchangeKeyInfo {
             checked += key to secret
+            refusal?.let { throw it }
             return info ?: throw IllegalStateException("Bybit did not accept this API key.")
         }
 

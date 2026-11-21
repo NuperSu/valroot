@@ -119,6 +119,20 @@ private fun ExchangeKeyFields(
 }
 
 /** Why a key cannot be used, or null when it can. */
+
+/** What an exchange's refusal of a key check means for the user, from its error code and message. */
+private fun exchangeRefusal(
+    kind: ExchangeKind,
+    failure: io.valroot.core.exchange.ExchangeApiException,
+): String =
+    when {
+        failure.invalidKey ->
+            "${kind.label} did not accept this API key. Check the key and secret, and that the key is not limited to other IP addresses."
+        failure.clockSkew -> "${kind.label} rejected this device's clock. Set the date and time automatically, then retry."
+        failure.rateLimited -> "${kind.label} asked to slow down. Retry in a minute."
+        else -> "${kind.label} refused the key check: ${failure.message.orEmpty().take(200)}"
+    }
+
 private fun keyProblem(info: ExchangeKeyInfo): String? =
     if (info.readOnly) null else "This key can trade or withdraw. Create a key with Read-Only permission."
 
@@ -229,12 +243,14 @@ internal fun ExchangeConnectDialog(
                 close()
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (refused: io.valroot.core.exchange.ExchangeApiException) {
+                error = exchangeRefusal(kind, refused)
             } catch (rejected: IllegalArgumentException) {
                 error = rejected.message ?: "Could not track this account. Check the ${if (byAddress) "address" else "key"} and retry."
             } catch (failed: IllegalStateException) {
                 error = failed.message ?: "Could not reach ${kind.label}. Check the connection and retry."
             } catch (_: Exception) {
-                error = "Could not save this account. Check available storage, then retry."
+                error = "Could not add this ${kind.label} account. Retry; if it keeps failing, restart Valroot and retry."
             } finally {
                 saving = false
             }
@@ -475,6 +491,8 @@ private fun ExchangeKeyDialog(
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (refused: io.valroot.core.exchange.ExchangeApiException) {
+                    error = exchangeRefusal(kind, refused)
                 } catch (failed: Exception) {
                     error = failed.message?.takeIf { failed is IllegalStateException || failed is IllegalArgumentException }
                         ?: "Could not check this key. Retry."
