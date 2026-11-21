@@ -194,4 +194,38 @@ class PhaseTwoProjectionTest {
         val partial = view.copy(report = report.copy(lots = listOf(main)))
         assertEquals("—", coinAccountingMetrics(partial, held).associate { it.label to it.value }["Total Cost Basis"])
     }
+
+    @Test
+    fun aReportedBalanceDifferenceLeavesOutOnlyItsOwnHolding() {
+        val usdc = AssetId("coin:usd-coin")
+
+        fun lot(
+            id: String,
+            on: AssetId,
+            basis: String,
+        ) = Lot(id, OwnerId("owner"), account, on, 0, "0", ExactInteger.parse("1"), Rational.of(basis), false)
+        val btc = lot("a", asset, "100")
+        val cash = lot("b", usdc, "40")
+        val report =
+            AccountingReport(
+                AssetId("USD"),
+                listOf(btc, cash),
+                emptyList(),
+                listOf(LotValuation(btc, Rational.of("130"), Rational.of("30")), LotValuation(cash, Rational.of("40"), Rational.of("0"))),
+            )
+        val view = AccountingView(report, emptyList(), emptyList(), emptyList())
+        val performance =
+            portfolioPerformance(
+                view,
+                setOf(
+                    io.valroot.core.holdings
+                        .BalanceKey(account, usdc),
+                ),
+            )!!
+        assertEquals(Rational.of("100"), performance.basis)
+        assertEquals(Rational.of("30"), performance.unrealized)
+        assertEquals(1, performance.differing)
+        assertEquals(0, portfolioPerformance(view)!!.differing)
+        assertEquals(Rational.of("140"), portfolioPerformance(view)!!.basis)
+    }
 }

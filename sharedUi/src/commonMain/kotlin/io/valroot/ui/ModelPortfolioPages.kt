@@ -267,8 +267,11 @@ internal fun ColumnScope.ModelPortfolioPages(
             ).takeIf { it.isNotEmpty() }?.let { notes ->
                 Text(notes.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
-            val reportedDifference = data.balances.reportedBalanceDifferences.any { key -> data.valuations.any { it.asset == key.asset } }
-            val performance = portfolioPerformance(accounting?.takeIf { it.report.quoteAsset == data.currency }, reportedDifference)
+            val reportedDifferences =
+                data.balances.reportedBalanceDifferences
+                    .filter { key -> data.valuations.any { it.asset == key.asset } }
+                    .toSet()
+            val performance = portfolioPerformance(accounting?.takeIf { it.report.quoteAsset == data.currency }, reportedDifferences)
             if (performance != null) {
                 fun amount(value: io.valroot.core.model.Rational?) =
                     (value?.let { signedMoney(it, data.currency) } ?: "—").hiddenIf(amountsHidden)
@@ -289,10 +292,12 @@ internal fun ColumnScope.ModelPortfolioPages(
                     ),
                     wide,
                     listOfNotNull(
-                        "Open cost basis and unrealized gains are unavailable where reported balances differ from recorded activity."
-                            .takeIf { reportedDifference },
+                        performance.differing.takeIf { it > 0 }?.let { count ->
+                            "Cost basis and unrealized gains leave out $count ${if (count == 1) "holding" else "holdings"} " +
+                                "whose reported balance differs from recorded activity."
+                        },
                         "Figures needing a missing classification show —.".takeIf {
-                            !reportedDifference && (performance.total == null || performance.basis == null)
+                            performance.total == null || performance.basis == null
                         },
                         "Leaves out ${performance.leftOut} without a historical price.".takeIf { performance.leftOut > 0 },
                     ).joinToString(" ").ifEmpty { null },

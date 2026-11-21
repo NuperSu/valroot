@@ -3,6 +3,7 @@ package io.valroot.ui
 import io.valroot.core.application.AccountingView
 import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.HistoryPoint
+import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
@@ -52,13 +53,15 @@ internal fun tone(value: Rational?): ModelChangeTone =
 /**
  * Portfolio-wide FIFO results. Each figure sums the lots and disposals whose value is known; [leftOut] counts priced
  * lots and disposals whose basis is unknown (no historical price when acquired). Missing classifications leave figures
- * unavailable. Open cost basis and unrealized gain require balances that agree with history.
+ * unavailable. Open cost basis and unrealized gain leave out the [differing] holdings (account and coin) whose reported
+ * balance disagrees with history, since their open lots do not describe what is held.
  */
 internal data class PortfolioPerformance(
     val basis: Rational?,
     val unrealized: Rational?,
     val realized: Rational?,
     val leftOut: Int = 0,
+    val differing: Int = 0,
 ) {
     val total: Rational? get() = if (unrealized == null || realized == null) null else unrealized + realized
 
@@ -73,19 +76,31 @@ internal data class PortfolioPerformance(
 
 internal fun portfolioPerformance(
     view: AccountingView?,
-    reportedBalanceDifference: Boolean = false,
+    reportedDifferences: Set<BalanceKey> = emptySet(),
 ): PortfolioPerformance? {
     if (view == null) return null
     val uncertain = view.missingTreatments.isNotEmpty() || view.invalidTreatments.isNotEmpty()
 
     fun total(values: List<Rational?>): Rational? = if (uncertain) null else values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
+
+    fun differs(lot: io.valroot.core.accounting.Lot) = BalanceKey(lot.account, lot.asset) in reportedDifferences
+    val open = view.report.valuations.filterNot { differs(it.lot) }
     return PortfolioPerformance(
-        if (reportedBalanceDifference) null else total(view.report.lots.map { it.basis }),
-        if (reportedBalanceDifference) null else total(view.report.valuations.map { it.unrealizedGain }),
+        total(
+            view.report.lots
+                .filterNot(::differs)
+                .map { it.basis },
+        ),
+        total(open.map { it.unrealizedGain }),
         total(view.report.disposals.map { it.gain }),
         // Coins without any price are already left out of totals; only priced figures missing a basis are counted.
-        view.report.valuations.count { it.value != null && it.unrealizedGain == null } +
+        open.count { it.value != null && it.unrealizedGain == null } +
             view.report.disposals.count { it.proceeds != null && it.gain == null },
+        view.report.lots
+            .filter(::differs)
+            .map { BalanceKey(it.account, it.asset) }
+            .distinct()
+            .size,
     )
 }
 
