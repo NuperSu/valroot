@@ -535,6 +535,11 @@ class AnalyticsService internal constructor(
         val projection = AccountHistoryProjection(db)
         val endpoints = app.bitcoin.providerEndpoints()
         val quote = app.assets.portfolioCurrency(portfolio)
+        val evmSynced =
+            app.evm
+                .chainStates()
+                .groupBy { it.address }
+                .mapValues { (_, states) -> states.mapNotNull { it.lastSuccessMillis }.maxOrNull() }
         return catalog.accounts.map { account ->
             val targets = catalog.targets.filter { it.accountId == account.id && it.identity.networkId == BITCOIN_MAINNET }
             val active =
@@ -559,8 +564,38 @@ class AnalyticsService internal constructor(
                     accepted?.addresses == active &&
                     accepted.providerSourceId == "esplora:" + sha256(app.sources.endpoint()),
                 accepted?.let { endpoints[it.providerSourceId] },
+                lastSync(account.id, catalog.targets.filter { it.accountId == account.id && it.enabled }, accepted, evmSynced),
             )
         }
+    }
+
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    private fun lastSync(
+        account: AccountId,
+        targets: List<io.valroot.core.ownership.TrackingTarget>,
+        accepted: AccountHistoryAcceptance?,
+        evmSynced: Map<String, Long?>,
+    ): Long? {
+        val bitcoin =
+            accepted?.observedAt?.let {
+                runCatching {
+                    kotlin.time.Instant
+                        .parse(it)
+                        .toEpochMilliseconds()
+                }.getOrNull()
+            }
+        val chains =
+            targets
+                .filter { it.identity.kind == "address" }
+                .mapNotNull { target ->
+                    when (target.identity.networkId) {
+                        io.valroot.core.evm.EVM_FAMILY -> evmSynced[target.identity.canonicalKey]
+                        io.valroot.core.solana.SolanaIds.NETWORK_ID -> app.solana.state(target.identity.canonicalKey).lastSuccessMillis
+                        else -> null
+                    }
+                }
+        val exchange = exchangeSync.status(account).takeIf { it.error == null }?.checkedAtMillis
+        return (listOfNotNull(bitcoin, exchange) + chains).maxOrNull()
     }
 
     private companion object {

@@ -328,7 +328,6 @@ internal fun AccountsWorkspace(
 }
 
 /** Plain list of connections: name, last sync, kind and portfolio, with a sync button. Details open on tap. */
-@OptIn(kotlin.time.ExperimentalTime::class)
 @Composable
 private fun ConnectionList(
     accounts: List<AccountOverview>?,
@@ -353,16 +352,7 @@ private fun ConnectionList(
                     archived -> "Archived"
                     summary.sources.isEmpty() -> "Manual records"
                     else ->
-                        summary.accepted
-                            ?.observedAt
-                            ?.let {
-                                runCatching {
-                                    kotlin.time.Instant
-                                        .parse(it)
-                                        .toEpochMilliseconds()
-                                }.getOrNull()
-                            }?.let { "Last synced ${relativeAgo(it)}." }
-                            ?: "Not synced yet."
+                        summary.lastSyncMillis?.let { "Last synced ${relativeAgo(it)}." } ?: "Not synced yet."
                 }
             val kind =
                 when {

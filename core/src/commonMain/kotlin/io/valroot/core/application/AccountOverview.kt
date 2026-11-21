@@ -21,6 +21,8 @@ data class AccountOverview(
     val accepted: AccountHistoryAcceptance?,
     val currentSourcesAccepted: Boolean,
     val acceptedProviderEndpoint: String? = null,
+    /** The newest successful sync of any of the account's sources: Bitcoin, EVM chains, Solana or an exchange. */
+    val lastSyncMillis: Long? = null,
 )
 
 internal class AccountHistoryProjection(
