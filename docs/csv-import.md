@@ -34,3 +34,7 @@ Settings › Data › CSV Import History lists receipts: file, time, account and
 ## Undo
 
 Undo reverses every entry the import saved that is still active, in one transaction, including entries edited since. Reversed entries stay in the history. Importing the same rows again brings them back.
+
+## Ledger Live exports
+
+A Ledger Live operations export is recognised by its header and imported by its own screen, one account per Ledger account; see [Ledger Live import](ledger-live-import.md).
