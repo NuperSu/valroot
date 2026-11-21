@@ -137,6 +137,8 @@ internal fun CsvImportFlow(
     var importing by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     var receipt by remember { mutableStateOf<CsvImportReceipt?>(null) }
+    // A Ledger Live export, as its file name and text, is imported by its own screen instead of column choices.
+    var ledger by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(app) {
         try {
@@ -172,6 +174,16 @@ internal fun CsvImportFlow(
                 if (name.isNotEmpty()) notice = UNREADABLE_FILE
                 return@openTextFile
             }
+            if (io.valroot.core.imports.LedgerLive
+                    .detect(text)
+            ) {
+                ledger = name to text
+                file = null
+                outcome = null
+                notice = null
+                return@openTextFile
+            }
+            ledger = null
             scope.launch {
                 try {
                     val header = withContext(host.dispatcher) { CsvImport.read(text).firstOrNull() }
@@ -256,6 +268,10 @@ internal fun CsvImportFlow(
     val done = receipt
 
     AccountFlowDialog(title = "Import CSV file", busy = importing, close = onClose) {
+        ledger?.let { (name, text) ->
+            LedgerLiveImport(app, host, name, text, onChanged, onClose)
+            return@AccountFlowDialog
+        }
         if (done != null) {
             Text(
                 "Imported ${transactions(done.imported)}. Skipped ${done.alreadyImported} already imported and " +
@@ -268,7 +284,8 @@ internal fun CsvImportFlow(
         if (picked == null) {
             Text(
                 "Import transactions from a CSV file. Each row becomes a transaction in one account. Valroot's template has these " +
-                    "columns: date, type, asset, quantity, price, currency, fee, fee_currency, notes, reference.",
+                    "columns: date, type, asset, quantity, price, currency, fee, fee_currency, notes, reference. A Ledger Live " +
+                    "operations export is recognised and imported into one account per Ledger account.",
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
