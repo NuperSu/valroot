@@ -52,7 +52,11 @@ internal fun returnState(
         )
     val leftOut =
         result.leftOutAssets.takeIf { it > 0 }?.let { count ->
-            if (count == 1) "1 asset lacks a saved price." else "$count assets lack a saved price."
+            if (count == 1) {
+                "1 asset lacks a saved price so it is left out of the report."
+            } else {
+                "$count assets lack a saved price so they are left out of the report."
+            }
         }
     val incomplete =
         result.incompleteHistoryAssets.takeIf { it > 0 }?.let { count ->

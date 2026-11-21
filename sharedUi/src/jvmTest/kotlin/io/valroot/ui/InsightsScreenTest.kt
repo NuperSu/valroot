@@ -76,7 +76,7 @@ class InsightsScreenTest {
         val state = returnState(result, hidden = false)
 
         assertEquals("+5.00%", state.periodReturn)
-        assertEquals("2 assets lack a saved price.", state.status)
+        assertEquals("2 assets lack a saved price so they are left out of the report.", state.status)
         assertEquals("+$5.00", state.rows.single { it.label == "Investment gain" }.value)
     }
 
