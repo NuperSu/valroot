@@ -220,7 +220,7 @@ class SolanaConnectorTest {
                                 .getValue("epoch")
                                 .jsonPrimitive.content
                                 .toLong()
-                        "[${rewardResults[epoch] ?: "null"}]"
+                        params.jsonArray[0].jsonArray.joinToString(",", "[", "]") { rewardResults[epoch] ?: "null" }
                     }
                     Helius.SLOT -> slot.toString()
                     Helius.BLOCK_TIME ->
@@ -372,6 +372,53 @@ class SolanaConnectorTest {
         }
     }
 
+    @Test fun oneRefreshReadsEveryStakeAccountsRewardsOneRequestPerEpoch() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val stakes = listOf(address(21), address(22))
+            val initialize =
+                entry(
+                    21,
+                    20,
+                    0,
+                    listOf(wallet) + stakes,
+                    listOf(1_000_000_000, 0, 0),
+                    listOf(199_995_000, 400_000_000, 400_000_000),
+                    instructions =
+                        stakes.map { stake ->
+                            """{"program":"stake","programId":"x","parsed":{"type":"initialize","info":""" +
+                                """{"stakeAccount":"$stake","authorized":{"staker":"$wallet","withdrawer":"$wallet"}}}}"""
+                        },
+                )
+            val helius =
+                FakeHelius(listOf(receiveSol, initialize)).apply {
+                    slot = 1_000
+                    hold(wallet, 199_995_000)
+                    stakes.forEach { stake ->
+                        val raw =
+                            """{"lamports":400000000,"owner":"Stake11111111111111111111111111111111111111","data":""" +
+                                """{"program":"stake","parsed":{"type":"delegated","info":{"meta":{"authorized":""" +
+                                """{"staker":"$wallet","withdrawer":"$wallet"}}}}}}"""
+                        chain[stake] = raw
+                        stakeAccounts[stake] = raw
+                    }
+                    for (epoch in 0L..9L) {
+                        val paid = epoch * 100 + 101
+                        rewardResults[epoch] = """{"epoch":$epoch,"amount":7,"effectiveSlot":$paid,"postBalance":400000007}"""
+                        blockTimes[paid] = 1_700_000_000 + paid
+                    }
+                }
+            SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
+            val rewards = app.solana.rewards(wallet)
+            val epochs = rewards.map { it.epoch }.distinct()
+            assertEquals((0L..9L).toList(), epochs.sorted())
+            assertEquals(stakes.size * epochs.size, rewards.size)
+            assertTrue(app.solana.pendingRewards(wallet).isEmpty())
+            assertEquals(epochs.size, helius.methods.count { it == Helius.INFLATION_REWARD })
+            assertEquals(epochs.size, helius.methods.count { it == Helius.BLOCK_TIME })
+        }
+    }
+
     private fun fakeWithChain(pageSize: Int = 2) =
         FakeHelius(listOf(receiveSol, receiveUsdc, sendSol), pageSize).apply {
             hold(wallet, walletLamports)
@@ -413,6 +460,14 @@ class SolanaConnectorTest {
             assertEquals(SolanaService.MATCHED, state.balanceState)
             assertNull(state.coverage)
             assertEquals(helius.slot, app.solana.stream(wallet).scannedThrough)
+            // The connection list's "Last synced" comes from the wallet's own sync, not only from Bitcoin scans.
+            assertEquals(
+                state.lastSuccessMillis,
+                app.analytics
+                    .accountOverview()
+                    .single { it.account.id == account }
+                    .lastSyncMillis,
+            )
             // A second refresh reads only what is new and changes nothing.
             val before = helius.methods.count { it == Helius.HISTORY }
             SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())

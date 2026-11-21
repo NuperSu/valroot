@@ -236,56 +236,66 @@ class SolanaConnector(
             for ((stake, e) in required - known.keys) {
                 app.solana.saveReward(wallet, SolanaStakeReward(stake, e, SolanaRewardState.TEMPORARILY_UNAVAILABLE))
             }
-            val dueRewards =
+            // One request reads every stake account's reward for an epoch, and rewards paid in the same block share
+            // one block-time request, so a long staking history settles in a few refreshes.
+            val dueEpochs =
                 app.solana
                     .pendingRewards(wallet)
                     .filter { it.stakeAccount to it.epoch in required }
-                    .take(MAX_REWARDS)
-            for (reward in dueRewards) {
+                    .groupBy { it.epoch }
+                    .entries
+                    .sortedBy { it.key }
+                    .take(MAX_REWARD_EPOCHS)
+            val blockTimes = mutableMapOf<Long, Long?>()
+            for ((rewardEpoch, rewards) in dueEpochs) {
                 if (requests >= maxRequests) break
-                var result =
-                    if (reward.state == SolanaRewardState.RECORDED) {
-                        reward
-                    } else {
+                val unread = rewards.filter { it.state != SolanaRewardState.RECORDED }
+                val read =
+                    unread.chunked(Helius.ACCOUNT_BATCH).flatMap { batch ->
+                        if (requests >= maxRequests) return@flatMap batch
                         try {
-                            Helius
-                                .parseRewards(
-                                    call(Helius.inflationRewardBody(listOf(reward.stakeAccount), reward.epoch)),
-                                    listOf(reward.stakeAccount),
-                                    reward.epoch,
-                                    epoch,
-                                ).single()
+                            Helius.parseRewards(
+                                call(Helius.inflationRewardBody(batch.map { it.stakeAccount }, rewardEpoch)),
+                                batch.map { it.stakeAccount },
+                                rewardEpoch,
+                                epoch,
+                            )
                         } catch (cancelled: RefreshCancelled) {
                             throw cancelled
                         } catch (failure: HeliusRpcException) {
-                            reward.copy(
-                                state =
-                                    if (failure.code in
-                                        setOf(-32001, -32004, -32007, -32009, -32011)
-                                    ) {
-                                        SolanaRewardState.HISTORY_UNAVAILABLE
-                                    } else {
-                                        SolanaRewardState.TEMPORARILY_UNAVAILABLE
-                                    },
-                            )
+                            val state =
+                                if (failure.code in setOf(-32001, -32004, -32007, -32009, -32011)) {
+                                    SolanaRewardState.HISTORY_UNAVAILABLE
+                                } else {
+                                    SolanaRewardState.TEMPORARILY_UNAVAILABLE
+                                }
+                            batch.map { it.copy(state = state) }
                         } catch (_: Exception) {
-                            reward.copy(state = SolanaRewardState.TEMPORARILY_UNAVAILABLE)
+                            batch.map { it.copy(state = SolanaRewardState.TEMPORARILY_UNAVAILABLE) }
                         }
                     }
-                if (result.state == SolanaRewardState.RECORDED && requests < maxRequests) {
-                    val time =
-                        try {
-                            Helius.parseBlockTime(call(Helius.blockTimeBody(requireNotNull(result.effectiveSlot))))
-                        } catch (
-                            cancelled: RefreshCancelled,
-                        ) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            null
-                        }
-                    result = result.copy(blockTimeMillis = time)
+                for (found in rewards.filter { it.state == SolanaRewardState.RECORDED } + read) {
+                    var result = found
+                    val effectiveSlot = result.effectiveSlot
+                    if (result.state == SolanaRewardState.RECORDED && effectiveSlot != null) {
+                        val time =
+                            if (effectiveSlot in blockTimes) {
+                                blockTimes[effectiveSlot]
+                            } else if (requests < maxRequests) {
+                                try {
+                                    Helius.parseBlockTime(call(Helius.blockTimeBody(effectiveSlot)))
+                                } catch (cancelled: RefreshCancelled) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    null
+                                }.also { blockTimes[effectiveSlot] = it }
+                            } else {
+                                null
+                            }
+                        result = result.copy(blockTimeMillis = time)
+                    }
+                    app.solana.saveReward(wallet, result)
                 }
-                app.solana.saveReward(wallet, result)
             }
             replay = app.solana.project(account, wallet, stored)
         }
@@ -404,6 +414,8 @@ class SolanaConnector(
 
         /** Block times asked for per address and refresh. */
         const val MAX_BLOCK_TIMES = 20
-        const val MAX_REWARDS = 4
+
+        /** Epochs of staking rewards read per address and refresh, one request each plus block times. */
+        const val MAX_REWARD_EPOCHS = 30
     }
 }
