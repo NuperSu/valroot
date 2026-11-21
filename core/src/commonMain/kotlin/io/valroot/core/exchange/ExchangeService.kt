@@ -534,7 +534,7 @@ class ExchangeService internal constructor(
     /**
      * Records [balances] (coin and amount as the exchange reports them, at [atMillis]) as [account]'s current holdings,
      * independently of its history. Amounts finer than an asset's atomic unit are cut toward zero. A coin recorded
-     * before and no longer reported is recorded as zero. Nothing is added to the history.
+     * in history or a prior observation and absent from the report is recorded as zero. Nothing is added to the history.
      */
     fun recordReportedBalances(
         kind: io.valroot.core.exchange.ExchangeKind,
@@ -559,7 +559,7 @@ class ExchangeService internal constructor(
                     .keys
                     .filter { it.account == account }
                     .map { it.asset }
-            (previous + current.keys).distinct().forEach { asset ->
+            (assets.values + previous + current.keys).distinct().forEach { asset ->
                 holdings.observe(
                     io.valroot.core.holdings.ReportedBalance(
                         account,

@@ -329,6 +329,37 @@ class HyperliquidConnectorTest {
     }
 
     @Test
+    fun firstPooledSnapshotClearsHistoricalCoinsAbsentFromReportedBalances() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val info = standardAccount()
+            info.abstraction = "unifiedAccount"
+            info.balances.clear()
+            assertEquals(listOf(JobState.COMPLETED), refresh(app, info).jobs)
+
+            // Retained history has HYPE even when the current account holds none.
+            val history = activities(app)
+            assertEquals(
+                units("3.8985"),
+                history
+                    .flatMap { it.movements }
+                    .filter { it.amount.assetId.value == "coin:hyperliquid" }
+                    .fold(ExactInteger.ZERO) { sum, movement -> sum + movement.amount.atomicUnits },
+            )
+            assertFalse(history.any { ":balance:" in it.id.value })
+            assertTrue(balances(app).isEmpty())
+            assertTrue(
+                app.snapshot().balances.reportedBalanceDifferences.any {
+                    it.account == account && it.asset.value == "coin:hyperliquid"
+                },
+            )
+            refresh(app, info)
+            assertTrue(balances(app).isEmpty())
+            assertEquals(history, activities(app))
+        }
+    }
+
+    @Test
     fun defaultModeIsStandardOnlyWithSeparatePerpBalances() {
         assertEquals(HyperliquidMode.STANDARD, Hyperliquid.mode("default", ExactDecimal.parse("10.5")))
         assertEquals(HyperliquidMode.UNKNOWN, Hyperliquid.mode("default", ExactDecimal.parse("0.0")))
