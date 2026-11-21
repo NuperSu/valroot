@@ -52,6 +52,9 @@ class PortfolioApplication(
     val accounts: AccountService = AccountService(ctx)
     val transactions: TransactionService = TransactionService(ctx)
     val csv: CsvService = CsvService(ctx)
+    val ledgerLive: io.valroot.core.imports.LedgerLiveService =
+        io.valroot.core.imports
+            .LedgerLiveService(ctx)
     val backup: BackupService = BackupService(ctx)
     val demo: DemoService = DemoService(ctx)
 

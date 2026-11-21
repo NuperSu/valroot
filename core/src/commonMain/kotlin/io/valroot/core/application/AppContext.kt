@@ -49,6 +49,10 @@ internal class AppContext(
     val treatments = TreatmentRepository(db)
     val notifications = NotificationRepository(db)
     val csvImports = CsvImportRepository(db)
+    val ledgerLiveTransactions =
+        io.valroot.core.imports
+            .LedgerLiveTransactions(db)
+    private var cachedLedgerLiveTransactions: Map<io.valroot.core.model.ActivityId, String>? = null
     val evmChains = EvmChainRepository(db)
     val evmRecovered = EvmRecoveredRepository(db)
     val solanaRepository =
@@ -127,6 +131,8 @@ internal class AppContext(
                         .identity(parts.take(2).joinToString(":"), it)
                 }
             }
+            id.startsWith(io.valroot.core.imports.LedgerLive.ID_PREFIX) ->
+                (cachedLedgerLiveTransactions ?: ledgerLiveTransactions.all().also { cachedLedgerLiveTransactions = it })[activity.id]
             id.startsWith(io.valroot.core.solana.SolanaIds.TRANSACTION_PREFIX) ->
                 io.valroot.core.solana.SolanaIds
                     .signatureOf(
@@ -160,6 +166,7 @@ internal class AppContext(
 
     fun invalidate() {
         cachedLedger = null
+        cachedLedgerLiveTransactions = null
         holdingsCurrent = false
     }
 
@@ -207,6 +214,7 @@ abstract class AppService internal constructor(
     protected val treatments get() = ctx.treatments
     protected val notifications get() = ctx.notifications
     internal val csvImports get() = ctx.csvImports
+    internal val ledgerLiveTransactions get() = ctx.ledgerLiveTransactions
     protected val evmChains get() = ctx.evmChains
     protected val evmRecovered get() = ctx.evmRecovered
     protected val solanaRepository get() = ctx.solanaRepository
