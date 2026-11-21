@@ -161,12 +161,15 @@ internal fun Product(
         assetPreference = withContext(host.dispatcher) { app.settings.assetList() }
         marketFavorites = withContext(host.dispatcher) { app.market.favorites() }
         generalPreferences = withContext(host.dispatcher) { app.settings.general() }
+        biometric = host.biometricUnlock()
+    }
+    // Keys can also be saved from Connect Wallet dialogs, so their status is read again on every page change.
+    LaunchedEffect(app, dashboardRevision, revision, page) {
         hasCoingeckoKey = withContext(host.dispatcher) { app.market.coingeckoApiKey() != null }
         hasHeliusKey = withContext(host.dispatcher) { app.solana.heliusApiKey() != null }
         hasAlchemyKey = withContext(host.dispatcher) { app.evm.alchemyApiKey() != null }
         hasOneInchKey = withContext(host.dispatcher) { app.evm.oneInchApiKey() != null }
         hasEtherscanKey = withContext(host.dispatcher) { app.evm.etherscanApiKey() != null }
-        biometric = host.biometricUnlock()
     }
     // The saved landing page applies once per launch, and only if nothing has navigated away from Main yet.
     var landingApplied by rememberSaveable { mutableStateOf(false) }
