@@ -619,11 +619,16 @@ internal fun EvmConnectDialog(
 internal fun EvmAddressDetails(
     app: PortfolioApplication,
     host: PlatformActions,
+    account: io.valroot.core.model.AccountId,
     address: String,
     revision: Long,
     onChanged: () -> Unit,
 ) {
     val choices = rememberEvmChainChoices(app, host)
+    val scope = rememberCoroutineScope()
+    var hyperCore by remember(address) { mutableStateOf<Boolean?>(null) }
+    var hyperCoreMessage by remember(address) { mutableStateOf<String?>(null) }
+    LaunchedEffect(address, revision) { hyperCore = host.loadOrNull { app.evm.hyperCoreAuthorized(address) } }
     var states by remember(address) { mutableStateOf<List<EvmChainState>>(emptyList()) }
     var expanded by remember(address) { mutableStateOf(emptySet<Long>()) }
     var adding by remember(address) { mutableStateOf(false) }
@@ -688,6 +693,33 @@ internal fun EvmAddressDetails(
             }
         }
         TextButton(onClick = { adding = true }, modifier = Modifier.testTag("evm-add-chains")) { Text("Add chains") }
+        // Wallets connected before Hyperliquid discovery existed were never checked; checking sends the address to Hyperliquid.
+        if (hyperCore == false) {
+            Text(
+                "Hyperliquid is not checked for this address. Checking sends the public address to Hyperliquid.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        try {
+                            withContext(host.dispatcher) { app.evm.enableHyperCore(address) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            hyperCoreMessage = "Could not save this choice. Check available storage, then retry."
+                            return@launch
+                        }
+                        hyperCore = true
+                        hyperCoreMessage = "Checking Hyperliquid…"
+                        onChanged()
+                        host.refreshAccount(account) { hyperCoreMessage = it }
+                    }
+                },
+                modifier = Modifier.testTag("evm-check-hypercore"),
+            ) { Text("Check Hyperliquid") }
+        }
+        hyperCoreMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
     if (adding) {
         AddEvmChainsDialog(

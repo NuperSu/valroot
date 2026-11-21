@@ -43,7 +43,9 @@ class HyperCoreDiscoveryTest {
                 "{\"role\":\"user\"}"
             }
             assertEquals(0, calls)
+            assertFalse(app.evm.hyperCoreAuthorized(address))
             app.evm.enableHyperCore(address)
+            assertTrue(app.evm.hyperCoreAuthorized(address))
             assertTrue(app.sources.anyHistorySource())
             assertTrue(HostRefresh(app).anySource)
             app.evm.discoverHyperCore {
@@ -52,6 +54,7 @@ class HyperCoreDiscoveryTest {
             }
             assertEquals(listOf(account to address), app.exchanges.targets(ExchangeKind.HYPERLIQUID))
             app.evm.discoverHyperCore { error("Already attached") }
+            assertTrue(app.evm.hyperCoreAuthorized(address.uppercase().replace("0X", "0x")))
             assertEquals(1, calls)
             assertEquals(
                 listOf(ExchangeKind.HYPERLIQUID.network),

@@ -201,7 +201,7 @@ internal fun AccountsWorkspace(
                     SolanaAddressDetails(app, host, it.accountId, it.identity.canonicalKey, revision, onChanged)
                 }
                 detail.sources.filter { it.identity.networkId == EVM_FAMILY }.forEach {
-                    EvmAddressDetails(app, host, it.identity.canonicalKey, revision, onChanged)
+                    EvmAddressDetails(app, host, it.accountId, it.identity.canonicalKey, revision, onChanged)
                 }
                 detail.sources.forEach { source ->
                     ExchangeKind.ofNetwork(source.identity.networkId)?.let { kind ->

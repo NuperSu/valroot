@@ -218,12 +218,49 @@ class EvmUiTest {
                 app.evm.recordCoverage(tracked, 8453L, note)
                 runDesktopComposeUiTest(width = 800, height = 1000) {
                     setContent {
-                        EvmAddressDetails(app, host, tracked, revision = 0L, onChanged = {})
+                        EvmAddressDetails(app, host, AccountId("evm"), tracked, revision = 0L, onChanged = {})
                     }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("evm-chain-state-8453").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("evm-coverage-8453").assertIsDisplayed()
                     onNodeWithText(note).assertIsDisplayed()
                     assertTrue(onAllNodesWithTag("evm-coverage-1").fetchSemanticsNodes().isEmpty())
+                }
+            } finally {
+                executor.shutdown()
+            }
+        }
+    }
+
+    @Test
+    fun aWalletConnectedBeforeHyperliquidDiscoveryCanAskForIt() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val host = EvmTestHost(executor.asCoroutineDispatcher())
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                val tracked = evmAddress("0x$address")
+                val account = AccountId("evm-older")
+                app.accounts.saveOwner(Owner(OwnerId("owner-older"), "Personal"))
+                app.accounts.saveAccountAndTarget(
+                    Account(account, OwnerId("owner-older"), "Older wallet", AccountKind.WALLET),
+                    io.valroot.core.ownership.TrackingTarget(
+                        TrackingTargetId("evm-older"),
+                        account,
+                        io.valroot.core.ownership
+                            .TargetIdentity(io.valroot.core.evm.EVM_FAMILY, "address", tracked),
+                        io.valroot.core.ownership.TargetRole.LEAF,
+                        "Older wallet",
+                    ),
+                )
+                app.evm.addChains(tracked, listOf(1L))
+                runDesktopComposeUiTest(width = 800, height = 1000) {
+                    setContent { EvmAddressDetails(app, host, account, tracked, revision = 0L, onChanged = {}) }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("evm-check-hypercore").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("evm-check-hypercore").performClick()
+                    waitUntil(timeoutMillis = 10_000) { host.refreshedAccounts.isNotEmpty() }
+                    assertTrue(app.evm.hyperCoreAuthorized(tracked))
+                    assertEquals(listOf(account), host.refreshedAccounts)
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("evm-check-hypercore").fetchSemanticsNodes().isEmpty() }
                 }
             } finally {
                 executor.shutdown()
@@ -333,6 +370,15 @@ class EvmUiTest {
         private val failScheduling: Boolean = false,
     ) : PlatformActions {
         var refreshRequests = 0
+        val refreshedAccounts = mutableListOf<AccountId>()
+
+        override fun refreshAccount(
+            account: AccountId,
+            onResult: (String) -> Unit,
+        ) {
+            refreshedAccounts += account
+            onResult("Connection synced")
+        }
 
         /** Times the UI asked the host to reschedule automatic refresh. */
         @Volatile var rescheduled = 0

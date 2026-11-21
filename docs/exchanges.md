@@ -203,7 +203,7 @@ Code: `core/…/exchange/hyperliquid/` (`Hyperliquid.kt` requests, modes and par
 
 ## Tracking an account
 
-Use [Connect Wallet › EVM address](evm.md#tracking-an-address). Connecting authorizes sending the public address and your IP address to Hyperliquid. HyperCore needs no key and sends no signed requests. The refresh checks `userRole` and adds the Hyperliquid source to the wallet when it finds an account or subaccount. Agent wallets, vaults and addresses without an account have no HyperCore source to attach. Connect each subaccount's address to track it.
+Use [Connect Wallet › EVM address](evm.md#tracking-an-address). Connecting authorizes sending the public address and your IP address to Hyperliquid. A wallet connected before discovery existed is not checked until **Check Hyperliquid** in its connection details authorizes it and refreshes the connection. HyperCore needs no key and sends no signed requests. The refresh checks `userRole` and adds the Hyperliquid source to the wallet when it finds an account or subaccount. Agent wallets, vaults and addresses without an account have no HyperCore source to attach. Connect each subaccount's address to track it.
 
 Valroot retries temporary lookup failures on a later refresh and checks negative results again after seven days. HyperCore spot history and HyperEVM chain history remain separate sources in the wallet. Transfers between them can be suggested for review.
 

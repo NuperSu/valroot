@@ -135,6 +135,15 @@ class EvmService internal constructor(
         putSetting("hypercore_enabled:$canonical", "true")
     }
 
+    /**
+     * Whether Hyperliquid is checked for [address]. Connecting a wallet authorizes it; a wallet connected before that
+     * asks for it with [enableHyperCore].
+     */
+    fun hyperCoreAuthorized(address: String): Boolean {
+        val canonical = evmAddress(address)
+        return setting("hypercore_enabled:$canonical") == "true" || hasHyperCoreTarget(canonical)
+    }
+
     /** Authorized addresses remain eligible after a negative result so new HyperCore use is found later. */
     fun hyperCoreTargets(): List<Pair<AccountId, String>> =
         targets().filter { (_, address) ->
