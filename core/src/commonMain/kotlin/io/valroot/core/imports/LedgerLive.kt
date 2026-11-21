@@ -216,7 +216,7 @@ object LedgerLive {
                 row.type == "REWARD" ->
                     listOfNotNull(row.amount.takeIf { it.coefficient.sign > 0 }?.let { LedgerLiveLeg(ticker, it, MovementRole.REWARD) }) +
                         feeLeg(fee)
-                row.type in FEE_ONLY -> feeLeg(fee ?: row.amount.takeIf { it.coefficient.sign > 0 })
+                row.type in FEE_ONLY -> feeLeg(fee)
                 else -> throw IllegalArgumentException(
                     "Line ${row.line} has an operation type Valroot does not read (${row.type.take(40)})",
                 )

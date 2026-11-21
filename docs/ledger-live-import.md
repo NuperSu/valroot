@@ -22,7 +22,7 @@ Rows of one account with the same hash are one activity; its ID is a hash of the
 - `OUT` of a token: the amount leaves; its fee is the `FEES` row with the same hash.
 - `FEES`: the amount is a fee in the native coin.
 - `REWARD`: the amount arrives as a reward; a fee, if listed, is a fee.
-- Staking and resource operations (`DELEGATE`, `UNDELEGATE`, `STAKE`, `UNSTAKE`, `FREEZE`, `UNFREEZE`, `UNDELEGATE_RESOURCE`, `WITHDRAW_*`, `OPT_IN`, `OPT_OUT`, `UNKNOWN`): only the fee changes the balance; staked coins stay in the account.
+- Staking and resource operations (`DELEGATE`, `UNDELEGATE`, `STAKE`, `UNSTAKE`, `FREEZE`, `UNFREEZE`, `UNDELEGATE_RESOURCE`, `WITHDRAW_*`, `OPT_IN`, `OPT_OUT`, `UNKNOWN`): only a fee explicitly listed in Operation Fees changes the balance. Staked coins stay in the account.
 - `Failed`: only the fee. Rows that change nothing (zero amounts) are skipped. Other types are refused with the line.
 - An activity sending one asset and receiving another is a trade (both legs `TRADE_LEG`); otherwise a deposit, reward or payment. Amounts are exact; one finer than the asset's precision is refused, not rounded.
 
@@ -30,7 +30,7 @@ Activities are manual entries with Valroot's default classification (arrivals at
 
 ## Where rows go, and duplicates
 
-- A Ledger account whose address Valroot already syncs (EVM or Solana address, or a Bitcoin wallet containing the xpub) imports into that account; operations whose on-chain transaction its sync already has are skipped as "already synced". Others, such as history beyond the provider's reach, are imported.
+- A Ledger account whose address Valroot already syncs (EVM or Solana address, or a Bitcoin wallet containing the xpub) imports into that account; operations whose on-chain transaction its sync already has at import time are skipped as "already synced". Others, such as history beyond the provider's reach, are imported.
 - Any other Ledger account imports into a local wallet account "Ledger · <name>", tagged `ledger-live:<key>` so later imports reuse it.
 - Re-importing an export, or a newer one, skips operations imported before.
 - Each imported operation's transaction is kept (`ledger_live_transactions`), so transfers between Ledger accounts, synced wallets and exchange records link like synced ones.

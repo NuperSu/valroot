@@ -316,6 +316,16 @@ class LedgerLiveService internal constructor(
                 var catalog = ownership.loadInTransaction()
                 val owner = catalog.owners.firstOrNull()?.id ?: OwnerId("owner-ledger-live")
                 if (catalog.owners.none { it.id == owner }) catalog = catalog.copy(owners = catalog.owners + Owner(owner, "Personal"))
+                val syncedTransactions by lazy {
+                    val exchangeTransfers = exchangeSync.transfers()
+                    activities
+                        .current()
+                        .filter { it.status == ActivityStatus.CONFIRMED && !it.id.value.startsWith(LedgerLive.ID_PREFIX) }
+                        .flatMap { activity ->
+                            val transaction = transactionOf(activity, exchangeTransfers) ?: return@flatMap emptyList()
+                            activity.movements.map { it.accountId to transaction }
+                        }.toSet()
+                }
                 val outcomes = mutableListOf<CsvReceiptRow>()
                 var first: AccountId? = null
                 preview.accounts.forEach { account ->
@@ -346,7 +356,11 @@ class LedgerLiveService internal constructor(
                             when (operation.status) {
                                 LedgerLiveStatus.NEW, LedgerLiveStatus.RESTORE -> {
                                     val previous = activities.history(operation.id).lastOrNull()
-                                    if (previous != null && previous.status != ActivityStatus.REVERSED) {
+                                    val tx = operation.transaction
+                                    val onChain = account.synced && tx != null && (target to tx) in syncedTransactions
+                                    if (onChain) {
+                                        CsvReceiptRow(line, CsvRowStatus.ALREADY_IMPORTED, operation.id, "Already synced from the chain")
+                                    } else if (previous != null && previous.status != ActivityStatus.REVERSED) {
                                         CsvReceiptRow(line, CsvRowStatus.ALREADY_IMPORTED, operation.id, "Imported before")
                                     } else {
                                         val activity = activity(account.family!!, target!!, operation, tokens)

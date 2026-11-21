@@ -108,6 +108,15 @@ class LedgerLiveTest {
         assertTrue(LedgerLive.legs(unknown.single(), LedgerLive.family("Ethereum 1")!!).isFailure)
     }
 
+    @Test fun stakingWithNoFeeKeepsItsPrincipal() {
+        listOf("", "0").forEach { fee ->
+            LedgerLive.FEE_ONLY.forEach { type ->
+                val operation = row("2026-01-04T00:00:00.000Z", "ETH", type, "10", fee, hash(4))
+                assertTrue(legs(operation).single().isEmpty(), "$type with fee '$fee' must keep its principal")
+            }
+        }
+    }
+
     private operator fun <T> List<T>.component6() = this[5]
 
     @Test fun anExportImportsIntoItsOwnAccountOnceAndCanBeUndone() {
@@ -228,6 +237,63 @@ class LedgerLiveTest {
                     .values
                     .single(),
             )
+        }
+    }
+
+    @Test fun aTransactionSyncedAfterPreviewIsSkippedAtCommit() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = app(db)
+            val account = AccountId("wallet")
+            app.accounts.saveOwner(Owner(OwnerId("o"), "Owner"))
+            app.accounts.saveAccountAndTarget(
+                Account(account, OwnerId("o"), "Wallet", AccountKind.WALLET),
+                TrackingTarget(
+                    TrackingTargetId("evm"),
+                    account,
+                    TargetIdentity(EVM_FAMILY, "address", ethAddress),
+                    TargetRole.LEAF,
+                    "Wallet",
+                ),
+            )
+            val preview =
+                app.ledgerLive.preview(
+                    "ledger.csv",
+                    export(row("2026-01-01T00:00:00.000Z", "ETH", "IN", "2", "", hash(1))),
+                )
+            assertEquals(1, preview.importable)
+            app.transactions.saveManualActivity(
+                Activity(
+                    ActivityId("eip155:1:${hash(1)}:$ethAddress"),
+                    1_000,
+                    "synced",
+                    ActivityKind.DEPOSIT,
+                    ActivityStatus.CONFIRMED,
+                    listOf(
+                        Movement(
+                            EventId("synced"),
+                            account,
+                            AtomicAmount(EvmAssets.native(1), ExactInteger.parse("2000000000000000000")),
+                            MovementRole.TRANSFER,
+                        ),
+                    ),
+                    emptySet(),
+                    null,
+                    manual = true,
+                ),
+            )
+            val receipt = app.ledgerLive.commit(preview)
+            assertEquals(0, receipt.imported)
+            assertEquals(1, receipt.alreadyImported)
+            assertEquals(
+                ExactInteger.parse("2000000000000000000"),
+                app
+                    .snapshot()
+                    .balances.quantities
+                    .filterKeys { it.account == account && it.asset == EvmAssets.native(1) }
+                    .values
+                    .single(),
+            )
+            assertEquals(0, app.csv.reverse(receipt.id))
         }
     }
 
