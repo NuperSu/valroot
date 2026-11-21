@@ -139,13 +139,8 @@ object HyperEvm {
             erc20,
             contract?.text("value")?.let(::evmQuantity) ?: ExactInteger.ZERO,
             if (erc20) evmAddress(requireNotNull(contract?.text("address")) { "Token transfer without contract" }) else null,
-            if (erc20) {
-                requireNotNull(contract?.text("decimal")?.let { evmQuantity(it).toString().toIntOrNull() }?.takeIf { it in 0..255 }) {
-                    "Token without decimals"
-                }
-            } else {
-                null
-            },
+            // Alchemy leaves decimals out for tokens it does not know; the sync reads them from the contract.
+            if (erc20) contract?.text("decimal")?.let { evmQuantity(it).toString().toIntOrNull() }?.takeIf { it in 0..255 } else null,
             (item.text("asset") ?: "?").filter { it.isLetterOrDigit() || it in "._-" }.take(20).ifEmpty { "?" },
             raw,
         )

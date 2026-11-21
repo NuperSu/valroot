@@ -92,6 +92,10 @@ class HyperEvmSyncTest {
         var emptyAirdrop = false
         var airdropBalance: BigInteger = hype * BigInteger.valueOf(3)
         var failReceipts = false
+
+        /** Token decimals in Alchemy's transfer listing (null leaves them out), and what the contract's decimals() answers. */
+        var listedDecimals: String? = "0x6"
+        var contractDecimals: BigInteger? = null
         var emptyNative = false
 
         /** After this many transfer requests the chain is reorganised: hashes change and the first credit is replaced. */
@@ -196,7 +200,7 @@ class HyperEvmSyncTest {
                                 """"from":"${t.from}","to":"${t.to}","value":1.0,"asset":"${if (erc20) "USDT0" else "ETH"}",""" +
                                 """"category":"${if (erc20) "erc20" else "external"}","rawContract":{"value":"${hex(t.value)}",""" +
                                 """"address":${if (erc20) "\"${t.contract}\"" else "null"},""" +
-                                """"decimal":"${if (erc20) "0x6" else "0x12"}"},""" +
+                                """"decimal":${if (erc20) listedDecimals?.let { "\"$it\"" } ?: "null" else "\"0x12\""}},""" +
                                 """"metadata":null}"""
                         }
                     val next = if (start + size < matching.size) ""","pageKey":"${start + size}"""" else ""
@@ -248,7 +252,7 @@ class HyperEvmSyncTest {
                     val data = params[0].jsonObject["data"]!!.jsonPrimitive.content
                     val amount =
                         when {
-                            data == "0x313ce567" -> if (target == bare) BigInteger.valueOf(8) else null
+                            data == "0x313ce567" -> if (target == bare) BigInteger.valueOf(8) else contractDecimals
                             target == failToken -> null
                             target == airdrop && emptyAirdrop -> return "\"0x\""
                             target == airdrop -> airdropBalance
@@ -400,6 +404,31 @@ class HyperEvmSyncTest {
             assertEquals(units(fake.nativeBalance), history(app))
             assertNull(state(app).balanceDifference)
             assertFalse(HyperEvmSync.CONTRACT_NOTE in state(app).coverage.orEmpty(), state(app).coverage)
+        }
+    }
+
+    @Test
+    fun tokenDecimalsAlchemyLeavesOutAreReadFromTheContract() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake()
+            fake.listedDecimals = null
+            fake.contractDecimals = BigInteger.valueOf(6)
+            val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
+            assertNull(state(app).error)
+            // The traded token's transfers were listed without decimals; its asset has the contract's.
+            assertEquals(
+                6,
+                io.valroot.core.market
+                    .MarketRepository(db)
+                    .metadataAt(
+                        io.valroot.core.model
+                            .AssetId("eip155:999/erc20:$token"),
+                        Long.MAX_VALUE,
+                    )?.decimals,
+            )
+            assertTrue(activityIds(app).any { it.startsWith("eip155:999:${h(2)}") })
         }
     }
 

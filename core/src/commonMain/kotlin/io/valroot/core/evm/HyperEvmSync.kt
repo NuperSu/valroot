@@ -158,12 +158,29 @@ internal class HyperEvmSync(
             app.evm.recordCoverage(address, chain, STILL_READING)
             return through
         }
-        val transfers =
+        val stored =
             recovered
                 .items(address, chain, TRANSFER)
                 .values
                 .mapNotNull(HyperEvm::parseTransfer)
                 .filter { it.blockNumber <= through }
+        // Token decimals Alchemy did not give are read from each contract; a contract without decimals() has none (0).
+        val withoutDecimals = stored.filter { it.erc20 && it.decimals == null }.mapNotNull { it.contract }.distinct()
+        val contractDecimals =
+            withoutDecimals
+                .chunked(HyperEvm.BATCH)
+                .flatMap { group -> group.zip(HyperEvm.parseDecimals(post(rpc, HyperEvm.decimalsBody(group, through)))) }
+                .toMap()
+        val transfers =
+            stored.map { transfer ->
+                if (transfer.erc20 &&
+                    transfer.decimals == null
+                ) {
+                    transfer.copy(decimals = contractDecimals[transfer.contract] ?: 0)
+                } else {
+                    transfer
+                }
+            }
         val saved =
             recovered.items(address, chain, BLOCK).mapNotNull { (number, payload) ->
                 payload.split('|').takeIf { it.size == 2 }?.let { HyperEvmBlock(number.toLong(), it[0].toLong(), it[1]) }
