@@ -97,6 +97,18 @@ class MarketRepository(
         putMetadataInTransaction(definition.id, metadata)
     }
 
+    /** Repairs an initial zero precision when a contract supplies an authoritative nonzero value. */
+    internal fun repairInitialZeroDecimals(
+        asset: AssetId,
+        decimals: Int,
+    ) {
+        require(decimals in 1..255)
+        db.execute(
+            "UPDATE market_metadata SET decimals=? WHERE asset_id=? AND effective_at=0 AND decimals=0",
+            listOf(decimals.toString(), asset.value),
+        )
+    }
+
     fun putMetadata(
         asset: AssetId,
         metadata: AssetMetadata,

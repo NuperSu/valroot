@@ -5,6 +5,11 @@ import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.SourceRefreshOptions
 import io.valroot.core.holdings.BalanceKey
+import io.valroot.core.market.AssetDefinition
+import io.valroot.core.market.AssetIdentity
+import io.valroot.core.market.AssetKind
+import io.valroot.core.market.AssetMetadata
+import io.valroot.core.market.MarketRepository
 import io.valroot.core.market.PriceObservation
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.AssetId
@@ -404,6 +409,39 @@ class HyperEvmSyncTest {
             assertEquals(units(fake.nativeBalance), history(app))
             assertNull(state(app).balanceDifference)
             assertFalse(HyperEvmSync.CONTRACT_NOTE in state(app).coverage.orEmpty(), state(app).coverage)
+        }
+    }
+
+    @Test
+    fun missingAndDuplicateDecimalRepliesDoNotShiftOtherContracts() {
+        val payload =
+            """[{"id":2,"result":"0x12"},{"id":1,"result":"0x00"},{"id":3,"result":"0x06"},{"id":3,"result":"0x08"}]"""
+        assertEquals(listOf(null, 0, 18, null), HyperEvm.parseDecimals(payload, 4))
+    }
+
+    @Test
+    fun unavailableTokenDecimalsLeaveHistoryUnappliedAndRetryOnTheNextRefresh() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val fake = Fake().apply { listedDecimals = null }
+            val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
+            connector.refresh(app, SourceRefreshOptions())
+            assertTrue(state(app).error?.contains("Token decimals not available") == true)
+            assertFalse(activityIds(app).any { it.startsWith("eip155:999:${h(2)}") })
+            val asset = AssetId("eip155:999/erc20:$token")
+            val market = MarketRepository(db)
+            assertNull(market.metadataAt(asset, Long.MAX_VALUE))
+            // An existing zero-precision registration is corrected without changing atomic token amounts.
+            market.registerAsset(
+                AssetDefinition(asset, AssetIdentity(AssetKind.TOKEN, evmNetwork(999), token)),
+                AssetMetadata("USDT0", "USDT0", 0, 0),
+            )
+
+            fake.contractDecimals = BigInteger.valueOf(6)
+            connector.refresh(app, SourceRefreshOptions())
+            assertNull(state(app).error)
+            assertEquals(6, market.metadataAt(asset, Long.MAX_VALUE)?.decimals)
+            assertTrue(activityIds(app).any { it.startsWith("eip155:999:${h(2)}") })
         }
     }
 

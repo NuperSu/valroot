@@ -270,22 +270,29 @@ object HyperEvm {
         return batch(contracts.map { "eth_call" to listOf("""{"to":"${evmAddress(it)}","data":"0x313ce567"}""", hex(block)) })
     }
 
-    /** Each contract's decimals, or null where the call failed or answered something other than 0 to 255. */
-    fun parseDecimals(payload: String): List<Int?> =
-        json
-            .parseToJsonElement(payload)
-            .jsonArray
-            .map { it.jsonObject }
-            .sortedBy { it.text("id")?.toIntOrNull() ?: 0 }
-            .map { answer ->
-                (answer["result"] as? JsonPrimitive)
-                    ?.content
-                    ?.takeIf { answer["error"] == null && it.length > 2 }
-                    ?.let { runCatching { evmQuantity("0x" + it.removePrefix("0x").trimStart('0').ifEmpty { "0" }) }.getOrNull() }
-                    ?.toString()
-                    ?.toIntOrNull()
-                    ?.takeIf { it in 0..255 }
-            }
+    /** Each requested contract's decimals, or null for a missing, ambiguous or unsuccessful reply. */
+    fun parseDecimals(
+        payload: String,
+        count: Int,
+    ): List<Int?> {
+        val replies =
+            json
+                .parseToJsonElement(payload)
+                .jsonArray
+                .mapNotNull { it as? JsonObject }
+                .groupBy { it.text("id")?.toIntOrNull() }
+        return List(count) { index ->
+            val answer = replies[index]?.singleOrNull()
+            val value = answer?.get("result") as? JsonPrimitive
+            value
+                ?.content
+                ?.takeIf { answer["error"] == null && it.startsWith("0x") && it.length > 2 }
+                ?.let { runCatching { evmQuantity("0x" + it.removePrefix("0x").trimStart('0').ifEmpty { "0" }) }.getOrNull() }
+                ?.toString()
+                ?.toIntOrNull()
+                ?.takeIf { it in 0..255 }
+        }
+    }
 
     /** System transactions of [blocks], one request each in a batch. */
     fun systemBody(blocks: List<Long>): String {

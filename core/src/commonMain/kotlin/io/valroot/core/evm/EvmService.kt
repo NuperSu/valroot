@@ -701,6 +701,18 @@ class EvmService internal constructor(
             .map { it.asset.value.substringAfter("/erc20:") }
             .toSet()
 
+    /** Applies contract precision after HyperEVM history has been successfully projected. */
+    internal fun repairHyperEvmTokenPrecision(decimals: Map<String, Int?>) {
+        db.transaction {
+            decimals.forEach { (contract, precision) ->
+                if (precision != null && precision > 0) {
+                    market.repairInitialZeroDecimals(EvmAssets.token(HyperEvm.CHAIN, contract), precision)
+                }
+            }
+        }
+        invalidate()
+    }
+
     /** Whether [contract] on [chainId] is a registered token asset, so its decimals are known. */
     fun knowsToken(
         chainId: Long,

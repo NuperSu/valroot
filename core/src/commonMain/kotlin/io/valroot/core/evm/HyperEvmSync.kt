@@ -164,19 +164,19 @@ internal class HyperEvmSync(
                 .values
                 .mapNotNull(HyperEvm::parseTransfer)
                 .filter { it.blockNumber <= through }
-        // Token decimals Alchemy did not give are read from each contract; a contract without decimals() has none (0).
+        // Read missing precision before applying history; an unavailable decimals() answer must be retried.
         val withoutDecimals = stored.filter { it.erc20 && it.decimals == null }.mapNotNull { it.contract }.distinct()
         val contractDecimals =
             withoutDecimals
                 .chunked(HyperEvm.BATCH)
-                .flatMap { group -> group.zip(HyperEvm.parseDecimals(post(rpc, HyperEvm.decimalsBody(group, through)))) }
+                .flatMap { group -> group.zip(HyperEvm.parseDecimals(post(rpc, HyperEvm.decimalsBody(group, through)), group.size)) }
                 .toMap()
         val transfers =
             stored.map { transfer ->
                 if (transfer.erc20 &&
                     transfer.decimals == null
                 ) {
-                    transfer.copy(decimals = contractDecimals[transfer.contract] ?: 0)
+                    transfer.copy(decimals = requireNotNull(contractDecimals[transfer.contract]) { "Token decimals not available" })
                 } else {
                     transfer
                 }
@@ -240,6 +240,7 @@ internal class HyperEvmSync(
             )
         val positions = connector.positions(app, address, chain, withFees, internal, tokens)
         app.evm.applyChainHistory(account, address, chain, EvmDecoder.group(chain, withFees, internal, tokens, positions), head = null)
+        app.evm.repairHyperEvmTokenPrecision(contractDecimals)
 
         val credits = transfers.filter { HyperEvm.isSystem(it.from) && it.to == address }
         val checkedBefore = recovered.items(address, chain, CREDIT)
@@ -430,7 +431,7 @@ internal class HyperEvmSync(
                     unknownDecimals
                         .chunked(HyperEvm.BATCH)
                         .flatMap { group ->
-                            group.zip(HyperEvm.parseDecimals(post(rpc, HyperEvm.decimalsBody(group, block))))
+                            group.zip(HyperEvm.parseDecimals(post(rpc, HyperEvm.decimalsBody(group, block)), group.size))
                         }.toMap()
                 var native = ExactInteger.ZERO
                 val read = mutableListOf<EvmTokenBalance>()
