@@ -23,7 +23,8 @@ class HyperEvmSystemTransport(
     private val sleep: (Long) -> Unit = { Thread.sleep(it) },
 ) {
     private companion object {
-        const val INTERVAL_MILLIS = 1_000L
+        /** Hyperliquid allows 100 HyperEVM JSON-RPC requests a minute per IP address. */
+        const val INTERVAL_MILLIS = 650L
         const val BLOCK_MILLIS = 60_000L
         const val MAX_RESPONSE_BYTES = 16 * 1024 * 1024
         val lock = Any()

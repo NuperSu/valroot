@@ -260,6 +260,12 @@ class LinkedCoinService internal constructor(
     }
 
     /**
+     * The wait between CoinGecko history requests: a Demo key allows 100 calls a minute; without one, requests share an
+     * unpublished per-IP limit of a few calls a minute.
+     */
+    fun historyIntervalMillis(): Long = if (app.market.coingeckoApiKey() != null) 700L else 6_100L
+
+    /**
      * Fills the price history of linked coins the ledger has moved from CoinGecko's `/market_chart`, once per coin and
      * display currency, so the portfolio chart can value them before the address was tracked. CoinGecko is the first
      * choice but reaches back only one year; DefiLlama ([backfillUsdHistory]) covers older US dollar prices. Every coin first gets a year of daily prices, which
@@ -271,7 +277,7 @@ class LinkedCoinService internal constructor(
         transport: (url: String, apiKey: String?) -> String,
         baseUrl: String = "https://api.coingecko.com/api/v3",
         maxRequests: Int = 12,
-        intervalMillis: Long = 6_100L,
+        intervalMillis: Long = historyIntervalMillis(),
         pause: (Long) -> Unit = {},
     ): Int {
         require(app.market.consent()) { "Market data consent required" }

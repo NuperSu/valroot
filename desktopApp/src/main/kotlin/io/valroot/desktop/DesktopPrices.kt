@@ -134,7 +134,11 @@ internal class DesktopPrices(
                 val other =
                     !state.closing.get() &&
                         runCatching {
-                            backfillSteps(LINKED_HISTORY_REQUESTS_PER_RUN, LINKED_HISTORY_INTERVAL_MILLIS) { application ->
+                            backfillSteps(
+                                LINKED_HISTORY_REQUESTS_PER_RUN,
+                                LINKED_HISTORY_INTERVAL_MILLIS,
+                                { it.linkedCoins.historyIntervalMillis() },
+                            ) { application ->
                                 application.linkedCoins.backfillHistory(
                                     { url, key -> state.priceTransport.get(url, key.orEmpty()) },
                                     maxRequests = 1,
@@ -147,19 +151,22 @@ internal class DesktopPrices(
     }
 
     /**
-     * Runs [step] up to [steps] times, [intervalMillis] apart, until it reports no work. Each step and its write run under
+     * Runs [step] up to [steps] times until it reports no work: [intervalMillis] before the first, then what [nextInterval]
+     * gives for the provider's rate limit. Each step and its write run under
      * the price gate on a fresh connection, so a restore never meets an open connection; the pauses run outside it. A
      * rate limit is waited out twice at most; any other failure ends the run. Returns whether any step did work.
      */
     private fun backfillSteps(
         steps: Int,
         intervalMillis: Long,
+        nextInterval: (PortfolioApplication) -> Long = { intervalMillis },
         step: (PortfolioApplication) -> Int,
     ): Boolean {
         var changed = false
         var rateLimits = 0
+        var wait = intervalMillis
         repeat(steps) {
-            Thread.sleep(intervalMillis)
+            Thread.sleep(wait)
             val done =
                 try {
                     synchronized(state.priceGate) {
@@ -170,6 +177,7 @@ internal class DesktopPrices(
                                     PortfolioApplication(connection, System::currentTimeMillis, check)
                                 }
                             if (!application.market.consent()) return changed
+                            wait = nextInterval(application)
                             step(application)
                         }
                     }
