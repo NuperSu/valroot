@@ -31,11 +31,15 @@ data class RefreshSummary(
  * tracked accounts), their connectors, progress text, and the summary shown afterwards. The host supplies what differs:
  * its Bitcoin transport, how it refreshes the coin catalog, and [beforeRequest], which throws to cancel a source's
  * next request (it receives the source's label).
+ *
+ * With [openDatabase], sources refresh at the same time, each on its own connection to the same file: providers have
+ * separate rate limits, so one source's waits no longer delay the others. Writes still take turns in SQLite.
  */
 class HostRefresh(
     private val app: PortfolioApplication,
     private val withoutBitcoin: Boolean = false,
     private val account: io.valroot.core.model.AccountId? = null,
+    private val openDatabase: (() -> io.valroot.core.storage.BundledSqliteDatabase)? = null,
     private val beforeRequest: (source: String) -> Unit = {},
 ) {
     val bitcoinOn: Boolean =
@@ -134,38 +138,78 @@ class HostRefresh(
         return connectors
     }
 
-    /** Runs [connectors]; [onProgress] gets each step's text, prefixed with its source. */
+    /**
+     * Runs [connectors], at the same time when the host gave [openDatabase]; [onProgress] gets each step's text,
+     * prefixed with its source. Every source runs to its end; then the first failure, in connector order, is thrown.
+     */
     fun run(
         connectors: List<SourceConnector>,
         recoverHistory: Boolean,
         onProgress: (String) -> Unit,
-    ): List<SourceRefreshOutcome> =
-        app.sources.refresh(
-            SourceRegistry(connectors.filter { !recoverHistory || BITCOIN_MAINNET in it.manifest.networks }),
-            SourceRefreshOptions(
-                recoverHistory = recoverHistory,
-                accounts = account?.let { setOf(it) },
-                onProgress = { detail ->
-                    onProgress(
-                        if (detail.startsWith("Solana") ||
-                            ExchangeKind.entries.any { detail.startsWith(it.label) }
-                        ) {
-                            detail
-                        } else {
-                            "EVM · $detail"
-                        },
-                    )
+    ): List<SourceRefreshOutcome> {
+        val registry = SourceRegistry(connectors.filter { !recoverHistory || BITCOIN_MAINNET in it.manifest.networks })
+        val options = options(recoverHistory, onProgress)
+        val open = openDatabase
+        if (open == null || registry.connectors.size < 2) return app.sources.refresh(registry, options)
+        val pool =
+            java.util.concurrent.Executors.newFixedThreadPool(registry.connectors.size) { task ->
+                Thread(task, "valroot-source-refresh").apply { isDaemon = true }
+            }
+        try {
+            val results =
+                registry.connectors
+                    .map { connector ->
+                        pool.submit(
+                            java.util.concurrent.Callable {
+                                open().use { db ->
+                                    val own =
+                                        PortfolioApplication(db, app::clockMillis, io.valroot.core.storage.StorageCheck.NONE)
+                                    connector.refresh(own, options)
+                                }
+                            },
+                        )
+                    }.map { future ->
+                        try {
+                            Result.success(future.get())
+                        } catch (failed: java.util.concurrent.ExecutionException) {
+                            Result.failure(failed.cause ?: failed)
+                        }
+                    }
+            // The other connections wrote history this connection has cached.
+            app.reload()
+            results.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+            return results.map { it.getOrThrow() } + app.sources.unavailable(registry, options)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun options(
+        recoverHistory: Boolean,
+        onProgress: (String) -> Unit,
+    ) = SourceRefreshOptions(
+        recoverHistory = recoverHistory,
+        accounts = account?.let { setOf(it) },
+        onProgress = { detail ->
+            onProgress(
+                if (detail.startsWith("Solana") ||
+                    ExchangeKind.entries.any { detail.startsWith(it.label) }
+                ) {
+                    detail
+                } else {
+                    "EVM · $detail"
                 },
-                withoutConsent =
-                    (if (recoverHistory) app.sources.trackedNetworks() - BITCOIN_MAINNET else emptySet()) +
-                        setOfNotNull(
-                            // A refresh without Bitcoin skips it like a source without consent, without a "no connector" note.
-                            BITCOIN_MAINNET.takeIf { withoutBitcoin || !app.sources.consent() },
-                            EVM_FAMILY.takeIf { recoverHistory || !app.evm.consent() || app.evm.alchemyApiKey() == null },
-                            SolanaIds.NETWORK_ID.takeIf { recoverHistory || !app.solana.consent() },
-                        ),
-            ),
-        )
+            )
+        },
+        withoutConsent =
+            (if (recoverHistory) app.sources.trackedNetworks() - BITCOIN_MAINNET else emptySet()) +
+                setOfNotNull(
+                    // A refresh without Bitcoin skips it like a source without consent, without a "no connector" note.
+                    BITCOIN_MAINNET.takeIf { withoutBitcoin || !app.sources.consent() },
+                    EVM_FAMILY.takeIf { recoverHistory || !app.evm.consent() || app.evm.alchemyApiKey() == null },
+                    SolanaIds.NETWORK_ID.takeIf { recoverHistory || !app.solana.consent() },
+                ),
+    )
 
     /** Whether a source that brings new tokens or coins completed, so they are linked to coins and priced next. */
     fun catalogChanged(outcomes: List<SourceRefreshOutcome>): Boolean {

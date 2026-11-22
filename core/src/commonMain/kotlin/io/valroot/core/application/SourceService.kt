@@ -103,6 +103,12 @@ class SourceService internal constructor(
     fun refresh(
         registry: SourceRegistry,
         options: SourceRefreshOptions = SourceRefreshOptions(),
+    ): List<SourceRefreshOutcome> = registry.connectors.map { it.refresh(app, options) } + unavailable(registry, options)
+
+    /** A note for each tracked network that has no connector in [registry] and is not skipped for lack of consent. */
+    fun unavailable(
+        registry: SourceRegistry,
+        options: SourceRefreshOptions = SourceRefreshOptions(),
     ): List<SourceRefreshOutcome> {
         val networks =
             ownership
@@ -111,9 +117,9 @@ class SourceService internal constructor(
                 .filter { it.enabled && (options.accounts == null || it.accountId in options.accounts) }
                 .map { it.identity.networkId }
                 .toSet()
-        val missing = networks.filter { registry.forNetwork(it) == null && it !in options.withoutConsent }
-        return registry.connectors.map { it.refresh(app, options) } +
-            missing.map { SourceRefreshOutcome("none", emptyList(), listOf("No connector is available for ${it.value}.")) }
+        return networks
+            .filter { registry.forNetwork(it) == null && it !in options.withoutConsent }
+            .map { SourceRefreshOutcome("none", emptyList(), listOf("No connector is available for ${it.value}.")) }
     }
 
     /**

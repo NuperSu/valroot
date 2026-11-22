@@ -230,7 +230,15 @@ internal class DesktopSync(
         ) { application ->
             runCatching {
                 val plan =
-                    HostRefresh(application, withoutBitcoin, account) { source ->
+                    HostRefresh(
+                        application,
+                        withoutBitcoin,
+                        account,
+                        {
+                            io.valroot.core.storage
+                                .BundledSqliteDatabase(state.file.toString())
+                        },
+                    ) { source ->
                         if (state.closing.get()) throw RefreshCancelled("$source refresh was cancelled. Retry if needed.")
                     }
                 if (!plan.anySource) return@runCatching SyncStatus(SyncPhase.IDLE, HostRefresh.NO_PROVIDER)

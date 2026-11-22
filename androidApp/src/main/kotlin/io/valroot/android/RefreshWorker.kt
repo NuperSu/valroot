@@ -111,7 +111,7 @@ class RefreshWorker(
                     val app = io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(db, System::currentTimeMillis, check) }
                     if (!shouldStart(app)) return SyncStatus()
                     // Each source needs its own consent. Wallet discovery and order verification are Bitcoin-only.
-                    val plan = HostRefresh(app, withoutBitcoin, account) { ensureActive() }
+                    val plan = HostRefresh(app, withoutBitcoin, account, { BundledSqliteDatabase(file.path) }) { ensureActive() }
                     if (!plan.bitcoinOn && (!plan.anySource || walletId != null || verifyOrder)) {
                         SyncStatus(SyncPhase.IDLE, HostRefresh.NO_PROVIDER)
                     } else {

@@ -36,6 +36,8 @@ Loading cost on a phone is dominated by the number of SQLite statements and by e
 - Assets without any saved price in the quote currency (most airdropped tokens) skip price lookups, and hidden assets are not priced for charts.
 - `ExactInteger` multiplication and `Rational` reduction use `java.math.BigInteger` on JVM hosts and decimal strings on iOS (`model.IntegerArithmetic`), with identical results.
 - The shared UI reuses a snapshot, chart range or accounting report loaded for the same data revision and scope for up to five minutes. Chart ranges load when selected, leaving the database dispatcher available for interactive work between selections.
+- `ActivityRepository.current` reads the revisions once and each child table (movements, sources, fees) in one pass, keeping only the latest revisions' rows; a lookup per activity costs far more on a phone than reading the few older revisions.
+- A host refresh runs its sources (Bitcoin, EVM, Solana, each exchange) at the same time, each on its own database connection (`HostRefresh` with `openDatabase`), so one provider's rate-limit waits do not delay the others; SQLite still takes writes one at a time.
 
 ### Adding an exchange
 
