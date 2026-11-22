@@ -176,7 +176,10 @@ class RefreshWorker(
                             )
                         val outcomes = plan.run(connectors, recoverHistory, report)
                         // Once a chain has refreshed, new tokens are linked to coins and priced.
-                        if (plan.catalogChanged(outcomes)) MarketFeedRefresher.refreshCatalogAndPrices(app)
+                        if (plan.catalogChanged(outcomes)) {
+                            MarketFeedRefresher.refreshCatalogAndPrices(app)
+                            MarketFeedRefresher.queueHistory(context)
+                        }
                         val summary = plan.summary(outcomes, recoverHistory, listOfNotNull(discoveryNotice))
                         SyncStatus(
                             when (summary.state) {

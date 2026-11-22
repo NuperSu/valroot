@@ -26,6 +26,7 @@ internal object MarketFeedRefresher {
         val market = market(context) { false }
         executor.execute {
             val message = market.refreshMarkets(maxAgeMillis, ::refreshCatalogAndPrices)
+            queueHistory(context)
             RefreshWorker.dataRevision.update { it + 1 }
             onResult(message)
         }
@@ -38,8 +39,8 @@ internal object MarketFeedRefresher {
 
     /**
      * Refreshes the CoinGecko catalog and links EVM and Solana assets, then the prices of Bitcoin and linked coins (CoinGecko first, DefiLlama's
-     * US dollar prices as the fallback), logos and missing price history. Each step is isolated, so a failure never fails the caller. Does
-     * nothing without market data consent.
+     * US dollar prices as the fallback) and logos. Each step is isolated, so a failure never fails the caller. Does nothing without market
+     * data consent. Missing price history is filled afterwards by [queueHistory], outside the caller's connection and locks.
      */
     fun refreshCatalogAndPrices(app: PortfolioApplication) {
         if (!app.market.consent()) return
@@ -47,9 +48,80 @@ internal object MarketFeedRefresher {
         runCatching { app.linkedCoins.refreshUsdPrices(defiLlama::get) }
         runCatching { app.linkedCoins.refreshPrices(transport::feed) }
         runCatching { app.linkedCoins.refreshLogos(transport::feed) }
-        runCatching { app.linkedCoins.backfillUsdHistory(defiLlama::get, pause = Thread::sleep) }
-        runCatching { app.linkedCoins.backfillHistory({ url, key -> transport.get(url, key.orEmpty()) }, pause = Thread::sleep) }
     }
+
+    private val historyExecutor = Executors.newSingleThreadExecutor()
+    private val historyQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Fills missing linked-coin price history in the background: DefiLlama's US dollar history, then CoinGecko's. One
+     * request at a time takes the price gate on a fresh connection, so a restore never meets an open connection; the
+     * waits the providers' rate limits need run outside the gate, so price checks, order books and restores are not held
+     * up. A call while one is queued does nothing.
+     */
+    fun queueHistory(context: Context) {
+        if (!historyQueued.compareAndSet(false, true)) return
+        val path = context.applicationContext.getDatabasePath("portfolio.sqlite").path
+        historyExecutor.execute {
+            historyQueued.set(false)
+            val usd =
+                historySteps(path, USD_HISTORY_REQUESTS_PER_RUN) { app ->
+                    app.linkedCoins.backfillUsdHistory(defiLlama::get, maxRequests = 1) to USD_HISTORY_INTERVAL_MILLIS
+                }
+            val coingecko =
+                historySteps(path, HISTORY_REQUESTS_PER_RUN) { app ->
+                    app.linkedCoins.backfillHistory({ url, key -> transport.get(url, key.orEmpty()) }, maxRequests = 1) to
+                        app.linkedCoins.historyIntervalMillis()
+                }
+            if (usd || coingecko) RefreshWorker.dataRevision.update { it + 1 }
+        }
+    }
+
+    /**
+     * Runs [step] up to [steps] times until it reports no work, waiting the interval it returns between steps. A rate
+     * limit is waited out twice at most; any other failure ends the run. Returns whether any step did work.
+     */
+    private fun historySteps(
+        path: String,
+        steps: Int,
+        step: (PortfolioApplication) -> Pair<Int, Long>,
+    ): Boolean {
+        var changed = false
+        var limits = 0
+        repeat(steps) {
+            val (done, wait) =
+                try {
+                    synchronized(AutomaticPriceGate.lock) {
+                        if (AutomaticPriceGate.paused) return changed
+                        BundledSqliteDatabase(path).use { db ->
+                            val app =
+                                io.valroot.core.storage.ProcessStorageCheck.open { check ->
+                                    PortfolioApplication(db, System::currentTimeMillis, check)
+                                }
+                            if (!app.market.consent()) return changed
+                            step(app)
+                        }
+                    }
+                } catch (failure: Exception) {
+                    val limited =
+                        (failure as? io.valroot.core.market.CoingeckoProviderException)?.failure ==
+                            io.valroot.core.market.CoingeckoProviderFailure.RATE_LIMITED ||
+                            (failure as? io.valroot.core.market.DefiLlamaException)?.rateLimited == true
+                    if (!limited || ++limits > 2) return changed
+                    Thread.sleep(HISTORY_RATE_LIMIT_WAIT_MILLIS)
+                    return@repeat
+                }
+            if (done == 0) return changed
+            changed = true
+            Thread.sleep(wait)
+        }
+        return changed
+    }
+
+    private const val USD_HISTORY_REQUESTS_PER_RUN = 40
+    private const val USD_HISTORY_INTERVAL_MILLIS = 1_000L
+    private const val HISTORY_REQUESTS_PER_RUN = 12
+    private const val HISTORY_RATE_LIMIT_WAIT_MILLIS = 60_000L
 
     /**
      * Runs a price alert and notification check on this executor, posts what it finds and reports how many were posted.

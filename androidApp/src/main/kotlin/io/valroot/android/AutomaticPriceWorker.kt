@@ -98,6 +98,7 @@ class AutomaticPriceWorker(
                     if (app.market.consent()) {
                         runCatching { app.market.refreshFeeds(MarketFeedRefresher.transport::feed, MARKET_SCHEDULED_AGE_MILLIS) }
                         MarketFeedRefresher.refreshCatalogAndPrices(app)
+                        MarketFeedRefresher.queueHistory(applicationContext)
                     }
                 } catch (failure: Exception) {
                     if (!isStopped &&
