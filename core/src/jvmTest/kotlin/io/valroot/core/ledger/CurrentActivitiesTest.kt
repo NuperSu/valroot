@@ -67,25 +67,21 @@ class CurrentActivitiesTest {
             (0 until 450).forEach { index ->
                 repeat(if (index % 7 == 0) 3 else 1) { revision -> repository.save(activity(index, revision)) }
             }
-            var childRows = 0
+            var statements = 0
             val measured =
                 object : SqliteDatabase by db {
                     override fun query(
                         sql: String,
                         arguments: List<String?>,
-                    ): List<List<String?>> = db.query(sql, arguments).also { if (arguments.isNotEmpty()) childRows += it.size }
+                    ): List<List<String?>> = db.query(sql, arguments).also { statements++ }
                 }
             val current = ActivityRepository(measured).current()
             assertEquals(450, current.size)
             assertEquals(current.map { it.id }, current.map { it.id }.sortedBy { it.value })
             assertEquals(current.map { requireNotNull(repository.currentById(it.id)) }, current)
             assertEquals(activity(7, 2), current[7])
-            assertEquals(
-                current.sumOf { entry ->
-                    entry.movements.size + entry.sources.size + entry.unallocatedFees.sumOf { 1 + it.candidateAccounts.size }
-                },
-                childRows,
-            )
+            // One statement for the revisions and one per child table, however many activities there are.
+            assertEquals(5, statements)
         }
     }
 }

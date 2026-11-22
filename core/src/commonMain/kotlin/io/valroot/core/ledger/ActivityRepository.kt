@@ -157,57 +157,51 @@ class ActivityRepository(
 
     /**
      * The latest revision of every activity, in ID order, as [currentById] reads each. One statement selects the
-     * revisions; indexed child reads then use those exact revision keys, which are never rewritten.
+     * revisions, then each child table is read in one pass and kept only for those revisions. Reading every row once
+     * costs less than a lookup per activity, since earlier revisions are a small share of the rows.
      */
     fun current(): List<Activity> {
         val rows =
             db.query(
                 "SELECT a.* FROM ledger_activities a WHERE a.revision=(SELECT MAX(b.revision) FROM ledger_activities b WHERE b.id=a.id) ORDER BY a.id",
             )
-        return rows.chunked(CURRENT_CHUNK).flatMap { chunk ->
-            val keys = chunk.flatMap { listOf(it[0]!!, it[1]!!) }
-            val placeholders = chunk.joinToString(",") { "(?, CAST(? AS INTEGER))" }
+        val latest = rows.associate { it[0]!! to it[1]!! }
 
-            fun childRows(
-                table: String,
-                columns: String,
-                order: String,
-            ) = db.query(
-                "WITH selected(activity_id, revision) AS (VALUES $placeholders) " +
-                    "SELECT child.activity_id, child.revision, $columns FROM selected " +
-                    "CROSS JOIN $table AS child ON child.activity_id=selected.activity_id AND child.revision=selected.revision " +
-                    "ORDER BY child.activity_id, child.revision, $order",
-                keys,
+        fun current(row: List<String?>) = latest[row[0]!!] == row[1]
+
+        fun children(sql: String) = db.query(sql).filter(::current).groupBy { it[0]!! }
+        val movements =
+            children(
+                "SELECT activity_id, revision, event_id, account_id, asset_id, units, role, counterparty FROM ledger_movements " +
+                    "ORDER BY activity_id, revision, position",
             )
-
-            val movements =
-                childRows("ledger_movements", "event_id, account_id, asset_id, units, role, counterparty", "position")
-                    .groupBy { it[0]!! to it[1]!! }
-            val sources = childRows("ledger_sources", "source_id", "source_id").groupBy { it[0]!! to it[1]!! }
-            val fees =
-                childRows("ledger_unallocated_fees", "position, asset_id, units, reason", "position")
-                    .groupBy { it[0]!! to it[1]!! }
-            val candidates =
-                childRows("ledger_fee_candidates", "fee_position, account_id", "fee_position, account_id")
-                    .groupBy({ Triple(it[0]!!, it[1]!!, it[2]!!) }, { AccountId(it[3]!!) })
-            chunk.map { row ->
-                val key = row[0]!! to row[1]!!
-                decode(
-                    row,
-                    movements[key].orEmpty().map { it.drop(2) },
-                    sources[key].orEmpty().map { it[2]!! },
-                    fees[key].orEmpty().map { fee ->
-                        UnallocatedFee(
-                            AtomicAmount(AssetId(fee[3]!!), ExactInteger.parse(fee[4]!!)),
-                            FeeAllocationReason.valueOf(fee[5]!!),
-                            candidates[Triple(key.first, key.second, fee[2]!!)].orEmpty().toSet(),
-                        )
-                    },
-                )
-            }
+        val sources = children("SELECT activity_id, revision, source_id FROM ledger_sources ORDER BY activity_id, source_id")
+        val fees =
+            children(
+                "SELECT activity_id, revision, position, asset_id, units, reason FROM ledger_unallocated_fees " +
+                    "ORDER BY activity_id, revision, position",
+            )
+        val candidates =
+            db
+                .query(
+                    "SELECT activity_id, revision, fee_position, account_id FROM ledger_fee_candidates " +
+                        "ORDER BY activity_id, revision, fee_position, account_id",
+                ).filter(::current)
+                .groupBy({ it[0]!! to it[2]!! }, { AccountId(it[3]!!) })
+        return rows.map { row ->
+            val id = row[0]!!
+            decode(
+                row,
+                movements[id].orEmpty().map { it.drop(2) },
+                sources[id].orEmpty().map { it[2]!! },
+                fees[id].orEmpty().map { fee ->
+                    UnallocatedFee(
+                        AtomicAmount(AssetId(fee[3]!!), ExactInteger.parse(fee[4]!!)),
+                        FeeAllocationReason.valueOf(fee[5]!!),
+                        candidates[id to fee[2]!!].orEmpty().toSet(),
+                    )
+                },
+            )
         }
     }
 }
-
-/** Two bound parameters per activity keep each query below SQLite's 999-parameter limit. */
-private const val CURRENT_CHUNK = 400
