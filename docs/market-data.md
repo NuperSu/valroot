@@ -48,7 +48,7 @@ Planned: every price is fetched in US dollars, and each other currency's exchang
 - **Status line:** shows when the lists were updated, and any rate limit (with the wait), offline state or unreadable response.
 - **Coin pages for coins you do not hold:**
   - they show the CoinGecko price, 24-hour and 7-day change, market cap and rank, and the 7-day hourly chart labelled 1W;
-  - transactions can only be recorded for Bitcoin, so Add Transaction is disabled there.
+  - market identity alone does not create a ledger asset or holding. Manual entry requires a supported ledger asset and account.
 
 ## Candles
 
@@ -67,6 +67,6 @@ Coin charts can show candles: the open, high, low and close prices traded in eac
 - **Caching:** logos are cached in `market_logo_cache` (excluded from backups) and refetched after 30 days. A logo that fails is not retried until the next launch.
 - **Where they appear:** the same logo is used on Main, Portfolio holdings and coin pages, because coins share one asset ID. Coins without a logo URL show a coloured mark with their initial.
 
-## Not covered
+## Alerts and order books
 
-Price alerts and order books are M5.
+[Price alerts and notifications](notifications.md) use fresh-enough CoinGecko top-250 snapshots and host checks. [Order books](order-book.md) use a separately consented Kraken pair and polling while the tab is open. Neither feature provides continuous whole-market monitoring.

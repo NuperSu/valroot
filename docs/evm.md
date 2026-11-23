@@ -42,7 +42,7 @@ A 1inch key (free from business.1inch.com, Settings › API Keys) adds what Alch
 - **Fees:** paid by the address that sent the transaction, according to the receipt. The fee is gas used × effective gas price, plus the L1 data fee on OP-stack chains such as Base and OP. A transfer that appears to come from the address but was sent by someone else (address poisoning) costs this address nothing.
 - **Failed transactions:** a failed transaction found through a receipt moves no value but still costs its fee.
 - **Tokens:** ERC-20 amounts use the token's decimals. NFTs are one asset per contract and token ID. Token names are cleaned of invisible characters used in look-alike scams.
-- **No accounting treatment is assumed,** as for Bitcoin.
+- **Accounting:** decoding preserves observed movements; the accounting service uses saved treatments where present and automatic defaults otherwise. Unclassified movements use saved market prices at the activity time when available, and market-valued basis is marked estimated. Missing prices or unsupported classifications leave affected basis or gains unknown; observed swap legs alone do not establish complete accounting.
 
 ## Coverage gaps, shown per chain
 
@@ -61,7 +61,7 @@ A 1inch key (free from business.1inch.com, Settings › API Keys) adds what Alch
   - After each balance read, the ledger is brought to Alchemy's native balance with adjustments, shown as "Adjustment".
   - Wherever the running balance would fall below zero, the missing amount is an inflow 1 ms before that transaction, the latest moment it can have arrived. History therefore never goes negative.
   - The remaining difference follows 1 ms after the chain's last transaction.
-  - The adjustments are derived again on every read and replace the previous ones. They have no cost basis.
+  - Each read recomputes the adjustments. Accounting values an inflow at a saved historical market price when available and marks the resulting basis as estimated.
   - A chain whose last check left a difference is read again even when nothing new was listed.
 - **Balance check:** after each full read, every listed token balance is compared with Alchemy's, except hidden assets. Spam tokens' events need not add up. A difference shows on the chain rather than as a silently wrong total.
 - **Rebasing tokens:** Lido stETH, ether.fi eETH, Origin Dollar and Ampleforth on Ethereum change balance without transfers.
@@ -100,7 +100,7 @@ Hidden assets stay in the ledger and in accounting but are left out of values an
 
 ## Portfolio chart
 
-A chart point sums the holdings that have a fresh price at that time. A holding without one, such as a coin whose history is still being fetched, is left out. The point inspector says how many assets have no price. A point has no value only when no holding has a price. The money-weighted return in Insights still needs every price.
+A chart point sums the holdings that have a fresh price at that time. A holding without one, such as a coin whose history is still being fetched, is left out. The point inspector says how many assets have no price. A point has no value only when no holding has a price. Money-weighted return in Insights measures holdings with prices at every required point and excludes holdings with missing prices or incomplete activity history, with a coverage explanation.
 
 ## Limits
 

@@ -18,18 +18,18 @@ An owner, portfolio, account, tracking target, wallet-software brand, network, c
 
 | Area | Supported now | In progress: next planned changes | Later |
 | --- | --- | --- | --- |
-| Local tracking | Owners, account groups, portfolios, Bitcoin mainnet addresses, bounded descriptor/xpub import and discovery, EVM addresses, Bybit, Binance and MEXC exchange accounts, archive/restore | Capability-driven source inventory and clearer account/target hierarchy | Additional chain families |
-| Connection | Public Bitcoin validation, configured Esplora endpoint, explicit query consent, refresh and recovery actions | Separate saved/validated/connected/synced status; structured per-target progress | Secure exchange permission verification and generalized provider routing |
+| Local tracking | Owners, account groups, portfolios, Bitcoin mainnet addresses, bounded descriptor/xpub import and discovery, EVM and Solana addresses, HyperCore spot activity through connected EVM addresses, Bybit, Binance and MEXC exchange accounts, archive/restore | Clearer account/target hierarchy | Additional chain families |
+| Connection | Public Bitcoin/EVM/Solana input validation, source-specific provider consent, Bybit and Binance permission checks, refresh and recovery actions | Separate saved/validated/connected/synced status; structured per-target progress | Generalized provider routing |
 | Portfolio | Exact quantities, priced subtotal with missing/stale price notices, portfolio selection, historical value chart and asset-list filters | Dashboard grouping, accessibility and full traceability | Richer grouping and interactive comparisons |
 | Activity | Search, account/kind filters, pagination, movements, provenance, corrections, rules and reconciliation review | Preserve workflows through presentation extraction; audit scope of every action | Additional date/network/status filters and broader source decoders |
 | Prices | Manual saved quotes, CoinGecko prices first with automatic Kraken Bitcoin prices and DefiLlama as fallbacks, freshness/provenance and Kraken rate-limit backoff | Explicit valuation coverage model and broader provider-limit UX | Global token resolution, additional market providers and optional benchmarks |
-| Accounting | FIFO, treatment and lot reports, missing/invalid treatment and chronology warnings | Explain metric-specific coverage and basis continuity | Independently tested TWR/MWR/drawdown, benchmarks and additional cost-basis methods |
-| Privacy and storage | Local SQLite, app privacy lock, encrypted backup/staging restore, CSV, offline saved data | Preserve migration/restore compatibility and improve diagnostics | Optional encrypted multi-device sync |
-| Scheduling | Android foreground manual sync and best-effort WorkManager; desktop refresh while open | Structured lifecycle/status integration | Local watchlist and alert workflows |
-| Onboarding | Individual account/wallet/source dialogs; explicitly tagged sample data | Deterministic resumable source wizard after presentation foundations | Optional assistant presentation |
+| Accounting | FIFO, automatic and saved treatments, estimated market-valued basis, lot reports, money-weighted return and metric-specific missing-data explanations | Explain metric-specific coverage and basis continuity | TWR/drawdown, benchmarks and additional cost-basis methods |
+| Privacy and storage | Local SQLite, app privacy lock, encrypted backup/staging restore, CSV import with preview/deduplication and undo, CSV export, offline saved data | Preserve migration/restore compatibility and improve diagnostics | Optional encrypted multi-device sync |
+| Scheduling | Android foreground manual sync and best-effort WorkManager; desktop refresh while open; saved favorites, price alerts and host notifications | Structured lifecycle/status integration | Broader notification providers |
+| Onboarding | Initial setup and supported wallet, exchange, manual-entry and file-import workflows; explicitly tagged sample data | Deterministic resumable source wizard after presentation foundations | Optional assistant presentation |
 | Commercial/AI | No required account, subscription or AI model | No production service implied by this contract | Optional managed data, billing, scoped AI and optional desktop MCP |
 
-The current connector registry contains capability metadata but its registered execution interface is history-focused. Metadata alone does not make discovery, balances, imports or health checks available through a working connection wizard. Do not advertise unsupported source families as connectable.
+The connector registry’s execution interface is history-focused. Concrete wallet, exchange and file-import workflows provide source-specific validation, consent and supported actions; their limits are documented in [Bitcoin wallets](bitcoin-wallets.md), [EVM](evm.md), [Solana](solana.md) and [exchanges](exchanges.md). Registry metadata alone does not promise generic discovery, balances, imports or health checks.
 
 ## Status vocabulary
 
@@ -39,7 +39,7 @@ Each badge must name its scope and supporting evidence. The same source can be s
 | --- | --- | --- |
 | Saved | Configuration was persisted locally. No network success is implied. | “Saved on this device” |
 | Validated | Public input matches the supported grammar/network. No ownership or history completeness is implied. | “Ready to sync” |
-| Read-only | The accepted input supports observation without signing. Future exchange connections additionally require verified credential permissions. | “Public tracking information only” |
+| Read-only | The accepted input supports observation without signing. Bybit and Binance verify permissions. MEXC users configure read-only keys because its API does not report permissions. | “Public tracking information only” |
 | Connected | The named provider successfully served a supported request for the named source/target; retain observation time. | “Provider reached · checked at …” |
 | Synced | A requested scan finished validation and its accepted state was committed. Show source, scope, observation time and limitations. | “Refresh accepted · history coverage partial” |
 | Priced | A usable saved quote exists for that asset, quote currency and valuation time. Identify manual/provider provenance and freshness. | “Priced using … · observed …” |

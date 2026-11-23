@@ -15,15 +15,17 @@ Use JDK 25 and an Android SDK with platform 37 (`platforms;android-37.0`) and bu
 
 Headless shared UI tests need an X display; use Xvfb with `SKIKO_RENDER_API=SOFTWARE` on Linux.
 
-Open the project in Android Studio or install `androidApp/build/outputs/apk/debug/androidApp-debug.apk` on an Android 8.0+ device, then launch Valroot.
+For a fresh Android 8.0+ development install, use Android Studio or build the debug APK with `./gradlew :androidApp:assembleDebug`. The APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 
-When a phone and emulator are connected, select the phone explicitly. Find its serial with `adb devices -l`, then build and install into its current Android profile:
+To update a release installation and keep its data, configure the same signing key as the installed APK. The default configuration file is `~/.config/valroot-release/signing.properties`. Without that configuration or an explicit `-Pvalroot.signing` path, the release build uses the debug key. See the [release signing and recovery instructions](docs/release.md#builds).
+
+Find the phone's serial with `adb devices -l`, then update Valroot in its current Android profile:
 
 ```sh
 export ANDROID_SERIAL=YOUR_PHONE_SERIAL
 phone_user=$(adb shell am get-current-user) || exit
-JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew :androidApp:assembleDebug &&
-  adb install --user "$phone_user" -r androidApp/build/outputs/apk/debug/androidApp-debug.apk &&
+./gradlew :androidApp:assembleRelease &&
+  adb install --user "$phone_user" -r androidApp/build/outputs/apk/release/androidApp-release.apk &&
   adb shell am start --user "$phone_user" -n io.valroot.android/.MainActivity
 ```
 
@@ -41,4 +43,4 @@ The wrapper pins Gradle 9.8.1 with a distribution checksum. Dependency versions 
 
 Source requests require consent and disclose watched addresses to the chosen HTTPS indexer. The live database is plaintext; the optional privacy lock is a screen barrier, while portable backups are encrypted. Logs use fixed event names without free-form messages, exception payloads or portfolio data. There is no analytics or telemetry integration.
 
-See [Milestone D acceptance](docs/milestone-d.md), [financial-core acceptance](docs/milestone-b.md), [Milestone A acceptance](docs/milestone-a.md), [architecture](docs/architecture.md), [reference audit](docs/reference-audit.md), and [validation evidence](docs/validation.md) for scope and verification details.
+The [historical plans](docs/archive/README.md) preserve earlier scope and decisions. See [Milestone D acceptance](docs/milestone-d.md), [financial-core acceptance](docs/milestone-b.md), [Milestone A acceptance](docs/milestone-a.md), [architecture](docs/architecture.md), [reference audit](docs/reference-audit.md), and [validation evidence](docs/validation.md) for scope and verification details.
