@@ -1,3 +1,5 @@
+> **Archived implementation plan (November 2026).** The current provider behavior and coverage are documented in [EVM](../evm.md).
+
 # EVM provider migration: Blockscout to Alchemy Portfolio APIs
 
 **Status:** Implemented 2026-11-08 (see docs/evm.md).

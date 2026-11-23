@@ -1,26 +1,26 @@
 # Product roadmap status
 
-Valroot is a local-first, watch-only portfolio tracker. The free local app must remain usable without a hosted account, subscription or AI service. Bitcoin is the first supported network.
+Valroot is a local-first, watch-only portfolio tracker. Android and Linux desktop are the initial hosts. The app does not require a hosted account, subscription or AI service, and it does not handle private keys or sign transactions.
 
-This is a progress map for the crypto-first roadmap. A working feature does not by itself satisfy its phase's acceptance gate. Phase numbers here are from the crypto-first roadmap; they differ from the earlier milestone A–D phase numbering.
+This page summarizes implemented product areas and open acceptance gates. Implementation evidence is not itself acceptance. Consult the linked subsystem contracts for current behavior and limitations. The archive preserves dated plans and reviews.
 
-| Phases | Direction | Current position |
-| --- | --- | --- |
-| 0–6 | Reliable baseline, responsive UI, source identity, offline onboarding and connection workflows | Core Bitcoin tracking, background sync, source consent, onboarding and responsive navigation are implemented. Full device, accessibility and workflow gates remain open. |
-| 7–8 | Portfolio dashboard, activity explorer, asset and source details | Dashboard sections, allocation with asset drilldowns, saved empty/small position filters, activity filters, asset account/FIFO details, observation evidence and per-address fetch status are available. Complete source audit, grouping, chart presentation and end-to-end traceability remain open. |
-| 9–12 | Financial correctness, provider routing, prices and Bitcoin robustness | Exact quantities, FIFO foundations, manual corrections, Bitcoin graph/reorg handling and opt-in automatic hourly Bitcoin prices exist. Performance calculations, provider routing, broader price coverage and full Bitcoin acceptance remain open. |
-| 13–15 | Ethereum/EVM, DeFi, additional chains and imports | Deferred until the user explicitly requests additional integrations. |
-| 16–18 | Watchlists, alerts, deterministic insights and optional AI | Planned; local operation must remain independent of optional AI. |
-| 19–24 | Optional managed services, metering, billing, release hardening and ongoing operations | Later work; hosted services and billing are optional and must not be required for the local tracker. |
+## Implemented product areas
 
-## Current sequence
+- **Bitcoin wallets:** public addresses, descriptors and supported xpubs; bounded discovery; staged history acceptance; reorg and interruption handling; refresh and archive/restore. See [Bitcoin wallets](bitcoin-wallets.md) and [chain state](bitcoin-chain-state.md).
+- **EVM wallets:** Alchemy-backed EVM chain history and balances, with coverage reporting and documented recovery paths. See [EVM](evm.md).
+- **Solana wallets:** finalized wallet history, token balances, stake ownership and rewards through Helius, with coverage limits documented. See [Solana](solana.md).
+- **Exchanges and imports:** read-only Bybit, Binance and MEXC connections, HyperCore tracking through an EVM wallet, Valroot CSV import, exchange export import and Ledger Live operations import. See [exchange connections and HyperCore](exchanges.md), [exchange imports](exchange-imports.md) and [Ledger Live import](ledger-live-import.md).
+- **Portfolio and ledger:** exact asset quantities, transaction entry and correction, accounting projections, portfolio views and contextual asset/account details.
+- **Market data and reporting:** linked asset pricing, market feeds, portfolio insights and notifications, with definitions and provider limits documented in [market data](market-data.md), [insights](insights.md) and [notifications](notifications.md).
+- **Local data controls:** encrypted backup and restore, export, privacy lock, device settings and data removal.
 
-1. Validate automatic Bitcoin price refresh on devices and improve history coverage, freshness and chart presentation.
-2. Complete asset, source, dashboard and activity workflows with traceable evidence and explicit missing, stale and partial states.
-3. Expand financial and provider validation and Bitcoin recovery.
-4. Add Ethereum/EVM and other integrations only when explicitly requested and their provenance, accounting and independent test gates are met.
-5. Consider optional alerts, insights, AI and hosted convenience after the local experience is useful and reliable.
+These areas have differing levels of platform, provider and end-to-end evidence. Their presence does not imply every workflow or release gate has passed.
 
-The 100,000-transaction snapshot memory limit is a known open issue and is deferred. The bounded reconciliation work is not connected to portfolio snapshots. Large-wallet acceptance remains open; see [validation](validation.md) for the measured behavior.
+## Open gates
 
-The tracked architecture and detailed milestone records are linked from the [documentation index](../README.md). The active detailed crypto-first roadmap is a local planning document and is not tracked in this repository.
+- **UI-model acceptance:** visual approval remains user-owned. UI phases 1–7 have implemented features and open acceptance checks. Phase 8 tracks packaged validation and sign-off. For individual phase status, consult the [UI-model roadmap](ui-model-functional-roadmap.md) and the corresponding phase evidence.
+- **Gate D:** open. The [Gate D audit](gate-d-audit.md) tracks connector execution through the registry (architecture phase 7), reconciliation integration (12), descriptor audit (15), and Bitcoin financial acceptance against independent fixtures (20).
+- **Release validation:** packaged Android and desktop journeys, accessibility and viewport checks, upgrade/restore compatibility, hosted CI and remaining platform evidence are tracked in [release](release.md) and [validation](validation.md).
+- **Known limits:** the 100,000-transaction memory gate, plaintext live database, supported script variants and provider coverage are documented in [validation](validation.md), [release](release.md), and the chain/provider guides.
+
+The [planning archive](archive/README.md) and [review archive](review/README.md) preserve the earlier scope and decisions.
