@@ -2,7 +2,7 @@
 
 A Valroot backup file is an encryption envelope around a stream of table rows. Export and restore both stream: neither holds the whole backup in memory, so backup size is limited by storage, not by memory. Earlier formats are not readable; there were no public releases that produced them.
 
-Code: `core/…/backup/Backup.kt` (body), `ByteStreams.kt` (field encoding), and the `BackupEncryption` envelope: `expect object` in `core/…/backup/Backup.kt` (commonMain), with a single `actual` in `core/src/jvmSharedMain/kotlin/io/valroot/core/backup/BackupEncryption.kt` shared by JVM and Android.
+Code: `core/…/backup/Backup.kt` (body), `ByteStreams.kt` (field encoding), and the envelope in `core/…/backup/BackupEncryption.kt` (common code, using the shared `Crypto` primitives).
 
 ## Envelope
 
@@ -53,6 +53,7 @@ per durable table, in name order:
   - anything after `END`;
   - a foreign-key violation.
 - **Atomicity:** all inserts happen in one transaction, and the host replaces the live database only after the staging database passes.
+- **After replacement:** the restored database is opened with SQLite's full `integrity_check` and `foreign_key_check`, which check its pages and indexes as stored.
 
 ## Hosts
 

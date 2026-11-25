@@ -7,8 +7,8 @@ Exchange export files (Binance ZIP/CSV, Bybit ZIP/CSV, MEXC XLSX) extend the sam
 ## Pipeline
 
 1. **Read** (`jvmSharedMain`, `ExportFileReader`): each selected file becomes tables of exact cell text. ZIP archives yield their CSV and XLSX members; XLSX workbooks yield one table per sheet. Formulas are never evaluated: a cell with a formula is marked, and a format that needs it rejects the file. Dates stored as Excel serial numbers keep their serial and the workbook's date system.
-2. **Detect** (`commonMain`, `ExchangeReports`): a table's report is identified by its header cells (after any metadata preamble), never by the file name. Duplicate column names keep their positions. Each report has an exchange, a product family (spot, funding, futures, card), an evidence role and a parser version.
-3. **Interpret**: each row becomes a normalized record: status, time (resolved per column), legs with exact amounts, native ID where the file has one, and the original cells.
+2. **Detect** (`commonMain`, `ExchangeReports`): a table's report is identified by its header cells (after any metadata preamble), not by the file name. The name is read only for a time zone (`…(UTC+4)…`) and to tell a MEXC futures statement from a spot one (file, archive member or sheet named "futures"). Duplicate column names keep their positions. Each report has an exchange, a product family (spot, funding, futures, card), an evidence role and a parser version.
+3. **Interpret**: each row becomes a normalized record: status, time (resolved per column), legs with exact amounts, the transfer's transaction ID where the file has one, and the original cells.
 4. **Match**: records are compared with what the account already holds (API and earlier imports) as economic events, not rows.
 5. **Commit** (one transaction): source rows, events, derived activities, opening recalculation and the receipt. Changed matching outcomes require a new preview and roll back the transaction. Grouped events retain every physical source row and its exact cells.
 
@@ -29,7 +29,7 @@ Per column first (`Time(UTC)`, `Date(UTC+8)`, `Creation Time(UTC+04:00)`), then 
 
 ## Matching
 
-- Native IDs match only within their exchange, account, wallet and event namespace.
+- Transaction IDs decide first: a deposit or withdrawal with the same normalized transaction ID is the same event. Exchange record IDs in files are not used for matching.
 - Without a shared ID, matching requires equal principal amounts and close times: within 2 seconds for trades and other events, and within 24 hours for deposits, withdrawals and rewards, whose report times can trail the transfer. Deposits, withdrawals and rewards more than an hour apart are not matched automatically, since they may be two events of the same amount; their group waits for the user. Transfers retain transaction IDs from matching evidence, and records with conflicting IDs remain distinct.
 - Statement imports identify occurrences by economic content and preserve the multiplicity of identical rows within each source table. Matching reimports, renamed files and reordered rows add evidence to the saved event. Detailed records supply the legs and fees when a statement group matches them.
 - An ambiguous group waits for the user: same event, distinct event, or excluded.

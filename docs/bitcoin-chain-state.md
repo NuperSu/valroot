@@ -12,6 +12,6 @@ Before scanning a successor, Valroot checks the provider's height against the hi
 
 Possible replacement evidence records competing pending spends, including a disappearing pending transaction and a newly observed spender of the same input. A confirmed conflicting spender supplies confirmed replacement evidence. Neither a pending competition nor a disappearance alone proves which transaction the network accepted.
 
-Graph tables use additive database schema version 6 and participate in encrypted portable backups. Version-5 snapshots remain readable; version-4 archives restore with empty graph evidence until a successful refresh. Existing ledger and raw provenance remain available after that restore.
+Graph tables are part of database schema version 6 and of encrypted portable backups. A database or backup with another schema version is refused; no public release produced an earlier one.
 
-Deterministic tests cover graph reopen, exact metadata, conflict descendants, replacement evidence, scope preservation, atomic rollback, older archive restore, shallow reorg acceptance, deep/no-ancestor rejection, lagging providers and long offline intervals. These tests do not close independent real-chain financial acceptance, descriptor-library audit, or the remaining product/device acceptance gates.
+Deterministic tests cover graph reopen, exact metadata, conflict descendants, replacement evidence, scope preservation, atomic rollback, shallow reorg acceptance, deep/no-ancestor rejection, lagging providers and long offline intervals. These tests do not close independent real-chain financial acceptance, descriptor-library audit, or the remaining product/device acceptance gates.
