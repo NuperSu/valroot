@@ -71,6 +71,9 @@ abstract class BitcoinChainFixture {
 
         /** A pending transaction that confirms in block 105 right after the address's pending list is first read. */
         var confirmsDuringScan = false
+
+        /** The block that confirms it; above the tip, the tip advances to it as the pending list is first read. */
+        var confirmationHeight = 105L
         private var mempoolReads = 0
 
         /** The funding transaction also pays [other], so it touches both tracked addresses. */
@@ -105,7 +108,7 @@ abstract class BitcoinChainFixture {
 
         private fun chainPayloads(): List<String> {
             val later = transaction("c".repeat(64), 105, 500).takeIf { extraTransaction }
-            val confirmed = transaction("d".repeat(64), 105, 250).takeIf { confirmsDuringScan && mempoolReads > 0 }
+            val confirmed = transaction("d".repeat(64), confirmationHeight, 250).takeIf { confirmsDuringScan && mempoolReads > 0 }
             return listOfNotNull(later, confirmed, funding())
         }
 
@@ -134,7 +137,12 @@ abstract class BitcoinChainFixture {
                     path == "/address/$address/txs/mempool" && busyMempool > 0 ->
                         "[${(busyOffset until minOf(busyMempool, busyOffset + 50)).joinToString(",") { busy(it) }}]"
                     path == "/address/$address/txs/mempool" && confirmsDuringScan ->
-                        if (mempoolReads++ == 0) "[${pending()}]" else "[]"
+                        if (mempoolReads++ == 0) {
+                            tipHeight = maxOf(tipHeight, confirmationHeight)
+                            "[${pending()}]"
+                        } else {
+                            "[]"
+                        }
                     path == "/address/$address/txs/mempool" -> if (pendingTransaction) "[${pending()}]" else "[]"
                     path == "/address/$address/txs/chain" -> "[${chainPayloads().joinToString(",")}]"
                     path == "/address/$address/txs/chain/$txid" -> "[]"

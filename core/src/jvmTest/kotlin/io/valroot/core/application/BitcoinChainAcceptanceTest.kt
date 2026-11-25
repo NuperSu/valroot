@@ -351,9 +351,16 @@ class BitcoinChainAcceptanceTest : BitcoinChainFixture() {
     fun aTransactionThatConfirmsDuringTheScanIsAccepted() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
-            val provider = ChainProvider().apply { confirmsDuringScan = true }
-            assertEquals(listOf(JobState.COMPLETED), app.bitcoin.refresh(provider.transport))
-            assertEquals(2, app.snapshot().activityTotal)
+            for (height in listOf(105L, 111L)) {
+                // At 111 the confirming block is mined after the scan started at 110.
+                val provider =
+                    ChainProvider().apply {
+                        confirmsDuringScan = true
+                        confirmationHeight = height
+                    }
+                assertEquals(listOf(JobState.COMPLETED), app.bitcoin.refresh(provider.transport, recoverHistory = true))
+                assertEquals(2, app.snapshot().activityTotal)
+            }
         }
     }
 

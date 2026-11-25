@@ -85,7 +85,26 @@ class BitcoinService internal constructor(
                     requireEndpoint()
                     transport.get(path).also { requireEndpoint() }
                 }
-            refreshScan(boundTransport, verifyBlockPositions, recoverHistory, providerEndpoint, onProgress, accounts)
+            var startTip: String? = null
+
+            fun scan() =
+                refreshScan(boundTransport, verifyBlockPositions, recoverHistory, providerEndpoint, onProgress, accounts) {
+                    startTip = it
+                }
+            try {
+                scan()
+            } catch (changed: BitcoinProviderException) {
+                // A block mined during the scan can confirm a transaction the scan saw pending, which the scan cannot
+                // place at its own chain tip. The scan then starts once more from the new tip, where it can.
+                if (changed.reason != BitcoinProviderFailure.HISTORY_CHANGED ||
+                    startTip == null ||
+                    boundTransport.get("/blocks/tip/hash").trim() == startTip
+                ) {
+                    throw changed
+                }
+                bitcoinStage.clear()
+                scan()
+            }
         } catch (failure: Exception) {
             if (failure is BitcoinProviderException &&
                 (failure.reason == BitcoinProviderFailure.REORGANIZED || failure.reason == BitcoinProviderFailure.HISTORY_CHANGED)
@@ -111,6 +130,7 @@ class BitcoinService internal constructor(
         providerEndpoint: String,
         onProgress: (BitcoinScanProgress) -> Unit,
         accounts: Set<io.valroot.core.model.AccountId>?,
+        onStart: (tip: String) -> Unit,
     ): List<JobState> {
         require(app.sources.consent()) { "Source consent required" }
         val bitcoinTargets =
@@ -165,6 +185,7 @@ class BitcoinService internal constructor(
         require(anchor.getValue("id").jsonPrimitive.content == startTip) { "Invalid chain anchor" }
         val anchorHeight = anchor.getValue("height").jsonPrimitive.long
         require(anchorHeight >= 0) { "Invalid chain anchor height" }
+        onStart(startTip)
 
         fun summary(address: String): Pair<Long, Long> {
             val json = Json.parseToJsonElement(transport.get("/address/$address")).jsonObject
