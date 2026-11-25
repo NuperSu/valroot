@@ -164,21 +164,23 @@ internal class HyperEvmSync(
                 .values
                 .mapNotNull(HyperEvm::parseTransfer)
                 .filter { it.blockNumber <= through }
-        // Read missing precision before applying history; an unavailable decimals() answer must be retried.
+        // Read missing precision before applying history. An unavailable decimals() answer is retried before anything is
+        // applied; the transfers of a token whose contract states no decimals are left out until a later read gives them.
         val withoutDecimals = stored.filter { it.erc20 && it.decimals == null }.mapNotNull { it.contract }.distinct()
-        val contractDecimals =
+        val answers =
             withoutDecimals
                 .chunked(HyperEvm.BATCH)
-                .flatMap { group -> group.zip(HyperEvm.parseDecimals(post(rpc, HyperEvm.decimalsBody(group, through)), group.size)) }
+                .flatMap { group -> group.zip(HyperEvm.parseDecimalAnswers(post(rpc, HyperEvm.decimalsBody(group, through)), group.size)) }
                 .toMap()
+        check(TokenDecimals.Unavailable !in answers.values) { "Token decimals not available" }
+        val contractDecimals = answers.mapValues { (it.value as? TokenDecimals.Known)?.decimals }
+        val withoutPrecision = answers.filterValues { it == TokenDecimals.Absent }.keys
         val transfers =
-            stored.map { transfer ->
-                if (transfer.erc20 &&
-                    transfer.decimals == null
-                ) {
-                    transfer.copy(decimals = requireNotNull(contractDecimals[transfer.contract]) { "Token decimals not available" })
-                } else {
-                    transfer
+            stored.mapNotNull { transfer ->
+                when {
+                    !transfer.erc20 || transfer.decimals != null -> transfer
+                    transfer.contract in withoutPrecision -> null
+                    else -> transfer.copy(decimals = contractDecimals.getValue(transfer.contract!!))
                 }
             }
         val saved =
@@ -308,6 +310,15 @@ internal class HyperEvmSync(
                     0
                 ) {
                     "${count(unchecked, "transfer")} from HyperCore ${if (unchecked == 1) "is" else "are"} not confirmed yet"
+                } else {
+                    null
+                },
+                if (withoutPrecision.isNotEmpty()) {
+                    "${count(
+                        withoutPrecision.size,
+                        "token",
+                    )} without stated precision ${if (withoutPrecision.size == 1) "is" else "are"} " +
+                        "left out of history"
                 } else {
                     null
                 },

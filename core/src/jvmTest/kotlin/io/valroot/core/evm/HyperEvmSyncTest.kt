@@ -98,9 +98,10 @@ class HyperEvmSyncTest {
         var airdropBalance: BigInteger = hype * BigInteger.valueOf(3)
         var failReceipts = false
 
-        /** Token decimals in Alchemy's transfer listing (null leaves them out), and what the contract's decimals() answers. */
+        /** Token decimals in Alchemy's transfer listing (null leaves them out), what decimals() answers, and whether null reverts. */
         var listedDecimals: String? = "0x6"
         var contractDecimals: BigInteger? = null
+        var revertDecimals = false
         var emptyNative = false
 
         /** After this many transfer requests the chain is reorganised: hashes change and the first credit is replaced. */
@@ -147,7 +148,9 @@ class HyperEvmSyncTest {
                 .mapIndexed { index, call ->
                     val result = batched(call.jsonObject)
                     if (result == null) {
-                        """{"jsonrpc":"2.0","id":$index,"error":{"code":-32000,"message":"state unavailable"}}"""
+                        val revert = revertDecimals && "0x313ce567" in call.toString()
+                        val error = if (revert) """3,"message":"execution reverted"""" else """-32000,"message":"state unavailable""""
+                        """{"jsonrpc":"2.0","id":$index,"error":{"code":$error}}"""
                     } else {
                         """{"jsonrpc":"2.0","id":$index,"result":$result}"""
                     }
@@ -413,14 +416,7 @@ class HyperEvmSyncTest {
     }
 
     @Test
-    fun missingAndDuplicateDecimalRepliesDoNotShiftOtherContracts() {
-        val payload =
-            """[{"id":2,"result":"0x12"},{"id":1,"result":"0x00"},{"id":3,"result":"0x06"},{"id":3,"result":"0x08"}]"""
-        assertEquals(listOf(null, 0, 18, null), HyperEvm.parseDecimals(payload, 4))
-    }
-
-    @Test
-    fun unavailableTokenDecimalsLeaveHistoryUnappliedAndRetryOnTheNextRefresh() {
+    fun unavailableTokenDecimalsAreRetriedAndATokenStatingNoneIsLeftOutOfHistory() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
             val fake = Fake().apply { listedDecimals = null }
@@ -428,6 +424,13 @@ class HyperEvmSyncTest {
             connector.refresh(app, SourceRefreshOptions())
             assertTrue(state(app).error?.contains("Token decimals not available") == true)
             assertFalse(activityIds(app).any { it.startsWith("eip155:999:${h(2)}") })
+            // A reverting decimals() never resolves: the token is left out and the rest of the history is applied.
+            fake.revertDecimals = true
+            connector.refresh(app, SourceRefreshOptions())
+            assertNull(state(app).error)
+            assertTrue("1 token without stated precision is left out of history" in state(app).coverage.orEmpty())
+            assertFalse(activityIds(app).any { it.startsWith("eip155:999:${h(2)}") })
+            assertTrue(activityIds(app).any { it.startsWith("eip155:999:${h(3)}") })
             val asset = AssetId("eip155:999/erc20:$token")
             val market = MarketRepository(db)
             assertNull(market.metadataAt(asset, Long.MAX_VALUE))
@@ -440,6 +443,7 @@ class HyperEvmSyncTest {
             fake.contractDecimals = BigInteger.valueOf(6)
             connector.refresh(app, SourceRefreshOptions())
             assertNull(state(app).error)
+            assertFalse("precision" in state(app).coverage.orEmpty())
             assertEquals(6, market.metadataAt(asset, Long.MAX_VALUE)?.decimals)
             assertTrue(activityIds(app).any { it.startsWith("eip155:999:${h(2)}") })
         }

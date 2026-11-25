@@ -45,6 +45,22 @@ data class HyperEvmSystemTransaction(
     val input: String,
 )
 
+/** A contract's answer to `decimals()` at one block. */
+sealed interface TokenDecimals {
+    data class Known(
+        val decimals: Int,
+    ) : TokenDecimals
+
+    /**
+     * The call reverted, or succeeded without a number from 0 to 255: the contract states no decimals at that block, so
+     * reading it at the same block again cannot give them.
+     */
+    data object Absent : TokenDecimals
+
+    /** No single reply, or a provider error other than a revert; a later read may give the decimals. */
+    data object Unavailable : TokenDecimals
+}
+
 /**
  * HyperEVM (chain 999). Alchemy serves it through per-network JSON-RPC only: its wallet-wide transfer list does not
  * cover the chain, and it lists no contract-made transfers. History is read with `alchemy_getAssetTransfers` over fixed
@@ -274,7 +290,13 @@ object HyperEvm {
     fun parseDecimals(
         payload: String,
         count: Int,
-    ): List<Int?> {
+    ): List<Int?> = parseDecimalAnswers(payload, count).map { (it as? TokenDecimals.Known)?.decimals }
+
+    /** Each requested contract's `decimals()` answer, matched to the request by its JSON-RPC ID. */
+    fun parseDecimalAnswers(
+        payload: String,
+        count: Int,
+    ): List<TokenDecimals> {
         val replies =
             json
                 .parseToJsonElement(payload)
@@ -282,15 +304,25 @@ object HyperEvm {
                 .mapNotNull { it as? JsonObject }
                 .groupBy { it.text("id")?.toIntOrNull() }
         return List(count) { index ->
-            val answer = replies[index]?.singleOrNull()
-            val value = answer?.get("result") as? JsonPrimitive
-            value
-                ?.content
-                ?.takeIf { answer["error"] == null && it.startsWith("0x") && it.length > 2 }
-                ?.let { runCatching { evmQuantity("0x" + it.removePrefix("0x").trimStart('0').ifEmpty { "0" }) }.getOrNull() }
-                ?.toString()
-                ?.toIntOrNull()
-                ?.takeIf { it in 0..255 }
+            val answer = replies[index]?.singleOrNull() ?: return@List TokenDecimals.Unavailable
+            val error = answer["error"] as? JsonObject
+            val value = (answer["result"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            when {
+                error != null -> {
+                    // Geth-style nodes answer a revert with code 3, others name it in the message.
+                    val reverted = error.text("code") == "3" || error.text("message").orEmpty().contains("revert", ignoreCase = true)
+                    if (reverted) TokenDecimals.Absent else TokenDecimals.Unavailable
+                }
+                value == null || !value.startsWith("0x") -> TokenDecimals.Unavailable
+                else ->
+                    value
+                        .takeIf { it.length > 2 }
+                        ?.let { runCatching { evmQuantity("0x" + it.removePrefix("0x").trimStart('0').ifEmpty { "0" }) }.getOrNull() }
+                        ?.toString()
+                        ?.toIntOrNull()
+                        ?.takeIf { it in 0..255 }
+                        ?.let { TokenDecimals.Known(it) } ?: TokenDecimals.Absent
+            }
         }
     }
 
