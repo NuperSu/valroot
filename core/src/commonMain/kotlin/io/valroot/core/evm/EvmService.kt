@@ -723,7 +723,13 @@ class EvmService internal constructor(
     fun knowsToken(
         chainId: Long,
         contract: String,
-    ): Boolean = market.metadataAt(EvmAssets.token(chainId, contract), Long.MAX_VALUE) != null
+    ): Boolean = tokenDecimals(chainId, contract) != null
+
+    /** The registered precision of [contract] on [chainId], or null when the token is not registered. */
+    fun tokenDecimals(
+        chainId: Long,
+        contract: String,
+    ): Int? = market.metadataAt(EvmAssets.token(chainId, contract), Long.MAX_VALUE)?.decimals
 
     /** Records that the chain's balance check is pending, replacing any earlier match or difference. */
     fun recordBalancePending(

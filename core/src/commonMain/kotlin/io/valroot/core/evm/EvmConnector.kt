@@ -269,6 +269,7 @@ class EvmConnector(
             transactions += page.transactions.map { it.second }
             tokens += page.tokens.map { it.second }
         }
+        val withoutPrecision = fillPrecision(app, chain, tokens)
         if (network.internalTransfers) {
             pages(address, chain, internal = true).forEach { page ->
                 internal += page.internal.map { it.second }
@@ -333,6 +334,12 @@ class EvmConnector(
                     oneInch != null && chain in OneInch.CHAINS -> null
                     chain in OneInch.CHAINS -> "$CONTRACT_NOTE; a 1inch key recovers them"
                     else -> CONTRACT_NOTE
+                },
+                if (withoutPrecision > 0) {
+                    "$withoutPrecision token${if (withoutPrecision == 1) "" else "s"} without stated precision " +
+                        "${if (withoutPrecision == 1) "is" else "are"} left out of history"
+                } else {
+                    null
                 },
             ).joinToString(". ").ifEmpty { null },
         )
@@ -547,6 +554,45 @@ class EvmConnector(
             }
         }
         return recovered.nonces(address, chain).values.filterNotNull()
+    }
+
+    /**
+     * Fills the precision Alchemy left out of ERC-20 transfers, from the registered token or else the contract's
+     * `decimals()`. An unavailable answer fails the read, so it is retried; the transfers of a contract that states no
+     * decimals are removed from [tokens]. Returns the number of such contracts.
+     */
+    private fun fillPrecision(
+        app: PortfolioApplication,
+        chain: Long,
+        tokens: MutableList<EvmTokenTransfer>,
+    ): Int {
+        val missing = tokens.filter { it.standard == EvmTokenStandard.ERC20 && it.decimals == null }
+        if (missing.isEmpty()) return 0
+        val registered = missing.map { it.contract }.distinct().associateWith { app.evm.tokenDecimals(chain, it) }
+        val block = missing.maxOf { it.blockNumber }
+        val answers =
+            registered
+                .filterValues { it == null }
+                .keys
+                .chunked(HyperEvm.BATCH)
+                .flatMap { group ->
+                    group.zip(HyperEvm.parseDecimalAnswers(post(Alchemy.rpcUrl(chain), HyperEvm.decimalsBody(group, block)), group.size))
+                }.toMap()
+        check(TokenDecimals.Unavailable !in answers.values) { "Token decimals not available" }
+        val decimals =
+            registered.mapNotNull { (contract, known) -> known?.let { contract to it } }.toMap() +
+                answers.mapNotNull { (contract, answer) -> (answer as? TokenDecimals.Known)?.let { contract to it.decimals } }
+        val filled =
+            tokens.mapNotNull { token ->
+                if (token.standard != EvmTokenStandard.ERC20 || token.decimals != null) {
+                    token
+                } else {
+                    decimals[token.contract]?.let { token.copy(decimals = it) }
+                }
+            }
+        tokens.clear()
+        tokens += filled
+        return answers.count { it.value == TokenDecimals.Absent }
     }
 
     private fun pages(

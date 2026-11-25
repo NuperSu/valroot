@@ -186,11 +186,10 @@ object Alchemy {
                                 EvmTokenStandard.ERC20,
                                 null,
                                 raw,
-                                requireNotNull(
-                                    fungible?.text("decimals")?.toIntOrNull()?.takeIf { it in 0..255 },
-                                ) { "Token without decimals" },
-                                cleanLabel(fungible.text("asset"), "?", 20),
-                                cleanLabel(fungible.text("asset"), "Unknown token", 100),
+                                // Absent when Alchemy does not know the precision; the connector asks the contract.
+                                fungible?.text("decimals")?.toIntOrNull()?.takeIf { it in 0..255 },
+                                cleanLabel(fungible?.text("asset"), "?", 20),
+                                cleanLabel(fungible?.text("asset"), "Unknown token", 100),
                                 flagged = false,
                             )
                     } else {

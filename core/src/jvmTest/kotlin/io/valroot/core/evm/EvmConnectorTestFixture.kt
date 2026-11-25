@@ -40,7 +40,7 @@ abstract class EvmConnectorTestFixture {
         to: String,
         raw: String? = null,
         contract: String? = null,
-        decimals: Int = 18,
+        decimals: Int? = 18,
         tokenId: String? = null,
     ): String {
         val unique =
@@ -49,7 +49,8 @@ abstract class EvmConnectorTestFixture {
                 "internal" -> "${h(n)}:internal:0"
                 else -> "${h(n)}:log:1"
             }
-        val fungible = raw?.let { ""","fungible":{"rawValue":"$it","value":1.0,"decimals":$decimals,"asset":"USDC"}""" } ?: ""
+        val precision = decimals?.let { ""","decimals":$it""" } ?: ""
+        val fungible = raw?.let { ""","fungible":{"rawValue":"$it","value":1.0$precision,"asset":"USDC"}""" } ?: ""
         val nft = tokenId?.let { ""","nfts":{"tokens":[{"tokenId":"$it","amount":"0x1"}]}""" } ?: ""
         val contractField = contract?.let { ""","contractAddress":"$it"""" } ?: ""
         return """{"network":"$slug","category":"$category","blockNum":"${hex(100L + n)}",""" +
@@ -59,7 +60,7 @@ abstract class EvmConnectorTestFixture {
 
     protected inner class FakeAlchemy {
         // Newest first, as Alchemy returns them with order "desc".
-        val transfers =
+        var transfers =
             listOf(
                 transfer(9, "erc721", other, me, contract = punk, tokenId = huge),
                 transfer(8, "erc20", me, other, raw = hex(1_000_000), contract = fakeUsdc, decimals = 6),
@@ -119,6 +120,10 @@ abstract class EvmConnectorTestFixture {
         var receiptPosition = 1
         var internalProbeError = false
         var failFullHistory = false
+
+        /** The reply to a token's decimals() call, after the id. */
+        var decimalsAnswer = """"result":"0x0000000000000000000000000000000000000000000000000000000000000006""""
+        var decimalsCalls = 0
 
         /** When set, the single-chain balance read fails. */
         var failBalances = false
@@ -187,6 +192,10 @@ abstract class EvmConnectorTestFixture {
             val calls = Json.parseToJsonElement(body).jsonArray.map { it.jsonObject }
             return calls
                 .mapIndexed { index, call ->
+                    if (call["method"]!!.jsonPrimitive.content == "eth_call") {
+                        decimalsCalls++
+                        return@mapIndexed """{"jsonrpc":"2.0","id":$index,$decimalsAnswer}"""
+                    }
                     val hash = call["params"]!!.jsonArray[0].jsonPrimitive.content
                     if (call["method"]!!.jsonPrimitive.content == "eth_getTransactionByHash") {
                         val nonce = sentByNonce.indexOfFirst { it.first == hash }
