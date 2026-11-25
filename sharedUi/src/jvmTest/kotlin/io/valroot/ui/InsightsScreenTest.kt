@@ -80,6 +80,11 @@ class InsightsScreenTest {
         assertEquals("+$5.00", state.rows.single { it.label == "Investment gain" }.value)
     }
 
+    @Test fun aFailedReturnIsUnavailableRatherThanCalculating() {
+        assertEquals("Calculating…", returnState(null, hidden = false).status)
+        assertEquals("The return could not be calculated for this period.", returnState(null, hidden = false, failed = true).status)
+    }
+
     @Test fun chartsStillLoadingSayHistoryIsUpdatingNotUnavailable() {
         for (loading in listOf(true, false)) {
             runDesktopComposeUiTest(width = 400, height = 2000) {

@@ -428,10 +428,19 @@ internal fun ModelWorkspace(
         if (!chartLoading && !chartError && page == Page.REPORTS && rangeStart != null && rangeEnd != null && rangeEnd > rangeStart) {
             insightsData =
                 withContext(host.dispatcher) {
+                    // A failed part stays null in loaded data, which the screen shows as unavailable rather than loading.
+                    fun <T> part(calculate: () -> T): T? =
+                        try {
+                            calculate()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
                     InsightsData(
-                        runCatching { app.analytics.moneyWeightedReturn(selectedPortfolio, rangeStart, rangeEnd) }.getOrNull(),
-                        runCatching { app.analytics.insights(selectedPortfolio, rangeStart, rangeEnd) }.getOrNull(),
-                        runCatching { app.analytics.report(rangeEnd, selectedPortfolio) }.getOrNull(),
+                        part { app.analytics.moneyWeightedReturn(selectedPortfolio, rangeStart, rangeEnd) },
+                        part { app.analytics.insights(selectedPortfolio, rangeStart, rangeEnd) },
+                        part { app.analytics.report(rangeEnd, selectedPortfolio) },
                     )
                 }
         }
@@ -665,6 +674,7 @@ internal fun ModelWorkspace(
                     hiddenReviewState = hiddenReviewState,
                     marketOverviewState = marketOverviewState,
                     accountingState = accountingState,
+                    accountingError = accountingError,
                     currencyMenuState = currencyMenuState,
                     sortMenuState = sortMenuState,
                     filterMenuState = filterMenuState,

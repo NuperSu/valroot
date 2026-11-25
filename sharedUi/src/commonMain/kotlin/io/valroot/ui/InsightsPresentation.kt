@@ -21,12 +21,14 @@ import io.valroot.ui.model.ModelMetric
 import io.valroot.ui.model.ModelReturnState
 import io.valroot.ui.model.ModelSlice
 
-/** Calculations behind Insights for one range; any part may be missing while it loads or if it failed. */
+/** Calculations behind Insights for one range, once loaded; a null part failed and is shown as unavailable. */
 internal data class InsightsData(
     val performance: MoneyWeightedReturn?,
     val activity: ActivityInsights?,
     val analytics: AnalyticsSnapshot?,
 )
+
+private const val UNAVAILABLE_LOWER = "could not be calculated for this period."
 
 private const val SLICES = 6
 
@@ -37,8 +39,9 @@ private fun ExactDecimal.rational() = Rational.fromDecimal(this)
 internal fun returnState(
     result: MoneyWeightedReturn?,
     hidden: Boolean,
+    failed: Boolean = false,
 ): ModelReturnState {
-    if (result == null) return ModelReturnState(status = "Calculating…")
+    if (result == null) return ModelReturnState(status = if (failed) "The return $UNAVAILABLE_LOWER" else "Calculating…")
     val currency = result.currency
 
     fun amount(value: ExactDecimal?) = (value?.let { money(it, currency) } ?: "—").hiddenIf(hidden)
@@ -105,6 +108,7 @@ internal fun insightsState(
     worthSelected: String?,
     loading: Boolean,
     historyError: Boolean = false,
+    accountingError: Boolean = false,
 ): ModelInsightsState {
     val currency = data.currency
     val summary = pricingSummary(data.valuations)
@@ -278,13 +282,14 @@ internal fun insightsState(
             if (historyError) {
                 ModelReturnState(status = "Historical values could not be loaded for this period.")
             } else {
-                returnState(insights?.performance, hidden)
+                returnState(insights?.performance, hidden, failed = insights != null)
             },
         diversity = diversity,
         diversityNote = if (summary.missing > 0) "${summary.missing} unpriced asset(s) are not in the total." else null,
         gains = gains,
         gainsNote =
             when {
+                report == null && accountingError -> "Cost basis $UNAVAILABLE_LOWER"
                 report == null -> "Calculating cost basis…"
                 uncertain -> "Some transactions need a classification; affected figures show —."
                 data.balances.reportedBalanceDifferences.isNotEmpty() ->
@@ -294,12 +299,16 @@ internal fun insightsState(
             },
         location = location,
         locationNote =
-            if (unpricedHoldings > 0) "$unpricedHoldings unpriced holding(s) are not in these account values." else null,
+            when {
+                insights != null && insights.analytics == null -> "Account values $UNAVAILABLE_LOWER"
+                unpricedHoldings > 0 -> "$unpricedHoldings unpriced holding(s) are not in these account values."
+                else -> null
+            },
         accountUse =
             activity?.accounts.orEmpty().map {
                 ModelMetric(it.label, "${it.activities} activit${if (it.activities == 1) "y" else "ies"}")
             },
-        trades = activity?.trades?.toString() ?: "—",
+        trades = activity?.trades?.toString() ?: if (insights != null) "Unavailable" else "—",
         tradedAssets = activity?.tradedAssets?.toString() ?: "—",
         fees = fees,
         feesTotal = feesTotal,

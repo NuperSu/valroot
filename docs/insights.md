@@ -27,6 +27,8 @@ Code: `core/…/application/MoneyWeightedReturn.kt` (rate solver and result type
 
 Hidden amounts (the eye on Portfolio) mask money and quantities everywhere here; percentages and charts stay visible.
 
+A calculation that fails shows as unavailable for the period (the return, cost basis, account values or trade count) instead of staying on "Calculating…"; it is tried again when the range or data changes.
+
 ## Not included
 
 - **Decisions:** removed. A judgment about past choices needs definitions that were not agreed.

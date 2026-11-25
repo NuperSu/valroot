@@ -84,6 +84,8 @@ internal fun ColumnScope.ModelPortfolioPages(
     hiddenReviewState: MutableState<Boolean>,
     marketOverviewState: MutableState<MarketOverview?>,
     accountingState: MutableState<AccountingView?>,
+    /** The accounting report failed; Insights shows cost basis as unavailable instead of loading. */
+    accountingError: Boolean,
     currencyMenuState: MutableState<Boolean>,
     sortMenuState: MutableState<Boolean>,
     filterMenuState: MutableState<Boolean>,
@@ -421,6 +423,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     worthAsset,
                     chartLoading,
                     historyError = chartError,
+                    accountingError = accountingError,
                 ),
                 wide,
             ) { action ->
