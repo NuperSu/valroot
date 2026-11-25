@@ -2,8 +2,10 @@ package io.valroot.desktop
 
 import java.awt.FileDialog
 import java.awt.Frame
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 /** Native file selection for encrypted portable backups, exports and CSV imports. */
 class BackupFiles {
@@ -12,7 +14,7 @@ class BackupFiles {
         bytes: ByteArray,
     ): Boolean {
         val path = choose(FileDialog.SAVE, "Export file", name) ?: return false
-        Files.write(path, bytes)
+        writePrivately(path, bytes)
         return true
     }
 
@@ -52,5 +54,28 @@ class BackupFiles {
         } finally {
             dialog.dispose()
         }
+    }
+}
+
+/**
+ * Writes [bytes] to [path] whole or not at all: a temporary file beside it, readable only by the user, replaces the
+ * destination once complete. An export holds portfolio amounts, so it is not left readable to other users.
+ */
+internal fun writePrivately(
+    path: Path,
+    bytes: ByteArray,
+) {
+    val directory = path.toAbsolutePath().parent
+    // On POSIX systems a temporary file is created readable and writable by its owner only.
+    val temporary = Files.createTempFile(directory, ".valroot-export-", ".tmp")
+    try {
+        Files.write(temporary, bytes)
+        try {
+            Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
+        }
+    } finally {
+        Files.deleteIfExists(temporary)
     }
 }
