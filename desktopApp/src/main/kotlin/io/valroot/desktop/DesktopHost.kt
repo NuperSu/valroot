@@ -47,7 +47,7 @@ internal class DesktopHost(
         PrivacyLock(
             store = SecureLockStore(state.directory.resolve("lock-verifier")),
             threads = state.threads,
-            elapsedMillis = { System.nanoTime() / 1_000_000L },
+            elapsedMillis = LockClock()::elapsedMillis,
             application = { state.app.value },
             storeName = "Secret Service",
             afterErase = { reconcileRefreshPreferences() },
