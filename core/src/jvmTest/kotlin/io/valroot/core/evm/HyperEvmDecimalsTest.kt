@@ -34,4 +34,13 @@ class HyperEvmDecimalsTest {
             HyperEvm.parseDecimalAnswers(payload, 9),
         )
     }
+
+    @Test fun heldTokenNamesLoseDirectionChangingCharacters() {
+        val contract = "0x" + "a".repeat(40)
+        val name = "USD\u202E\u2066Coin\u200B"
+        val payload =
+            """{"data":{"tokens":[{"network":"${Alchemy.network(HyperEvm.CHAIN)!!.slug}","tokenAddress":"$contract",""" +
+                """"tokenBalance":"0x1","tokenMetadata":{"symbol":"USDC","name":"$name","decimals":6}}]}}"""
+        assertEquals("USDCoin", HyperEvm.parseHeldTokens(payload).getValue(contract).second)
+    }
 }

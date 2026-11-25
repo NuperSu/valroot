@@ -215,12 +215,7 @@ object HyperEvm {
                 if (item.text("network") != Alchemy.network(CHAIN)!!.slug) return@mapNotNull null
                 val meta = item["tokenMetadata"] as? JsonObject
                 val symbol = (meta?.text("symbol") ?: "?").filter { it.isLetterOrDigit() || it in "._-" }.take(20).ifEmpty { "?" }
-                val name =
-                    (
-                        meta?.text(
-                            "name",
-                        ) ?: symbol
-                    ).filter { !it.isISOControl() && it.code !in 0x200B..0x200F }.take(100).ifEmpty { symbol }
+                val name = Alchemy.cleanLabel(meta?.text("name"), symbol, 100)
                 contract to Triple(symbol, name, meta?.text("decimals")?.toIntOrNull()?.takeIf { it in 0..255 })
             }.toMap()
     }

@@ -420,8 +420,8 @@ object Alchemy {
 
     const val ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
-    /** Token names are attacker-controlled: invisible and control characters are dropped. */
-    private fun cleanLabel(
+    /** Token names are attacker-controlled: invisible, direction-changing and control characters are dropped. */
+    internal fun cleanLabel(
         value: String?,
         fallback: String,
         max: Int,
