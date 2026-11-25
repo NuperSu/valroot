@@ -399,8 +399,6 @@ object HyperEvm {
             }
         }.toString()
 
-    /** The results of a batch in request order; an error in any answer fails it. */
-
     /** Replies by their request ID; a missing or repeated ID never shifts another request's answer. */
     private fun byId(payload: String): Map<Int?, List<JsonObject>> =
         json
