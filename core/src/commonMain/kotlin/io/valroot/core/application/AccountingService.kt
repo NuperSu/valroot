@@ -180,6 +180,14 @@ class AccountingService internal constructor(
                 // An accepted transfer link between two of this owner's accounts moves lots instead of disposing and
                 // re-acquiring them, when the outgoing side is a disposal and the incoming side an acquisition.
                 val byId = confirmed.associateBy { it.activity.id }
+
+                // An activity whose saved treatments cannot be read joins no link; the loop below marks it for review.
+                fun readable(activity: Activity): List<Treatment> =
+                    try {
+                        classified(activity)
+                    } catch (_: IllegalArgumentException) {
+                        emptyList()
+                    }
                 val linked =
                     ledger().transferLinks.filter { link ->
                         val out = byId[link.outgoingActivity]?.activity?.movements?.firstOrNull { it.id == link.outgoingEvent }
@@ -189,10 +197,10 @@ class AccountingService internal constructor(
                             out.accountId in ownerAccounts &&
                             into.accountId in ownerAccounts &&
                             out.accountId != into.accountId &&
-                            classified(byId.getValue(link.outgoingActivity).activity).any {
+                            readable(byId.getValue(link.outgoingActivity).activity).any {
                                 it is Treatment.Dispose && it.movement == link.outgoingEvent
                             } &&
-                            classified(byId.getValue(link.incomingActivity).activity).any {
+                            readable(byId.getValue(link.incomingActivity).activity).any {
                                 it is Treatment.Acquire && it.movement == link.incomingEvent
                             }
                     }

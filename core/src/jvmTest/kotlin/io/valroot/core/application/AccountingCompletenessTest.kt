@@ -103,6 +103,10 @@ class AccountingCompletenessTest {
             db.execute("UPDATE accounting_treatments SET quote_asset=NULL WHERE activity_id='buy1'")
             assertEquals(listOf(ActivityId("buy1")), app.accounting.report().invalidTreatments)
             assertTrue(app.accounting.treatments(ActivityId("buy1")).isEmpty())
+            // A treatment kind this version does not know marks only its activity, like any unreadable treatment.
+            db.execute("UPDATE accounting_treatments SET quote_asset='USD', kind='SPLIT' WHERE activity_id='buy1'")
+            assertEquals(listOf(ActivityId("buy1")), app.accounting.report().invalidTreatments)
+            assertTrue(app.accounting.treatments(ActivityId("buy1")).isEmpty())
             app.accounting.saveTreatments(
                 ActivityId("buy1"),
                 listOf(Treatment.Acquire(EventId("buy1"), QuoteValue(AssetId("USD"), Rational.of("10")))),

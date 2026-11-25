@@ -109,11 +109,13 @@ class TreatmentRepository(
                     Rational(ExactInteger.parse(it), ExactInteger.parse(requireNotNull(row[4]))),
                 )
             }
+        // Every unreadable row fails with IllegalArgumentException, which marks only its activity as needing review.
+        val movement = EventId(requireNotNull(row[1]) { "Treatment without a movement" })
         return when (row[0]) {
-            "ACQUIRE" -> Treatment.Acquire(EventId(row[1]!!), value, row[5] == "1")
-            "DISPOSE" -> Treatment.Dispose(EventId(row[1]!!), value, row[5] == "1")
-            "TRANSFER" -> Treatment.InternalTransfer(EventId(row[1]!!), EventId(row[2]!!))
-            else -> error("Unknown accounting treatment")
+            "ACQUIRE" -> Treatment.Acquire(movement, value, row[5] == "1")
+            "DISPOSE" -> Treatment.Dispose(movement, value, row[5] == "1")
+            "TRANSFER" -> Treatment.InternalTransfer(movement, EventId(requireNotNull(row[2]) { "Transfer without a destination" }))
+            else -> throw IllegalArgumentException("Unknown accounting treatment")
         }
     }
 }
