@@ -50,7 +50,7 @@ internal fun AnalyticsPanel(
     var accountPage by remember(portfolio, revision, days) { mutableIntStateOf(0) }
     var categoryPage by remember(portfolio, revision, days) { mutableIntStateOf(0) }
     LaunchedEffect(portfolio, revision, days) {
-        runCatching {
+        catchingFailures {
             val at = Clock.System.now().toEpochMilliseconds() - days * 86_400_000L
             withContext(host.dispatcher) { app.analytics.report(at, portfolio) }
         }.fold({

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.bitcoin.BitcoinBlockAnchor
 import io.valroot.core.bitcoin.BitcoinUtxoReviewPage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -42,6 +43,8 @@ internal fun UtxoReviewDialog(
             val loaded = withContext(host.dispatcher) { app.bitcoin.utxoReview(offset, 10, page?.snapshotId) }
             page = loaded
             offset = loaded.offset
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             failed = true
         } finally {

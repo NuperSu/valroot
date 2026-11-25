@@ -12,3 +12,13 @@ internal suspend fun <T> PlatformActions.loadOrNull(block: () -> T): T? =
     } catch (_: Exception) {
         null
     }
+
+/** Like `runCatching`, except that a cancellation propagates instead of being reported as a failure. */
+internal inline fun <T> catchingFailures(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
+    }

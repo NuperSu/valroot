@@ -80,7 +80,7 @@ internal fun AccountingPanel(
     var lotPage by remember(portfolio, revision) { mutableIntStateOf(0) }
     var disposalPage by remember(portfolio, revision) { mutableIntStateOf(0) }
     LaunchedEffect(portfolio, revision, activityPage) {
-        runCatching {
+        catchingFailures {
             withContext(host.dispatcher) {
                 val report = app.accounting.report(portfolio)
                 val snapshot = app.snapshot(ActivityFilter(portfolio = portfolio, offset = activityPage * 50, limit = 50))
@@ -226,7 +226,7 @@ internal fun AccountingPanel(
                     Text("${item.activity.id.value} · $status", color = Muted, fontSize = 11.sp)
                     TextButton(onClick = {
                         scope.launch {
-                            runCatching { withContext(host.dispatcher) { app.accounting.treatments(item.activity.id) } }
+                            catchingFailures { withContext(host.dispatcher) { app.accounting.treatments(item.activity.id) } }
                                 .fold({ saved ->
                                     val quoteMismatch =
                                         saved.any { treatment ->
@@ -261,7 +261,7 @@ internal fun AccountingPanel(
                 error = null
             }) { treatments ->
                 scope.launch {
-                    runCatching { withContext(host.dispatcher) { app.accounting.saveTreatments(item.activity.id, treatments) } }
+                    catchingFailures { withContext(host.dispatcher) { app.accounting.saveTreatments(item.activity.id, treatments) } }
                         .fold({
                             editing = null
                             onSaved()
