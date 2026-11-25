@@ -56,7 +56,9 @@ object ImportTime {
         val (sign, hours, minutes) = match.destructured
         if (sign.isEmpty()) return ImportOffset.UTC
         val total = hours.toInt() * 60 + (minutes.toIntOrNull() ?: 0)
-        return ImportOffset(if (sign == "-") -total else total).takeIf { total <= 14 * 60 }
+        // Beyond ±14 hours is no time zone; the file then states no offset and the user chooses one.
+        if (total > 14 * 60) return null
+        return ImportOffset(if (sign == "-") -total else total)
     }
 
     /**
