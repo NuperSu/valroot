@@ -65,8 +65,9 @@ class BlockstreamTransport(
             if (response == 429) {
                 throw BitcoinProviderException(BitcoinProviderFailure.RATE_LIMITED, retryAfterMillis(connection))
             }
-            // Gateway and overload errors are temporary; other non-success responses are rejections.
-            if (response in setOf(502, 503, 504)) throw BitcoinProviderException(BitcoinProviderFailure.TEMPORARILY_UNAVAILABLE)
+            // Server errors are temporary and another provider may answer; a 4xx rejects this request, which another
+            // provider would reject too (Esplora refuses an address with too much history with 400).
+            if (response in 500..599) throw BitcoinProviderException(BitcoinProviderFailure.TEMPORARILY_UNAVAILABLE)
             if (response !in 200..299) throw BitcoinProviderException(BitcoinProviderFailure.UNAVAILABLE)
             val bytes =
                 connection.inputStream.use { input ->

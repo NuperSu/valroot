@@ -23,7 +23,8 @@ data class EsploraServedResponse(
 
 /**
  * Tries endpoints in order and fails over only on availability failures. Content failures (history changed,
- * reorganized) and malformed responses propagate unchanged, because another provider would mask disagreement.
+ * reorganized), rejected requests and malformed responses propagate unchanged, because another provider would mask
+ * disagreement or receive the address only to reject it too.
  *
  * The endpoint that last answered stays preferred, so one scan reads a single provider's view while it stays
  * available; on failure the remaining endpoints are tried in list order, wrapping around. Call [reset] before a
@@ -82,7 +83,6 @@ class FailoverEsploraTransport(
                 BitcoinProviderFailure.RATE_LIMITED,
                 BitcoinProviderFailure.TIMEOUT,
                 BitcoinProviderFailure.OFFLINE,
-                BitcoinProviderFailure.UNAVAILABLE,
                 BitcoinProviderFailure.TEMPORARILY_UNAVAILABLE,
             )
     }

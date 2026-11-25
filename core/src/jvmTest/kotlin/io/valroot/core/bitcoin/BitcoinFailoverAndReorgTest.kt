@@ -45,12 +45,14 @@ class BitcoinFailoverAndReorgTest {
     }
 
     @Test
-    fun contentFailuresDoNotFailOver() {
-        val (primary, _) = endpoint("primary", BitcoinProviderFailure.HISTORY_CHANGED)
-        val (secondary, secondaryCalls) = endpoint("secondary")
-        val transport = FailoverEsploraTransport(listOf(primary, secondary))
-        assertFailsWith<BitcoinProviderException> { transport.get("/address/x/txs") }
-        assertTrue(secondaryCalls.isEmpty())
+    fun contentFailuresAndRejectionsDoNotFailOver() {
+        listOf(BitcoinProviderFailure.HISTORY_CHANGED, BitcoinProviderFailure.UNAVAILABLE).forEach { reason ->
+            val (primary, _) = endpoint("primary", reason)
+            val (secondary, secondaryCalls) = endpoint("secondary")
+            val transport = FailoverEsploraTransport(listOf(primary, secondary))
+            assertFailsWith<BitcoinProviderException> { transport.get("/address/x/txs") }
+            assertTrue(secondaryCalls.isEmpty(), reason.name)
+        }
     }
 
     @Test
