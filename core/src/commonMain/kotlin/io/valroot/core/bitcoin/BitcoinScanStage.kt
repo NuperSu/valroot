@@ -94,7 +94,7 @@ class BitcoinScanStage(
     fun scanAddresses(): List<BitcoinScanAddress> =
         db
             .query("SELECT address, account_id, mempool_digest FROM bitcoin_scan_addresses ORDER BY address")
-            .map { BitcoinScanAddress(it[0]!!, AccountId(it[1]!!), it[2]) }
+            .map { row -> BitcoinScanAddress(row[0]!!, AccountId(row[1]!!), row[2]?.split(',')?.filter { it.isNotEmpty() }?.toSet()) }
 
     /** Staged transaction payloads for the pending scan, one per transaction id. */
     fun payloads(): Iterable<String> =
@@ -114,11 +114,21 @@ class BitcoinScanStage(
     fun rawChecksums(): Map<String, String> =
         db.query("SELECT external_id, checksum FROM bitcoin_scan_stage ORDER BY id").associate { it[0]!! to it[1]!! }
 
-    /** Records the digest of the unconfirmed-transaction list observed for an address on its first page. */
+    /** Records the unconfirmed transactions listed for an address on its first page (kept in `mempool_digest`). */
     fun recordMempool(
         address: String,
-        digest: String,
-    ) = db.execute("UPDATE bitcoin_scan_addresses SET mempool_digest=? WHERE address=?", listOf(digest, address))
+        transactions: Set<String>,
+    ) = db.execute(
+        "UPDATE bitcoin_scan_addresses SET mempool_digest=? WHERE address=?",
+        listOf(transactions.sorted().joinToString(","), address),
+    )
+
+    /** IDs of the transactions staged as confirmed for [address]. */
+    fun confirmedSeen(address: String): Set<String> =
+        db
+            .query("SELECT tx_id FROM bitcoin_scan_seen WHERE address=? AND confirmed=1", listOf(address))
+            .map { it.single()!!.removePrefix("bitcoin:") }
+            .toSet()
 
     /** Returns confirmed and unconfirmed transaction counts observed for an address across all resumed pages. */
     fun seenCounts(address: String): Pair<Long, Long> {
@@ -494,7 +504,8 @@ data class BitcoinScanSession(
 data class BitcoinScanAddress(
     val address: String,
     val accountId: AccountId,
-    val mempoolDigest: String?,
+    /** Unconfirmed transactions listed when the address was first read; null before then. */
+    val mempool: Set<String>?,
 )
 
 private fun List<String?>.toObservation() =

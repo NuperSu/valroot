@@ -257,7 +257,7 @@ class BitcoinService internal constructor(
                 try {
                     transport.get(path).also { contents ->
                         if (path.endsWith("/txs/mempool")) {
-                            bitcoinStage.recordMempool(path.removePrefix("/address/").removeSuffix("/txs/mempool"), sha256(contents))
+                            bitcoinStage.recordMempool(path.removePrefix("/address/").removeSuffix("/txs/mempool"), mempoolIds(contents))
                         }
                     }
                 } catch (
@@ -329,9 +329,13 @@ class BitcoinService internal constructor(
                 }
             }
             runCatching { onProgress(BitcoinScanProgress(scanned.size, scanned.size, pagesFetched, transactionsFetched, "verify")) }
+            // The pending list must be unchanged, except for transactions that confirmed during the scan and were read
+            // as confirmed.
             require(
                 bitcoinStage.scanAddresses().all { scan ->
-                    scan.mempoolDigest != null && scan.mempoolDigest == sha256(transport.get("/address/${scan.address}/txs/mempool"))
+                    scan.mempool != null &&
+                        mempoolIds(transport.get("/address/${scan.address}/txs/mempool")) ==
+                        scan.mempool - bitcoinStage.confirmedSeen(scan.address)
                 },
             ) { throw BitcoinProviderException(BitcoinProviderFailure.HISTORY_CHANGED) }
             // Esplora lists at most 50 unconfirmed transactions per address; seeing exactly that many of a larger pool is
@@ -610,3 +614,14 @@ class BitcoinService internal constructor(
         app.sources.setConsent(consent)
     }
 }
+
+/** The transaction IDs of an Esplora unconfirmed-transaction list. */
+private fun mempoolIds(contents: String): Set<String> =
+    kotlinx.serialization.json.Json
+        .parseToJsonElement(contents)
+        .let { it as kotlinx.serialization.json.JsonArray }
+        .map {
+            (it as kotlinx.serialization.json.JsonObject).getValue("txid").let { id ->
+                (id as kotlinx.serialization.json.JsonPrimitive).content
+            }
+        }.toSet()
