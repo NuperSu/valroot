@@ -62,13 +62,17 @@ data class SyncStatus(
     val lastProvider: ProviderId?,
 )
 
-/** A fetch is bounded by the caller's transport timeout. Run one page per call, on a worker thread. */
+/**
+ * A fetch is bounded by the caller's transport timeout. Run one page per call, on a worker thread. A failure that
+ * [isCancellation] recognizes releases the job unchanged and propagates; it is not a provider failure.
+ */
 class SyncOrchestrator(
     private val db: SqliteDatabase,
     private val store: Store,
     providers: List<SyncProvider>,
     private val clock: SyncClock,
     private val settings: SyncSettings = SyncSettings(),
+    private val isCancellation: (Exception) -> Boolean = { it is kotlin.coroutines.cancellation.CancellationException },
 ) {
     private val providers = providers.toList()
 
@@ -157,15 +161,36 @@ class SyncOrchestrator(
             try {
                 claim.provider.fetcher.fetch(claim.request)
             } catch (failure: Exception) {
+                if (isCancellation(failure)) release(claim, failure)
                 fail(claim, "FETCH")
                 return true
             }
         try {
             commit(claim, page)
         } catch (failure: Exception) {
+            if (isCancellation(failure)) release(claim, failure)
             fail(claim, "COMMIT")
         }
         return true
+    }
+
+    /** Returns a cancelled job to READY with its cursor, attempts and backoff untouched, then rethrows the cancellation. */
+    private fun release(
+        claim: Claim,
+        cancellation: Exception,
+    ): Nothing {
+        // The database may itself be the thing that closed; the cancellation still propagates, and the lease expires.
+        runCatching {
+            db.transaction {
+                if (owns(claim)) {
+                    db.execute(
+                        "UPDATE sync_jobs SET state='READY', lease_until=0, token=token+1 WHERE id=? AND token=?",
+                        listOf(claim.job.value, claim.token.toString()),
+                    )
+                }
+            }
+        }
+        throw cancellation
     }
 
     private data class Claim(

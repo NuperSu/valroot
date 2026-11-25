@@ -84,6 +84,7 @@ class SourceService internal constructor(
             store,
             listOf(SyncProvider(ProviderId(source.value), fetcher, setOf(BITCOIN_MAINNET), setOf(source))),
             SyncClock { now() },
+            isCancellation = { it.isRefreshCancellation() },
         )
 
     /** Networks with an enabled tracked address or wallet. */
@@ -159,6 +160,7 @@ class SourceService internal constructor(
                     ),
                 ),
                 SyncClock { now() },
+                isCancellation = { it.isRefreshCancellation() },
             )
         // Each refresh is a new job; completed jobs keep their status as a record of earlier refreshes.
         val generation = (setting("connector_refresh:$connector")?.toLongOrNull() ?: 0L) + 1

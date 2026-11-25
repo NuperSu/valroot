@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -74,6 +75,30 @@ class SyncTest {
             assertEquals(JobState.COMPLETED, sync.status(job.id)?.state)
             assertEquals(2, store.records().size)
             assertEquals(2, sync.status(job.id)?.pages)
+        }
+    }
+
+    @Test
+    fun aCancelledFetchReleasesTheJobWithoutRecordingAFailure() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val clock = Clock()
+            var cancel = true
+            val fetcher =
+                provider("p") {
+                    if (cancel) throw kotlin.coroutines.cancellation.CancellationException("stopped")
+                    HistoryPage(listOf(record("a")), null, Coverage.COMPLETE)
+                }
+            val sync = SyncOrchestrator(db, Store(db), listOf(fetcher), clock)
+            sync.enqueue(job)
+            assertFailsWith<kotlin.coroutines.cancellation.CancellationException> { sync.runOne() }
+            assertEquals(JobState.READY, sync.status(job.id)?.state)
+            assertEquals(0, sync.status(job.id)?.attempts)
+            assertTrue(db.query("SELECT 1 FROM sync_errors").isEmpty())
+            assertEquals(listOf(listOf("0")), db.query("SELECT failures FROM sync_provider_health"))
+            cancel = false
+            clock.now += 1000
+            assertTrue(sync.runOne())
+            assertEquals(JobState.COMPLETED, sync.status(job.id)?.state)
         }
     }
 

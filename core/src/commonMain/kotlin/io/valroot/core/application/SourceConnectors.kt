@@ -14,6 +14,12 @@ class RefreshCancelled(
     message: String,
 ) : IllegalStateException(message)
 
+/** A refresh stopped on request, however the stopping layer reported it; never a provider failure. */
+fun Throwable.isRefreshCancellation(): Boolean =
+    this is RefreshCancelled ||
+        this is kotlin.coroutines.cancellation.CancellationException ||
+        (this is io.valroot.core.bitcoin.BitcoinProviderException && reason == io.valroot.core.bitcoin.BitcoinProviderFailure.CANCELLED)
+
 /** Bitcoin mainnet through an Esplora-compatible provider: history with decoding, wallet discovery and UTXO balances. */
 val BITCOIN_MANIFEST =
     IntegrationManifest(
