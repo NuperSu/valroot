@@ -75,4 +75,19 @@ class BitcoinScanStageTest {
             Files.deleteIfExists(path)
         }
     }
+
+    @Test fun onlyThePendingIdsAreLookedUpAmongConfirmedTransactions() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val store = Store(db)
+            val stage = BitcoinScanStage(db, store, ActivityRepository(db))
+            val confirmed = (0 until 1_000).map { it.toString().padStart(64, '0') }
+            db.transaction {
+                confirmed.forEach { db.execute("INSERT INTO bitcoin_scan_seen VALUES ('addr', ?, 1)", listOf("bitcoin:$it")) }
+                db.execute("INSERT INTO bitcoin_scan_seen VALUES ('addr', ?, 0)", listOf("bitcoin:" + "f".repeat(64)))
+            }
+            val pending = setOf(confirmed[7], "f".repeat(64), "e".repeat(64))
+            assertEquals(setOf(confirmed[7]), stage.confirmedAmong("addr", pending))
+            assertEquals(emptySet(), stage.confirmedAmong("addr", emptySet()))
+        }
+    }
 }

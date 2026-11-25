@@ -335,7 +335,7 @@ class BitcoinService internal constructor(
                 bitcoinStage.scanAddresses().all { scan ->
                     scan.mempool != null &&
                         mempoolIds(transport.get("/address/${scan.address}/txs/mempool")) ==
-                        scan.mempool - bitcoinStage.confirmedSeen(scan.address)
+                        scan.mempool - bitcoinStage.confirmedAmong(scan.address, scan.mempool)
                 },
             ) { throw BitcoinProviderException(BitcoinProviderFailure.HISTORY_CHANGED) }
             // Esplora lists at most 50 unconfirmed transactions per address; seeing exactly that many of a larger pool is

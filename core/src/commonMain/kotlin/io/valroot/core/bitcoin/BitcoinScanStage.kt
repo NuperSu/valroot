@@ -123,12 +123,19 @@ class BitcoinScanStage(
         listOf(transactions.sorted().joinToString(","), address),
     )
 
-    /** IDs of the transactions staged as confirmed for [address]. */
-    fun confirmedSeen(address: String): Set<String> =
-        db
-            .query("SELECT tx_id FROM bitcoin_scan_seen WHERE address=? AND confirmed=1", listOf(address))
-            .map { it.single()!!.removePrefix("bitcoin:") }
-            .toSet()
+    /** Which of [ids] (at most an Esplora pending page) are staged as confirmed for [address]; looked up one by one. */
+    fun confirmedAmong(
+        address: String,
+        ids: Set<String>,
+    ): Set<String> =
+        ids
+            .filter { id ->
+                db
+                    .query(
+                        "SELECT 1 FROM bitcoin_scan_seen WHERE address=? AND tx_id=? AND confirmed=1",
+                        listOf(address, "bitcoin:$id"),
+                    ).isNotEmpty()
+            }.toSet()
 
     /** Returns confirmed and unconfirmed transaction counts observed for an address across all resumed pages. */
     fun seenCounts(address: String): Pair<Long, Long> {
