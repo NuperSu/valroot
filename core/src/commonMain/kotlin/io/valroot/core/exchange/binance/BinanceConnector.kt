@@ -41,6 +41,8 @@ private data class BinanceStream(
     val oldest: (now: Long) -> Long,
     /** Stop reading back after this many windows in a row without a record; null reads back to [oldest]. */
     val stopAfterEmpty: Int?,
+    /** Name of the saved reading position; a stream under a new name is read again from the start. */
+    val position: String = name,
     /** Reads a window; a part Binance cannot return in full is added to `gaps` and kept as a lasting gap. */
     val read: (send: (BinanceRequest) -> String, from: Long, to: Long, gaps: MutableList<LongRange>) -> List<ExchangeRow>,
 )
@@ -82,7 +84,7 @@ class BinanceConnector(
         STREAMS.forEach { stream ->
             options.onProgress("Binance · ${stream.name}")
             val windows =
-                StreamWindows(stream.name, stream.windowMillis, maxOf(stream.oldest(now), Binance.LAUNCH_MILLIS), stream.stopAfterEmpty)
+                StreamWindows(stream.position, stream.windowMillis, maxOf(stream.oldest(now), Binance.LAUNCH_MILLIS), stream.stopAfterEmpty)
             val complete =
                 readStream(app, account, windows, now, { !budget.spent }) { from, to ->
                     if (budget.spent) {
@@ -288,6 +290,8 @@ class BinanceConnector(
                     Binance.RECORD_WINDOW_MILLIS,
                     { it - Binance.PAY_RETENTION_MILLIS },
                     null,
+                    // Windows read before full answers were split may miss transactions, so Pay is read once more.
+                    position = "pay-split",
                 ) { send, from, to, gaps -> pay(send, from, to, gaps) },
                 card(BinanceDecoder.CARD_BUYS, buy = true),
                 card(BinanceDecoder.CARD_SALES, buy = false),
