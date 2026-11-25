@@ -58,7 +58,7 @@ internal fun BalanceHero(
         }
         val pricing = pricingSummary(data.valuations)
         Text(
-            pricing.total?.let { money(it, data.currency) } ?: "—",
+            (pricing.total?.let { money(it, data.currency) } ?: "—").hiddenIf(LocalAmountsHidden.current),
             color = Ink,
             fontSize = if (compact) 34.sp else 44.sp,
             fontWeight = FontWeight.Medium,
@@ -75,7 +75,7 @@ internal fun BalanceHero(
                     firstValue != null &&
                     lastValue != null
                 ) {
-                    money(lastValue - firstValue, data.currency)
+                    money(lastValue - firstValue, data.currency).hiddenIf(LocalAmountsHidden.current)
                 } else {
                     "—"
                 },

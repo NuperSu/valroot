@@ -122,6 +122,11 @@ internal fun AccountingPanel(
             Text("Loading accounting…", fontSize = 12.sp)
         } else {
             val report = current.view.report
+            val hidden = LocalAmountsHidden.current
+
+            fun shown(value: Any?) = if (hidden && value != null) HIDDEN_AMOUNT else value?.toString() ?: "unknown"
+
+            fun rounded(value: Rational?) = if (hidden && value != null) HIDDEN_AMOUNT else value.displayAmount()
             if (current.view.missingTreatments.isNotEmpty()) {
                 Text(
                     "${current.view.missingTreatments.size} activities need treatments; affected assets are excluded from FIFO results.",
@@ -151,9 +156,12 @@ internal fun AccountingPanel(
                     val quantity =
                         current.decimals[lot.asset]?.let { AtomicAmount(lot.asset, lot.quantity).decimal(it).toString() }
                             ?: "${lot.quantity} atomic units"
-                    Text("${lot.asset.value} · $quantity", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                    Text("Account ${lot.account.value} · basis ${lot.basis.displayAmount()} ${report.quoteAsset.value}", fontSize = 12.sp)
-                    Text("Lot ${lot.id} · exact basis ${lot.basis ?: "unknown"}", color = Muted, fontSize = 10.sp)
+                    Text("${lot.asset.value} · ${quantity.hiddenIf(hidden)}", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text(
+                        "Account ${lot.account.value} · basis ${rounded(lot.basis)} ${report.quoteAsset.value}",
+                        fontSize = 12.sp,
+                    )
+                    Text("Lot ${lot.id} · exact basis ${shown(lot.basis)}", color = Muted, fontSize = 10.sp)
                 }
             }
             if (report.lots.size > 10) AccountingPages(lotPage, report.lots.size, 10) { lotPage = it }
@@ -165,13 +173,14 @@ internal fun AccountingPanel(
                     val quantity =
                         current.decimals[disposal.asset]?.let { AtomicAmount(disposal.asset, disposal.quantity).decimal(it).toString() }
                             ?: "${disposal.quantity} atomic units"
-                    Text("${disposal.asset.value} · $quantity", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("${disposal.asset.value} · ${quantity.hiddenIf(hidden)}", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                     Text(
-                        "Proceeds ${disposal.proceeds.displayAmount()} · basis ${disposal.basis.displayAmount()} · gain ${disposal.gain.displayAmount()} ${report.quoteAsset.value}",
+                        "Proceeds ${rounded(disposal.proceeds)} · basis ${rounded(disposal.basis)} · " +
+                            "gain ${rounded(disposal.gain)} ${report.quoteAsset.value}",
                         fontSize = 12.sp,
                     )
                     Text(
-                        "Exact proceeds ${disposal.proceeds ?: "unknown"} · basis ${disposal.basis ?: "unknown"} · gain ${disposal.gain ?: "unknown"}",
+                        "Exact proceeds ${shown(disposal.proceeds)} · basis ${shown(disposal.basis)} · gain ${shown(disposal.gain)}",
                         color = Muted,
                         fontSize = 10.sp,
                     )
@@ -182,7 +191,7 @@ internal fun AccountingPanel(
                     )
                     disposal.consumed.forEach { part ->
                         Text(
-                            "Consumed ${part.quantity} atomic from ${part.lotId ?: "unknown lot"} · basis ${part.basis ?: "unknown"}",
+                            "Consumed ${shown(part.quantity)} atomic from ${part.lotId ?: "unknown lot"} · basis ${shown(part.basis)}",
                             fontSize = 11.sp,
                         )
                     }

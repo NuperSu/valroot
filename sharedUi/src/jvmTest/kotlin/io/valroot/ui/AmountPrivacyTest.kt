@@ -3,6 +3,7 @@ package io.valroot.ui
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -61,6 +62,34 @@ class AmountPrivacyTest {
                     onNodeWithTag("balance-visibility").performClick()
                     waitUntil(timeoutMillis = 10_000) { !app.settings.general().hideAmounts }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(HIDDEN_AMOUNT).fetchSemanticsNodes().isEmpty() }
+                }
+            }
+        }
+    }
+
+    @Test fun fullTransactionHistoryHidesQuantities() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.demo.seed()
+                app.settings.setHideAmounts(true)
+                runDesktopComposeUiTest(width = 600, height = 1400) {
+                    setContent { ValrootApp(app, host) }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
+                    openSettings()
+                    openSettingsRow("settings-data")
+                    openSettingsRow("settings-history")
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(HIDDEN_AMOUNT).fetchSemanticsNodes().isNotEmpty() }
+                    val quantity = Regex("""[+-]?\d[\d,.]* [A-Z]{2,}""")
+                    val texts =
+                        onAllNodes(isRoot())
+                            .fetchSemanticsNodes()
+                            .flatMap { root ->
+                                generateSequence(listOf(root)) { it.flatMap { node -> node.children }.ifEmpty { null } }.flatten()
+                            }.flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                            .map { it.text }
+                    assertTrue(texts.none { quantity.matches(it) }, texts.toString())
                 }
             }
         }

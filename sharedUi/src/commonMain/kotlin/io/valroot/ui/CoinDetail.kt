@@ -83,6 +83,7 @@ internal fun AssetDialog(
     var accountingError by remember { mutableStateOf(false) }
     val hostRevision by host.dataRevision.collectAsState()
     val priceRefresh by host.priceRefreshStatus.collectAsState()
+    val hidden = LocalAmountsHidden.current
     LaunchedEffect(app, asset.asset, portfolio, revision, hostRevision) {
         accounting = null
         accountingError = false
@@ -130,11 +131,17 @@ internal fun AssetDialog(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             CoinMetric(
                                 "Owned",
-                                asset.metadata?.let { "${formatUnits(asset.amount.atomicUnits, it.decimals)} ${it.symbol}" }
-                                    ?: "${asset.amount.atomicUnits} atomic units",
+                                (
+                                    asset.metadata?.let { "${formatUnits(asset.amount.atomicUnits, it.decimals)} ${it.symbol}" }
+                                        ?: "${asset.amount.atomicUnits} atomic units"
+                                ).hiddenIf(hidden),
                                 Modifier.weight(1f),
                             )
-                            CoinMetric("Market value", asset.value?.let { money(it, data.currency) } ?: "—", Modifier.weight(1f))
+                            CoinMetric(
+                                "Market value",
+                                (asset.value?.let { money(it, data.currency) } ?: "—").hiddenIf(hidden),
+                                Modifier.weight(1f),
+                            )
                         }
                         if (breakdown) {
                             CoinAccountingSummary(
@@ -309,15 +316,17 @@ private fun CoinAccountingSummary(
     val realized = sum(disposals.map { it.gain })
     val total = if (unrealized == null || realized == null) null else unrealized + realized
 
-    fun figure(value: Rational?): String = value?.displayAmount() ?: "—"
     val currency = view.report.quoteAsset.value
+    val hidden = LocalAmountsHidden.current
+
+    fun figure(value: Rational?): String = "${value?.displayAmount()?.hiddenIf(hidden) ?: "—"} $currency"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        CoinMetric("Open cost basis", "${basis?.displayAmount() ?: "—"} $currency", Modifier.weight(1f))
-        CoinMetric("Total gains", "${total?.displayAmount() ?: "—"} $currency", Modifier.weight(1f))
+        CoinMetric("Open cost basis", figure(basis), Modifier.weight(1f))
+        CoinMetric("Total gains", figure(total), Modifier.weight(1f))
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        CoinMetric("Unrealized gain", "${unrealized?.displayAmount() ?: "—"} $currency", Modifier.weight(1f))
-        CoinMetric("Realized gain", "${realized?.displayAmount() ?: "—"} $currency", Modifier.weight(1f))
+        CoinMetric("Unrealized gain", figure(unrealized), Modifier.weight(1f))
+        CoinMetric("Realized gain", figure(realized), Modifier.weight(1f))
     }
     if (uncertain) {
         Text(
@@ -412,13 +421,15 @@ private fun CoinTransactions(
                         val units = activityRowAmounts(item.activity, accounts).quantities[asset.asset]
                         Text(
                             units?.let { amount ->
-                                asset.metadata?.let {
-                                    "${io.valroot.core.model.AtomicAmount(
-                                        asset.asset,
-                                        amount,
-                                    ).decimal(it.decimals)} ${it.symbol}"
-                                }
-                                    ?: "$amount atomic units"
+                                (
+                                    asset.metadata?.let {
+                                        "${io.valroot.core.model.AtomicAmount(
+                                            asset.asset,
+                                            amount,
+                                        ).decimal(it.decimals)} ${it.symbol}"
+                                    }
+                                        ?: "$amount atomic units"
+                                ).hiddenIf(LocalAmountsHidden.current)
                             }
                                 ?: "No net asset movement",
                         )

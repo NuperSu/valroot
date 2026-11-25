@@ -54,6 +54,7 @@ internal fun ActivityRow(
 ) {
     val a = item.activity
     val amounts = activityRowAmounts(a, accounts)
+    val hidden = LocalAmountsHidden.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -100,7 +101,7 @@ internal fun ActivityRow(
                 Text(
                     "${if (quantity.sign > 0) "+" else ""}${data.valuations.find { it.asset == asset }?.metadata?.let {
                         "${formatUnits(quantity, it.decimals)} ${it.symbol}"
-                    } ?: "$quantity atomic units (${asset.value})"}",
+                    } ?: "$quantity atomic units (${asset.value})"}".hiddenIf(hidden),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color =

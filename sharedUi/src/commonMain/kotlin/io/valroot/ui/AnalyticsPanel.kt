@@ -144,7 +144,11 @@ internal fun AnalyticsPanel(
                                 .ExactDecimal(row.outgoing, it)
                                 .toString()
                         } ?: "${row.outgoing} atomic"
-                    Text("In $incoming · out $outgoing · ${row.activities} activities", fontSize = 11.sp)
+                    val hidden = LocalAmountsHidden.current
+                    Text(
+                        "In ${incoming.hiddenIf(hidden)} · out ${outgoing.hiddenIf(hidden)} · ${row.activities} activities",
+                        fontSize = 11.sp,
+                    )
                 }
             }
             if (result.categories.size > 10) AnalyticsPages(categoryPage, result.categories.size) { categoryPage = it }
@@ -157,11 +161,12 @@ private fun AnalyticsAsset(
     value: AssetValuation,
     currency: String,
 ) {
+    val hidden = LocalAmountsHidden.current
     val amount = value.metadata?.let { value.amount.decimal(it.decimals).toString() } ?: "${value.amount.atomicUnits} atomic"
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("${value.metadata?.symbol ?: value.asset.value} · $amount", fontSize = 12.sp)
+        Text("${value.metadata?.symbol ?: value.asset.value} · ${amount.hiddenIf(hidden)}", fontSize = 12.sp)
         Text(
-            "Value ${value.value?.toString() ?: "unknown"} $currency · price ${value.priceStatus.name.lowercase()}",
+            "Value ${value.value?.toString()?.hiddenIf(hidden) ?: "unknown"} $currency · price ${value.priceStatus.name.lowercase()}",
             fontSize = 11.sp,
             color = Muted,
         )

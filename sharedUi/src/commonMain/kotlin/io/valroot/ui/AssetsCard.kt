@@ -107,7 +107,7 @@ internal fun AssetsCard(
                                 asset.amount.atomicUnits,
                                 it.decimals,
                             )} ${it.symbol}"
-                        } ?: "${asset.amount.atomicUnits} atomic units"}",
+                        } ?: "${asset.amount.atomicUnits} atomic units"}".hiddenIf(LocalAmountsHidden.current),
                         color = Muted,
                         fontSize = 11.sp,
                         maxLines = 2,
@@ -117,7 +117,13 @@ internal fun AssetsCard(
                     }
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(asset.value?.let { money(it, data.currency) } ?: "Unpriced", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text(
+                        asset.value?.let {
+                            money(it, data.currency).hiddenIf(LocalAmountsHidden.current)
+                        } ?: "Unpriced",
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                    )
                     Text(
                         asset.priceStatus.name
                             .lowercase()

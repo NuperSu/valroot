@@ -35,6 +35,7 @@ internal fun AssetAccountBreakdown(
                 .sortedWith(compareBy({ labels[it.key.account] ?: it.key.account.value }, { it.key.account.value }))
         }
     var page by remember(asset.asset, balances) { mutableIntStateOf(0) }
+    val hidden = LocalAmountsHidden.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HorizontalDivider()
         Text("Holdings by account", fontWeight = FontWeight.SemiBold)
@@ -46,7 +47,7 @@ internal fun AssetAccountBreakdown(
                     ?: "$units atomic units"
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(labels[key.account] ?: key.account.value, fontWeight = FontWeight.Medium)
-                Text("$quantity · account ${key.account.value}", fontSize = 12.sp)
+                Text("${quantity.hiddenIf(hidden)} · account ${key.account.value}", fontSize = 12.sp)
             }
         }
         if (entries.size > 10) {

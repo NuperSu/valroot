@@ -127,9 +127,11 @@ internal fun LazyListScope.classicAccountsItems(
             val accountUnits = data.balances.quantities.filterKeys { it.account == account.id }
             accountUnits.forEach { (key, units) ->
                 Text(
-                    data.valuations.find { it.asset == key.asset }?.metadata?.let {
-                        "${formatUnits(units, it.decimals)} ${it.symbol}"
-                    } ?: "$units atomic units (${key.asset.value})",
+                    (
+                        data.valuations.find { it.asset == key.asset }?.metadata?.let {
+                            "${formatUnits(units, it.decimals)} ${it.symbol}"
+                        } ?: "$units atomic units (${key.asset.value})"
+                    ).hiddenIf(LocalAmountsHidden.current),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
