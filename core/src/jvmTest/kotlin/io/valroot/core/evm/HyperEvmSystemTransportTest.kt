@@ -3,7 +3,7 @@ package io.valroot.core.evm
 import java.net.HttpURLConnection
 import java.net.URI
 import kotlin.test.Test
-import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class HyperEvmSystemTransportTest {
     private fun answer() =
@@ -26,16 +26,16 @@ class HyperEvmSystemTransportTest {
             """{"jsonrpc":"2.0","id":$it,"method":"${HyperEvm.SYSTEM_METHOD}","params":["0x${it + 1}"]}"""
         }
 
-    @Test fun everyCallInABatchCountsTowardTheWaitBeforeTheNext() {
-        var now = 1_000_000_000L
-        val waits = mutableListOf<Long>()
-        val transport =
-            HyperEvmSystemTransport(openConnection = { answer() }, clock = { now }, sleep = {
-                waits += it
-                now += it
-            })
-        transport.post(batch(3))
-        transport.post(batch(1))
-        assertEquals(3 * 650L, waits.last())
+    @Test fun noMinuteHoldsMoreCallsThanTheLimit() {
+        var now = 5_000_000_000L
+        val sent = mutableListOf<Pair<Long, Int>>()
+        val transport = HyperEvmSystemTransport(openConnection = { answer() }, clock = { now }, sleep = { now += it })
+        listOf(50, 25, 50, 50, 10).forEach { size ->
+            transport.post(batch(size))
+            sent += now to size
+        }
+        sent.forEach { (at, _) ->
+            assertTrue(sent.filter { it.first in at until at + 60_000 }.sumOf { it.second } <= 90, sent.toString())
+        }
     }
 }

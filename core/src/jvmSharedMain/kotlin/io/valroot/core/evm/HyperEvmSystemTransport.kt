@@ -14,8 +14,8 @@ import java.net.URI
  * POSTs JSON-RPC batches to HyperEVM's official RPC ([HyperEvm.SYSTEM_RPC_URL]) that ask only for system transactions
  * by block number ([HyperEvm.SYSTEM_METHOD]); any other method is refused. Requests carry block numbers and no
  * address or key. Hyperliquid does not say how it counts a batch against its limit, so every call in a batch counts:
- * the next batch waits [INTERVAL_MILLIS] per call of the previous one, across the process. HTTP 429 stops requests for
- * a minute.
+ * across the process, a batch waits until it and the calls of the past minute together stay within [CALLS_PER_MINUTE].
+ * HTTP 429 stops requests for a minute.
  * [beforeRequest] runs before each request and may throw to stop a refresh that was cancelled.
  */
 class HyperEvmSystemTransport(
@@ -25,12 +25,15 @@ class HyperEvmSystemTransport(
     private val sleep: (Long) -> Unit = { Thread.sleep(it) },
 ) {
     private companion object {
-        /** Hyperliquid allows 100 HyperEVM JSON-RPC requests a minute per IP address; this keeps calls under 93. */
-        const val INTERVAL_MILLIS = 650L
+        /** Hyperliquid allows 100 HyperEVM JSON-RPC requests a minute per IP address; this leaves a margin. */
+        const val CALLS_PER_MINUTE = 90
+        const val MINUTE_MILLIS = 60_000L
         const val BLOCK_MILLIS = 60_000L
         const val MAX_RESPONSE_BYTES = 16 * 1024 * 1024
         val lock = Any()
-        var nextAt: Long? = null
+
+        /** When each recent batch was sent and how many calls it held, oldest first. */
+        val recent = ArrayDeque<Pair<Long, Int>>()
         var blockedUntil: Long? = null
     }
 
@@ -42,9 +45,14 @@ class HyperEvmSystemTransport(
         ) { "Unsupported HyperEVM request" }
         synchronized(lock) {
             blockedUntil?.let { if (clock() < it) throw IllegalStateException("HyperEVM asked to slow down. It is tried again later.") }
-            nextAt?.let { at -> (at - clock()).takeIf { it > 0 }?.let(sleep) }
+            while (true) {
+                val now = clock()
+                while (recent.isNotEmpty() && recent.first().first <= now - MINUTE_MILLIS) recent.removeFirst()
+                if (recent.sumOf { it.second } + calls.size <= CALLS_PER_MINUTE) break
+                sleep(recent.first().first + MINUTE_MILLIS - now)
+            }
             beforeRequest()
-            nextAt = clock() + INTERVAL_MILLIS * calls.size
+            recent.addLast(clock() to calls.size)
         }
         val connection =
             try {
