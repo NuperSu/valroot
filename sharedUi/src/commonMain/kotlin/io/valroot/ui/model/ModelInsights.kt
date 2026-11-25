@@ -349,7 +349,7 @@ private fun SliceDonut(
         slices.firstOrNull()?.let { top ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(top.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                Text(percent(top.share), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text(sharePercent(top.share), fontWeight = FontWeight.Bold, fontSize = 20.sp)
             }
         }
     }
@@ -370,13 +370,14 @@ private fun SliceLegend(
             Box(Modifier.size(10.dp).clip(CircleShape).background(slice.color))
             Text(slice.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text(slice.value, color = c.onSurfaceVariant, fontSize = 13.sp)
-            Text(percent(slice.share), fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+            Text(sharePercent(slice.share), fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
 
-private fun percent(share: Float): String {
-    val tenths = (share * 1000).toInt()
+/** A share of the whole to the nearest tenth of a percent; a share too small to show is "<0.1%". */
+internal fun sharePercent(share: Float): String {
+    val tenths = kotlin.math.round(share * 1000).toInt()
     return if (share > 0 && tenths < 1) "<0.1%" else "${tenths / 10}.${tenths % 10}%"
 }
 

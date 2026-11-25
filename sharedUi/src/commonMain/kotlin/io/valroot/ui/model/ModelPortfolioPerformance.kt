@@ -117,14 +117,9 @@ fun ModelAllocationBar(slices: List<ModelAllocationSlice>) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(slice.color))
                     Text(slice.label, color = c.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(percentLabel(slice.share), color = c.onSurfaceVariant, fontSize = 13.sp)
+                    Text(sharePercent(slice.share), color = c.onSurfaceVariant, fontSize = 13.sp)
                 }
             }
         }
     }
-}
-
-private fun percentLabel(share: Float): String {
-    val tenths = (share * 1000).toInt()
-    return if (tenths < 1) "<0.1%" else "${tenths / 10}.${tenths % 10}%"
 }

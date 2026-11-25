@@ -15,6 +15,7 @@ import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.ui.model.sharePercent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -78,6 +79,13 @@ class InsightsScreenTest {
         assertEquals("+5.00%", state.periodReturn)
         assertEquals("2 assets lack a saved price so they are left out of the report.", state.status)
         assertEquals("+$5.00", state.rows.single { it.label == "Investment gain" }.value)
+    }
+
+    @Test fun sharesRoundToTheNearestTenthOfAPercent() {
+        assertEquals("20.0%", sharePercent(0.19999f))
+        assertEquals("12.3%", sharePercent(0.1234f))
+        assertEquals("<0.1%", sharePercent(0.0004f))
+        assertEquals("0.0%", sharePercent(0f))
     }
 
     @Test fun aFailedReturnIsUnavailableRatherThanCalculating() {
