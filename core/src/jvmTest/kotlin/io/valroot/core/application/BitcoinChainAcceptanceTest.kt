@@ -67,6 +67,9 @@ class BitcoinChainAcceptanceTest {
         /** An unconfirmed transaction paying the address that the provider reports once [pendingTransaction] is set. */
         var pendingTransaction = false
 
+        /** The funding transaction also pays [other], so it touches both tracked addresses. */
+        var shared = false
+
         /** More unconfirmed transactions than Esplora lists: the summary counts all of them, the list stops at 50. */
         var busyMempool = 0
 
@@ -86,7 +89,9 @@ class BitcoinChainAcceptanceTest {
             value: Long,
         ): String =
             """
-            {"txid":"$id","vin":[{"is_coinbase":true}],"vout":[{"scriptpubkey_address":"$address","value":$value}],"fee":0,
+            {"txid":"$id","vin":[{"is_coinbase":true}],"vout":[{"scriptpubkey_address":"$address","value":$value}${
+                if (shared && id == txid) ",{\"scriptpubkey_address\":\"$other\",\"value\":400}" else ""
+            }],"fee":0,
             "status":{"confirmed":true,"block_time":1,"block_height":$height,"block_hash":"${blockHash(height)}"}}
             """.trimIndent().replace("\n", "")
 
@@ -125,9 +130,11 @@ class BitcoinChainAcceptanceTest {
                     path == "/address/$address/txs/chain" -> "[${chainPayloads().joinToString(",")}]"
                     path == "/address/$address/txs/chain/$txid" -> "[]"
                     path == "/address/$address/utxo" -> utxoResponse(address, chainPayloads())
-                    path == "/address/$other" -> """{"chain_stats":{"tx_count":0},"mempool_stats":{"tx_count":0}}"""
-                    path == "/address/$other/txs/mempool" || path == "/address/$other/txs/chain" -> "[]"
-                    path == "/address/$other/utxo" -> "[]"
+                    path == "/address/$other" -> """{"chain_stats":{"tx_count":${if (shared) 1 else 0}},"mempool_stats":{"tx_count":0}}"""
+                    path == "/address/$other/txs/mempool" -> "[]"
+                    path == "/address/$other/txs/chain" -> if (shared) "[${funding()}]" else "[]"
+                    path == "/address/$other/txs/chain/$txid" -> "[]"
+                    path == "/address/$other/utxo" -> if (shared) utxoResponse(other, listOf(funding())) else "[]"
                     else -> error("Unexpected provider request: $path")
                 }
             }
@@ -490,6 +497,39 @@ class BitcoinChainAcceptanceTest {
             assertEquals(BitcoinProviderFailure.LAGGING_CHAIN, failure.reason)
             assertEquals(before, acceptedData(db))
             assertTrue(provider.calls.none { it.startsWith("/address/") })
+        }
+    }
+
+    @Test
+    fun pausingAnAddressKeepsItsMovementsInTransactionsFoundThroughAnother() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val provider = ChainProvider().apply { shared = true }
+            val second = AccountId("second")
+            app.accounts.saveAccount(Account(second, OwnerId("owner"), "Second", AccountKind.WALLET))
+            val target =
+                TrackingTarget(
+                    TrackingTargetId("other"),
+                    second,
+                    TargetIdentity(BITCOIN_MAINNET, "address", other),
+                    TargetRole.LEAF,
+                    "Other",
+                )
+            app.accounts.saveTarget(target)
+            assertEquals(listOf(JobState.COMPLETED, JobState.COMPLETED), app.bitcoin.refresh(provider.transport))
+
+            fun funding() =
+                app
+                    .snapshot()
+                    .activities
+                    .single { it.activity.id.value == "bitcoin:$txid" }
+                    .activity
+            assertEquals(setOf(AccountId("account"), second), funding().movements.map { it.accountId }.toSet())
+            app.accounts.saveTarget(target.copy(enabled = false))
+            provider.tipHeight = 115
+            provider.extraTransaction = true
+            assertEquals(listOf(JobState.COMPLETED), app.bitcoin.refresh(provider.transport))
+            assertEquals(setOf(AccountId("account"), second), funding().movements.map { it.accountId }.toSet())
         }
     }
 
