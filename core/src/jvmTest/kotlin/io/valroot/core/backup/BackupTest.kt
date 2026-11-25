@@ -79,6 +79,18 @@ class BackupTest {
         assertTrue(decrypt(encrypt(ByteArray(0))).isEmpty())
     }
 
+    @Test fun restoreRejectsABackupMissingATable() {
+        BundledSqliteDatabase(":memory:").use { source ->
+            Store(source)
+            val full = PortableBackup.discover(source)
+            val partial = PortableBackup(listOf("raw_records", "raw_revisions")).export(source)
+            BundledSqliteDatabase(":memory:").use { staging ->
+                Store(staging)
+                assertFails { full.restoreToStaging(staging, partial) }
+            }
+        }
+    }
+
     @Test fun restoreRejectsDataAfterTheEndOfTheBody() {
         BundledSqliteDatabase(":memory:").use { source ->
             source.execute("CREATE TABLE item (id TEXT PRIMARY KEY)")

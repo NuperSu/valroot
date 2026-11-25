@@ -46,8 +46,8 @@ per durable table, in name order:
 - **Export:** export runs inside one read transaction, so the snapshot is consistent, and pages rows by rowid.
 - **Restore checks:** restore writes into a new staging database created by the current application. It rejects:
   - a schema version other than the app's;
-  - a different table set or column list;
-  - out-of-order tables;
+  - a missing or extra table, or a different column list;
+  - tables out of order;
   - a mismatched subsystem `_schema` row;
   - a row count that does not match `E`;
   - anything after `END`;

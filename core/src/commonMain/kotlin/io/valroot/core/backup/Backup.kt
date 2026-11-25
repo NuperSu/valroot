@@ -112,7 +112,8 @@ class PortableBackup(
         require(input.next() == FORMAT) { "This backup was made by an unsupported Valroot version" }
         val archiveVersion = input.required().toInt()
         val tableCount = input.required().toInt()
-        require(tableCount in 1..tables.size) { "Backup table set mismatch" }
+        // Every durable table is exported, so a backup missing one is incomplete, not merely smaller.
+        require(tableCount == tables.size) { "Backup table set mismatch" }
         db.transaction {
             val stagingVersion =
                 db
@@ -143,12 +144,9 @@ class PortableBackup(
                 require(count == 0 || table.endsWith("_schema") && count == 1) { "Staging database is not empty" }
                 if (count != 0) db.execute("DELETE FROM $table")
             }
-            var expectedIndex = 0
-            repeat(tableCount) {
+            tables.forEach { expected ->
                 val table = input.required()
-                val position = tables.indexOf(table)
-                require(position >= expectedIndex) { "Backup table order mismatch" }
-                expectedIndex = position + 1
+                require(table == expected) { "Backup table order mismatch" }
                 val columnCount = input.required().toInt()
                 require(columnCount in 1..1000)
                 val columns = List(columnCount) { input.required() }
