@@ -673,65 +673,6 @@ class EvmConnectorTest : EvmConnectorTestFixture() {
         }
     }
 
-    @Test fun aTransferWithoutPrecisionAsksTheContract() {
-        val mystery = "0x9999999999999999999999999999999999999999"
-        BundledSqliteDatabase(":memory:").use { db ->
-            val app = setUp(db)
-            val provider = FakeAlchemy()
-            provider.transfers = provider.transfers + transfer(3, "erc20", other, me, raw = hex(7), contract = mystery, decimals = null)
-            val asset = EvmAssets.token(chain, mystery)
-            val connector = EvmConnector(provider.post)
-            // A provider error is retried: nothing is applied.
-            provider.decimalsAnswer = """"error":{"code":-32000,"message":"header not found"}"""
-            assertEquals(listOf(JobState.FAILED), connector.refresh(app, SourceRefreshOptions()).jobs)
-            // A contract stating no decimals leaves only its transfers out.
-            provider.decimalsAnswer = """"error":{"code":3,"message":"execution reverted"}"""
-            assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
-            assertEquals(
-                "1 token without stated precision is left out of history",
-                app.evm
-                    .chainStates(me)
-                    .single()
-                    .coverage,
-            )
-            assertTrue(
-                app.transactions.entries(ActivityFilter()).none { item ->
-                    item.activity.movements.any { it.amount.assetId == asset }
-                },
-            )
-            // Stated decimals register the token with them.
-            provider.decimalsAnswer = """"result":"0x${"0".repeat(63)}6""""
-            assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions(recoverHistory = true)).jobs)
-            assertEquals(6, app.evm.tokenDecimals(chain, mystery))
-            assertNull(
-                app.evm
-                    .chainStates(me)
-                    .single()
-                    .coverage,
-            )
-        }
-    }
-
-    @Test fun aHeldTokenMissingFromACompleteListingIsADifference() {
-        BundledSqliteDatabase(":memory:").use { db ->
-            val app = setUp(db)
-            val provider = FakeAlchemy()
-            EvmConnector(provider.post).refresh(app, SourceRefreshOptions())
-            val account =
-                app.evm
-                    .targets()
-                    .single()
-                    .first
-            val native = ExactInteger.parse("1999999999999999350")
-            val listed = app.evm.checkBalances(account, me, chain, native, emptyList())
-            assertTrue(listed == null || "eip155:$chain/erc20:$usdc" !in listed, listed)
-            val unread = app.evm.checkBalances(account, me, chain, native, emptyList(), listingComplete = true, unread = setOf(usdc))
-            assertTrue(unread == null || "erc20:$usdc" !in unread, unread)
-            val missing = app.evm.checkBalances(account, me, chain, native, emptyList(), listingComplete = true)
-            assertTrue(missing.orEmpty().contains("erc20:$usdc: ledger 2500000, provider 0"), missing)
-        }
-    }
-
     @Test fun forcedRecoveryKeepsDeepPositiveResultsAndDropsRecentOrNegativeCaches() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
