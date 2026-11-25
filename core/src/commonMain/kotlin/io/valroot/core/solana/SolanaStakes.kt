@@ -32,7 +32,8 @@ object SolanaStakes {
                 }
                 "authorize", "authorizeChecked", "authorizeWithSeed", "authorizeCheckedWithSeed" -> {
                     val current = accounts[key] ?: return@forEach
-                    val authority = instruction.text("newAuthority") ?: return@forEach
+                    // The RPC parser names the new authority `newAuthorized` for the seeded instructions.
+                    val authority = instruction.text("newAuthority") ?: instruction.text("newAuthorized") ?: return@forEach
                     accounts[key] =
                         when (instruction.text("authorityType")) {
                             "staker", "Staker" -> current.copy(staker = authority)

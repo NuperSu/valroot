@@ -108,6 +108,46 @@ class SolanaStakeTest {
         assertTrue(initial.after(authorize.copy(failed = true)).stakeAccounts[stake]?.withdrawer == wallet)
     }
 
+    @Test fun seededAuthorizeChangesTheWithdrawer() {
+        val initialize =
+            transaction(
+                1,
+                listOf(100, 0, 0),
+                listOf(0, 100, 0),
+                instruction("initialize", "stakeAccount" to stake, "staker" to wallet, "withdrawer" to wallet),
+            )
+        val initial = SolanaOwnership().after(initialize)
+        listOf("authorizeWithSeed", "authorizeCheckedWithSeed").forEach { type ->
+            val away =
+                transaction(
+                    2,
+                    listOf(0, 100, 0),
+                    listOf(0, 100, 0),
+                    instruction(
+                        type,
+                        "stakeAccount" to stake,
+                        "authorityBase" to wallet,
+                        "newAuthorized" to other,
+                        "authorityType" to "Withdrawer",
+                        "authoritySeed" to "seed",
+                        "authorityOwner" to other,
+                    ),
+                )
+            assertEquals(other, initial.after(away).stakeAccounts[stake]?.withdrawer, type)
+            assertEquals(
+                "-100",
+                SolanaDecoder
+                    .decode(wallet, account, away, initial, source)
+                    .activity!!
+                    .movements
+                    .single()
+                    .amount.atomicUnits
+                    .toString(),
+                type,
+            )
+        }
+    }
+
     @Test fun stakerOnlyIsNotFinancialOwnership() {
         val tx =
             transaction(
