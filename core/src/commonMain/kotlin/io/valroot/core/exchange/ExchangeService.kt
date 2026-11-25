@@ -361,6 +361,11 @@ class ExchangeService internal constructor(
         stream: String,
     ) = exchangeSync.clearStreamEnd(account, stream)
 
+    fun forgetStream(
+        account: AccountId,
+        stream: String,
+    ) = exchangeSync.forgetStream(account, stream)
+
     fun rowKeys(
         account: AccountId,
         stream: String,

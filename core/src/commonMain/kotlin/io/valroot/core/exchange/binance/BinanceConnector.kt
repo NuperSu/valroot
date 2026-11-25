@@ -81,6 +81,8 @@ class BinanceConnector(
 
         fun save(rows: List<ExchangeRow>) = app.exchanges.saveRows(ExchangeKind.BINANCE, account, uid, rows, BinanceDecoder.VERSION)
         var unfinished = false
+        // A stream read under a new position leaves its old one behind; it must not keep the history looking incomplete.
+        STREAMS.filter { it.position != it.name }.forEach { app.exchanges.forgetStream(account, it.name) }
         STREAMS.forEach { stream ->
             options.onProgress("Binance · ${stream.name}")
             val windows =

@@ -189,6 +189,15 @@ class ExchangeSyncRepository(
         stream: String,
     ) = db.execute("DELETE FROM exchange_stream_ends WHERE account=? AND stream=?", listOf(account.value, stream))
 
+    /** Forgets a reading position no longer used, with its refusal or retention end, so it no longer counts in coverage. */
+    fun forgetStream(
+        account: AccountId,
+        stream: String,
+    ) = db.transaction {
+        db.execute("DELETE FROM exchange_sync WHERE account=? AND stream=?", listOf(account.value, stream))
+        clearStreamEnd(account, stream)
+    }
+
     fun rows(account: AccountId): List<ExchangeRow> {
         // File aliases settle in original evidence order, preserving the first imported activity's identity.
         val rows =

@@ -296,6 +296,36 @@ class BinanceConnectorTest {
     }
 
     @Test
+    fun theReplacedPayPositionNoLongerKeepsTheHistoryIncomplete() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            app.exchanges.saveStream(
+                account,
+                io.valroot.core.exchange
+                    .ExchangeStreamState(BinanceDecoder.PAY, 0, 1, false, 0),
+            )
+            app.exchanges.saveStreamEnd(
+                account,
+                io.valroot.core.exchange.StreamEnd(
+                    BinanceDecoder.PAY,
+                    io.valroot.core.exchange.StreamEndReason.REFUSED,
+                    1,
+                    "x",
+                    0,
+                    1,
+                    0,
+                    1,
+                ),
+            )
+            val outcome = BinanceConnector { _, request -> FakeBinance().get(request) }.refresh(app, SourceRefreshOptions())
+            assertEquals(listOf(JobState.COMPLETED), outcome.jobs)
+            assertTrue(BinanceDecoder.PAY !in app.exchanges.streams(account))
+            assertTrue(app.exchanges.streamEnds(account).isEmpty(), app.exchanges.streamEnds(account).toString())
+            assertEquals(io.valroot.core.exchange.HistoryCoverage.COMPLETE, app.exchanges.coverage(account).coverage)
+        }
+    }
+
+    @Test
     fun crowdedPayTransactionsAreKeptAsAGapAndTheAccountIsStillApplied() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
