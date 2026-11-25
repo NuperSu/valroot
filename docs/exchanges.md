@@ -179,7 +179,7 @@ Signed like Binance (query, `timestamp`, `recvWindow=10000`, then the hex HMAC-S
 | `/api/v3/capital/deposit/hisrec`, `/withdraw/history` | 7 days per request (longer windows are refused, code 33333), 90 days back |
 | `/api/v3/capital/transfer/internal` | transfers with other MEXC users, 7 days, 90 days back |
 | `/api/v3/capital/transfer` (spot↔futures) | 7 days; refused beyond about two months, which ends that stream (see [History ends](#history-ends)) |
-| `/api/v3/capital/convert` | every dust conversion into MX (paging parameters are refused) |
+| `/api/v3/capital/convert` | dust conversions into MX; paging parameters are refused, so when MEXC states more than one page the rest is kept as a lasting gap until it returns them all |
 | `/api/v3/capital/config/getall` | coin contracts, when coins are unmatched |
 
 ## Keeping MEXC's short history

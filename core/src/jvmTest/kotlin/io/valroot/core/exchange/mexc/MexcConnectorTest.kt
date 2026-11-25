@@ -73,6 +73,9 @@ class MexcConnectorTest {
             field: String,
         ) = Regex("\"$field\":(\\d+)").find(row)!!.groupValues[1].toLong()
 
+        /** The page count MEXC states for the dust list, which cannot be paged. */
+        var dustPages = 1
+
         fun get(request: MexcRequest): String {
             requests += request
             val q = request.query.toMap()
@@ -117,7 +120,7 @@ class MexcConnectorTest {
                     }
                 "/api/v3/capital/convert" ->
                     """{"data":[{"totalConvert":"0.01","totalFee":"0.0002","convertTime":${now - 400 * day},"convertDetails":[{"id":"c1","convert":"0.01",
-                    "fee":"0.0002","amount":"3","time":${now - 400 * day},"asset":"DOGE"}]}],"totalRecords":1,"page":1,"totalPageNum":1}"""
+                    "fee":"0.0002","amount":"3","time":${now - 400 * day},"asset":"DOGE"}]}],"totalRecords":1,"page":1,"totalPageNum":$dustPages}"""
                 "/api/v3/capital/config/getall" -> "[]"
                 else -> error("Unexpected ${request.path}")
             }
@@ -189,6 +192,31 @@ class MexcConnectorTest {
                     .streams(account)
                     .values
                     .all { it.complete },
+            )
+        }
+    }
+
+    @Test
+    fun dustBeyondTheFirstPageIsALastingGapUntilMexcListsItAll() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val mexc = FakeMexc().apply { dustPages = 3 }
+            val connector = MexcConnector { _, request -> mexc.get(request) }
+            connector.refresh(app, SourceRefreshOptions())
+            val gap =
+                app.exchanges
+                    .streamEnds(account)
+                    .values
+                    .single { it.reason == StreamEndReason.GAP }
+            assertEquals(MexcDecoder.DUST, gap.stream)
+            assertTrue("3 pages" in gap.message, gap.message)
+            mexc.dustPages = 1
+            connector.refresh(app, SourceRefreshOptions())
+            assertTrue(
+                app.exchanges
+                    .streamEnds(account)
+                    .values
+                    .none { it.reason == StreamEndReason.GAP },
             )
         }
     }

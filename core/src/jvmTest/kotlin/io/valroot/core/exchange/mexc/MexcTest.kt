@@ -106,4 +106,9 @@ class MexcTest {
         val varied = listOf(t("me@x.io", "a@y.io"), t("b@y.io", "me@x.io"))
         assertEquals(setOf("111", "me@x.io"), MexcDecoder.ownIdentifiers("111", varied))
     }
+
+    @Test fun aNonJsonAnswerIsUnreadable() {
+        val failure = kotlin.test.assertFailsWith<MexcException> { Mexc.body("<html>502 Bad Gateway</html>") }
+        assertTrue(failure.unreadable)
+    }
 }

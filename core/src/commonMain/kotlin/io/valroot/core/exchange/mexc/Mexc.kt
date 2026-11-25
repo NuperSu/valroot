@@ -207,7 +207,10 @@ object Mexc {
         "size" to "$TRANSFER_PAGE",
     )
 
-    /** Dust conversions; MEXC refuses its own paging parameters here, and returns them all without. */
+    /**
+     * Dust conversions; MEXC refuses its own paging parameters here. Its answer still states a page count, so more than
+     * one page means some conversions were not returned.
+     */
     fun dust() = MexcRequest("/api/v3/capital/convert")
 
     private fun weekly(
@@ -235,9 +238,15 @@ object Mexc {
             RECV_WINDOW,
         )
 
-    /** A response as JSON; an object with a `code` other than 0 or 200 throws [MexcException]. */
+    /** A response as JSON; an object with a `code` other than 0 or 200, or a non-JSON answer, throws [MexcException]. */
     fun body(payload: String): JsonElement {
-        val root = json.parseToJsonElement(payload)
+        val root =
+            try {
+                json.parseToJsonElement(payload)
+            } catch (_: Exception) {
+                // A gateway's HTML error page, for one; recorded as unreadable, which a later refresh may get past.
+                throw MexcException(-1, "MEXC returned an unreadable answer")
+            }
         if (root is JsonObject) {
             val code = (root["code"] as? JsonPrimitive)?.content
             if (code != null && code != "0" && code != "200") {

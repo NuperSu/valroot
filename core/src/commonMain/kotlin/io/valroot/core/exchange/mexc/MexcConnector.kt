@@ -86,7 +86,26 @@ class MexcConnector(
             if (!complete || target < now) unfinished = true
         }
         if (!budget.spent) {
-            save(Mexc.parseDust(budget.send(Mexc.dust())).first.map { ExchangeRow(MexcDecoder.DUST, it.id, it.atMillis, it.raw, "") })
+            val (dust, pages) = Mexc.parseDust(budget.send(Mexc.dust()))
+            save(dust.map { ExchangeRow(MexcDecoder.DUST, it.id, it.atMillis, it.raw, "") })
+            // The dust list cannot be paged, so further pages are a lasting gap until MEXC returns everything at once.
+            if (pages > 1) {
+                app.exchanges.saveStreamEnd(
+                    account,
+                    StreamEnd(
+                        MexcDecoder.DUST,
+                        StreamEndReason.GAP,
+                        0,
+                        "MEXC returned only the first of $pages pages of dust conversions; others may be missing",
+                        0,
+                        now,
+                        Long.MAX_VALUE,
+                        1,
+                    ),
+                )
+            } else {
+                app.exchanges.clearStreamEnd(account, MexcDecoder.DUST)
+            }
         }
         options.onProgress("MEXC · trades")
         if (!readTrades(app, account, balances, now, budget, ::save)) unfinished = true
