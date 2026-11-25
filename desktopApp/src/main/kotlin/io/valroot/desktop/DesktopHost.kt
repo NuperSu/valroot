@@ -41,7 +41,13 @@ internal class DesktopHost(
     private val state = DesktopState(directory)
     private val prices = DesktopPrices(state)
     private val notifications =
-        DesktopNotificationRunner(state, prices, automaticPriceTransport) { refreshPreferences().automaticRefresh }
+        DesktopNotificationRunner(
+            state,
+            prices,
+            automaticPriceTransport,
+            automaticRefreshOn = { refreshPreferences().automaticRefresh },
+            locked = { privacyLock.locked.value },
+        )
     private val sync = DesktopSync(state, prices)
     private val privacyLock =
         PrivacyLock(

@@ -31,6 +31,8 @@ internal class DesktopNotificationRunner(
     private val prices: DesktopPrices,
     private val automaticPriceTransport: (() -> Unit) -> (String) -> String,
     private val automaticRefreshOn: () -> Boolean,
+    /** True while the privacy lock covers the app; notifications then say only that something arrived. */
+    private val locked: () -> Boolean = { false },
 ) {
     private val app: MutableState<PortfolioApplication> get() = state.app
     private val manualPricePending = AtomicBoolean(false)
@@ -71,7 +73,17 @@ internal class DesktopNotificationRunner(
                     }
                 }
             }.getOrDefault(emptyList())
-        messages.forEach { DesktopNotifications.show(it.title, it.body) }
+        val hide = locked()
+        messages.forEach {
+            if (hide) {
+                DesktopNotifications.show(
+                    "Valroot",
+                    "New notification",
+                )
+            } else {
+                DesktopNotifications.show(it.title, it.body)
+            }
+        }
         state.dataRevision.update { it + 1 }
         SwingUtilities.invokeLater { onResult(messages.size) }
     }
