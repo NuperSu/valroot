@@ -43,4 +43,19 @@ class HyperEvmDecimalsTest {
                 """"tokenBalance":"0x1","tokenMetadata":{"symbol":"USDC","name":"$name","decimals":6}}]}}"""
         assertEquals("USDCoin", HyperEvm.parseHeldTokens(payload).getValue(contract).second)
     }
+
+    @Test fun balanceAndSystemRepliesAreMatchedByTheirId() {
+        val quantity = { n: Int -> "\"0x" + n.toString(16).padStart(64, '0') + "\"" }
+        // Out of order, with contract 1's reply missing: contract 2 keeps its own balance.
+        val balances = """[{"id":2,"result":${quantity(7)}},{"id":0,"result":"0x5"}]"""
+        assertEquals(
+            listOf("5", null, "7"),
+            HyperEvm.parseBalances(balances, 3).map { it?.toString() },
+        )
+        // A repeated reply is no answer at all.
+        val repeated = """[{"id":0,"result":"0x5"},{"id":1,"result":${quantity(1)}},{"id":1,"result":${quantity(2)}}]"""
+        assertEquals(listOf("5", null), HyperEvm.parseBalances(repeated, 2).map { it?.toString() })
+        // System transactions of a block whose reply is missing fail the lookup rather than move to another block.
+        kotlin.test.assertFailsWith<IllegalStateException> { HyperEvm.parseSystem("""[{"id":1,"result":[]}]""", listOf(10L, 11L)) }
+    }
 }

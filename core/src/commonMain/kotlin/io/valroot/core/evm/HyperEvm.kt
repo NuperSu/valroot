@@ -223,8 +223,11 @@ object HyperEvm {
     /** A batch of block headers. */
     fun blocksBody(numbers: List<Long>): String = batch(numbers.map { "eth_getBlockByNumber" to listOf(hex(it), "false") })
 
-    fun parseBlocks(payload: String): List<HyperEvmBlock> =
-        results(payload).map { result ->
+    fun parseBlocks(
+        payload: String,
+        count: Int,
+    ): List<HyperEvmBlock> =
+        results(payload, count).map { result ->
             val block = requireNotNull(result as? JsonObject) { "Block not available" }
             HyperEvmBlock(
                 evmQuantity(block.text("number")!!).toString().toLong(),
@@ -251,19 +254,18 @@ object HyperEvm {
     }
 
     /**
-     * The native balance, then each contract's balance, or null for a contract whose `balanceOf` failed or answered
-     * nothing (`0x`, as a call to an address without code does): only an encoded number is a balance. An unavailable
-     * native balance fails the whole check.
+     * The native balance, then each of [count] − 1 contracts' balances, matched by reply ID; null for a contract whose
+     * `balanceOf` failed, answered nothing (`0x`, as a call to an address without code does), or had no single reply:
+     * only an encoded number is a balance. An unavailable native balance fails the whole check.
      */
-    fun parseBalances(payload: String): List<ExactInteger?> {
-        val answers =
-            json
-                .parseToJsonElement(payload)
-                .jsonArray
-                .map { it.jsonObject }
-                .sortedBy { it.text("id")?.toIntOrNull() ?: 0 }
-        return answers.mapIndexed { index, answer ->
-            val text = (answer["result"] as? JsonPrimitive)?.content?.takeIf { answer["error"] == null }
+    fun parseBalances(
+        payload: String,
+        count: Int,
+    ): List<ExactInteger?> {
+        val replies = byId(payload)
+        return List(count) { index ->
+            val answer = replies[index]?.singleOrNull()
+            val text = (answer?.get("result") as? JsonPrimitive)?.content?.takeIf { answer["error"] == null }
             when {
                 (text == null || text == "0x") && index == 0 -> throw IllegalStateException("Balance at this block is not available")
                 text == null || text == "0x" -> null
@@ -292,12 +294,7 @@ object HyperEvm {
         payload: String,
         count: Int,
     ): List<TokenDecimals> {
-        val replies =
-            json
-                .parseToJsonElement(payload)
-                .jsonArray
-                .mapNotNull { it as? JsonObject }
-                .groupBy { it.text("id")?.toIntOrNull() }
+        val replies = byId(payload)
         return List(count) { index ->
             val answer = replies[index]?.singleOrNull() ?: return@List TokenDecimals.Unavailable
             val error = answer["error"] as? JsonObject
@@ -331,7 +328,7 @@ object HyperEvm {
         payload: String,
         blocks: List<Long>,
     ): Map<Long, List<HyperEvmSystemTransaction>> =
-        results(payload)
+        results(payload, blocks.size)
             .mapIndexed { index, result ->
                 blocks[index] to
                     (result as? JsonArray ?: throw IllegalStateException("System transactions not available")).map { element ->
@@ -403,10 +400,26 @@ object HyperEvm {
         }.toString()
 
     /** The results of a batch in request order; an error in any answer fails it. */
-    private fun results(payload: String): List<kotlinx.serialization.json.JsonElement?> {
-        val answers = json.parseToJsonElement(payload).jsonArray.map { it.jsonObject }
-        answers.forEach { require(it["error"] == null) { "HyperEVM request failed" } }
-        return answers.sortedBy { it.text("id")?.toIntOrNull() ?: 0 }.map { it["result"] }
+
+    /** Replies by their request ID; a missing or repeated ID never shifts another request's answer. */
+    private fun byId(payload: String): Map<Int?, List<JsonObject>> =
+        json
+            .parseToJsonElement(payload)
+            .jsonArray
+            .mapNotNull { it as? JsonObject }
+            .groupBy { it.text("id")?.toIntOrNull() }
+
+    /** The result of each of [count] requests, by ID; an error, a missing or a repeated reply fails them all. */
+    private fun results(
+        payload: String,
+        count: Int,
+    ): List<kotlinx.serialization.json.JsonElement?> {
+        val replies = byId(payload)
+        return List(count) { index ->
+            val answer = replies[index]?.singleOrNull() ?: throw IllegalStateException("HyperEVM reply incomplete")
+            require(answer["error"] == null) { "HyperEVM request failed" }
+            answer["result"]
+        }
     }
 
     private fun JsonObject.text(key: String): String? =

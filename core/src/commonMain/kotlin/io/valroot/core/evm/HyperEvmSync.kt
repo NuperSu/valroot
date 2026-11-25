@@ -447,7 +447,7 @@ internal class HyperEvmSync(
                 var native = ExactInteger.ZERO
                 val read = mutableListOf<EvmTokenBalance>()
                 contracts.chunked(HyperEvm.BATCH - 1).ifEmpty { listOf(emptyList()) }.forEachIndexed { index, group ->
-                    val values = HyperEvm.parseBalances(post(rpc, HyperEvm.balancesBody(address, group, block)))
+                    val values = HyperEvm.parseBalances(post(rpc, HyperEvm.balancesBody(address, group, block)), group.size + 1)
                     require(values.size == group.size + 1) { "Balance at this block is not available" }
                     if (index == 0) native = values.first() ?: throw IllegalStateException("Balance at this block is not available")
                     group.zip(values.drop(1)).forEach { (contract, value) ->
@@ -492,7 +492,7 @@ internal class HyperEvmSync(
     private fun blocks(
         rpc: String,
         numbers: List<Long>,
-    ): Map<Long, HyperEvmBlock> = HyperEvm.parseBlocks(post(rpc, HyperEvm.blocksBody(numbers))).associateBy { it.number }
+    ): Map<Long, HyperEvmBlock> = HyperEvm.parseBlocks(post(rpc, HyperEvm.blocksBody(numbers)), numbers.size).associateBy { it.number }
 
     private fun marks(progress: Map<String, String>): Map<String, Pair<Long, String>> =
         progress
