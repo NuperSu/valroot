@@ -40,7 +40,7 @@ Alerts and notifications use CoinGecko's top-250 list and are checked at interva
 ## Privacy and storage
 
 - Everything stays on the device. The providers you enable receive what they need: the Bitcoin provider, Alchemy, Helius, Etherscan and Hyperliquid your addresses and IP address; each exchange its API key and IP address; Kraken and CoinGecko price and market requests and your IP address. Wallet addresses are never sent to Kraken or CoinGecko. API keys are sealed with a device key and never included in backups.
-- The live database is plaintext SQLite. The privacy lock protects the screen, not the file; use full-disk encryption. Backups are encrypted with a password you choose.
+- The live database is plaintext SQLite. The privacy lock protects the screen, not the file; use full-disk encryption. After five wrong lock passwords in a row each attempt waits, from 30 seconds doubling up to 15 minutes; restarting the app resets the count. Backups are encrypted with a password you choose.
 - Desktop refresh and notification checks run only while the app is open.
 
 ## Recovery

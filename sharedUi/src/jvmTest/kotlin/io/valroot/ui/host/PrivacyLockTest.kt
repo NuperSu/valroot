@@ -156,4 +156,24 @@ class PrivacyLockTest {
         third.returned()
         assertTrue(third.locked.value)
     }
+
+    @Test fun repeatedWrongPasswordsWaitBeforeTheNextAttempt() {
+        val lock = lock()
+        lock.setLockPassword("long enough") {}
+        lock.lock()
+        var result: io.valroot.ui.UnlockResult? = null
+        repeat(5) { lock.unlock("wrong password") { result = it } }
+        assertEquals("Incorrect password", result?.message)
+        lock.unlock("long enough") { result = it }
+        assertEquals("Too many attempts. Try again in 30 s", result?.message)
+        assertTrue(lock.locked.value)
+        now += 30_000
+        lock.unlock("long enough") { result = it }
+        assertTrue(result!!.success)
+        // Success starts the count again.
+        lock.lock()
+        lock.unlock("wrong password") { result = it }
+        lock.unlock("long enough") { result = it }
+        assertTrue(result!!.success)
+    }
 }

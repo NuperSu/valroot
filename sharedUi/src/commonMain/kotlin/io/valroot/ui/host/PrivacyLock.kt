@@ -41,6 +41,10 @@ class PrivacyLock(
     val hasLock: Boolean get() = store.hasLock
     private var leftAt: Long? = null
 
+    /** Wrong passwords in a row, and when the next attempt is allowed after too many; main thread. */
+    private var failures = 0
+    private var retryAt: Long? = null
+
     /** The lock delay; kept in memory so leaving and returning never waits on the database. */
     var delayMillis: Long = DEFAULT_LOCK_DELAY_MILLIS
 
@@ -87,10 +91,19 @@ class PrivacyLock(
         locked.value = false
     }
 
+    /**
+     * Checks [password]. After [FREE_ATTEMPTS] wrong passwords in a row, each further attempt waits a delay that doubles
+     * up to [MAX_WAIT_MILLIS]; the count lives in memory and resets on success.
+     */
     fun unlock(
         password: String,
         onResult: (UnlockResult) -> Unit,
     ) {
+        val wait = retryAt?.let { it - elapsedMillis() }
+        if (wait != null && wait > 0) {
+            onResult(UnlockResult(false, "Too many attempts. Try again in ${(wait + 999) / 1000} s"))
+            return
+        }
         threads.secret {
             val result =
                 runCatching {
@@ -101,7 +114,17 @@ class PrivacyLock(
                     }
                 }.getOrElse { UnlockResult(false, "Secure privacy lock storage is unavailable or damaged") }
             threads.main {
-                if (result.success) locked.value = false
+                if (result.success) {
+                    locked.value = false
+                    failures = 0
+                    retryAt = null
+                } else if (result.message == "Incorrect password") {
+                    failures++
+                    if (failures >= FREE_ATTEMPTS) {
+                        val doublings = (failures - FREE_ATTEMPTS).coerceAtMost(10)
+                        retryAt = elapsedMillis() + minOf(FIRST_WAIT_MILLIS shl doublings, MAX_WAIT_MILLIS)
+                    }
+                }
                 onResult(result)
             }
         }
@@ -169,6 +192,10 @@ class PrivacyLock(
         }
     }
 }
+
+private const val FREE_ATTEMPTS = 5
+private const val FIRST_WAIT_MILLIS = 30_000L
+private const val MAX_WAIT_MILLIS = 15 * 60_000L
 
 /**
  * How shared host workflows reach a host's threads: [data] runs database work in turn with the screens' queries,
