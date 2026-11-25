@@ -112,6 +112,8 @@ internal class AndroidHost(
     /** The appearance last used, for the start screen of the next launch; null before the first. */
     val savedTheme: String? get() = state.preferences.getString(THEME, null)
 
+    override val savedThemeKey: String? get() = savedTheme
+
     override fun appearanceChanged(
         themeKey: String,
         dark: Boolean,

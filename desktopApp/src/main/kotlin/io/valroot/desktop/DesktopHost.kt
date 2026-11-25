@@ -88,6 +88,16 @@ internal class DesktopHost(
     val app: MutableState<PortfolioApplication> get() = state.app
     val locked: MutableState<Boolean> get() = privacyLock.locked
 
+    @Volatile private var themeKey: String? = null
+    override val savedThemeKey: String? get() = themeKey
+
+    override fun appearanceChanged(
+        themeKey: String,
+        dark: Boolean,
+    ) {
+        this.themeKey = themeKey
+    }
+
     init {
         Files.createDirectories(directory)
         runCatching {
@@ -116,6 +126,8 @@ internal class DesktopHost(
                 throw failure
             }
         if (demo) app.value.demo.seed()
+        // Read once at launch, before any background work shares the connection.
+        themeKey = runCatching { app.value.settings.theme() }.getOrNull()
         privacyLock.delayMillis = app.value.settings.lockDelayMillis() ?: DEFAULT_LOCK_DELAY_MILLIS
         if (runCatching { reconcileRefreshPreferences() }.isFailure) {
             runCatching { app.value.prices.recordAutomaticSchedulingFailure() }

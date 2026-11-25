@@ -58,10 +58,11 @@ fun ValrootApp(
     platform: PlatformActions,
     locked: Boolean = false,
 ) {
-    var appearance by remember(application) { mutableStateOf(AppearanceTheme.fromKey(application.settings.theme())) }
+    // The host's saved key avoids a database read on the UI thread, where it could wait behind background work.
+    var appearance by remember(application) { mutableStateOf(AppearanceTheme.fromKey(platform.savedThemeKey ?: "dark")) }
     val preferenceRevision by platform.dataRevision.collectAsState()
     LaunchedEffect(application, preferenceRevision) {
-        appearance = AppearanceTheme.fromKey(application.settings.theme())
+        platform.loadOrNull { application.settings.theme() }?.let { appearance = AppearanceTheme.fromKey(it) }
     }
     val dark = appearance == AppearanceTheme.DARK || (appearance == AppearanceTheme.SYSTEM && isSystemInDarkTheme())
     LaunchedEffect(appearance, dark) { platform.appearanceChanged(appearance.key, dark) }

@@ -113,6 +113,9 @@ interface PlatformActions {
     /** Drops [openedBackup] when its restore dialog closes without restoring. */
     fun forgetOpenedBackup() {}
 
+    /** The appearance key last saved, kept by the host so the app starts in it without a database read on the UI thread. */
+    val savedThemeKey: String? get() = null
+
     /**
      * The appearance in use: its saved key and whether it is dark. A host keeps the key for its start screen, which shows
      * before local data opens, and styles its system bars.
