@@ -13,7 +13,9 @@ import java.net.URI
 /**
  * POSTs JSON-RPC batches to HyperEVM's official RPC ([HyperEvm.SYSTEM_RPC_URL]) that ask only for system transactions
  * by block number ([HyperEvm.SYSTEM_METHOD]); any other method is refused. Requests carry block numbers and no
- * address or key. Batches are at least a second apart across the process, and HTTP 429 stops requests for a minute.
+ * address or key. Hyperliquid does not say how it counts a batch against its limit, so every call in a batch counts:
+ * the next batch waits [INTERVAL_MILLIS] per call of the previous one, across the process. HTTP 429 stops requests for
+ * a minute.
  * [beforeRequest] runs before each request and may throw to stop a refresh that was cancelled.
  */
 class HyperEvmSystemTransport(
@@ -23,12 +25,12 @@ class HyperEvmSystemTransport(
     private val sleep: (Long) -> Unit = { Thread.sleep(it) },
 ) {
     private companion object {
-        /** Hyperliquid allows 100 HyperEVM JSON-RPC requests a minute per IP address. */
+        /** Hyperliquid allows 100 HyperEVM JSON-RPC requests a minute per IP address; this keeps calls under 93. */
         const val INTERVAL_MILLIS = 650L
         const val BLOCK_MILLIS = 60_000L
         const val MAX_RESPONSE_BYTES = 16 * 1024 * 1024
         val lock = Any()
-        var lastAt: Long? = null
+        var nextAt: Long? = null
         var blockedUntil: Long? = null
     }
 
@@ -40,9 +42,9 @@ class HyperEvmSystemTransport(
         ) { "Unsupported HyperEVM request" }
         synchronized(lock) {
             blockedUntil?.let { if (clock() < it) throw IllegalStateException("HyperEVM asked to slow down. It is tried again later.") }
-            lastAt?.let { previous -> (INTERVAL_MILLIS - (clock() - previous)).takeIf { it > 0 }?.let(sleep) }
+            nextAt?.let { at -> (at - clock()).takeIf { it > 0 }?.let(sleep) }
             beforeRequest()
-            lastAt = clock()
+            nextAt = clock() + INTERVAL_MILLIS * calls.size
         }
         val connection =
             try {
