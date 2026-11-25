@@ -102,6 +102,24 @@ class BackupTest {
         }
     }
 
+    @Test fun aBackupWithoutAColumnAddedLaterRestoresOnlyIfTheColumnMayStayEmpty() {
+        fun archive(drop: String): ByteArray =
+            BundledSqliteDatabase(":memory:").use { source ->
+                io.valroot.core.application
+                    .PortfolioApplication(source) { 0L }
+                source.execute("ALTER TABLE $drop")
+                PortableBackup.discover(source).export(source)
+            }
+        for ((drop, accepted) in listOf("evm_chains DROP COLUMN coverage" to true, "solana_transactions DROP COLUMN quality" to false)) {
+            BundledSqliteDatabase(":memory:").use { staging ->
+                io.valroot.core.application
+                    .PortfolioApplication(staging) { 0L }
+                val result = runCatching { PortableBackup.discover(staging).restoreToStaging(staging, archive(drop)) }
+                assertEquals(accepted, result.isSuccess, "$drop: ${result.exceptionOrNull()?.message}")
+            }
+        }
+    }
+
     @Test fun restoreRejectsDataAfterTheEndOfTheBody() {
         BundledSqliteDatabase(":memory:").use { source ->
             source.execute("CREATE TABLE item (id TEXT PRIMARY KEY)")

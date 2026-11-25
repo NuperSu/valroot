@@ -209,7 +209,14 @@ class PortableBackup(
                 val columnCount = input.required().toInt()
                 require(columnCount in 1..1000)
                 val columns = List(columnCount) { input.required() }
-                require(columns == db.query("PRAGMA table_info($table)").map { it[1]!! }) { "Schema mismatch" }
+                // A backup made before a column was added lacks it; such a column must be able to stay empty or take
+                // its default. Columns keep their order, and an unknown column is refused.
+                val staged = db.query("PRAGMA table_info($table)")
+                val names = staged.map { it[1]!! }
+                require(columns.distinct() == columns && columns.all { it in names } && columns == names.filter { it in columns }) {
+                    "Schema mismatch"
+                }
+                require(staged.filter { it[1] !in columns }.all { it[3] == "0" || it[4] != null }) { "Schema mismatch" }
                 val insert = "INSERT INTO $table (${columns.joinToString(",")}) VALUES (${List(columnCount) { "?" }.joinToString(",")})"
                 var rows = 0L
                 while (true) {

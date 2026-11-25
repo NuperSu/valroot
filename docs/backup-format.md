@@ -46,7 +46,8 @@ per durable table, in name order:
 - **Export:** export runs inside one read transaction, so the snapshot is consistent, and pages rows by rowid.
 - **Restore checks:** restore writes into a new staging database created by the current application. It rejects:
   - a schema version other than the app's;
-  - an unknown table, a missing table that every schema-6 database has (`PortableBackup.SCHEMA_TABLES`), or a different column list. A table added since without a schema change may be missing from a backup made by an earlier build; it starts empty;
+  - an unknown table, or a missing table that every schema-6 database has (`PortableBackup.SCHEMA_TABLES`). A table added since without a schema change may be missing from a backup made by an earlier build; it starts empty;
+  - an unknown or reordered column, or a missing column that must hold a value. A column added since that may stay empty, or has a default, may be missing; it takes that value;
   - tables out of order;
   - a mismatched subsystem `_schema` row;
   - a row count that does not match `E`;
