@@ -187,6 +187,7 @@ class ExportFileReaderTest {
         assertEquals(ImportOffset(240), ImportTime.nameOffset("Binance-Spot-Trade-History-202610201952(UTC+4)_412182df.zip"))
         // Beyond ±14 hours is no time zone, so the name states none.
         assertEquals(null, ImportTime.nameOffset("Binance-Spot-Trade-History-202610201952(UTC+15)_412182df.zip"))
+        assertEquals(null, ImportTime.nameOffset("Binance-Spot-Trade-History-202610201952(UTC+12:99)_412182df.zip"))
         assertEquals("UTC+4", ImportOffset(240).label)
         assertEquals("UTC-3:30", ImportOffset(-210).label)
         // 2024-03-02 01:09:57 at UTC+4 is 2024-03-01 21:09:57 UTC.

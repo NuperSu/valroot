@@ -55,9 +55,10 @@ object ImportTime {
         val match = OFFSET.matchEntire(text.trim()) ?: return null
         val (sign, hours, minutes) = match.destructured
         if (sign.isEmpty()) return ImportOffset.UTC
-        val total = hours.toInt() * 60 + (minutes.toIntOrNull() ?: 0)
-        // Beyond ±14 hours is no time zone; the file then states no offset and the user chooses one.
-        if (total > 14 * 60) return null
+        val minute = minutes.toIntOrNull() ?: 0
+        val total = hours.toInt() * 60 + minute
+        // Minutes past 59 or more than ±14 hours is no time zone; the file then states no offset and the user chooses one.
+        if (minute > 59 || total > 14 * 60) return null
         return ImportOffset(if (sign == "-") -total else total)
     }
 
