@@ -53,6 +53,12 @@ class AlchemyTest {
         )
     }
 
+    @Test fun aTokenListingWithAPageKeyIsNotComplete() {
+        assertTrue(Alchemy.tokenListingComplete("""{"data":{"tokens":[]}}"""))
+        assertTrue(Alchemy.tokenListingComplete("""{"data":{"tokens":[],"pageKey":null}}"""))
+        assertTrue(!Alchemy.tokenListingComplete("""{"data":{"tokens":[],"pageKey":"next"}}"""))
+    }
+
     @Test fun balancesIncludeTheNativeCoin() {
         val (balances, errors) = Alchemy.parseTokenBalances(fixture("tokens.json"))
         assertTrue(errors.isEmpty())

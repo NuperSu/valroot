@@ -223,6 +223,13 @@ object Alchemy {
         return AlchemyTransfers(transactions, internal, tokens, root.text("pageKey"), partialErrors(root))
     }
 
+    /**
+     * True when the token listing ended on this page. Alchemy returns a page key when more tokens remain but documents no
+     * way to request the next page, so a listing with one is not known to be complete.
+     */
+    fun tokenListingComplete(payload: String): Boolean =
+        (Json.parseToJsonElement(payload).jsonObject["data"] as? JsonObject)?.get("pageKey").let { it == null || it is JsonNull }
+
     /** Native (contract null) and ERC-20 balances by network slug; token metadata where Alchemy has it. */
     fun parseTokenBalances(payload: String): Pair<List<Pair<String, EvmTokenBalance>>, List<AlchemyPartialError>> {
         val root = Json.parseToJsonElement(payload).jsonObject

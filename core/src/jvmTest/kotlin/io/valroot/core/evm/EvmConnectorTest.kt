@@ -673,6 +673,26 @@ class EvmConnectorTest : EvmConnectorTestFixture() {
         }
     }
 
+    @Test fun aHeldTokenMissingFromACompleteListingIsADifference() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val provider = FakeAlchemy()
+            EvmConnector(provider.post).refresh(app, SourceRefreshOptions())
+            val account =
+                app.evm
+                    .targets()
+                    .single()
+                    .first
+            val native = ExactInteger.parse("1999999999999999350")
+            val listed = app.evm.checkBalances(account, me, chain, native, emptyList())
+            assertTrue(listed == null || "eip155:$chain/erc20:$usdc" !in listed, listed)
+            val unread = app.evm.checkBalances(account, me, chain, native, emptyList(), listingComplete = true, unread = setOf(usdc))
+            assertTrue(unread == null || "erc20:$usdc" !in unread, unread)
+            val missing = app.evm.checkBalances(account, me, chain, native, emptyList(), listingComplete = true)
+            assertTrue(missing.orEmpty().contains("erc20:$usdc: ledger 2500000, provider 0"), missing)
+        }
+    }
+
     @Test fun forcedRecoveryKeepsDeepPositiveResultsAndDropsRecentOrNegativeCaches() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)

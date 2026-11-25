@@ -442,13 +442,14 @@ class EvmConnector(
         address: String,
         chain: Long,
     ) {
-        val (balances, errors) = Alchemy.parseTokenBalances(post(Alchemy.tokensUrl(), Alchemy.tokensBody(address, listOf(chain))))
+        val payload = post(Alchemy.tokensUrl(), Alchemy.tokensBody(address, listOf(chain)))
+        val (balances, errors) = Alchemy.parseTokenBalances(payload)
         require(errors.isEmpty()) { "Alchemy could not report balances on this chain" }
         val tokens = balances.map { it.second }
         app.evm.reconcileRebasingBalances(account, address, chain, tokens)
         val native = tokens.firstOrNull { it.standard == EvmTokenStandard.NATIVE }?.value ?: ExactInteger.ZERO
         app.evm.reconcileNativeBalance(account, address, chain, native)
-        app.evm.checkBalances(account, address, chain, native, tokens)
+        app.evm.checkBalances(account, address, chain, native, tokens, listingComplete = Alchemy.tokenListingComplete(payload))
     }
 
     /**

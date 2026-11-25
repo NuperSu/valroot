@@ -471,11 +471,11 @@ internal class HyperEvmSync(
                     held == null -> "Alchemy could not list the tokens this address holds"
                     !compare -> "history is still being read up to block $block"
                     unread.isNotEmpty() -> {
-                        app.evm.checkBalances(account, address, chain, native, read)
+                        app.evm.checkBalances(account, address, chain, native, read, listingComplete = true, unread = unread)
                         "${unread.size} token balance${if (unread.size == 1) "" else "s"} could not be read at block $block"
                     }
                     else -> {
-                        app.evm.checkBalances(account, address, chain, native, read)
+                        app.evm.checkBalances(account, address, chain, native, read, listingComplete = true, unread = unread)
                         null
                     }
                 }

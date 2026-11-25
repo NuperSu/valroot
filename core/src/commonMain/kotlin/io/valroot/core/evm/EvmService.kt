@@ -572,7 +572,9 @@ class EvmService internal constructor(
 
     /**
      * Compares this address's ledger balances on one chain with the provider's: the native balance and every token
-     * balance it lists. Returns and records the differences, or null when everything matches.
+     * balance it lists. When the provider's token list is [listingComplete], a fungible token the ledger holds and the
+     * provider does not list counts as a provider balance of zero, except the [unread] contracts, whose balance could not
+     * be read. Returns and records the differences, or null when everything matches.
      */
     fun checkBalances(
         account: AccountId,
@@ -580,6 +582,8 @@ class EvmService internal constructor(
         chainId: Long,
         native: io.valroot.core.model.ExactInteger,
         tokens: List<io.valroot.core.evm.EvmTokenBalance>,
+        listingComplete: Boolean = false,
+        unread: Set<String> = emptySet(),
     ): String? {
         val hidden = app.assets.hiddenAmong(app.assets.held())
         val ledger =
@@ -605,9 +609,11 @@ class EvmService internal constructor(
                 .mapNotNull { asset ->
                     val mine = ledger[asset] ?: io.valroot.core.model.ExactInteger.ZERO
                     val theirs = provider[asset] ?: io.valroot.core.model.ExactInteger.ZERO
-                    // Only the native coin and listed tokens count; hidden assets (mostly spam, whose events need not add up)
-                    // are not compared.
-                    val compared = asset !in hidden && (asset in provider || asset.value.endsWith("/native"))
+                    // Hidden assets (mostly spam, whose events need not add up) are not compared. A token the provider does
+                    // not list counts only when its list is complete; NFTs are never in the token list.
+                    val unlisted =
+                        listingComplete && !asset.value.contains("/nft:") && unread.none { asset == EvmAssets.token(chainId, it) }
+                    val compared = asset !in hidden && (asset in provider || asset.value.endsWith("/native") || unlisted)
                     if (mine == theirs || !compared) null else "${asset.value}: ledger $mine, provider $theirs"
                 }.joinToString("; ")
                 .ifEmpty { null }

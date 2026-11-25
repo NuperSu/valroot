@@ -64,6 +64,8 @@ A 1inch key (free from business.1inch.com, Settings › API Keys) adds what Alch
   - Each read recomputes the adjustments. Accounting values an inflow at a saved historical market price when available and marks the resulting basis as estimated.
   - A chain whose last check left a difference is read again even when nothing new was listed.
 - **Balance check:** after each full read, every listed token balance is compared with Alchemy's, except hidden assets. Spam tokens' events need not add up. A difference shows on the chain rather than as a silently wrong total.
+  - When Alchemy's token list is complete (it returns no page key), a token the ledger holds and Alchemy does not list counts as a balance of zero. Alchemy documents no way to fetch a further page, so with a page key only listed tokens are compared.
+  - On HyperEVM every token the ledger knows is read on the chain, so all of them are compared except those whose balance could not be read.
 - **Rebasing tokens:** Lido stETH, ether.fi eETH, Origin Dollar and Ampleforth on Ethereum change balance without transfers.
   - On every refresh, including one with no new transfer, the ledger is brought to Alchemy's balance with one activity at the time of the check.
   - Growth of a yield token is a reward; other changes, including Ampleforth's supply adjustments and Lido's 1–2 wei transfer rounding, are adjustments.
