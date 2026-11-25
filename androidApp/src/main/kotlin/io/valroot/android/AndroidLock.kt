@@ -27,6 +27,7 @@ internal class AndroidLock(
             afterErase = { sync.reconcileRefreshPreferences(it) },
             onErased = { state.dataRevision.update { it + 1 } },
             onRemoved = { biometrics.disable() },
+            attempts = attempts,
         )
 
     init {
@@ -45,6 +46,9 @@ internal class AndroidLock(
 
     private companion object {
         @Volatile var handover: PrivacyLock.Handover? = null
+
+        /** Kept for the process, so recreating the activity does not reset the wait after wrong passwords. */
+        val attempts = io.valroot.ui.host.LockAttempts()
     }
 
     val locked: MutableState<Boolean> get() = shared.locked

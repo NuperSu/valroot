@@ -41,6 +41,8 @@ class PrivacyLockTest {
     private var removed = 0
     private var erased = 0
 
+    private val attempts = LockAttempts()
+
     private fun lock(app: PortfolioApplication? = null) =
         PrivacyLock(
             store = store,
@@ -51,6 +53,7 @@ class PrivacyLockTest {
             afterErase = {},
             onErased = { erased++ },
             onRemoved = { removed++ },
+            attempts = attempts,
         )
 
     @Test fun aPasswordLocksAndUnlocksOnlyWithTheRightPassword() {
@@ -167,6 +170,9 @@ class PrivacyLockTest {
         lock.unlock("long enough") { result = it }
         assertEquals("Too many attempts. Try again in 30 s", result?.message)
         assertTrue(lock.locked.value)
+        // A lock the host recreates, as Android does on rotation, keeps the wait.
+        lock().unlock("long enough") { result = it }
+        assertEquals("Too many attempts. Try again in 30 s", result?.message)
         now += 30_000
         lock.unlock("long enough") { result = it }
         assertTrue(result!!.success)

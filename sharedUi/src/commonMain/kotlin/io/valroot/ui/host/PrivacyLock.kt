@@ -36,14 +36,12 @@ class PrivacyLock(
     private val afterErase: (PortfolioApplication) -> Unit,
     private val onErased: () -> Unit,
     private val onRemoved: () -> Unit = {},
+    /** Wrong-password count and wait; a host that recreates its lock passes one it keeps for the process. */
+    private val attempts: LockAttempts = LockAttempts(),
 ) {
     val locked: MutableState<Boolean> = mutableStateOf(store.hasLock)
     val hasLock: Boolean get() = store.hasLock
     private var leftAt: Long? = null
-
-    /** Wrong passwords in a row, and when the next attempt is allowed after too many; main thread. */
-    private var failures = 0
-    private var retryAt: Long? = null
 
     /** The lock delay; kept in memory so leaving and returning never waits on the database. */
     var delayMillis: Long = DEFAULT_LOCK_DELAY_MILLIS
@@ -99,7 +97,7 @@ class PrivacyLock(
         password: String,
         onResult: (UnlockResult) -> Unit,
     ) {
-        val wait = retryAt?.let { it - elapsedMillis() }
+        val wait = attempts.retryAt?.let { it - elapsedMillis() }
         if (wait != null && wait > 0) {
             onResult(UnlockResult(false, "Too many attempts. Try again in ${(wait + 999) / 1000} s"))
             return
@@ -116,13 +114,13 @@ class PrivacyLock(
             threads.main {
                 if (result.success) {
                     locked.value = false
-                    failures = 0
-                    retryAt = null
+                    attempts.failures = 0
+                    attempts.retryAt = null
                 } else if (result.message == "Incorrect password") {
-                    failures++
-                    if (failures >= FREE_ATTEMPTS) {
-                        val doublings = (failures - FREE_ATTEMPTS).coerceAtMost(10)
-                        retryAt = elapsedMillis() + minOf(FIRST_WAIT_MILLIS shl doublings, MAX_WAIT_MILLIS)
+                    attempts.failures++
+                    if (attempts.failures >= FREE_ATTEMPTS) {
+                        val doublings = (attempts.failures - FREE_ATTEMPTS).coerceAtMost(10)
+                        attempts.retryAt = elapsedMillis() + minOf(FIRST_WAIT_MILLIS shl doublings, MAX_WAIT_MILLIS)
                     }
                 }
                 onResult(result)
@@ -191,6 +189,12 @@ class PrivacyLock(
             }
         }
     }
+}
+
+/** Wrong passwords in a row, and when the next attempt is allowed after too many; used on the main thread. */
+class LockAttempts {
+    var failures = 0
+    var retryAt: Long? = null
 }
 
 private const val FREE_ATTEMPTS = 5
