@@ -43,6 +43,8 @@ class EvmTokenCoverageTest : EvmConnectorTestFixture() {
             assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
             assertEquals(asked + 1, provider.decimalsCalls)
             assertEquals(null, app.evm.tokenDecimals(chain, mystery))
+            // A chain whose note names such tokens but whose contracts are not remembered is read in full once.
+            app.evm.recovered().forgetKinds(me, chain, setOf(EvmConnector.NO_PRECISION))
             // Once it states decimals, the unchanged chain is read again and the token registered with them.
             provider.decimalsAnswer = """"result":"0x${"0".repeat(63)}6""""
             assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)

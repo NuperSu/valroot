@@ -247,7 +247,7 @@ class EvmConnector(
                 state.coverage?.let { note ->
                     UNLISTED_NOTE in note || (oneInch != null && chain in OneInch.CHAINS && CONTRACT_NOTE in note)
                 } == true ||
-                    precisionNowStated(app, address, chain)
+                    precisionNowStated(app, address, chain, state.coverage)
             if (!paid && !closable) {
                 // A rebasing token's balance changes without a transfer, so it is read on every refresh; a difference
                 // left by an earlier check is settled too.
@@ -337,7 +337,7 @@ class EvmConnector(
                     else -> CONTRACT_NOTE
                 },
                 if (withoutPrecision > 0) {
-                    "$withoutPrecision token${if (withoutPrecision == 1) "" else "s"} without stated precision " +
+                    "$withoutPrecision token${if (withoutPrecision == 1) "" else "s"} $PRECISION_NOTE " +
                         "${if (withoutPrecision == 1) "is" else "are"} left out of history"
                 } else {
                     null
@@ -602,14 +602,18 @@ class EvmConnector(
         return absent.size
     }
 
-    /** Whether a contract whose transfers were left out for want of decimals now states them; read errors wait. */
+    /**
+     * Whether a contract whose transfers were left out for want of decimals now states them; read errors wait. A chain
+     * whose [coverage] reports such tokens without remembered contracts is read in full once, which remembers them.
+     */
     private fun precisionNowStated(
         app: PortfolioApplication,
         address: String,
         chain: Long,
+        coverage: String?,
     ): Boolean {
         val left = app.evm.recovered().items(address, chain, NO_PRECISION)
-        if (left.isEmpty()) return false
+        if (left.isEmpty()) return coverage?.contains(PRECISION_NOTE) == true
         val block = left.values.maxOf { it.toLong() }
         return left.keys.toList().chunked(HyperEvm.BATCH).any { group ->
             HyperEvm.parseDecimalAnswers(post(Alchemy.rpcUrl(chain), HyperEvm.decimalsBody(group, block)), group.size).any {
@@ -660,6 +664,9 @@ class EvmConnector(
 
         /** Coverage note text for sent transactions a full read can still search for. */
         const val UNLISTED_NOTE = "not listed by Alchemy"
+
+        /** Coverage note text for tokens whose transfers are left out because they state no decimals. */
+        const val PRECISION_NOTE = "without stated precision"
 
         /** Saved contracts whose transfers were left out because they state no decimals; the item is the block asked at. */
         const val NO_PRECISION = "no-precision"
