@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 internal class AndroidLock(
     private val state: AndroidState,
     sync: AndroidSync,
+    recreated: Boolean,
 ) {
     private val lockStore = SecureLockStore(state.preferences)
     private val biometrics = BiometricLock(state.activity, state.preferences)
@@ -27,6 +28,24 @@ internal class AndroidLock(
             onErased = { state.dataRevision.update { it + 1 } },
             onRemoved = { biometrics.disable() },
         )
+
+    init {
+        val previous = handover
+        handover = null
+        if (recreated && previous != null) shared.resume(previous)
+    }
+
+    /**
+     * The activity is being recreated for a configuration change, such as rotation or a theme switch: the next activity in
+     * this process continues from this lock state. A new process always starts locked.
+     */
+    fun handOver() {
+        handover = shared.handOver()
+    }
+
+    private companion object {
+        @Volatile var handover: PrivacyLock.Handover? = null
+    }
 
     val locked: MutableState<Boolean> get() = shared.locked
     val hasLock: Boolean get() = shared.hasLock

@@ -5,6 +5,7 @@ import io.valroot.core.storage.BundledSqliteDatabase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -129,5 +130,30 @@ class PrivacyLockTest {
         assertFalse(lock.locked.value)
         assertEquals(1, erased)
         db.close()
+    }
+
+    @Test fun aRecreatedLockContinuesOpenAndStillCountsTimeAway() {
+        store.verifier =
+            io.valroot.core.backup.LockPassword
+                .create("long enough")
+        val first = lock()
+        assertNull(first.handOver())
+        first.locked.value = false
+        first.delayMillis = 60_000
+        val open = assertNotNull(first.handOver())
+        val second = lock().also { it.delayMillis = 60_000 }
+        assertTrue(second.locked.value)
+        second.resume(open)
+        second.returned()
+        assertFalse(second.locked.value)
+        // Recreated while away: the time already away counts toward the delay.
+        second.left()
+        now += 50_000
+        val away = assertNotNull(second.handOver())
+        val third = lock().also { it.delayMillis = 60_000 }
+        third.resume(away)
+        now += 10_000
+        third.returned()
+        assertTrue(third.locked.value)
     }
 }

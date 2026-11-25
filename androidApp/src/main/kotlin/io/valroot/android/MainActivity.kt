@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
         } else {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        val opened = runCatching { AndroidHost(this) }.getOrNull()
+        val opened = runCatching { AndroidHost(this, recreated = savedInstanceState != null) }.getOrNull()
         val startTheme = opened?.savedTheme
         val systemDark =
             (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
@@ -78,11 +78,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        host?.left()
+        // Rotation and theme changes recreate the activity without the app leaving.
+        if (!isChangingConfigurations) host?.left()
         super.onStop()
     }
 
     override fun onDestroy() {
+        if (isChangingConfigurations) host?.handOverLock()
         host?.close()
         super.onDestroy()
     }

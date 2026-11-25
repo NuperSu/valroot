@@ -24,11 +24,12 @@ import java.nio.file.Files
  */
 internal class AndroidHost(
     private val activity: ComponentActivity,
+    recreated: Boolean = false,
 ) : PlatformActions {
     private val state = AndroidState(activity)
     private val prices = AndroidPrices(state)
     private val sync = AndroidSync(state, prices)
-    private val privacyLock = AndroidLock(state, sync)
+    private val privacyLock = AndroidLock(state, sync, recreated)
     private val backups = AndroidBackups(state, sync) { privacyLock.delayMillis = it }
 
     override val dispatcher: CoroutineDispatcher = state.executor.asCoroutineDispatcher()
@@ -253,6 +254,9 @@ internal class AndroidHost(
 
     /** The app came back: lock if it was away at least as long as the delay. */
     fun returned() = privacyLock.returned()
+
+    /** The activity is being recreated for a configuration change; the next one keeps the lock state. */
+    fun handOverLock() = privacyLock.handOver()
 
     /**
      * Marks the host closed and releases the database on the background executor once queued work has run; a restore

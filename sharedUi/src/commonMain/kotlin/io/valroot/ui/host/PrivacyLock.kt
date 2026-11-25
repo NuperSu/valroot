@@ -68,6 +68,20 @@ class PrivacyLock(
         if (store.hasLock) locked.value = true
     }
 
+    /** What a host recreated in the same process continues from: the lock was open, and when the app left if it is away. */
+    class Handover internal constructor(
+        internal val leftAt: Long?,
+    )
+
+    /** The open lock's state for [resume]; null while locked, so a recreated host starts locked. */
+    fun handOver(): Handover? = if (store.hasLock && !locked.value) Handover(leftAt) else null
+
+    /** Continues from a previous host's [handOver]; the delay still applies to time the app was away. */
+    fun resume(handover: Handover) {
+        locked.value = false
+        leftAt = handover.leftAt
+    }
+
     /** Clears the lock after the host verified the user another way, such as a fingerprint. Main thread. */
     fun unlocked() {
         locked.value = false
