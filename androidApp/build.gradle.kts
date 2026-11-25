@@ -34,6 +34,9 @@ android {
             keyAlias = values.getProperty("keyAlias")
             keyPassword = values.getProperty("keyPassword")
         }
+    } else {
+        // Said on every configuration, so a release APK that cannot update an installed release copy is never a surprise.
+        logger.warn("Valroot: no release signing configuration at $releaseSigning; release builds are signed with the debug key")
     }
     buildTypes {
         release {

@@ -4,7 +4,7 @@ Valroot 1.0.0 is a local-first, watch-only portfolio tracker for Android (8.0 an
 
 ## Builds
 
-- **Android:** `./gradlew :androidApp:assembleRelease` builds an R8-shrunk APK. It is signed with the release key in `~/.config/valroot-release/` when that folder exists, and with the debug key otherwise (CI and other machines). An app signed with one key cannot be updated by an APK signed with the other: switching keys requires uninstalling, which erases the app's data, so restore from a backup afterwards. Keep a copy of the release key; without it, installed copies can no longer be updated.
+- **Android:** `./gradlew :androidApp:assembleRelease` builds an R8-shrunk APK. It is signed with the release key in `~/.config/valroot-release/` when that folder exists, and with the debug key otherwise (CI and other machines); the build then warns that it is using the debug key. An app signed with one key cannot be updated by an APK signed with the other: switching keys requires uninstalling, which erases the app's data, so restore from a backup afterwards. Keep a copy of the release key; without it, installed copies can no longer be updated.
 - **Desktop:** `./gradlew :desktopApp:createDistributable` builds a self-contained folder with its own Java runtime (`desktopApp/build/compose/binaries/main/app/Valroot`). `packageDeb` builds a Debian package where `dpkg` is available; `packageUberJarForCurrentOS` builds a single JAR that needs Java 25. Desktop data lives in `~/.local/share/valroot`.
 
 ## Supported sources
