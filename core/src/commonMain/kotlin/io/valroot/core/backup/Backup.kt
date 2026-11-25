@@ -46,11 +46,11 @@ class PortableBackup(
         require(tables.all { it.isLowerIdentifier() && !it.contains("secret") && !it.contains("credential") })
     }
 
-    /** Streams one consistent snapshot of every durable table into [sink]. */
+    /** Streams one consistent snapshot of every durable table into [sink]; other connections keep writing meanwhile. */
     fun export(
         db: SqliteDatabase,
         sink: ByteSink,
-    ) = db.transaction {
+    ) = db.readTransaction {
         val out = FieldWriter(sink)
         out.field(MAGIC)
         out.field(FORMAT)

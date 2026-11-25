@@ -4,6 +4,7 @@ import java.nio.file.Files
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class SqliteBusyTimeoutTest {
     /** Commits must survive power loss: WAL with FULL synchronization (2), not NORMAL (1). */
@@ -80,6 +81,45 @@ class SqliteBusyTimeoutTest {
             }
         } finally {
             Files.deleteIfExists(file)
+        }
+    }
+
+    /** A backup streaming to a slow destination keeps its snapshot without holding the write lock. */
+    @Test fun aSlowBackupExportDoesNotBlockAnotherConnectionsWrites() {
+        val file = Files.createTempFile("valroot-export", ".sqlite")
+        try {
+            BundledSqliteDatabase(file.toString()).use { exporter ->
+                BundledSqliteDatabase(file.toString()).use { writer ->
+                    exporter.execute("CREATE TABLE t (v TEXT)")
+                    exporter.execute("INSERT INTO t VALUES ('a')")
+                    val writing = java.util.concurrent.CountDownLatch(1)
+                    val written = java.util.concurrent.CountDownLatch(1)
+                    val body = java.io.ByteArrayOutputStream()
+                    val export =
+                        thread {
+                            io.valroot.core.backup.PortableBackup(listOf("t")).export(exporter) { bytes, offset, length ->
+                                writing.countDown()
+                                check(written.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "The write waited for the export" }
+                                body.write(bytes, offset, length)
+                            }
+                        }
+                    writing.await()
+                    val started = System.nanoTime()
+                    writer.execute("INSERT INTO t VALUES ('b')")
+                    written.countDown()
+                    export.join()
+                    assertTrue(System.nanoTime() - started < 5_000_000_000L)
+                    assertEquals(2, writer.query("SELECT v FROM t").size)
+                    assertTrue(body.size() > 0)
+                }
+            }
+        } finally {
+            listOf("", "-wal", "-shm").forEach {
+                Files.deleteIfExists(
+                    java.nio.file.Path
+                        .of(file.toString() + it),
+                )
+            }
         }
     }
 }

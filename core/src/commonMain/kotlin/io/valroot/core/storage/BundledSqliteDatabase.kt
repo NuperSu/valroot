@@ -16,7 +16,8 @@ import kotlinx.atomicfu.locks.synchronized
  * - a [LOCK_WAIT_MILLIS] wait for another connection's lock (the screen, workers and refreshers each hold their own
  *   connection to the same file) instead of failing at once;
  * - transactions that take the write lock when they begin (`BEGIN IMMEDIATE`), so two writers queue instead of
- *   failing when a reader upgrades.
+ *   failing when a reader upgrades; [readTransaction] takes no write lock, so a long read, such as a backup export,
+ *   never blocks other connections' writes.
  *
  * Calls are serialized; a transaction's block may call [execute] and [query] on the same thread. Every value is read
  * as text, as SQLite converts it.
@@ -69,10 +70,18 @@ class BundledSqliteDatabase(
             }
         }
 
-    override fun <T> transaction(block: () -> T): T =
+    override fun <T> transaction(block: () -> T): T = transaction("BEGIN IMMEDIATE", block)
+
+    /** With write-ahead logging the first read fixes the snapshot, and other connections keep writing meanwhile. */
+    override fun <T> readTransaction(block: () -> T): T = transaction("BEGIN DEFERRED", block)
+
+    private fun <T> transaction(
+        begin: String,
+        block: () -> T,
+    ): T =
         synchronized(lock) {
             check(!inTransaction) { "Nested transactions are unsupported" }
-            open().execSQL("BEGIN IMMEDIATE")
+            open().execSQL(begin)
             inTransaction = true
             try {
                 val result = block()

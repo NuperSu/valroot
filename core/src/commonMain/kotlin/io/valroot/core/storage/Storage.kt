@@ -17,6 +17,9 @@ interface SqliteDatabase : AutoCloseable {
     ): List<List<String?>>
 
     fun <T> transaction(block: () -> T): T
+
+    /** A transaction for reads only: one consistent snapshot that does not hold the write lock where the platform allows. */
+    fun <T> readTransaction(block: () -> T): T = transaction(block)
 }
 
 /** Lowercase hex SHA-256 of [value]'s UTF-8 bytes. */
