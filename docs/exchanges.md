@@ -175,7 +175,7 @@ Signed like Binance (query, `timestamp`, `recvWindow=10000`, then the hex HMAC-S
 |---|---|
 | `/api/v3/uid`, `/api/v3/account` | spot balances (MX to 25 decimals) |
 | `/api/v3/ticker/price` | every listed symbol (public) |
-| `/api/v3/myTrades?symbol=…&startTime=…&endTime=…` | the last month only, 100 per request |
+| `/api/v3/myTrades?symbol=…&startTime=…&endTime=…` | the last month only, 100 per request (1,000 for a full page within one millisecond) |
 | `/api/v3/capital/deposit/hisrec`, `/withdraw/history` | 7 days per request (longer windows are refused, code 33333), 90 days back |
 | `/api/v3/capital/transfer/internal` | transfers with other MEXC users, 7 days, 90 days back |
 | `/api/v3/capital/transfer` (spot↔futures) | 7 days; refused beyond about two months, which ends that stream (see [History ends](#history-ends)) |
@@ -184,7 +184,7 @@ Signed like Binance (query, `timestamp`, `recvWindow=10000`, then the hex HMAC-S
 
 ## Keeping MEXC's short history
 
-MEXC API history has a rolling retention window. Valroot keeps every record it reads. Trade symbols include pairs of the account's coins and MEXC's quote coins USDT, USDC, USDE, BTC, ETH, MX and EUR, along with pairs the user adds. Each symbol is read from its last accepted timestamp with a one-day overlap. A balance change or a day since the last read makes it due again. When a trade, deposit or withdrawal request returns a full page, Valroot splits the time window and resumes remaining work on the next refresh. A full page that cannot be split leaves the window incomplete.
+MEXC API history has a rolling retention window. Valroot keeps every record it reads. Trade symbols include pairs of the account's coins and MEXC's quote coins USDT, USDC, USDE, BTC, ETH, MX and EUR, along with pairs the user adds. Each symbol is read from its last accepted timestamp with a one-day overlap. A balance change or a day since the last read makes it due again. When a trade, deposit or withdrawal request returns a full page, Valroot splits the time window and resumes remaining work on the next refresh. A full page within one millisecond cannot be split: trades for that moment are requested again with MEXC's largest page (1,000). When that answer is full or exactly 100 long, or a deposit or withdrawal page is full, Valroot keeps what MEXC returned, records the moment as a gap so the account's history shows as incomplete, and continues the refresh.
 
 ## From records to activities
 

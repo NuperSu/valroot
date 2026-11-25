@@ -15,6 +15,8 @@ import io.valroot.core.exchange.ExchangeRow
 import io.valroot.core.exchange.ExchangeSnapshot
 import io.valroot.core.exchange.ExchangeTransport
 import io.valroot.core.exchange.RequestBudget
+import io.valroot.core.exchange.StreamEnd
+import io.valroot.core.exchange.StreamEndReason
 import io.valroot.core.exchange.StreamWindows
 import io.valroot.core.exchange.TradeSymbols
 import io.valroot.core.model.AccountId
@@ -45,8 +47,10 @@ private data class MexcStream(
  * Each refresh reads the account's user ID (it must be the tracked one) and spot balances, then each record stream in
  * 7-day windows forward from where it stopped and back as far as MEXC keeps it, dust conversions, and trades per
  * symbol. MEXC keeps a month of trades, so each symbol is read again when one of its coins' balance changed or after a
- * day, well before MEXC drops them; a window with a full page is split in half.
- * Every record is kept, so history grows from the first refresh on.
+ * day, well before MEXC drops them; a window with a full page is split in half. A full page within one millisecond
+ * cannot be split: trades are asked for once more in MEXC's largest page, and when an answer may still be cut short,
+ * what MEXC returned is kept and the moment is recorded as a gap, so the refresh still applies the account. Every
+ * record is kept, so history grows from the first refresh on.
  */
 class MexcConnector(
     private val requestLimit: Int = MAX_REQUESTS,
@@ -140,8 +144,7 @@ class MexcConnector(
             if (budget.spent) return null
             val (start, end) = windows.first()
             val rows = stream.read(budget::send, start, end)
-            if (rows.size >= Mexc.RECORD_PAGE) {
-                check(end - start > 1L) { "MEXC returned a full ${stream.name} page in one millisecond; this history window is incomplete" }
+            if (rows.size >= Mexc.RECORD_PAGE && end - start > 1L) {
                 val middle = start + (end - start) / 2
                 windows.removeAt(0)
                 windows.add(0, middle to end)
@@ -151,6 +154,11 @@ class MexcConnector(
                 save(rows)
                 found += rows.size
                 windows.removeAt(0)
+                if (rows.size >=
+                    Mexc.RECORD_PAGE
+                ) {
+                    gap(app, account, stream.name, rows.minOf { it.atMillis }, start, end, "some ${stream.name}")
+                }
             }
             if (windows.isNotEmpty()) {
                 app.exchanges.saveCursor(account, key, (listOf("$found") + windows.map { "${it.first}:${it.second}" }).joinToString("|"))
@@ -208,15 +216,27 @@ class MexcConnector(
                 if (budget.spent) return false
                 val (start, end) = windows.first()
                 val trades = Mexc.parseTrades(budget.send(Mexc.trades(symbol, start, end)))
-                if (trades.size >= Mexc.TRADE_PAGE) {
-                    check(end - start > 1L) { "MEXC returned a full trades page in one millisecond; import a statement for this history" }
+                if (trades.size >= Mexc.TRADE_PAGE && end - start > 1L) {
                     val middle = start + (end - start) / 2
                     windows.removeAt(0)
                     windows.add(0, middle to end)
                     windows.add(0, start to middle)
                 } else {
-                    save(trades.map { ExchangeRow(MexcDecoder.TRADES, "$symbol:${it.id}", it.atMillis, it.raw, "") })
+                    // One millisecond cannot be split, so its trades are asked for once more in MEXC's largest page. Only an
+                    // answer between the two page sizes is surely complete: exactly 100 may be a cap MEXC applies anyway.
+                    val complete = trades.size < Mexc.TRADE_PAGE
+                    val retried =
+                        if (!complete) {
+                            Mexc.parseTrades(budget.send(Mexc.trades(symbol, start, end, Mexc.TRADE_MAX_PAGE)))
+                        } else {
+                            emptyList()
+                        }
+                    val read = trades + retried
+                    save(read.map { ExchangeRow(MexcDecoder.TRADES, "$symbol:${it.id}", it.atMillis, it.raw, "") })
                     windows.removeAt(0)
+                    if (!complete && retried.size !in Mexc.TRADE_PAGE + 1 until Mexc.TRADE_MAX_PAGE) {
+                        gap(app, account, "${MexcDecoder.TRADES}:$symbol", read.minOf { it.atMillis }, start, end, "some $symbol trades")
+                    }
                 }
                 checkpoint()
             }
@@ -226,6 +246,33 @@ class MexcConnector(
         }
         return true
     }
+
+    /**
+     * Records that MEXC returned a full page for a window of one millisecond, which no later read can complete. The gap is
+     * named after [stream] and the [moment] of its records, apart from the stream's own end, so the stream keeps reading
+     * older windows and adjacent windows sharing that moment record one gap.
+     */
+    private fun gap(
+        app: PortfolioApplication,
+        account: AccountId,
+        stream: String,
+        moment: Long,
+        from: Long,
+        to: Long,
+        what: String,
+    ) = app.exchanges.saveStreamEnd(
+        account,
+        StreamEnd(
+            "$stream:$moment",
+            StreamEndReason.GAP,
+            0,
+            "MEXC lists only part of $what made at the same moment; others may be missing",
+            from,
+            to,
+            Long.MAX_VALUE,
+            1,
+        ),
+    )
 
     companion object {
         const val MAX_REQUESTS = 300

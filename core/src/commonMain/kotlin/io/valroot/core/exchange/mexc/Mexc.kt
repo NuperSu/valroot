@@ -147,6 +147,9 @@ object Mexc {
     const val TRANSFER_RETENTION_MILLIS = 180 * DAY_MILLIS
 
     const val TRADE_PAGE = 100
+
+    /** MEXC's largest trade page, asked for only when a full page lies within one millisecond. */
+    const val TRADE_MAX_PAGE = 1000
     const val RECORD_PAGE = 1000
     const val TRANSFER_PAGE = 100
 
@@ -166,9 +169,10 @@ object Mexc {
         symbol: String,
         fromMillis: Long,
         toMillis: Long,
+        limit: Int = TRADE_PAGE,
     ) = MexcRequest(
         "/api/v3/myTrades",
-        listOf("symbol" to symbol, "startTime" to "$fromMillis", "endTime" to "$toMillis", "limit" to "$TRADE_PAGE"),
+        listOf("symbol" to symbol, "startTime" to "$fromMillis", "endTime" to "$toMillis", "limit" to "$limit"),
     ).also { require(toMillis > fromMillis) }
 
     fun deposits(

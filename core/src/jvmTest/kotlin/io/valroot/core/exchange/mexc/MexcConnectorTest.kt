@@ -6,6 +6,8 @@ import io.valroot.core.application.SourceRefreshOptions
 import io.valroot.core.exchange.ExchangeAssets
 import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.exchange.ExchangeTransfer
+import io.valroot.core.exchange.HistoryCoverage
+import io.valroot.core.exchange.StreamEndReason
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.market.PriceObservation
 import io.valroot.core.model.AccountId
@@ -41,6 +43,9 @@ class MexcConnectorTest {
         val spot = mutableMapOf("BTC" to "0.5", "USDT" to "1000", "MX" to "0.0084217282955947436887649")
         val trades = mutableListOf<String>()
         val withdrawals = mutableListOf<String>()
+
+        /** The most trades MEXC answers whatever the request's limit. */
+        var tradeCap = 1000
 
         init {
             // 150 trades in ten days: more than a page, so the window is split.
@@ -81,7 +86,7 @@ class MexcConnectorTest {
                 "/api/v3/myTrades" -> {
                     val from = q.getValue("startTime").toLong()
                     val to = q.getValue("endTime").toLong()
-                    // MEXC keeps a month and answers at most 100.
+                    // MEXC keeps a month and answers at most the request's limit.
                     val kept =
                         if (q["symbol"] ==
                             "BTCUSDT"
@@ -90,7 +95,7 @@ class MexcConnectorTest {
                         } else {
                             emptyList()
                         }
-                    "[" + kept.take(100).joinToString(",") + "]"
+                    "[" + kept.take(minOf(q.getValue("limit").toInt(), tradeCap)).joinToString(",") + "]"
                 }
                 "/api/v3/capital/deposit/hisrec" -> "[]"
                 "/api/v3/capital/withdraw/history" ->
@@ -317,40 +322,56 @@ class MexcConnectorTest {
     }
 
     @Test
-    fun fullDepositAndWithdrawalPagesLeaveTheirWindowUnread() {
+    fun fullDepositAndWithdrawalPagesAtOneMomentAreKeptAsAGap() {
         listOf("deposits", "withdrawals").forEach { stream ->
             BundledSqliteDatabase(":memory:").use { db ->
                 val app = setUp(db)
                 val mexc = FakeMexc()
                 val path = if (stream == "deposits") "/api/v3/capital/deposit/hisrec" else "/api/v3/capital/withdraw/history"
+                val moment = now - day
                 val outcome =
                     MexcConnector { _, request ->
+                        val q = request.query.toMap()
                         if (request.path != path) {
                             mexc.get(request)
+                        } else if (moment !in q.getValue("startTime").toLong()..q.getValue("endTime").toLong()) {
+                            "[]"
                         } else {
                             val rows =
                                 (0 until Mexc.RECORD_PAGE).map { i ->
                                     if (stream == "deposits") {
-                                        """{"id":"d$i","coin":"BTC","network":"BTC","amount":"1","txId":"tx$i","status":5,"insertTime":${now - day}}"""
+                                        """{"id":"d$i","coin":"BTC","network":"BTC","amount":"1","txId":"tx$i","status":5,"insertTime":$moment}"""
                                     } else {
-                                        """{"id":"w$i","coin":"BTC","network":"BTC","amount":"1","transHash":"tx$i","status":7,"transactionFee":"0","applyTime":${now - day}}"""
+                                        """{"id":"w$i","coin":"BTC","network":"BTC","amount":"1","transHash":"tx$i","status":7,"transactionFee":"0","applyTime":$moment}"""
                                     }
                                 }
                             "[${rows.joinToString(",")}]"
                         }
                     }.refresh(app, SourceRefreshOptions())
-                assertEquals(listOf(JobState.FAILED), outcome.jobs)
-                val state = app.exchanges.streams(account).getValue(stream)
-                assertEquals(now, state.fromMillis)
-                assertEquals(now, state.toMillis)
-                assertTrue(!state.complete)
+                assertEquals(listOf(JobState.COMPLETED), outcome.jobs, stream)
+                assertNull(app.exchanges.status(account).error)
+                assertTrue(app.exchanges.latestBalances(account).isNotEmpty())
+                val gap =
+                    app.exchanges
+                        .streamEnds(account)
+                        .values
+                        .single { it.reason == StreamEndReason.GAP }
+                assertEquals("$stream:$moment", gap.stream)
+                assertTrue(moment in gap.fromMillis..gap.toMillis)
+                assertTrue(app.exchanges.rowKeys(account, stream).size >= Mexc.RECORD_PAGE)
                 assertTrue(
                     app.exchanges
-                        .status(account)
-                        .error
-                        .orEmpty()
-                        .contains("incomplete"),
+                        .streams(account)
+                        .getValue(stream)
+                        .complete,
                 )
+                assertTrue(
+                    app.exchanges
+                        .cursors(account)
+                        .keys
+                        .none { it.startsWith("mexc-record-pending:$stream:") },
+                )
+                assertEquals(HistoryCoverage.INCOMPLETE, app.exchanges.coverage(account).coverage)
             }
         }
     }
@@ -442,26 +463,49 @@ class MexcConnectorTest {
     }
 
     @Test
-    fun anUnsplittableWindowOfTradesFailsInsteadOfSkippingTrades() {
+    fun aFullTradePageInOneMillisecondIsReadAgainInTheLargestPage() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
             val mexc = FakeMexc()
             repeat(120) { i -> mexc.trades += mexc.trade("burst$i", "0.001", "50", "0.05", "USDT", true, now - 5 * day) }
             val outcome = MexcConnector { _, request -> mexc.get(request) }.refresh(app, SourceRefreshOptions())
-            assertEquals(listOf(JobState.FAILED), outcome.jobs)
+            assertEquals(listOf(JobState.COMPLETED), outcome.jobs)
+            // Adjacent one-millisecond windows share their bound, so the moment may be read again from each.
+            assertTrue(
+                mexc.requests.count { it.path == "/api/v3/myTrades" && it.query.toMap()["limit"] == "${Mexc.TRADE_MAX_PAGE}" } in 1..2,
+            )
+            assertEquals(270, app.exchanges.rowKeys(account, MexcDecoder.TRADES).size)
             assertTrue(
                 app.exchanges
-                    .status(account)
-                    .error
-                    .orEmpty()
-                    .contains("full trades page"),
+                    .streamEnds(account)
+                    .values
+                    .none { it.reason == StreamEndReason.GAP },
             )
-            assertTrue(
+            assertNull(app.exchanges.cursors(account)[MexcConnector.TRADE_PENDING + "BTCUSDT"])
+        }
+    }
+
+    @Test
+    fun aCappedTradePageInOneMillisecondIsKeptAsAGapAndTheAccountIsStillApplied() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val mexc = FakeMexc().apply { tradeCap = Mexc.TRADE_PAGE }
+            repeat(120) { i -> mexc.trades += mexc.trade("burst$i", "0.001", "50", "0.05", "USDT", true, now - 5 * day) }
+            val connector = MexcConnector { _, request -> mexc.get(request) }
+            assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
+            assertNull(app.exchanges.status(account).error)
+            assertEquals(250, app.exchanges.rowKeys(account, MexcDecoder.TRADES).size)
+            val gap =
                 app.exchanges
-                    .cursors(account)
-                    .keys
-                    .none { it.startsWith(MexcConnector.TRADE_CURSOR) },
-            )
+                    .streamEnds(account)
+                    .values
+                    .single { it.reason == StreamEndReason.GAP }
+            assertEquals("${MexcDecoder.TRADES}:BTCUSDT:${now - 5 * day}", gap.stream)
+            assertTrue(now - 5 * day in gap.fromMillis..gap.toMillis)
+            assertEquals(HistoryCoverage.INCOMPLETE, app.exchanges.coverage(account).coverage)
+            assertTrue(app.exchanges.latestBalances(account).isNotEmpty())
+            assertNull(app.exchanges.cursors(account)[MexcConnector.TRADE_PENDING + "BTCUSDT"])
+            assertEquals("$now", app.exchanges.cursors(account)[MexcConnector.TRADE_CURSOR + "BTCUSDT"])
         }
     }
 }
