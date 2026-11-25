@@ -126,7 +126,9 @@ class BitcoinService internal constructor(
                 group.map { it.accountId }.distinct().size == 1
             },
         ) { "Address assigned to multiple accounts" }
-        val ownedAddresses = ownedClaims.mapValues { it.value.first().accountId }
+        // A paused address is not tracked: a transaction reached through an enabled address moves nothing in it.
+        val ownedAddresses =
+            ownedClaims.filterValues { group -> group.any { it.enabled } }.mapValues { it.value.first().accountId }
         val reconciledAccounts =
             bitcoinTargets
                 .groupBy { it.accountId }
