@@ -105,6 +105,20 @@ class EventMatcherTest {
         )
     }
 
+    @Test fun aDistantPairFoundByTimeAloneWaitsForADecision() {
+        val api = EventShape("api-d", MatchKind.IN, 90_000_000, mapOf("USDT" to d("100")))
+        val dayBefore = EventShape("f-d", MatchKind.IN, 90_000_000 - 80_000_000, mapOf("USDT" to d("100")))
+        val minutesLater = EventShape("f-m", MatchKind.IN, 90_000_000 + 600_000, mapOf("USDT" to d("100")))
+        val automatic: (MatchKind) -> Long = { 3_600_000L }
+        val distant = EventMatcher.match(listOf(dayBefore), listOf(api), tolerance, confirmBeyond = automatic)
+        val group = assertIs<MatchOutcome.Ambiguous>(distant["f-d"]).group
+        assertEquals(
+            MatchOutcome.Same("api-d"),
+            EventMatcher.match(listOf(dayBefore), listOf(api), tolerance, mapOf(group to GroupDecision.SAME), automatic)["f-d"],
+        )
+        assertEquals(MatchOutcome.Same("api-d"), EventMatcher.match(listOf(minutesLater), listOf(api), tolerance, confirmBeyond = automatic)["f-m"])
+    }
+
     @Test fun twoDepositsInOneTransactionStayTwoEvents() {
         fun deposit(
             id: String,

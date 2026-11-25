@@ -46,13 +46,18 @@ sealed interface MatchOutcome {
     ) : MatchOutcome
 }
 
-/** Matches economic events using shared identifiers, then eligible time-and-identifier pairs. */
+/**
+ * Matches economic events using shared identifiers, then eligible time-and-identifier pairs. A pair found by time alone
+ * is accepted on its own only when its times are within [confirmBeyond] of each other; a farther pair may be a
+ * different event of the same amount, so its group waits for the user's decision.
+ */
 object EventMatcher {
     fun match(
         records: List<EventShape>,
         existing: List<EventShape>,
         tolerance: (MatchKind) -> Long,
         decisions: Map<String, GroupDecision> = emptyMap(),
+        confirmBeyond: (MatchKind) -> Long = tolerance,
     ): Map<String, MatchOutcome> {
         val outcomes = mutableMapOf<String, MatchOutcome>()
         val used = mutableSetOf<String>()
@@ -113,7 +118,11 @@ object EventMatcher {
                         decision == GroupDecision.EXCLUDED ->
                             component.forEach { outcomes[it.id] = MatchOutcome.Excluded(decisionKey) }
                         decision == GroupDecision.DISTINCT -> component.forEach { outcomes[it.id] = MatchOutcome.New }
-                        pairs.size == component.size || decision == GroupDecision.SAME ->
+                        decision == GroupDecision.SAME ||
+                            pairs.size == component.size &&
+                            pairs.all { (record, event) ->
+                                within(orderedRecords[record].atMillis, orderedEvents[event].atMillis, confirmBeyond(signature.first))
+                            } ->
                             recordIndexes.forEach { record ->
                                 outcomes[orderedRecords[record].id] =
                                     pairs[record]?.let { MatchOutcome.Same(orderedEvents[it].id) } ?: MatchOutcome.New

@@ -63,6 +63,17 @@ object ImportedEvents {
             else -> 1_999L
         }
 
+    /**
+     * How far apart equal events without a shared identifier may be and still be taken as one without asking. A report's
+     * credit time can trail the transfer's by minutes; farther apart, they may be two transfers or two daily rewards of
+     * the same amount, so the user decides.
+     */
+    fun automatic(kind: MatchKind): Long =
+        when (kind) {
+            MatchKind.IN, MatchKind.OUT, MatchKind.REWARD -> 3_600_000L
+            else -> tolerance(kind)
+        }
+
     /** The saved payload of [record]: everything decoding needs, without its cells (kept with the import's source rows). */
     fun payload(record: ImportedRecord): String =
         JsonObject(
@@ -300,7 +311,7 @@ object ImportedEvents {
                     record.details["network"]?.let(io.valroot.core.model.TransactionChains::matchingBoundary),
                 )
             }
-        val outcomes = EventMatcher.match(shapes, existing, ::tolerance, decisions)
+        val outcomes = EventMatcher.match(shapes, existing, ::tolerance, decisions, ::automatic)
         records.forEach { (row, record) ->
             when (val outcome = outcomes[row.key]) {
                 is MatchOutcome.Same -> {

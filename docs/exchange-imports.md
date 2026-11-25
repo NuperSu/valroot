@@ -30,7 +30,7 @@ Per column first (`Time(UTC)`, `Date(UTC+8)`, `Creation Time(UTC+04:00)`), then 
 ## Matching
 
 - Native IDs match only within their exchange, account, wallet and event namespace.
-- Without IDs, matching requires equal principal amounts and times within the report's matching window. Transfers retain transaction IDs from matching evidence, and records with conflicting IDs remain distinct.
+- Without a shared ID, matching requires equal principal amounts and close times: within 2 seconds for trades and other events, and within 24 hours for deposits, withdrawals and rewards, whose report times can trail the transfer. Deposits, withdrawals and rewards more than an hour apart are not matched automatically, since they may be two events of the same amount; their group waits for the user. Transfers retain transaction IDs from matching evidence, and records with conflicting IDs remain distinct.
 - Statement imports identify occurrences by economic content and preserve the multiplicity of identical rows within each source table. Matching reimports, renamed files and reordered rows add evidence to the saved event. Detailed records supply the legs and fees when a statement group matches them.
 - An ambiguous group waits for the user: same event, distinct event, or excluded.
 - A completed event is never downgraded by a sparser source.
