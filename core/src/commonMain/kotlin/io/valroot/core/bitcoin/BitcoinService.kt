@@ -337,7 +337,7 @@ class BitcoinService internal constructor(
                 },
             ) { throw BitcoinProviderException(BitcoinProviderFailure.HISTORY_CHANGED) }
             // Esplora lists at most 50 unconfirmed transactions per address; seeing exactly that many of a larger pool is
-            // complete for what the provider can show, and the page was already recorded as partial coverage.
+            // complete for what the provider can show; the scan records the address as capped (`pending_capped`).
             val summaries = scanned.associate { it.address to summary(it.address) }
             require(
                 scanned.all { scan ->

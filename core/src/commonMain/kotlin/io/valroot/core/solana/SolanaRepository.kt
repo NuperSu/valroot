@@ -77,7 +77,7 @@ class SolanaRepository(
     /**
      * Indexes one stored raw revision of a transaction and assigns it to [wallet]. The revision becomes the one replay
      * reads when the signature is new or when it is more complete ([quality]) than the one kept; an equally complete
-     * revision never replaces it, so the choice does not depend on hashes or arrival order. [version] is null for a
+     * revision never replaces it, so among equals the first one indexed stays. [version] is null for a
      * revision this parser reads, otherwise the unsupported version. Returns true when a kept revision was replaced.
      */
     fun index(

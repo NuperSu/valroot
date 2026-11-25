@@ -35,12 +35,14 @@ data class BybitBalances(
  *
  * - **Unified Trading log:** rows of one spot trade (one per coin, sharing a trade ID) become a trade; conversions
  *   inside the wallet likewise. Each row's leg is its balance change before the fee, and the fee its own movement.
- *   Rewards (airdrops, bonuses, fee refunds, interest) are rewards. Moves into and out of the wallet within Bybit
- *   (from Funding, to Earn and other products) change nothing for the account and are left out. Everything else,
+ *   Rewards (airdrops, bonuses, fee refunds, interest) are rewards. A move to or from the Funding wallet whose other
+ *   side is in the Funding history (same coin, opposite amount, within [PAIR_MILLIS]) changes nothing for the account
+ *   and is left out; an unpaired one, and moves to and from Earn and other products, are transfers. Everything else,
  *   such as derivatives settlement, funding or borrowing, is kept as it is.
  * - **Funding history:** deposits and withdrawals take the on-chain transaction from the matching deposit or
  *   withdrawal record, and a withdrawal's fee becomes its own movement; the two sides of a convert become one trade;
- *   interest and rewards are rewards; moves within Bybit are left out; other rows are kept as they are.
+ *   interest and rewards are rewards; the Funding side of a paired move with the Unified wallet is left out, and other
+ *   moves within Bybit are transfers; other rows are kept as they are.
  * - **Opening balances:** each log records the balance after every row, so the balance before the first row is known
  *   exactly. Each wallet's opening balance per coin is the current balance less every change since, recorded just
  *   before the first row.
