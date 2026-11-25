@@ -338,7 +338,9 @@ private fun TreatmentDialog(
                     val pairedBy = partners.entries.firstOrNull { it.value == movement.id && modes[it.key] == "Transfer" }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            "${movement.amount.atomicUnits} atomic ${movement.amount.assetId.value}",
+                            "${"${movement.amount.atomicUnits}".hiddenIf(
+                                LocalAmountsHidden.current,
+                            )} atomic ${movement.amount.assetId.value}",
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp,
                         )
