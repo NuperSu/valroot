@@ -312,6 +312,8 @@ object SolanaDecoder {
             if (transaction.slot in ambiguous ||
                 (last != null && last.slot == transaction.slot && (last.index == null || last.index == transaction.index))
             ) {
+                // Rewards up to the waiting slot come before its transactions and need only the ownership known so far.
+                applyRewards(transaction.slot)
                 return Replay(activities, gaps, ownership, transaction.slot, last, ignoredMints, undated)
             }
             applyRewards(transaction.slot)

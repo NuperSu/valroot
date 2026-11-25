@@ -219,4 +219,21 @@ class SolanaStakeTest {
         assertFalse(SolanaStakeRewards.absent(stake, 9, 10).settled)
         assertFalse(reward.copy(blockTimeMillis = null).settled)
     }
+
+    @Test fun rewardsBeforeASlotThatWaitsForItsOrderAreKept() {
+        val initialize =
+            transaction(
+                1,
+                listOf(100, 0, 0),
+                listOf(0, 100, 0),
+                instruction("initialize", "stakeAccount" to stake, "staker" to wallet, "withdrawer" to wallet),
+            )
+        // Two transactions in slot 10 at the same position: their order is unknown, so replay waits there.
+        val first = transaction(10, listOf(0, 100, 0), listOf(0, 100, 0))
+        val second = first.copy(signature = Base58.encode(ByteArray(64) { 7 }))
+        val reward = SolanaStakeReward(stake, 0, SolanaRewardState.RECORDED, amount(7), 5, 5000)
+        val replay = SolanaDecoder.replay(wallet, account, listOf(initialize, first, second), rewards = listOf(reward)) { source }
+        assertEquals(10L, replay.deferredFromSlot)
+        assertTrue(replay.activities.any { it.id == SolanaIds.rewardActivity(stake, 0, wallet) })
+    }
 }
