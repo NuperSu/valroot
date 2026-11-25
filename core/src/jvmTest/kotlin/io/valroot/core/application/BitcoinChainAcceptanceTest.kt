@@ -54,6 +54,15 @@ class BitcoinChainAcceptanceTest {
         return app
     }
 
+    private fun otherTarget(account: AccountId) =
+        TrackingTarget(
+            TrackingTargetId("second"),
+            account,
+            TargetIdentity(BITCOIN_MAINNET, "address", other),
+            TargetRole.LEAF,
+            "Second address",
+        )
+
     private inner class ChainProvider {
         var tipHeight = 110L
         val changedBlocks = mutableMapOf<Long, String>()
@@ -507,14 +516,7 @@ class BitcoinChainAcceptanceTest {
             val provider = ChainProvider().apply { shared = true }
             val second = AccountId("second")
             app.accounts.saveAccount(Account(second, OwnerId("owner"), "Second", AccountKind.WALLET))
-            val target =
-                TrackingTarget(
-                    TrackingTargetId("other"),
-                    second,
-                    TargetIdentity(BITCOIN_MAINNET, "address", other),
-                    TargetRole.LEAF,
-                    "Other",
-                )
+            val target = otherTarget(second)
             app.accounts.saveTarget(target)
             assertEquals(listOf(JobState.COMPLETED, JobState.COMPLETED), app.bitcoin.refresh(provider.transport))
 
@@ -540,14 +542,7 @@ class BitcoinChainAcceptanceTest {
             val provider = ChainProvider()
             // A alone is accepted at 110 by the initial scan; then A+B is accepted at 115.
             initialScan(app, db, provider)
-            val second =
-                TrackingTarget(
-                    TrackingTargetId("second"),
-                    AccountId("account"),
-                    TargetIdentity(BITCOIN_MAINNET, "address", other),
-                    TargetRole.LEAF,
-                    "Second address",
-                )
+            val second = otherTarget(AccountId("account"))
             app.accounts.saveTarget(second)
             provider.tipHeight = 115
             assertEquals(listOf(JobState.COMPLETED, JobState.COMPLETED), app.bitcoin.refresh(provider.transport))
@@ -569,14 +564,7 @@ class BitcoinChainAcceptanceTest {
             val provider = ChainProvider()
             val repository = BitcoinGraphRepository(db)
             initialScan(app, db, provider)
-            val second =
-                TrackingTarget(
-                    TrackingTargetId("second"),
-                    AccountId("account"),
-                    TargetIdentity(BITCOIN_MAINNET, "address", other),
-                    TargetRole.LEAF,
-                    "Second address",
-                )
+            val second = otherTarget(AccountId("account"))
             app.accounts.saveTarget(second)
             provider.tipHeight = 115
             assertEquals(listOf(JobState.COMPLETED, JobState.COMPLETED), app.bitcoin.refresh(provider.transport))
