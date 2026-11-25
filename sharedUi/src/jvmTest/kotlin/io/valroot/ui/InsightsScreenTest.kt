@@ -93,6 +93,15 @@ class InsightsScreenTest {
         assertEquals("The return could not be calculated for this period.", returnState(null, hidden = false, failed = true).status)
     }
 
+    @Test fun historyWithoutTwoMomentsSaysSoInsteadOfCalculating() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 1_800_000_000_000L }
+            val state =
+                insightsState(app.snapshot(), emptyList(), "1H", emptyList(), "All", null, null, false, null, false, shortHistory = true)
+            assertEquals("There is not enough history in this period to calculate a return.", state.performance.status)
+        }
+    }
+
     @Test fun chartsStillLoadingSayHistoryIsUpdatingNotUnavailable() {
         for (loading in listOf(true, false)) {
             runDesktopComposeUiTest(width = 400, height = 2000) {

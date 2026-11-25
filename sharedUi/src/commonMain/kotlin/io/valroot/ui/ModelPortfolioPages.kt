@@ -424,6 +424,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     chartLoading,
                     historyError = chartError,
                     accountingError = accountingError,
+                    shortHistory = !chartLoading && !chartError && chart.map { it.atMillis }.distinct().size < 2,
                 ),
                 wide,
             ) { action ->

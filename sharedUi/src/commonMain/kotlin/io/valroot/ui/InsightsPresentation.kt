@@ -109,6 +109,8 @@ internal fun insightsState(
     loading: Boolean,
     historyError: Boolean = false,
     accountingError: Boolean = false,
+    /** The loaded history has fewer than two moments, so there is no period to calculate over. */
+    shortHistory: Boolean = false,
 ): ModelInsightsState {
     val currency = data.currency
     val summary = pricingSummary(data.valuations)
@@ -281,6 +283,8 @@ internal fun insightsState(
         performance =
             if (historyError) {
                 ModelReturnState(status = "Historical values could not be loaded for this period.")
+            } else if (shortHistory) {
+                ModelReturnState(status = "There is not enough history in this period to calculate a return.")
             } else {
                 returnState(insights?.performance, hidden, failed = insights != null)
             },
