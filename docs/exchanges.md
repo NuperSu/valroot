@@ -121,10 +121,10 @@ Signed requests carry the query, then `timestamp` and `recvWindow=10000`, then `
 | `/api/v3/myTrades?symbol=…&fromId=…` | per symbol, 1,000 per page | 0.25 s |
 | `/sapi/v1/capital/deposit/hisrec` | 89 days, back to Binance's launch (2017-07-14) | 0.15 s |
 | `/sapi/v1/capital/withdraw/history` | 89 days, back to launch | 6.5 s (weight 18,000 of 180,000 a minute) |
-| `/sapi/v1/asset/assetDividend` | 180 days, back to launch; a window holding more than one answer (500) is halved | 0.15 s |
+| `/sapi/v1/asset/assetDividend` | 180 days, back to launch; a window holding more than one answer (500) is halved down to an hour; an hour still holding more keeps what was returned as a lasting gap | 0.15 s |
 | `/sapi/v1/convert/tradeFlow` | 30 days, until a year without records | 1.1 s |
 | `/sapi/v1/simple-earn/{flexible,locked}/history/rewardsRecord` | 30 days, until a year without records | 0.8 s |
-| `/sapi/v1/pay/transactions` | 89 days, 18 months; a full answer (100) is halved until each part holds fewer | 1.1 s |
+| `/sapi/v1/pay/transactions` | 89 days, 18 months; a full answer (100) is halved until each part holds fewer; a full answer within one millisecond keeps what was returned as a lasting gap | 1.1 s |
 | `/sapi/v1/fiat/payments` (card buys and sales) | 89 days, until three years without records | 0.15 s |
 | `/sapi/v1/c2c/orderMatch/listUserOrderHistory` (P2P) | 30 days, 6 months | 0.15 s |
 | `/sapi/v1/asset/dribblet` (dust) | Binance's last 100 | 0.15 s |

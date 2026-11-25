@@ -257,13 +257,19 @@ class BinanceTest {
     }
 
     @Test
-    fun `a full Pay answer in one millisecond fails instead of dropping transactions`() {
+    fun `a full Pay answer in one millisecond is kept and reported as a gap`() {
         val page =
             (0 until 100).joinToString(",") {
                 """{"orderType":"C2C","transactionId":"P$it","transactionTime":5,"amount":"1","currency":"BNB"}"""
             }
-        assertFailsWith<IllegalStateException> {
-            BinanceConnector.pay({ """{"code":"000000","message":"success","data":[$page],"success":true}""" }, 0L, 89 * 86_400_000L)
-        }
+        val gaps = mutableListOf<LongRange>()
+        val rows =
+            BinanceConnector.pay({ request ->
+                val q = request.query.toMap()
+                val inside = 5L in q.getValue("startTime").toLong() until q.getValue("endTime").toLong()
+                """{"code":"000000","message":"success","data":[${if (inside) page else ""}],"success":true}"""
+            }, 0L, 89 * 86_400_000L, gaps)
+        assertEquals(100, rows.map { it.key }.toSet().size)
+        assertEquals(listOf(5L..5L), gaps)
     }
 }

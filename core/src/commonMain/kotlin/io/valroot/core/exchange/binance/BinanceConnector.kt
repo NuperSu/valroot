@@ -15,6 +15,8 @@ import io.valroot.core.exchange.ExchangeRow
 import io.valroot.core.exchange.ExchangeSnapshot
 import io.valroot.core.exchange.ExchangeTransport
 import io.valroot.core.exchange.RequestBudget
+import io.valroot.core.exchange.StreamEnd
+import io.valroot.core.exchange.StreamEndReason
 import io.valroot.core.exchange.StreamWindows
 import io.valroot.core.exchange.TradeSymbols
 import io.valroot.core.model.AccountId
@@ -39,7 +41,8 @@ private data class BinanceStream(
     val oldest: (now: Long) -> Long,
     /** Stop reading back after this many windows in a row without a record; null reads back to [oldest]. */
     val stopAfterEmpty: Int?,
-    val read: (send: (BinanceRequest) -> String, from: Long, to: Long) -> List<ExchangeRow>,
+    /** Reads a window; a part Binance cannot return in full is added to `gaps` and kept as a lasting gap. */
+    val read: (send: (BinanceRequest) -> String, from: Long, to: Long, gaps: MutableList<LongRange>) -> List<ExchangeRow>,
 )
 
 /**
@@ -82,7 +85,14 @@ class BinanceConnector(
                 StreamWindows(stream.name, stream.windowMillis, maxOf(stream.oldest(now), Binance.LAUNCH_MILLIS), stream.stopAfterEmpty)
             val complete =
                 readStream(app, account, windows, now, { !budget.spent }) { from, to ->
-                    if (budget.spent) null else stream.read(budget::send, from, to).also(::save).size
+                    if (budget.spent) {
+                        null
+                    } else {
+                        val gaps = mutableListOf<LongRange>()
+                        stream.read(budget::send, from, to, gaps).also(::save).size.also {
+                            gaps.forEach { gap -> recordGap(app, account, stream.name, gap) }
+                        }
+                    }
                 }
             if (!complete) unfinished = true
         }
@@ -194,6 +204,26 @@ class BinanceConnector(
         return app.exchanges.pairs(account)
     }
 
+    /** A part of [stream] Binance cannot return in full; the account still refreshes, and its history is incomplete. */
+    private fun recordGap(
+        app: PortfolioApplication,
+        account: AccountId,
+        stream: String,
+        gap: LongRange,
+    ) = app.exchanges.saveStreamEnd(
+        account,
+        StreamEnd(
+            "$stream:${gap.first}",
+            StreamEndReason.GAP,
+            0,
+            "Binance returns only part of the $stream records from this time; others may be missing",
+            gap.first,
+            gap.last + 1,
+            Long.MAX_VALUE,
+            1,
+        ),
+    )
+
     companion object {
         /** Requests per account and refresh; a first refresh takes a few. */
         const val MAX_REQUESTS = 600
@@ -206,7 +236,12 @@ class BinanceConnector(
 
         private val STREAMS =
             listOf(
-                BinanceStream(BinanceDecoder.DEPOSITS, Binance.RECORD_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, null) { send, from, to ->
+                BinanceStream(
+                    BinanceDecoder.DEPOSITS,
+                    Binance.RECORD_WINDOW_MILLIS,
+                    { Binance.LAUNCH_MILLIS },
+                    null,
+                ) { send, from, to, gaps ->
                     paged(1000) { offset ->
                         BinanceParsers
                             .parseDeposits(
@@ -214,17 +249,27 @@ class BinanceConnector(
                             ).map { ExchangeRow(BinanceDecoder.DEPOSITS, it.id, it.atMillis, it.raw, "") }
                     }
                 },
-                BinanceStream(BinanceDecoder.WITHDRAWALS, Binance.RECORD_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, null) { send, from, to ->
+                BinanceStream(
+                    BinanceDecoder.WITHDRAWALS,
+                    Binance.RECORD_WINDOW_MILLIS,
+                    { Binance.LAUNCH_MILLIS },
+                    null,
+                ) { send, from, to, gaps ->
                     paged(1000) { offset ->
                         BinanceParsers
                             .parseWithdrawals(send(Binance.withdrawals(from, to, offset)))
                             .map { ExchangeRow(BinanceDecoder.WITHDRAWALS, it.id, it.atMillis, it.raw, "") }
                     }
                 },
-                BinanceStream(BinanceDecoder.DIVIDENDS, Binance.DIVIDEND_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, null) { send, from, to ->
-                    dividends(send, from, to)
+                BinanceStream(
+                    BinanceDecoder.DIVIDENDS,
+                    Binance.DIVIDEND_WINDOW_MILLIS,
+                    { Binance.LAUNCH_MILLIS },
+                    null,
+                ) { send, from, to, gaps ->
+                    dividends(send, from, to, gaps)
                 },
-                BinanceStream(BinanceDecoder.CONVERTS, Binance.MONTH_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, 12) { send, from, to ->
+                BinanceStream(BinanceDecoder.CONVERTS, Binance.MONTH_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, 12) { send, from, to, gaps ->
                     val rows = mutableListOf<ExchangeRow>()
                     var start = from
                     while (true) {
@@ -243,7 +288,7 @@ class BinanceConnector(
                     Binance.RECORD_WINDOW_MILLIS,
                     { it - Binance.PAY_RETENTION_MILLIS },
                     null,
-                ) { send, from, to -> pay(send, from, to) },
+                ) { send, from, to, gaps -> pay(send, from, to, gaps) },
                 card(BinanceDecoder.CARD_BUYS, buy = true),
                 card(BinanceDecoder.CARD_SALES, buy = false),
                 p2p(BinanceDecoder.P2P_BUYS, buy = true),
@@ -253,7 +298,7 @@ class BinanceConnector(
         private fun rewards(
             name: String,
             locked: Boolean,
-        ) = BinanceStream(name, Binance.MONTH_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, 12) { send, from, to ->
+        ) = BinanceStream(name, Binance.MONTH_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, 12) { send, from, to, gaps ->
             val rows = mutableListOf<ExchangeRow>()
             var page = 1
             while (true) {
@@ -269,7 +314,7 @@ class BinanceConnector(
         private fun card(
             name: String,
             buy: Boolean,
-        ) = BinanceStream(name, Binance.RECORD_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, 12) { send, from, to ->
+        ) = BinanceStream(name, Binance.RECORD_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, 12) { send, from, to, gaps ->
             paged(500, start = 1, step = 1) { page ->
                 BinanceParsers
                     .parseFiatPayments(
@@ -282,7 +327,7 @@ class BinanceConnector(
         private fun p2p(
             name: String,
             buy: Boolean,
-        ) = BinanceStream(name, Binance.MONTH_WINDOW_MILLIS, { it - Binance.P2P_RETENTION_MILLIS }, null) { send, from, to ->
+        ) = BinanceStream(name, Binance.MONTH_WINDOW_MILLIS, { it - Binance.P2P_RETENTION_MILLIS }, null) { send, from, to, gaps ->
             paged(100, start = 1, step = 1) { page ->
                 BinanceParsers.parseP2p(send(Binance.p2p(buy, from, to, page))).map { ExchangeRow(name, it.id, it.atMillis, it.raw, "") }
             }
@@ -290,18 +335,22 @@ class BinanceConnector(
 
         /**
          * Distributions in a window. Binance returns at most one page (500) per request without paging, so a window
-         * holding more is halved until each half fits; one that still overflows at an hour fails the refresh.
+         * holding more is halved until each half fits; one that still overflows at an hour keeps what was returned and
+         * adds the hour to [gaps].
          */
         internal fun dividends(
             send: (BinanceRequest) -> String,
             from: Long,
             to: Long,
+            gaps: MutableList<LongRange> = mutableListOf(),
         ): List<ExchangeRow> {
             val (rows, total) = BinanceParsers.parseDividends(send(Binance.dividends(from, to)))
             if (total > rows.size) {
-                check(to - from > HOUR_MILLIS) { "Binance has more distributions than it returns in one hour; retry later" }
-                val middle = from + (to - from) / 2
-                return dividends(send, from, middle) + dividends(send, middle, to)
+                if (to - from > HOUR_MILLIS) {
+                    val middle = from + (to - from) / 2
+                    return dividends(send, from, middle, gaps) + dividends(send, middle, to, gaps)
+                }
+                gaps += from until to
             }
             return rows.map { ExchangeRow(BinanceDecoder.DIVIDENDS, it.id, it.atMillis, it.raw, "") }
         }
@@ -310,18 +359,24 @@ class BinanceConnector(
 
         /**
          * Pay transactions in a window. Binance returns at most [Binance.PAY_PAGE] per request without paging, so a full
-         * answer is halved until each half holds fewer; a full answer in one millisecond fails the refresh.
+         * answer is halved until each half holds fewer; a full answer in one millisecond keeps what was returned and adds
+         * its moment to [gaps].
          */
         internal fun pay(
             send: (BinanceRequest) -> String,
             from: Long,
             to: Long,
+            gaps: MutableList<LongRange> = mutableListOf(),
         ): List<ExchangeRow> {
             val rows = BinanceParsers.parsePay(send(Binance.pay(from, to)))
             if (rows.size >= Binance.PAY_PAGE) {
-                check(to - from > 1) { "Binance returned a full page of Pay transactions in one millisecond; retry later" }
-                val middle = from + (to - from) / 2
-                return pay(send, from, middle) + pay(send, middle, to)
+                if (to - from > 1) {
+                    val middle = from + (to - from) / 2
+                    return pay(send, from, middle, gaps) + pay(send, middle, to, gaps)
+                }
+                // Named by the transactions' moment, so a moment on a window edge is one gap however it is reached.
+                val moment = rows.minOf { it.atMillis }
+                gaps += moment..moment
             }
             return rows.map { ExchangeRow(BinanceDecoder.PAY, it.id, it.atMillis, it.raw, "") }
         }

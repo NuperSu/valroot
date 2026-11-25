@@ -38,6 +38,9 @@ class BinanceConnectorTest {
 
     private inner class FakeBinance {
         var readOnly = true
+
+        /** When set, more Pay transactions than Binance returns at once share this millisecond. */
+        var crowdedPayAt: Long? = null
         val requests = mutableListOf<BinanceRequest>()
         val spot = mutableMapOf("BTC" to "0.4994", "USDT" to "100", "BNB" to "0.01")
         val earn = mutableMapOf("USDT" to "50")
@@ -145,7 +148,18 @@ class BinanceConnectorTest {
                 "/sapi/v1/simple-earn/flexible/history/rewardsRecord",
                 "/sapi/v1/simple-earn/locked/history/rewardsRecord",
                 -> """{"rows":[],"total":0}"""
-                "/sapi/v1/pay/transactions", "/sapi/v1/fiat/payments", "/sapi/v1/c2c/orderMatch/listUserOrderHistory" ->
+                "/sapi/v1/pay/transactions" -> {
+                    val crowded = crowdedPayAt?.takeIf { inside(it, q) }
+                    val page =
+                        crowded
+                            ?.let { moment ->
+                                (0 until 100).joinToString(",") {
+                                    """{"orderType":"C2C","transactionId":"P$it","transactionTime":$moment,"amount":"0","currency":"BNB"}"""
+                                }
+                            }.orEmpty()
+                    """{"code":"000000","message":"success","data":[$page],"success":true}"""
+                }
+                "/sapi/v1/fiat/payments", "/sapi/v1/c2c/orderMatch/listUserOrderHistory" ->
                     """{"code":"000000","message":"success","data":[],"success":true}"""
                 "/sapi/v1/capital/config/getall" -> "[]"
                 else -> error("Unexpected ${request.path}")
@@ -278,6 +292,24 @@ class BinanceConnectorTest {
                     .values
                     .all { it.complete },
             )
+        }
+    }
+
+    @Test
+    fun crowdedPayTransactionsAreKeptAsAGapAndTheAccountIsStillApplied() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val binance = FakeBinance().apply { crowdedPayAt = at(2) }
+            val outcome = BinanceConnector { _, request -> binance.get(request) }.refresh(app, SourceRefreshOptions())
+            assertEquals(listOf(JobState.COMPLETED), outcome.jobs)
+            assertNull(app.exchanges.status(account).error)
+            val gap =
+                app.exchanges
+                    .streamEnds(account)
+                    .values
+                    .single { it.reason == io.valroot.core.exchange.StreamEndReason.GAP }
+            assertEquals("pay:${at(2)}", gap.stream)
+            assertEquals(units("0.4994"), balances(app).getValue("coin:bitcoin"))
         }
     }
 
