@@ -58,15 +58,18 @@ class EsploraHistoryFetcher(
         require(request.network == BITCOIN_MAINNET)
         val address = addresses.getValue(request.account)
         val prefix = "/address/$address/txs"
-        val partial = request.cursor?.startsWith("partial:") == true
         val cursor = request.cursor?.substringAfter(':')
         require(cursor == null || cursor.isHash64())
-        val mempool = if (cursor == null) parseArray(transport.get("$prefix/mempool")) else JsonArray(emptyList())
-        require(mempool.size <= 50)
+        val pending = if (cursor == null) parseArray(transport.get("$prefix/mempool")) else JsonArray(emptyList())
+        require(pending.size <= 50)
         val chain = parseArray(transport.get("$prefix/chain" + (cursor?.let { "/$it" } ?: "")))
         require(chain.size <= 25)
+        val confirmed = chain.map { parseTransaction(it.jsonObject) }
+        // A transaction that confirmed between the two requests is listed by both; its confirmed listing is kept.
+        val confirmedIds = confirmed.map { it.id }.toSet()
+        val mempool = JsonArray(pending.filter { parseTransaction(it.jsonObject).id !in confirmedIds })
         val txs = mempool + chain
-        val parsed = txs.map { parseTransaction(it.jsonObject) }
+        val parsed = mempool.map { parseTransaction(it.jsonObject) } + confirmed
         require(parsed.take(mempool.size).all { !it.confirmed })
         require(parsed.drop(mempool.size).all { it.confirmed })
         require(parsed.all { tx -> (tx.inputs + tx.outputs).any { it.address == address } }) { "Unrelated transaction in address history" }
@@ -74,8 +77,7 @@ class EsploraHistoryFetcher(
         require(ids.distinct().size == ids.size) { "Duplicate transaction in page" }
         // Esplora lists at most 50 unconfirmed transactions; the confirmed history is still complete, and later ones
         // appear once they confirm. The scan records which addresses hit that limit.
-        val isPartial = partial
-        val next = if (chain.size == 25) (if (isPartial) "partial:" else "chain:") + ids.last() else null
+        val next = if (chain.size == 25) "chain:" + ids.last() else null
         val observations =
             txs.mapIndexed { index, tx ->
                 val payload = tx.toString()
@@ -92,7 +94,7 @@ class EsploraHistoryFetcher(
                     "esplora",
                 )
             }
-        return HistoryPage(observations, next, if (next == null && !isPartial) Coverage.COMPLETE else Coverage.PARTIAL)
+        return HistoryPage(observations, next, if (next == null) Coverage.COMPLETE else Coverage.PARTIAL)
     }
 }
 
@@ -246,7 +248,9 @@ class BitcoinDecoder(
         val kind =
             when {
                 inputOwners.none { it != null } -> ActivityKind.DEPOSIT
-                tx.outputs.all { it.address?.let(owners::get) != null } -> ActivityKind.TRANSFER
+                // A data output (OP_RETURN) carries no value to anyone, so it does not make a self-transfer a payment.
+                tx.outputs.filter { it.address != null || it.value.sign != 0 }.all { it.address?.let(owners::get) != null } ->
+                    ActivityKind.TRANSFER
                 else -> ActivityKind.PAYMENT
             }
         val order = observation.context.split(':')

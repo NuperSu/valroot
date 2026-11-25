@@ -99,6 +99,35 @@ class EsploraTest {
     }
 
     @Test
+    fun aTransactionThatConfirmsBetweenRequestsIsKeptOnceAsConfirmed() {
+        val fetcher =
+            EsploraHistoryFetcher(
+                mapOf(account to address),
+                EsploraTransport { path -> if (path.endsWith("mempool")) "[${tx(false)}]" else "[${tx(true)}]" },
+                { "2026-01-01T00:00:00Z" },
+            )
+        val observation = fetcher.fetch(request).observations.single()
+        assertEquals(ActivityStatus.CONFIRMED, BitcoinDecoder(mapOf(address to account)).decode(observation).single().status)
+    }
+
+    @Test
+    fun aDataOutputDoesNotTurnASelfTransferIntoAPayment() {
+        val change = "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"
+        val payload =
+            """{"txid":"$id","vin":[{"is_coinbase":false,"prevout":{"scriptpubkey_address":"$address","value":10000}}],""" +
+                """"vout":[{"scriptpubkey_address":"$change","value":9000},{"scriptpubkey_type":"op_return","value":0}],""" +
+                """"fee":1000,"status":{"confirmed":true,"block_time":123}}"""
+        val observation =
+            EsploraHistoryFetcher(
+                mapOf(account to address),
+                EsploraTransport { path -> if (path.endsWith("mempool")) "[]" else "[$payload]" },
+                { "2026-01-01T00:00:00Z" },
+            ).fetch(request).observations.single()
+        val activity = BitcoinDecoder(mapOf(address to account, change to account)).decode(observation).single()
+        assertEquals(io.valroot.core.ledger.ActivityKind.TRANSFER, activity.kind)
+    }
+
+    @Test
     fun resolvesBlockPositionAndRejectsMissingTransactions() {
         val hash = "b".repeat(64)
         val payload = tx(true).replace("\"block_time\":123", "\"block_time\":123,\"block_height\":42,\"block_hash\":\"$hash\"")
