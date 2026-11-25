@@ -116,7 +116,10 @@ class EventMatcherTest {
             MatchOutcome.Same("api-d"),
             EventMatcher.match(listOf(dayBefore), listOf(api), tolerance, mapOf(group to GroupDecision.SAME), automatic)["f-d"],
         )
-        assertEquals(MatchOutcome.Same("api-d"), EventMatcher.match(listOf(minutesLater), listOf(api), tolerance, confirmBeyond = automatic)["f-m"])
+        assertEquals(
+            MatchOutcome.Same("api-d"),
+            EventMatcher.match(listOf(minutesLater), listOf(api), tolerance, confirmBeyond = automatic)["f-m"],
+        )
     }
 
     @Test fun twoDepositsInOneTransactionStayTwoEvents() {
