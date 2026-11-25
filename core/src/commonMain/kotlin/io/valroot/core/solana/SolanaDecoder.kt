@@ -122,7 +122,8 @@ data class SolanaDecoded(
  * - A failed transaction carries only its fee.
  */
 object SolanaDecoder {
-    const val VERSION = "solana-3"
+    /** Saved replay checkpoints of another version are discarded, so a decoding change replays every wallet in full. */
+    const val VERSION = "solana-4"
     private val TRANSFERS = setOf("transfer", "transferChecked", "transferCheckedWithFee")
 
     fun decode(

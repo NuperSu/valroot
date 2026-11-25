@@ -77,6 +77,10 @@ class SolanaReplayCheckpointsTest {
             save()
             assertNull(checkpoint.restore(wallet, listOf(first), evidence, emptyList()))
             save()
+            // A checkpoint from an earlier decoder replays in full, so a decoding fix reaches synced wallets.
+            db.execute("UPDATE solana_replay_checkpoints SET version='solana-3'")
+            assertNull(checkpoint.restore(wallet, listOf(first), evidence, prefix.activities))
+            save()
             // A recovered same-slot transaction invalidates a prefix even if the previous last transaction is unchanged.
             val inserted = transaction(1, 1).copy(signature = transaction(3).signature)
             assertNull(checkpoint.restore(wallet, listOf(first, inserted), evidence, prefix.activities))
