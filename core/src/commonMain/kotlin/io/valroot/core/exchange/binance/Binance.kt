@@ -209,6 +209,9 @@ object Binance {
     const val RECORD_PAGE = 1000
     const val EARN_PAGE = 100
 
+    /** Pay returns at most this many transactions per request and has no paging. */
+    const val PAY_PAGE = 100
+
     internal val json = Json { ignoreUnknownKeys = true }
 
     fun restrictions() = BinanceRequest("/sapi/v1/account/apiRestrictions")
@@ -309,7 +312,7 @@ object Binance {
     fun pay(
         fromMillis: Long,
         toMillis: Long,
-    ) = windowed("/sapi/v1/pay/transactions", fromMillis, toMillis, RECORD_WINDOW_MILLIS, "limit" to "100")
+    ) = windowed("/sapi/v1/pay/transactions", fromMillis, toMillis, RECORD_WINDOW_MILLIS, "limit" to "$PAY_PAGE")
 
     fun fiatPayments(
         buy: Boolean,

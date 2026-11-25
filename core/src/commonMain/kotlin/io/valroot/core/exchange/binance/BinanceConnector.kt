@@ -243,12 +243,7 @@ class BinanceConnector(
                     Binance.RECORD_WINDOW_MILLIS,
                     { it - Binance.PAY_RETENTION_MILLIS },
                     null,
-                ) { send, from, to ->
-                    BinanceParsers
-                        .parsePay(
-                            send(Binance.pay(from, to)),
-                        ).map { ExchangeRow(BinanceDecoder.PAY, it.id, it.atMillis, it.raw, "") }
-                },
+                ) { send, from, to -> pay(send, from, to) },
                 card(BinanceDecoder.CARD_BUYS, buy = true),
                 card(BinanceDecoder.CARD_SALES, buy = false),
                 p2p(BinanceDecoder.P2P_BUYS, buy = true),
@@ -312,6 +307,24 @@ class BinanceConnector(
         }
 
         private const val HOUR_MILLIS = 3_600_000L
+
+        /**
+         * Pay transactions in a window. Binance returns at most [Binance.PAY_PAGE] per request without paging, so a full
+         * answer is halved until each half holds fewer; a full answer in one millisecond fails the refresh.
+         */
+        internal fun pay(
+            send: (BinanceRequest) -> String,
+            from: Long,
+            to: Long,
+        ): List<ExchangeRow> {
+            val rows = BinanceParsers.parsePay(send(Binance.pay(from, to)))
+            if (rows.size >= Binance.PAY_PAGE) {
+                check(to - from > 1) { "Binance returned a full page of Pay transactions in one millisecond; retry later" }
+                val middle = from + (to - from) / 2
+                return pay(send, from, middle) + pay(send, middle, to)
+            }
+            return rows.map { ExchangeRow(BinanceDecoder.PAY, it.id, it.atMillis, it.raw, "") }
+        }
 
         /** Reads pages until one is not full: by offset (step = page size) or by page number. */
         private fun paged(

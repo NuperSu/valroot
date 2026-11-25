@@ -232,4 +232,38 @@ class BinanceTest {
         assertEquals(600, rows.map { it.key }.toSet().size)
         assertEquals(3, requests.size)
     }
+
+    @Test
+    fun `a full Pay answer is halved until each half holds fewer than a page`() {
+        val day = 86_400_000L
+        val times = (0 until 250).map { it * (89 * day / 250) }
+        val requests = mutableListOf<Pair<Long, Long>>()
+        val rows =
+            BinanceConnector.pay({ request ->
+                val q = request.query.toMap()
+                val from = q.getValue("startTime").toLong()
+                val to = q.getValue("endTime").toLong()
+                assertEquals("100", q.getValue("limit"))
+                requests += from to to
+                // Binance answers the newest transactions and leaves the rest out.
+                val page =
+                    times.filter { it in from until to }.sortedDescending().take(100).joinToString(",") {
+                        """{"orderType":"C2C","transactionId":"P$it","transactionTime":$it,"amount":"1","currency":"BNB"}"""
+                    }
+                """{"code":"000000","message":"success","data":[$page],"success":true}"""
+            }, 0L, 89 * day)
+        assertEquals(250, rows.map { it.key }.toSet().size)
+        assertEquals(7, requests.size)
+    }
+
+    @Test
+    fun `a full Pay answer in one millisecond fails instead of dropping transactions`() {
+        val page =
+            (0 until 100).joinToString(",") {
+                """{"orderType":"C2C","transactionId":"P$it","transactionTime":5,"amount":"1","currency":"BNB"}"""
+            }
+        assertFailsWith<IllegalStateException> {
+            BinanceConnector.pay({ """{"code":"000000","message":"success","data":[$page],"success":true}""" }, 0L, 89 * 86_400_000L)
+        }
+    }
 }
