@@ -19,6 +19,7 @@ import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.core.sync.JobState
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -747,24 +748,23 @@ class SolanaConnectorTest {
         }
     }
 
-    @Test fun aTransactionInAnUnreadableVersionIsStoredAndReported() {
-        BundledSqliteDatabase(":memory:").use { db ->
-            val app = setUp(db)
-            val future = entry(9, 40, 0, listOf(other, wallet), listOf(10, 0), listOf(5, 5), version = "2")
-            val helius = fakeWithChain().apply { entries = entries + future }
-            val outcome = SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
-            assertEquals(listOf(JobState.COMPLETED), outcome.jobs)
-            assertEquals(helius.slot, app.solana.stream(wallet).scannedThrough)
-            assertEquals(3, activities(app).size)
-            assertTrue(
-                app.solana
-                    .state(wallet)
-                    .coverage!!
-                    .contains("1 transaction in a format Valroot cannot read yet"),
-            )
-            // It lies before the snapshot, so the ledger is partial there: the check waits and keeps its snapshot.
-            assertEquals(SolanaService.PENDING, app.solana.state(wallet).balanceState)
-            assertEquals(1, app.solana.snapshot(wallet).size)
+    @Test fun aTransactionInAnUnreadableVersionOrFormIsStoredAndReported() {
+        val future = entry(9, 40, 0, listOf(other, wallet), listOf(10, 0), listOf(5, 5), version = "2")
+        // A known version whose balances are missing cannot be read either, and must not stop the history.
+        val malformed = future.copy(json = JsonObject(future.json + ("version" to JsonPrimitive(0)) + ("meta" to JsonObject(emptyMap()))))
+        for (unreadable in listOf(future, malformed)) {
+            BundledSqliteDatabase(":memory:").use { db ->
+                val app = setUp(db)
+                val helius = fakeWithChain().apply { entries = entries + unreadable }
+                val outcome = SolanaConnector(helius::post).refresh(app, SourceRefreshOptions())
+                assertEquals(listOf(JobState.COMPLETED), outcome.jobs)
+                assertEquals(helius.slot, app.solana.stream(wallet).scannedThrough)
+                assertEquals(3, activities(app).size)
+                assertTrue("1 transaction in a format Valroot cannot read yet" in app.solana.state(wallet).coverage!!)
+                // It lies before the snapshot, so the ledger is partial there: the check waits and keeps its snapshot.
+                assertEquals(SolanaService.PENDING, app.solana.state(wallet).balanceState)
+                assertEquals(1, app.solana.snapshot(wallet).size)
+            }
         }
     }
 

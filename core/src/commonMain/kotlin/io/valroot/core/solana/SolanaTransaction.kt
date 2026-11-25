@@ -90,6 +90,9 @@ data class SolanaTransaction(
         /** Transaction versions whose `jsonParsed` shape this parser reads. */
         val VERSIONS = setOf("legacy", "0", "1")
 
+        /** The version recorded for a transaction whose contents this parser cannot read. */
+        const val UNREADABLE = "unreadable"
+
         /**
          * The signature and chain position of a history entry, read without parsing the rest, so an entry in a format
          * this parser does not read can still be stored and ordered.
@@ -121,7 +124,8 @@ data class SolanaTransaction(
 
         /**
          * Parses one history entry. Throws [UnsupportedSolanaTransaction] for a transaction version outside [VERSIONS]
-         * and [IllegalArgumentException] for a malformed entry.
+         * and for contents this parser cannot read ([UNREADABLE]), so the entry is stored raw and waited at rather than
+         * stopping the history; an entry without a readable signature and slot throws [IllegalArgumentException].
          */
         fun parse(entry: JsonObject): SolanaTransaction {
             val version = (entry["version"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: "legacy"
@@ -224,10 +228,9 @@ data class SolanaTransaction(
                         "Token balance references an unknown account"
                     }
                 }
-            } catch (failure: IllegalArgumentException) {
-                throw failure
             } catch (failure: RuntimeException) {
-                throw IllegalArgumentException("Malformed Solana transaction", failure)
+                if (failure is kotlin.coroutines.cancellation.CancellationException) throw failure
+                throw UnsupportedSolanaTransaction(positionOf(entry), UNREADABLE)
             }
         }
 
