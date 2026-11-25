@@ -224,7 +224,8 @@ internal fun insightsState(
                     ?.metadata
                     ?.symbol ?: fee.asset.value
             ModelFeeRow(
-                ("${fee.decimals?.let { formatUnits(fee.atomicUnits, it) } ?: fee.atomicUnits.toString()} $symbol").hiddenIf(hidden),
+                // Without the token's precision the amount cannot be shown in whole units.
+                fee.decimals?.let { "${formatUnits(fee.atomicUnits, it)} $symbol".hiddenIf(hidden) } ?: "Unknown $symbol amount",
                 if (fee.value == null) "${fee.unpriced} unpriced" else moneyOrHidden(fee.value),
             )
         }

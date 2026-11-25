@@ -23,6 +23,12 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class MarketDiscoveryTest {
+    @Test fun aMarketQuoteOlderThanACurrentValueAllowsIsStale() {
+        val observed = 1_800_000_000_000L
+        assertEquals(io.valroot.core.market.PriceStatus.FRESH, quoteStatus(observed, observed + 7_200_000L))
+        assertEquals(io.valroot.core.market.PriceStatus.STALE, quoteStatus(observed, observed + 7_200_001L))
+    }
+
     private fun coin(
         id: String,
         symbol: String,

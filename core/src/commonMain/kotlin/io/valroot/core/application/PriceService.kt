@@ -17,6 +17,9 @@ import io.valroot.core.model.ProviderId
 import kotlin.time.Instant
 
 /** Prices: automatic price refresh and its consent, historical price fetches, manual prices and the price policy. */
+/** A current value uses a quote at most this old; an older one is shown as stale. */
+const val CURRENT_PRICE_MAX_AGE_MILLIS = 7_200_000L
+
 class PriceService internal constructor(
     ctx: AppContext,
 ) : AppService(ctx) {
@@ -320,7 +323,7 @@ class PriceService internal constructor(
                 ProviderId(KrakenPrices.PROVIDER_ID),
                 ProviderId(DefiLlamaPrices.PROVIDER_ID),
             ),
-            if (current) 7_200_000L else 86_400_000L,
+            if (current) CURRENT_PRICE_MAX_AGE_MILLIS else 86_400_000L,
             preferLatest = true,
             preferSource = true,
         )

@@ -124,10 +124,14 @@ internal fun ColumnScope.ModelPortfolioPages(
                         val overview = marketOverview
                         val listing = overview?.markets?.items?.find { overview.assetKeys[it.coinId] == key }
                         val trend = overview?.trending?.items?.find { overview.assetKeys[it.coinId] == key }
+                        val now =
+                            kotlin.time.Clock.System
+                                .now()
+                                .toEpochMilliseconds()
                         (
                             owned ?: saved?.detailValuation()
-                                ?: listing?.detailValuation(key, overview.currency, overview.markets!!.observedAtMillis)
-                                ?: trend?.detailValuation(key, overview.currency, overview.trending!!.observedAtMillis)
+                                ?: listing?.detailValuation(key, overview.currency, overview.markets!!.observedAtMillis, now)
+                                ?: trend?.detailValuation(key, overview.currency, overview.trending!!.observedAtMillis, now)
                         )?.let(onAsset)
                     }
                 }

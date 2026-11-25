@@ -1,6 +1,7 @@
 package io.valroot.ui
 
 import io.valroot.core.application.AssetValuation
+import io.valroot.core.application.CURRENT_PRICE_MAX_AGE_MILLIS
 import io.valroot.core.application.MarketCoin
 import io.valroot.core.application.MarketOverview
 import io.valroot.core.market.AssetMetadata
@@ -188,17 +189,24 @@ internal fun marketMainState(
     )
 }
 
+/** A market quote is stale once it is older than a current value allows, like a held coin's price. */
+internal fun quoteStatus(
+    observedAtMillis: Long,
+    nowMillis: Long,
+): PriceStatus = if (nowMillis - observedAtMillis > CURRENT_PRICE_MAX_AGE_MILLIS) PriceStatus.STALE else PriceStatus.FRESH
+
 /** A market-only coin page needs a valuation; quantity and value stay unknown because nothing is held. */
 internal fun MarketListing.detailValuation(
     key: AssetId,
     currency: AssetId,
     observedAtMillis: Long,
+    nowMillis: Long,
 ): AssetValuation =
     AssetValuation(
         key,
         AtomicAmount(key, ExactInteger.ZERO),
         AssetMetadata(symbol, name, 8, 0),
-        PriceStatus.FRESH,
+        quoteStatus(observedAtMillis, nowMillis),
         null,
         PriceObservation(
             "coingecko:markets:$coinId:$observedAtMillis",
@@ -213,12 +221,13 @@ internal fun io.valroot.core.market.TrendingListing.detailValuation(
     key: AssetId,
     currency: AssetId,
     observedAtMillis: Long,
+    nowMillis: Long,
 ): AssetValuation =
     AssetValuation(
         key,
         AtomicAmount(key, ExactInteger.ZERO),
         AssetMetadata(symbol, name, 8, 0),
-        if (price == null) PriceStatus.MISSING else PriceStatus.FRESH,
+        if (price == null) PriceStatus.MISSING else quoteStatus(observedAtMillis, nowMillis),
         null,
         price?.let {
             PriceObservation(
