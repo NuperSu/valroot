@@ -20,11 +20,66 @@ import io.valroot.core.storage.SqliteDatabase
  * grow with the backup. Integrity and confidentiality come from the [BackupEncryption] envelope around this body.
  */
 class PortableBackup(
-    private val tables: List<String>,
+    internal val tables: List<String>,
 ) {
     companion object {
         const val FORMAT = "3"
         private const val MAGIC = "VALROOT-BACKUP"
+
+        /**
+         * The durable tables every schema-6 database has. Tables added since then without a schema change can be missing
+         * from a backup made by an earlier build; they restore empty. A backup missing one of these is refused.
+         */
+        val SCHEMA_TABLES =
+            setOf(
+                "accounting_treatments",
+                "accounts",
+                "application_settings",
+                "balance_observations",
+                "classification_rules",
+                "duplicate_decisions",
+                "holdings_balances",
+                "holdings_deltas",
+                "holdings_events",
+                "holdings_schema",
+                "ledger_activities",
+                "ledger_movements",
+                "ledger_sources",
+                "link_decisions",
+                "market_assets",
+                "market_metadata",
+                "market_override_withdrawals",
+                "market_prices",
+                "market_provider_mappings",
+                "market_schema",
+                "overlay_amounts",
+                "overlay_revisions",
+                "overlay_schema",
+                "owners",
+                "ownership_tags",
+                "portfolio_accounts",
+                "portfolio_owners",
+                "portfolios",
+                "raw_observations",
+                "raw_records",
+                "raw_revisions",
+                "sync_cursors",
+                "sync_errors",
+                "sync_jobs",
+                "sync_provider_health",
+                "sync_schema",
+                "targets",
+                "bitcoin_graph_conflicts",
+                "bitcoin_graph_inputs",
+                "bitcoin_graph_missing_parents",
+                "bitcoin_graph_outputs",
+                "bitcoin_graph_owned_outputs",
+                "bitcoin_graph_replacements",
+                "bitcoin_graph_scope",
+                "bitcoin_graph_snapshots",
+                "bitcoin_graph_transactions",
+                "bitcoin_graph_utxo_diffs",
+            )
         private const val PAGE = 500
         private val excludedTables =
             (BitcoinScanStage.SCRATCH_TABLES + io.valroot.core.market.MarketFeedRepository.LOCAL_TABLES + "android_metadata")
@@ -112,8 +167,7 @@ class PortableBackup(
         require(input.next() == FORMAT) { "This backup was made by an unsupported Valroot version" }
         val archiveVersion = input.required().toInt()
         val tableCount = input.required().toInt()
-        // Every durable table is exported, so a backup missing one is incomplete, not merely smaller.
-        require(tableCount == tables.size) { "Backup table set mismatch" }
+        require(tableCount in 1..tables.size) { "Backup table set mismatch" }
         db.transaction {
             val stagingVersion =
                 db
@@ -144,9 +198,14 @@ class PortableBackup(
                 require(count == 0 || table.endsWith("_schema") && count == 1) { "Staging database is not empty" }
                 if (count != 0) db.execute("DELETE FROM $table")
             }
-            tables.forEach { expected ->
+            val restored = mutableSetOf<String>()
+            var expectedIndex = 0
+            repeat(tableCount) {
                 val table = input.required()
-                require(table == expected) { "Backup table order mismatch" }
+                val position = tables.indexOf(table)
+                require(position >= expectedIndex) { "Backup table order mismatch" }
+                expectedIndex = position + 1
+                restored += table
                 val columnCount = input.required().toInt()
                 require(columnCount in 1..1000)
                 val columns = List(columnCount) { input.required() }
@@ -178,6 +237,8 @@ class PortableBackup(
             }
             require(input.required() == "END") { "Malformed backup" }
             input.requireEnd()
+            // Only tables added after schema 6 began may be absent, from a backup made before they existed.
+            require(tables.filter { it !in restored }.none { it in SCHEMA_TABLES }) { "Backup table set mismatch" }
             require(db.query("PRAGMA foreign_key_check").isEmpty())
         }
     }

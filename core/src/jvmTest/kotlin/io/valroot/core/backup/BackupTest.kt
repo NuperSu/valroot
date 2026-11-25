@@ -79,14 +79,25 @@ class BackupTest {
         assertTrue(decrypt(encrypt(ByteArray(0))).isEmpty())
     }
 
-    @Test fun restoreRejectsABackupMissingATable() {
+    @Test fun aBackupWithoutTablesAddedSinceSchemaSixRestoresThemEmptyButNotWithoutBaselineTables() {
         BundledSqliteDatabase(":memory:").use { source ->
-            Store(source)
+            io.valroot.core.application
+                .PortfolioApplication(source) { 0L }
             val full = PortableBackup.discover(source)
-            val partial = PortableBackup(listOf("raw_records", "raw_revisions")).export(source)
-            BundledSqliteDatabase(":memory:").use { staging ->
-                Store(staging)
-                assertFails { full.restoreToStaging(staging, partial) }
+            assertTrue(
+                full.tables.containsAll(PortableBackup.SCHEMA_TABLES),
+                (PortableBackup.SCHEMA_TABLES - full.tables.toSet()).toString(),
+            )
+            // Made before the Solana and exchange tables existed.
+            val earlier = PortableBackup(full.tables.filterNot { it.startsWith("solana_") || it.startsWith("exchange_") }).export(source)
+            val withoutBaseline = PortableBackup(full.tables - "raw_observations").export(source)
+            for ((archive, accepted) in listOf(earlier to true, withoutBaseline to false)) {
+                BundledSqliteDatabase(":memory:").use { staging ->
+                    io.valroot.core.application
+                        .PortfolioApplication(staging) { 0L }
+                    val result = runCatching { full.restoreToStaging(staging, archive) }
+                    assertEquals(accepted, result.isSuccess, result.exceptionOrNull()?.message)
+                }
             }
         }
     }
