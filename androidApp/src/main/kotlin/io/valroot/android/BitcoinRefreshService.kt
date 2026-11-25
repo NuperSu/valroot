@@ -22,6 +22,9 @@ open class BitcoinRefreshService : Service() {
 
     @Volatile private var stopping = false
 
+    /** Why the service stopped early; replaces a failed run's message, since cancellation is the visible cause. */
+    @Volatile private var stopMessage = "Sync stopped before it finished. Saved data is unchanged; retry."
+
     protected open val workExecutor: java.util.concurrent.Executor get() = RefreshWorker.syncExecutor
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -80,10 +83,11 @@ open class BitcoinRefreshService : Service() {
                         lastNotification = now
                     }
                 }
-            if (!stopping) {
-                RefreshWorker.syncStatus.value = status.copy(operation = operation)
-                RefreshWorker.dataRevision.update { it + 1 }
-            }
+            // Always written, even after a timeout: a progress report arriving after onTimeout may have set SYNCING again,
+            // and periodic refresh waits while the status says SYNCING.
+            val final = if (stopping && status.phase == SyncPhase.ERROR) SyncStatus(SyncPhase.ERROR, stopMessage) else status
+            RefreshWorker.syncStatus.value = final.copy(operation = operation)
+            RefreshWorker.dataRevision.update { it + 1 }
             Handler(Looper.getMainLooper()).post {
                 if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
             }
@@ -116,12 +120,9 @@ open class BitcoinRefreshService : Service() {
         startId: Int,
         fgsType: Int,
     ) {
+        stopMessage = "Android's background time limit was reached. Saved data is unchanged; retry."
         stopping = true
-        RefreshWorker.syncStatus.value =
-            RefreshWorker.syncStatus.value.copy(
-                phase = SyncPhase.ERROR,
-                message = "Android's background time limit was reached. Saved data is unchanged; retry.",
-            )
+        RefreshWorker.syncStatus.value = RefreshWorker.syncStatus.value.copy(phase = SyncPhase.ERROR, message = stopMessage)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
