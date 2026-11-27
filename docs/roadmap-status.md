@@ -16,6 +16,10 @@ This page summarizes implemented product areas and open acceptance gates. Implem
 
 These areas have differing levels of platform, provider and end-to-end evidence. Their presence does not imply every workflow or release gate has passed.
 
+## Planned
+
+- **Exchange futures:** read-only futures tracking for Binance, Bybit, MEXC and Hyperliquid: positions, orders, fills, P&L, funding, fees, transfers and liquidations, from file imports and API sync. Developed in milestones alongside Phase 8 acceptance. See the [exchange futures roadmap](exchange-futures-roadmap.md).
+
 ## Open gates
 
 - **UI-model acceptance:** visual approval remains user-owned. UI phases 1–7 have implemented features and open acceptance checks. Phase 8 tracks packaged validation and sign-off. For individual phase status, consult the [UI-model roadmap](ui-model-functional-roadmap.md) and the corresponding phase evidence.

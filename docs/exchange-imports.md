@@ -40,6 +40,8 @@ Per column first (`Time(UTC)`, `Date(UTC+8)`, `Creation Time(UTC+04:00)`), then 
 
 Completed transfers between supported spot/funding wallets and futures are shown as transferred-in, transferred-out and net flow per exchange. Futures balances, derivatives, funding and P&L are deferred and do not enter portfolio totals or accounting. Coins returning from futures have unknown basis unless a reviewed relationship says otherwise.
 
+The [exchange futures roadmap](exchange-futures-roadmap.md) plans futures records, including reading deferred rows again from their saved source cells.
+
 ## Undo
 
 A receipt lists the batch's files, reports and counts. Undo removes the batch's contributions and derives the history again; events another file or the API also supports stay, with their annotations and reviewed decisions. Undo also works while an account is archived and restores the newest remaining active batch decision for each reviewed group.
