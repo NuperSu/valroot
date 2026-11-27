@@ -205,6 +205,56 @@ class FuturesStoreTest {
     }
 
     @Test
+    fun oneTradeInThreeReportsCountsOnceWhateverTheOrder() {
+        val saves =
+            listOf(
+                FuturesSource.file("b1") to listOf(cash("trade:t1:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.derivatives.0")),
+                FuturesSource.file("b2") to listOf(cash("log:a:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.unified")),
+                FuturesSource.API to listOf(cash("log:b:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.api.log")),
+            )
+        listOf(listOf(0, 1, 2), listOf(1, 2, 0), listOf(2, 0, 1), listOf(2, 1, 0)).forEach { order ->
+            val app = app()
+            order.forEach {
+                val (source, records) = saves[it]
+                app.futures.save(account, source, records)
+            }
+            assertEquals(
+                0,
+                ExactDecimal.parse("10").compareTo(
+                    app.futures
+                        .pnl(listOf(account))
+                        .single()
+                        .net,
+                ),
+                "$order",
+            )
+        }
+    }
+
+    @Test
+    fun twoRowsWithoutIdsOfOneReportStayTwoChangesWhenTheApiConfirmsOne() {
+        val app = app()
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            listOf(
+                cash("log:x:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.derivatives.0"),
+                cash("log:y:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.derivatives.0"),
+            ),
+        )
+        app.futures.save(account, FuturesSource.API, listOf(cash("log:x:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.api.log")))
+        assertEquals(
+            0,
+            ExactDecimal.parse("20").compareTo(
+                app.futures
+                    .pnl(listOf(account))
+                    .single()
+                    .net,
+            ),
+        )
+    }
+
+    @Test
     fun undoingAnImportShowsTheRecordAsTheRemainingSourceSaidIt() {
         val app = app()
         app.futures.save(account, FuturesSource.file("b1"), listOf(fill("exec-1", price = "1", raw = "first")))

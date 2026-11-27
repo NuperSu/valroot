@@ -148,10 +148,12 @@ class FuturesService internal constructor(
 
     /**
      * The changes among [same] (equal changes of one moment): every record with an exchange ID, and those known only by
-     * content that are no copy of one. Within one ledger, a content record is first matched one to one with a record
-     * another report gives an ID; one that a report holding it also lists is a row of its own there, never a copy. The
-     * rest are matched among themselves by [byContract]. [reports] gives the reports holding a record (see
-     * [FuturesRepository.cashReports]).
+     * content that are no copy of one. [reports] gives the reports holding a record (see [FuturesRepository.cashReports]).
+     *
+     * Within one ledger, a content record is a copy of a record another report gives an ID when no report lists both (a
+     * report listing both has them as rows of their own). Each report's content records are matched one to one, as a
+     * report's rows are distinct changes, while one change can have copies in several reports. The content records left
+     * are matched among themselves by [byContract].
      */
     private fun once(
         same: List<FuturesCash>,
@@ -159,30 +161,38 @@ class FuturesService internal constructor(
     ): List<FuturesCash> =
         same.groupBy { LEDGERS[it.origin] ?: it.origin }.values.flatMap { ledger ->
             val (identified, content) = ledger.partition { record -> CONTENT_KEYS.none { record.key.startsWith(it) } }
-            val free = identified.toMutableList()
+            // Which identified record each report has matched a row of its own to.
+            val taken = mutableSetOf<Pair<String, String>>()
             // Records naming a contract take their match first; one naming none can be a copy of any.
             val unmatched =
                 content.sortedBy { it.instrument.isBlank() }.filter { record ->
-                    val listedWith = reports(record)
+                    val listedIn = reports(record)
                     val match =
-                        free.firstOrNull { candidate ->
+                        identified.firstOrNull { candidate ->
                             (record.instrument.isBlank() || candidate.instrument == record.instrument) &&
-                                reports(candidate).none { it in listedWith }
+                                reports(candidate).none { it in listedIn } &&
+                                listedIn.none { (it to candidate.key) in taken }
                         }
-                    match == null || !free.remove(match)
+                    match?.let { listedIn.forEach { report -> taken += report to it.key } }
+                    match == null
                 }
-            identified + byContract(unmatched)
+            identified + byContract(unmatched, reports)
         }
 
     /**
-     * Records of one ledger known only by content: per contract, as many as the report listing it most often lists, so
-     * repeated changes within one report all count and changes of different contracts stay apart. A report that names
-     * no contract (a balance statement) can describe any of them; when it lists more, its count is used.
+     * Records of one ledger known only by content: per contract, as many as the report listing them most often lists
+     * (a record counts in every report holding it), so repeated changes within one report all count and changes of
+     * different contracts stay apart. A report that names no contract (a balance statement) can describe any of them;
+     * when it lists more, its count is used.
      */
-    private fun byContract(same: List<FuturesCash>): List<FuturesCash> {
+    private fun byContract(
+        same: List<FuturesCash>,
+        reports: (FuturesCash) -> Set<String>,
+    ): List<FuturesCash> {
         fun mostListed(records: List<FuturesCash>) =
             records
-                .groupBy { it.origin }
+                .flatMap { record -> reports(record).ifEmpty { setOf(record.origin) }.map { it to record } }
+                .groupBy({ it.first }) { it.second }
                 .values
                 .maxByOrNull { it.size }
                 .orEmpty()
