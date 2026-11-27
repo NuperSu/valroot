@@ -1,6 +1,6 @@
 # Exchange futures
 
-Valroot keeps read-only futures records for exchange accounts and shows them in the Futures view, which opens from the Portfolio page (the selected portfolio's exchange accounts) and from each exchange account's details (that account only). The API gives the latest information and file imports give older history. Each source works on its own, and whatever a source does not cover is named next to the figures, never instead of them. The remaining work is in the [exchange futures roadmap](exchange-futures-roadmap.md).
+Valroot keeps read-only futures records for exchange accounts and shows them in the Futures view, which opens from the Portfolio page (the selected portfolio's exchange accounts, archived ones left out) and from each exchange account's details (that account only). The API gives the latest information and file imports give older history. Each source works on its own, and whatever a source does not cover is named next to the figures, never instead of them. The remaining work is in the [exchange futures roadmap](exchange-futures-roadmap.md).
 
 Futures records stay out of holdings, portfolio totals, cost basis and Insights. Holdings change only as before: Hyperliquid perps count in USDC (see [exchanges](exchanges.md#hyperliquid-hypercore)), Bybit's Unified balance includes its collateral, and transfers between spot or funding wallets and futures are shown as futures flows.
 
@@ -39,5 +39,5 @@ Futures rows of an import are read into futures records when the import is commi
 - **Positions:** per account, what the positions are as of (current, not refreshed, or the last read failed), equity, unrealized results, and each position's side, size, entry, value, unrealized result, leverage and liquidation price. Details add margin and mark price.
 - **Orders:** working orders from the latest read, then order history; an order's details list its fills.
 - **History:** results, funding and fees; fills; closed positions. Details show the sources and the evidence.
-- **What this covers:** each stream's period and how it ends, the period missing between the API's retention and imported files, futures rows of earlier imports, and an import action.
+- **What this covers:** each stream's period and how it ends (with the venue's own retention note when it gives one), the period missing between the API's retention and imported files, futures rows of earlier imports, and an import action. Importing or adding earlier rows from here also refreshes the page that opened the view.
 - Hide amounts covers amounts, sizes and prices, and hides the evidence.

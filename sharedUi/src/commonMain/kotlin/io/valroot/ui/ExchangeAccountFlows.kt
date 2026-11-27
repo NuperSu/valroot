@@ -385,7 +385,9 @@ internal fun ExchangeAccountDetails(
         spot?.let { HyperliquidSpotSummary(kind, it) }
         TextButton(onClick = { futures = true }, modifier = Modifier.testTag("${kind.id}-futures")) { Text("Futures") }
         if (futures) {
-            FuturesDialog(app, host, "$label futures", listOf(FuturesScopeAccount(account, label, kind)), data) { futures = false }
+            FuturesDialog(app, host, "$label futures", listOf(FuturesScopeAccount(account, label, kind)), data, onChanged) {
+                futures = false
+            }
         }
         unresolved.keys.forEach { symbol ->
             Text(

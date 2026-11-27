@@ -73,7 +73,10 @@ internal data class FuturesData(
     val deferred: DeferredFutures,
 )
 
-/** The exchange accounts of [portfolio] (all accounts when null), with the exchange each one is at. */
+/**
+ * The active exchange accounts of [portfolio] (all accounts when null), with the exchange each one is at; archived
+ * accounts and accounts in archived groups stay out, as they do of portfolio totals.
+ */
 internal fun futuresAccounts(
     ownership: OwnershipSnapshot,
     portfolio: PortfolioId?,
@@ -93,7 +96,11 @@ internal fun futuresAccounts(
     return ownership.accounts
         .filter { scope == null || it.id in scope }
         .filter { selected == null || selected.ownerIds.isEmpty() || it.ownerId in selected.ownerIds }
-        .mapNotNull { account ->
+        .filter { account ->
+            generateSequence(
+                account,
+            ) { child -> ownership.accounts.find { it.id == child.parentId } }.none { "valroot:archived" in it.tags }
+        }.mapNotNull { account ->
             ownership.targets
                 .filter { it.accountId == account.id && it.identity.kind == "uid" }
                 .firstNotNullOfOrNull { ExchangeKind.ofNetwork(it.identity.networkId) }
@@ -202,7 +209,7 @@ internal fun coverageNotes(
                 when (c.state) {
                     FuturesCoverageState.COMPLETE -> ""
                     FuturesCoverageState.READING -> " · still reading"
-                    FuturesCoverageState.RETENTION -> " · ${venue.label} keeps nothing older"
+                    FuturesCoverageState.RETENTION -> " · " + c.note.ifBlank { "${venue.label} keeps nothing older" }
                     FuturesCoverageState.GAP ->
                         " · incomplete" +
                             c.note

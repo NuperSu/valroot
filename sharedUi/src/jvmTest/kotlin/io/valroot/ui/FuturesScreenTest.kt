@@ -23,11 +23,19 @@ import io.valroot.core.futures.FuturesSnapshot
 import io.valroot.core.futures.FuturesSource
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.OwnerId
 import io.valroot.core.model.TrackingTargetId
+import io.valroot.core.ownership.Account
+import io.valroot.core.ownership.AccountKind
+import io.valroot.core.ownership.Owner
+import io.valroot.core.ownership.TargetIdentity
+import io.valroot.core.ownership.TargetRole
+import io.valroot.core.ownership.TrackingTarget
 import io.valroot.core.storage.BundledSqliteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** The Futures view shows every figure it has, with what it misses next to it, and hides amounts on request. */
@@ -101,8 +109,8 @@ class FuturesScreenTest {
     private fun d(text: String) = ExactDecimal.parse(text)
 
     /** A Hyperliquid account whose last read failed after positions were saved, and a Binance account known only from files. */
-    private fun app(): PortfolioApplication {
-        val app = PortfolioApplication(BundledSqliteDatabase(":memory:")) { now }
+    private fun app(db: BundledSqliteDatabase = BundledSqliteDatabase(":memory:")): PortfolioApplication {
+        val app = PortfolioApplication(db) { now }
         val position =
             FuturesPosition(
                 FuturesProduct.perpDex(""),
@@ -193,7 +201,7 @@ class FuturesScreenTest {
     fun incompleteDataIsShownWithWhatItMisses() {
         val app = app()
         runDesktopComposeUiTest(width = 1000, height = 2400) {
-            setContent { FuturesDialog(app, host, "Futures", listOf(binance, hyperliquid), null) {} }
+            setContent { FuturesDialog(app, host, "Futures", listOf(binance, hyperliquid), null, {}) {} }
             waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("futures-position-BTC").fetchSemanticsNodes().isNotEmpty() }
             val shown = texts()
             assertTrue("The last read failed: Working orders could not be read: busy" in shown, shown)
@@ -220,7 +228,7 @@ class FuturesScreenTest {
         runDesktopComposeUiTest(width = 400, height = 2400) {
             setContent {
                 CompositionLocalProvider(LocalAmountsHidden provides true) {
-                    FuturesDialog(app, host, "Futures", listOf(binance, hyperliquid), null) {}
+                    FuturesDialog(app, host, "Futures", listOf(binance, hyperliquid), null, {}) {}
                 }
             }
             waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("futures-position-BTC").fetchSemanticsNodes().isNotEmpty() }
@@ -286,5 +294,50 @@ class FuturesScreenTest {
         )
         assertTrue(notes[1].startsWith("Bybit derivatives 0 (imported file): 2026-01-01 to 2026-01-11"), notes[1])
         assertTrue(notes[2] == "History from 2026-01-11 to 2026-02-10 is missing: import Bybit futures files for that period.", notes[2])
+    }
+
+    @Test
+    fun portfolioFuturesLeaveArchivedAccountsOut() {
+        val app = PortfolioApplication(BundledSqliteDatabase(":memory:")) { now }
+        app.accounts.saveOwner(Owner(OwnerId("owner"), "Owner"))
+        listOf(
+            Account(AccountId("active"), OwnerId("owner"), "Active", AccountKind.ACCOUNT),
+            Account(AccountId("archived"), OwnerId("owner"), "Archived", AccountKind.ACCOUNT, tags = setOf("valroot:archived")),
+            Account(AccountId("old-group"), OwnerId("owner"), "Old group", AccountKind.GROUP, tags = setOf("valroot:archived")),
+            Account(AccountId("in-old-group"), OwnerId("owner"), "In old group", AccountKind.ACCOUNT, parentId = AccountId("old-group")),
+        ).forEachIndexed { i, account ->
+            app.accounts.saveAccountAndTarget(
+                account,
+                TrackingTarget(
+                    TrackingTargetId(account.id.value),
+                    account.id,
+                    TargetIdentity(ExchangeKind.BYBIT.network, "uid", "${1001 + i}"),
+                    TargetRole.LEAF,
+                    account.label,
+                ),
+            )
+        }
+        assertEquals(listOf("Active"), futuresAccounts(app.snapshot().ownership, null).map { it.label })
+    }
+
+    @Test
+    fun addingRowsOfEarlierImportsTellsTheViewThatOpenedIt() {
+        val db = BundledSqliteDatabase(":memory:")
+        val app = app(db)
+        db.execute("INSERT INTO exchange_import_batches VALUES ('b9', $now, '[]', 'bn', NULL)")
+        db.execute(
+            "INSERT INTO exchange_import_sources (batch, seq, file_name, file_hash, member, sheet, rows, report, parser_version, " +
+                "time_offset, account, record_key, status, cells) VALUES ('b9', 0, 'statement.csv', 'h', NULL, NULL, '2', " +
+                "'binance.statement', 1, 0, 'bn', NULL, 'DEFERRED', ?)",
+            listOf("[\"1\",\"2026-01-04 15:00:00\",\"USD-M Futures\",\"Funding Fee\",\"USDT\",\"-1.5\",\"\"]"),
+        )
+        var changed = 0
+        runDesktopComposeUiTest(width = 1000, height = 2400) {
+            setContent { FuturesDialog(app, host, "Futures", listOf(binance), null, { changed++ }) {} }
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("futures-reread").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("futures-reread").performClick()
+            waitUntil(timeoutMillis = 10_000) { changed == 1 }
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("futures-reread").fetchSemanticsNodes().isEmpty() }
+        }
     }
 }

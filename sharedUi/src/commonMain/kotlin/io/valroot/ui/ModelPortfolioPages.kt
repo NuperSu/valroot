@@ -419,7 +419,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     data.ownership.portfolios
                         .find { it.id == selectedPortfolio }
                         ?.label ?: "All portfolios"
-                FuturesDialog(app, host, "Futures · $name", futuresAccounts, data) { futures = false }
+                FuturesDialog(app, host, "Futures · $name", futuresAccounts, data, onAccountChanged) { futures = false }
             }
             TextButton(onClick = { onAdvanced(Page.OVERVIEW) }) { Text("Portfolio tools and currency") }
             // Room for the floating add button, so it never covers the last holding.

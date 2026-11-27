@@ -77,7 +77,8 @@ private sealed interface FuturesDetail {
 /**
  * Futures positions, orders and history of [accounts]. Every figure Valroot has is shown, each account with what its
  * figures are as of and what its history covers; a failed read or a gap is shown next to the data still available.
- * [data] lets the view open the import workflow; without it, it says where imports are.
+ * [data] lets the view open the import workflow; without it, it says where imports are. [changed] tells the view that
+ * opened it when an import or a re-read changed saved data.
  */
 @Composable
 internal fun FuturesDialog(
@@ -86,6 +87,7 @@ internal fun FuturesDialog(
     title: String,
     accounts: List<FuturesScopeAccount>,
     data: PortfolioSnapshot?,
+    changed: () -> Unit,
     close: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(FuturesTab.POSITIONS) }
@@ -170,6 +172,7 @@ internal fun FuturesDialog(
                             scope.launch {
                                 host.loadOrNull { app.exchangeImports.rereadFutures() }
                                 reload++
+                                changed()
                             }
                         }
                     }
@@ -182,7 +185,10 @@ internal fun FuturesDialog(
         ExchangeImportDialog(app, host, data, {
             importing = false
             reload++
-        }) { }
+        }) {
+            reload++
+            changed()
+        }
     }
 }
 
