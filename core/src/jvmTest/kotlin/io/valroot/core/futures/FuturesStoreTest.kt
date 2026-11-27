@@ -67,9 +67,9 @@ class FuturesStoreTest {
             account,
             FuturesSource.file("b1"),
             listOf(
-                cash("capital:0", FuturesCashKind.FUNDING, "-0.4", origin = "mexc.futures.capital"),
-                cash("capital:1", FuturesCashKind.FUNDING, "-0.4", origin = "mexc.futures.capital"),
-                cash("statement:0", FuturesCashKind.FUNDING, "-0.4", at = T0 + 500, origin = "mexc.statement"),
+                cash("row:capital:0", FuturesCashKind.FUNDING, "-0.4", origin = "mexc.futures.capital"),
+                cash("row:capital:1", FuturesCashKind.FUNDING, "-0.4", origin = "mexc.futures.capital"),
+                cash("row:statement:0", FuturesCashKind.FUNDING, "-0.4", at = T0 + 500, origin = "mexc.statement"),
             ),
         )
         val pnl = app.futures.pnl(listOf(account)).single()
@@ -80,11 +80,11 @@ class FuturesStoreTest {
     @Test
     fun oneChangeWrittenAtTwoPrecisionsCountsOnce() {
         val app = app()
-        app.futures.save(account, FuturesSource.API, listOf(cash("api", FuturesCashKind.FUNDING, "2.0", origin = "bybit.api.log")))
+        app.futures.save(account, FuturesSource.API, listOf(cash("log:api", FuturesCashKind.FUNDING, "2.0", origin = "bybit.api.log")))
         app.futures.save(
             account,
             FuturesSource.file("b1"),
-            listOf(cash("file", FuturesCashKind.FUNDING, "2.00", origin = "bybit.derivatives.0")),
+            listOf(cash("log:file", FuturesCashKind.FUNDING, "2.00", origin = "bybit.derivatives.0")),
         )
         assertEquals(
             0,
@@ -104,10 +104,10 @@ class FuturesStoreTest {
             account,
             FuturesSource.file("b1"),
             listOf(
-                cash("btc", FuturesCashKind.FUNDING, "2", origin = "mexc.futures.capital"),
-                cash("eth", FuturesCashKind.FUNDING, "2", origin = "mexc.futures.capital", instrument = "ETHUSDT"),
-                cash("statement:0", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = ""),
-                cash("statement:1", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = ""),
+                cash("row:btc", FuturesCashKind.FUNDING, "2", origin = "mexc.futures.capital"),
+                cash("row:eth", FuturesCashKind.FUNDING, "2", origin = "mexc.futures.capital", instrument = "ETHUSDT"),
+                cash("row:statement:0", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = ""),
+                cash("row:statement:1", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = ""),
             ),
         )
         val pnl = app.futures.pnl(listOf(account)).single()
@@ -117,7 +117,7 @@ class FuturesStoreTest {
         app.futures.save(
             account,
             FuturesSource.file("b1"),
-            listOf(cash("statement:2", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = "")),
+            listOf(cash("row:statement:2", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = "")),
         )
         assertEquals(
             0,
@@ -129,6 +129,30 @@ class FuturesStoreTest {
             ),
             "the statement lists more",
         )
+    }
+
+    @Test
+    fun equalChangesWithTheirOwnIdsOrFromUnrelatedReportsAllCount() {
+        val app = app()
+        app.futures.save(
+            account,
+            FuturesSource.API,
+            listOf(
+                cash("trade:1:funding", FuturesCashKind.FUNDING, "2", origin = "bybit.api.log"),
+                cash("other", FuturesCashKind.FUNDING, "2", origin = "elsewhere"),
+            ),
+        )
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            listOf(
+                cash("trade:2:funding", FuturesCashKind.FUNDING, "2", origin = "bybit.derivatives.0"),
+                cash("row:x", FuturesCashKind.FUNDING, "2", origin = "binance.statement"),
+            ),
+        )
+        val pnl = app.futures.pnl(listOf(account)).single()
+        assertEquals(0, ExactDecimal.parse("8").compareTo(pnl.net))
+        assertEquals(0, pnl.uncounted)
     }
 
     @Test

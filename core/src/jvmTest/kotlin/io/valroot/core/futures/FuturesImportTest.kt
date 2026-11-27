@@ -231,6 +231,35 @@ class FuturesImportTest {
     }
 
     @Test
+    fun equalBybitLogEntriesInDifferentCurrenciesStayApart() {
+        fun api(
+            id: String,
+            currency: String,
+        ) = ExchangeRow(
+            BybitDecoder.LOG,
+            id,
+            jan4,
+            """{"id":"$id","type":"TRANSFER_IN","category":"linear","symbol":"","currency":"$currency","change":"100",""" +
+                """"cashFlow":"0","funding":"0","fee":"0","tradeId":"","orderId":"","qty":"0","transactionTime":"$jan4"}""",
+            "",
+        )
+        app.futures.save(bybit, FuturesSource.API, BybitFutures.logRecords(listOf(api("1", "USDT"), api("2", "USDC"))))
+        import(
+            table(
+                "Bybit-derivatives-usdc.csv",
+                """
+                Time,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Fee Rate,Trade ID,Order ID
+                2026-01-04 10:00:00,USDC,--,TRANSFER_IN,--,0,0,0,0,0,0,100,100,,,
+                """,
+            ),
+            choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC),
+        )
+        assertEquals(listOf("USDC", "USDT"), cash(bybit).map { it.asset }.sorted())
+        val usdc = cash(bybit).single { it.asset == "USDC" }
+        assertEquals(2, app.futures.sources(bybit, FuturesRecordKind.CASH, usdc.key).size, "the file's row is the API's USDC entry")
+    }
+
+    @Test
     fun serialDatesOfA1904WorkbookCountFromThatDayZeroAndAgainWhenReadLater() {
         val sheet =
             table(

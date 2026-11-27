@@ -95,9 +95,10 @@ class FuturesService internal constructor(
     /**
      * Results per settlement asset from [fromMillis] to [toMillis], both inclusive; see [FuturesPnl].
      *
-     * Two reports can describe the same change (a futures statement and a funds log of one account, or an API log and
-     * its file export). Ledger records of one account with the same venue, kind, asset, amount (whatever its precision)
-     * and second are one change when their contracts agree; see [once].
+     * Records with different keys are different changes, except where two reports describe one ledger without shared
+     * identities (a MEXC funds log and its balance statement, a Bybit log read by API and exported): there, ledger
+     * records of one account without an exchange ID that agree in venue, kind, asset, amount (whatever its precision),
+     * second and contract are one change; see [once].
      */
     fun pnl(
         accounts: Collection<AccountId>,
@@ -138,12 +139,19 @@ class FuturesService internal constructor(
             }.sortedBy { it.asset }
     }
 
+    /** The changes among [same] (equal changes of one moment): every record, except copies of one ledger's changes. */
+    private fun once(same: List<FuturesCash>): List<FuturesCash> =
+        same.groupBy { LEDGERS[it.origin] ?: it.origin }.values.flatMap { ledger ->
+            val (identified, content) = ledger.partition { record -> CONTENT_KEYS.none { record.key.startsWith(it) } }
+            identified + byContract(content)
+        }
+
     /**
-     * The changes among [same] (equal changes of one moment): per contract, as many as the origin listing it most often
-     * lists, so repeated changes within one report all count and changes of different contracts stay apart. A report
-     * that names no contract (a balance statement) can describe any of them; when it lists more, its count is used.
+     * Records of one ledger known only by content: per contract, as many as the report listing it most often lists, so
+     * repeated changes within one report all count and changes of different contracts stay apart. A report that names
+     * no contract (a balance statement) can describe any of them; when it lists more, its count is used.
      */
-    private fun once(same: List<FuturesCash>): List<FuturesCash> {
+    private fun byContract(same: List<FuturesCash>): List<FuturesCash> {
         fun mostListed(records: List<FuturesCash>) =
             records
                 .groupBy { it.origin }
@@ -158,6 +166,20 @@ class FuturesService internal constructor(
 
     private companion object {
         val ZERO = ExactDecimal.parse("0")
+
+        /** Reports that describe one ledger under different keys, by the ledger they describe. */
+        val LEDGERS =
+            mapOf(
+                "mexc.futures.capital" to "mexc",
+                "mexc.statement" to "mexc",
+                "bybit.api.log" to "bybit",
+                "bybit.derivatives.0" to "bybit",
+                "bybit.unified" to "bybit",
+                "bybit.unified.legacy" to "bybit",
+            )
+
+        /** Key prefixes of records known by their content, not an exchange ID: export rows and Bybit log entries. */
+        val CONTENT_KEYS = listOf("row:", "log:")
         val RESULTS =
             setOf(
                 FuturesCashKind.REALIZED,

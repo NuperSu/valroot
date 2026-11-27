@@ -53,15 +53,16 @@ internal object BybitFuturesRows {
 
     /**
      * The identity of a log entry without its repeat number: its trade ID when it has one, else its type, contract,
-     * second, quantity and change, and the size of its cash flow, fee and funding (whose signs the API and the export
-     * may write differently). An API read of the same log gives the same identities, so the two match.
+     * currency, second, quantity and change, and the size of its cash flow, fee and funding (whose signs the API and the
+     * export may write differently). An API read of the same log gives the same identities, so the two match.
      */
     fun logIdentity(line: BybitLogLine): String =
         if (line.tradeId.isNotBlank() && line.tradeId != "--") {
             "trade:${line.tradeId}"
         } else {
+            val prefix = "log:${line.type.uppercase()}:${line.contract}:${line.currency.uppercase()}:${line.atMillis / 1000}:"
             (listOf(line.quantity, line.change) + listOf(line.cashFlow, line.fee, line.funding).map(::size))
-                .joinToString(":", "log:${line.type.uppercase()}:${line.contract}:${line.atMillis / 1000}:") { plain(it) }
+                .joinToString(":", prefix) { plain(it) }
         }
 
     private fun size(value: ExactDecimal) = if (value.coefficient.sign < 0) negate(value) else value
