@@ -343,7 +343,18 @@ class FuturesStoreTest {
     }
 
     @Test
-    fun aLargeAmbiguousGroupPreservesEveryRecordAndIsMarkedAsAnEstimate() {
+    fun aLargeGroupProvenDistinctByContractIsNotAnEstimate() {
+        val rows =
+            List(FuturesMatching.EXACT_LIMIT + 1) {
+                cash("row:r$it", FuturesCashKind.FUNDING, "1", instrument = "contract-$it")
+            }
+        val matched = FuturesMatching.changes(rows, reports = { setOf(it.key) }, identified = { false })
+        assertEquals(rows, matched.records)
+        assertTrue(matched.certain)
+    }
+
+    @Test
+    fun aLargeAmbiguousGroupMatchesItsLikelyCopyAndIsMarkedAsAnEstimate() {
         val app = app()
         val limit = FuturesMatching.EXACT_LIMIT
         app.futures.save(
@@ -357,7 +368,8 @@ class FuturesStoreTest {
             listOf(cash("row:statement", FuturesCashKind.FUNDING, "1", origin = "mexc.statement")),
         )
         val pnl = app.futures.pnl(listOf(account)).single()
-        assertEquals(0, ExactDecimal.parse("${limit + 1}").compareTo(pnl.net))
+        assertEquals(0, ExactDecimal.parse("$limit").compareTo(pnl.net))
+        assertEquals(1, pnl.possibleCopies)
         assertEquals(1, pnl.estimated)
     }
 
@@ -517,6 +529,7 @@ class FuturesStoreTest {
         assertEquals(ExactDecimal.parse("500"), usdt.components[FuturesCashKind.TRANSFER])
         assertNull(usdt.components[FuturesCashKind.REBATE], "a kind without records is absent, not zero")
         assertEquals(1, usdt.uncounted)
+        assertEquals(0, usdt.possibleCopies)
     }
 
     @Test

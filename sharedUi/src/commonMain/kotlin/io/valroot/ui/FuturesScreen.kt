@@ -271,20 +271,15 @@ private fun PnlCard(
                     )
                 }
                 Text(
-                    "From ${result.venues.joinToString { it.label }.ifEmpty { "no ledger records" }} records, ${date(
-                        result.firstAtMillis,
-                    )} to " +
-                        date(result.lastAtMillis) +
-                        (
-                            if (result.uncounted >
-                                0
-                            ) {
-                                " · ${result.uncounted} records excluded from the total"
-                            } else {
-                                ""
-                            }
-                        ) +
-                        if (result.estimated > 0) " · provisional total due to overlapping reports" else "",
+                    buildString {
+                        val venues = result.venues.joinToString { it.label }.ifEmpty { "no ledger records" }
+                        append("From $venues records, ${date(result.firstAtMillis)} to ${date(result.lastAtMillis)}")
+                        if (result.estimated > 0) append(" · provisional total due to overlapping reports")
+                        if (result.possibleCopies > 0) {
+                            val copies = if (result.possibleCopies == 1) "copy" else "copies"
+                            append(" · ${result.possibleCopies} possible $copies counted once")
+                        }
+                    },
                     fontSize = 12.sp,
                     color = Muted,
                 )

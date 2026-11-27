@@ -225,6 +225,7 @@ class FuturesScreenTest {
                 onAllNodesWithText("provisional total due to overlapping reports", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             assertTrue("USDT: net +10" in texts())
+            assertTrue("1 possible copy counted once" in texts())
         }
     }
 

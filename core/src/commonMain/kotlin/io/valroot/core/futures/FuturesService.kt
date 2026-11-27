@@ -3,6 +3,7 @@ package io.valroot.core.futures
 import io.valroot.core.application.AppContext
 import io.valroot.core.application.AppService
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.futures.imports.BybitFuturesRows
 import io.valroot.core.futures.imports.FuturesImports
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
@@ -13,7 +14,7 @@ import io.valroot.core.model.ExactDecimal
  * [components] holds each cash kind that has records; a kind without records is absent, not zero. [net] adds the
  * kinds that are results (realized, funding, fees, rebates, liquidation and delivery); transfers and unknown operations
  * are in [components] but not in [net]. [uncounted] is how many cash records were left out: records that are not
- * ledger records, and copies of a change another origin already counts.
+ * ledger records and [possibleCopies] counted once across overlapping reports.
  */
 data class FuturesPnl(
     val asset: String,
@@ -25,6 +26,7 @@ data class FuturesPnl(
     val uncounted: Int,
     /** Groups whose contribution is provisional because their records could not be identified individually. */
     val estimated: Int = 0,
+    val possibleCopies: Int = 0,
 )
 
 /** Exchange futures: records from API reads and imports, current and imported snapshots, and what each source covers. */
@@ -101,7 +103,7 @@ class FuturesService internal constructor(
      * identities (a MEXC funds log and its balance statement, a Bybit log read by API and exported with or without trade
      * IDs) may list one change under different keys: equal records of one account in such a ledger (same venue, kind,
      * asset, amount whatever its precision, and second) are counted as the fewest changes the reports holding them
-     * allow when the group is small. Inferred merges and large unresolved groups are provisional; see [FuturesMatching].
+     * allow when the group is small. Large groups use a bounded greedy estimate. Inferred matches are provisional.
      */
     fun pnl(
         accounts: Collection<AccountId>,
@@ -116,9 +118,9 @@ class FuturesService internal constructor(
         return cash
             .groupBy { it.second.asset }
             .map { (asset, all) ->
+                val ledgerRows = all.filter { it.second.ledger }
                 val changes =
-                    all
-                        .filter { it.second.ledger }
+                    ledgerRows
                         .groupBy { (account, it) ->
                             listOf(
                                 account.value,
@@ -131,9 +133,12 @@ class FuturesService internal constructor(
                         .flatMap { same ->
                             val account = same.first().first
                             same.map { it.second }.groupBy { LEDGERS[it.origin] ?: it.origin }.values.map { ledger ->
-                                FuturesMatching.changes(ledger, { reports[account to it.key].orEmpty() }) { record ->
-                                    CONTENT_KEYS.none { record.key.startsWith(it) }
-                                }
+                                FuturesMatching.changes(
+                                    ledger,
+                                    reports = { reports[account to it.key].orEmpty() },
+                                    identified = { record -> CONTENT_KEYS.none { record.key.startsWith(it) } },
+                                    quantity = BybitFuturesRows::tradeQuantity,
+                                )
                             }
                         }
                 val counted = changes.flatMap { it.records }
@@ -151,6 +156,7 @@ class FuturesService internal constructor(
                     all.maxOf { it.second.atMillis },
                     all.size - counted.size,
                     changes.count { !it.certain },
+                    ledgerRows.size - counted.size,
                 )
             }.sortedBy { it.asset }
     }

@@ -1,13 +1,12 @@
 package io.valroot.core.futures
 
-import io.valroot.core.futures.imports.BybitFuturesRows
-
 /**
  * Matches equal cash records within one ledger. Small groups use the fewest changes consistent with the evidence.
- * A match based on compatibility is provisional. Large ambiguous groups keep every stored record provisionally.
+ * Large groups use a bounded greedy estimate. Matches based on compatibility are provisional.
  */
 internal object FuturesMatching {
     const val EXACT_LIMIT = 16
+    private const val MAX_GREEDY_CHECKS = 65_536
 
     /** One representative per counted change and whether the evidence determines the count. */
     class Changes(
@@ -15,20 +14,20 @@ internal object FuturesMatching {
         val certain: Boolean,
     )
 
-    /** The changes among [records]; [reports] gives the reports holding a record, [identified] whether it has an ID. */
+    /** Counts [records] using their [reports], whether they are [identified], and any comparable trade [quantity]. */
     fun changes(
         records: List<FuturesCash>,
         reports: (FuturesCash) -> Set<String>,
         identified: (FuturesCash) -> Boolean,
+        quantity: (FuturesCash) -> String? = { null },
     ): Changes {
         val ids = records.map(identified)
         if (ids.all { it }) return Changes(records, certain = true)
 
         val held = records.map { record -> reports(record).ifEmpty { setOf("|${record.origin}") } }
         if (held.first().any { report -> held.all { report in it } }) return Changes(records, certain = true)
-        if (records.size > EXACT_LIMIT) return Changes(records, certain = false)
-
-        val quantities = records.map(BybitFuturesRows::tradeQuantity)
+        val quantities = records.map(quantity)
+        if (records.size > EXACT_LIMIT) return greedy(records, held, ids, quantities)
 
         fun different(
             i: Int,
@@ -51,6 +50,63 @@ internal object FuturesMatching {
                 .values
                 .map { members -> records[members.firstOrNull { ids[it] } ?: members.first()] }
         return Changes(representatives, certain = representatives.size == records.size)
+    }
+
+    /** First-fit groups keep only the constraints needed to accept another row. */
+    private fun greedy(
+        records: List<FuturesCash>,
+        held: List<Set<String>>,
+        ids: List<Boolean>,
+        quantities: List<String?>,
+    ): Changes {
+        val groups = mutableListOf<GreedyGroup>()
+        var checks = MAX_GREEDY_CHECKS
+        // Identified rows seed groups before content-only rows are considered.
+        val order = records.indices.sortedByDescending { ids[it] }
+        for ((position, index) in order.withIndex()) {
+            if (checks == 0) return Changes(groups.map { it.record } + order.drop(position).map(records::get), certain = false)
+            val record = records[index]
+            val instrument = record.instrument.ifBlank { null }
+            val quantity = quantities[index]
+            val reports = held[index]
+            val id = ids[index]
+            val match =
+                groups
+                    .asSequence()
+                    .take(checks)
+                    .firstOrNull {
+                        checks--
+                        it.accepts(id, instrument, quantity, reports)
+                    }
+            if (match == null) {
+                groups += GreedyGroup(record, id, instrument, quantity, reports.toMutableSet())
+            } else {
+                match.instrument = match.instrument ?: instrument
+                match.quantity = match.quantity ?: quantity
+                match.reports += reports
+            }
+        }
+        // With no merges and a full search, every pair of records was checked and found to be distinct.
+        return Changes(groups.map { it.record }, certain = checks > 0 && groups.size == records.size)
+    }
+
+    private class GreedyGroup(
+        val record: FuturesCash,
+        val identified: Boolean,
+        var instrument: String?,
+        var quantity: String?,
+        val reports: MutableSet<String>,
+    ) {
+        fun accepts(
+            hasId: Boolean,
+            contract: String?,
+            size: String?,
+            evidence: Set<String>,
+        ): Boolean =
+            (!identified || !hasId) &&
+                (instrument == null || contract == null || instrument == contract) &&
+                (quantity == null || size == null || quantity == size) &&
+                evidence.none { it in reports }
     }
 
     /** The change of each record in a split into as few changes as possible, none holding two records [apart]. */
