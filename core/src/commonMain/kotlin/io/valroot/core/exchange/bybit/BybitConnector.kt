@@ -76,6 +76,8 @@ class BybitConnector(
                 Bybit.parseFundingBalance(get(account, Bybit.fundingBalance())) +
                 Bybit.parseOverview(get(account, Bybit.overview()))
         val budget = RequestBudget<BybitRequest>(MAX_REQUESTS) { get(account, it) }
+        // Orders without fills are listed only briefly, so they are read before older history can spend the budget.
+        if (key.unified) BybitFuturesSync(app, account, budget, now).recentOrders()
         val streams =
             listOfNotNull(
                 BybitStream(BybitDecoder.LOG, Bybit.LOG_WINDOW_MILLIS, Bybit.LOG_RETENTION_MILLIS, null).takeIf { key.unified },
@@ -139,8 +141,8 @@ class BybitConnector(
      * Futures, after the account's own history: positions and working orders, the transaction log's derivative entries
      * as the futures ledger, then executions, closed positions and order history. Those are read in 7-day windows back
      * to Bybit's two-year limit once the log has been read that far, and only for windows in which the log shows trades
-     * of the category (and for the last week of orders), so quiet periods cost no requests. Returns false while futures
-     * history remains to be read.
+     * of the category, so quiet periods cost no requests; the last week of orders is read first in each refresh. Returns
+     * false while futures history remains to be read.
      */
     private fun readFutures(
         app: PortfolioApplication,
@@ -168,7 +170,9 @@ class BybitConnector(
                                 futures.window(history, category, from, to, trades)
                             }
                         }
-                    if (!complete) done = false
+                    if (complete != true) done = false
+                    // A failed read stays the stream's coverage.
+                    if (complete == null) return@forEach
                 }
                 if (history == BybitFutures.History.ORDERS) {
                     futures.coverage(stream, retention = ORDER_RETENTION)
@@ -277,6 +281,9 @@ class BybitConnector(
         /** Each unfinished window of a stream with its next page, as `from|to|cursor` entries joined by newlines. */
         const val WINDOW_CURSOR = "window:"
 
+        /** The cursor of a window read to its end while the newer window it began has not been yet. */
+        private const val WINDOW_DONE = "#done"
+
         /**
          * Unfinished windows kept per stream: the newer window read first on each refresh and the older one being read
          * back, with room for a newest window whose end moved on.
@@ -310,11 +317,26 @@ class BybitConnector(
                     .filter { it in (from + 1) until to }
                     .maxOrNull()
             if (earlier != null) {
-                val first = pagedWindow(app, account, stream, from, earlier, budget, read) ?: return null
+                // The earlier part stays marked read until the rest is, so a budget spent between them resumes with the rest.
+                val part = "$from|$earlier"
+                val first =
+                    if (open[part] == WINDOW_DONE) {
+                        1
+                    } else {
+                        val count = pagedWindow(app, account, stream, from, earlier, budget, read) ?: return null
+                        val saved = openWindows(app.exchanges.cursors(account)[pageKey])
+                        app.exchanges.saveCursor(account, pageKey, windowsCursor(saved - part + (part to WINDOW_DONE)))
+                        count
+                    }
                 val rest = pagedWindow(app, account, stream, earlier, to, budget, read) ?: return null
+                app.exchanges.saveCursor(account, pageKey, windowsCursor(openWindows(app.exchanges.cursors(account)[pageKey]) - part))
                 return first + rest
             }
             val others = open.filterKeys { it != window }
+            if (open[window] == WINDOW_DONE) {
+                app.exchanges.saveCursor(account, pageKey, windowsCursor(others))
+                return 1
+            }
             var cursor: String? = open[window]
             // A resumed window had records on its earlier pages.
             var count = if (cursor != null) 1 else 0

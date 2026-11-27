@@ -3,6 +3,7 @@ package io.valroot.core.exchange.bybit
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.SourceRefreshOptions
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.RequestBudget
 import io.valroot.core.exchange.imports.AccountChoice
 import io.valroot.core.exchange.imports.ExportCsv
 import io.valroot.core.exchange.imports.ImportBudget
@@ -46,6 +47,7 @@ class BybitFuturesTest {
         val closed = mutableListOf<String>()
         val orderHistory = mutableListOf<String>()
         var refusePositions = false
+        var failExecutions = false
         var pageSize = 100
 
         /** A page cursor whose request fails once, as a dropped connection does. */
@@ -107,7 +109,8 @@ class BybitFuturesTest {
                         list(listOfNotNull(positions[scope]))
                     }
                 "/v5/order/realtime" -> list(listOfNotNull(orders[scope]))
-                "/v5/execution/list" -> paged(inWindow(executions, "execTime", q), q)
+                "/v5/execution/list" ->
+                    if (failExecutions) throw IllegalStateException("connection reset") else paged(inWindow(executions, "execTime", q), q)
                 "/v5/position/closed-pnl" -> list(inWindow(closed, "updatedTime", q))
                 "/v5/order/history" -> paged(inWindow(orderHistory, "updatedTime", q), q)
                 else -> error("Unexpected ${request.path}")
@@ -313,5 +316,62 @@ class BybitFuturesTest {
             },
         )
         assertTrue(fake.requests.none { it.path == "/v5/execution/list" && it.query.toMap()["category"] == "inverse" })
+    }
+
+    @Test
+    fun recentOrdersAreReadBeforeOlderHistoryCanSpendTheBudget() {
+        val app = setUp()
+        val fake = fake()
+        refresh(app, fake)
+        val paths = fake.requests.map { it.path }
+        assertTrue(paths.indexOf("/v5/order/history") in 0 until paths.indexOf("/v5/account/transaction-log"), paths.toString())
+        val recent =
+            app.futures
+                .coverage(listOf(account))
+                .map { it.second }
+                .single { it.stream == BybitFuturesSync.RECENT_ORDERS }
+        assertEquals(FuturesCoverageState.COMPLETE, recent.state)
+    }
+
+    @Test
+    fun aFailedHistoryReadStaysInItsCoverage() {
+        val app = setUp()
+        val fake = fake().apply { failExecutions = true }
+        refresh(app, fake)
+        refresh(app, fake)
+        val fills =
+            app.futures
+                .coverage(listOf(account))
+                .map { it.second }
+                .single { it.stream == BybitFutures.History.EXECUTIONS.stream("linear") }
+        assertEquals(FuturesCoverageState.GAP, fills.state)
+        assertEquals("connection reset", fills.note)
+    }
+
+    @Test
+    fun aWindowWhoseEndMovesIsReadToItsEndWhateverTheBudgetLeftForTheNewerPart() {
+        val app = setUp()
+        val from = now - 7 * day
+        val times = (1..6).map { from + it * 1000L }
+        val read = mutableSetOf<Long>()
+        var to = from + 10_000
+        var finished: Int? = null
+        // Two requests per refresh, each refresh's window ending later: the older part ends with the budget's last
+        // request, and the newer part waits for the next refresh.
+        repeat(10) {
+            if (finished != null) return@repeat
+            to += 1000
+            val budget = RequestBudget<Unit>(2) { "" }
+            finished =
+                BybitConnector.pagedWindow(app, account, "test", from, to, budget) { start, end, cursor ->
+                    budget.send(Unit)
+                    val inside = times.filter { it in start..end }
+                    val index = cursor?.toInt() ?: 0
+                    inside.getOrNull(index)?.let { read += it }
+                    (if (index < inside.size) 1 else 0) to (index + 1).takeIf { it < inside.size }?.toString()
+                }
+        }
+        assertTrue(finished != null, "the window was never read to its end")
+        assertEquals(times.toSet(), read)
     }
 }
