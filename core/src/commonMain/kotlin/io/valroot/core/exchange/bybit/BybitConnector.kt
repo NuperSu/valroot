@@ -130,7 +130,49 @@ class BybitConnector(
                 keyExpiresAtMillis = key.expiresAtMillis,
             )
         app.exchanges.applyHistory(ExchangeKind.BYBIT, account, uid, snapshot)
+        options.onProgress("Bybit · futures")
+        if (!readFutures(app, account, key.unified, now, budget)) unfinished = true
         return unfinished
+    }
+
+    /**
+     * Futures, after the account's own history: positions and working orders, the transaction log's derivative entries
+     * as the futures ledger, then executions, closed positions and order history. Those are read in 7-day windows back
+     * to Bybit's two-year limit once the log has been read that far, and only for windows in which the log shows trades
+     * of the category, so quiet periods cost no requests. Returns false while futures history remains to be read.
+     */
+    private fun readFutures(
+        app: PortfolioApplication,
+        account: AccountId,
+        unified: Boolean,
+        now: Long,
+        budget: RequestBudget<BybitRequest>,
+    ): Boolean {
+        val futures = BybitFuturesSync(app, account, budget, now)
+        futures.snapshot()
+        if (!unified) return true
+        val rows = app.exchanges.savedRows(account)
+        futures.ledger(rows)
+        val logRead = app.exchanges.streams(account)[BybitDecoder.LOG]?.complete == true
+        var done = logRead
+        BybitFutures.CATEGORIES.forEach { category ->
+            val trades = BybitFutures.tradeTimes(rows, category)
+            BybitFutures.History.entries.forEach { history ->
+                val stream = history.stream(category)
+                if (logRead) {
+                    val windows = StreamWindows(stream, Bybit.LOG_WINDOW_MILLIS, now - Bybit.LOG_RETENTION_MILLIS, null)
+                    val complete =
+                        futures.guarded(stream) {
+                            readStream(app, account, windows, now, { !budget.spent }) { from, to ->
+                                futures.window(history, category, from, to, trades)
+                            }
+                        }
+                    if (!complete) done = false
+                }
+                futures.coverage(stream)
+            }
+        }
+        return done
     }
 
     /**

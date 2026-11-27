@@ -11,6 +11,28 @@ import io.valroot.core.futures.imports.FuturesImports.negate
 import io.valroot.core.futures.imports.FuturesImports.plain
 import io.valroot.core.model.ExactDecimal
 
+/** One entry of a Bybit account log, from an export row or an API answer. */
+internal data class BybitLogLine(
+    val type: String,
+    val product: String,
+    val contract: String,
+    val currency: String,
+    val atMillis: Long,
+    val quantity: ExactDecimal?,
+    val change: ExactDecimal?,
+    val cashFlow: ExactDecimal,
+    val fee: ExactDecimal,
+    val funding: ExactDecimal,
+    val tradeId: String,
+    val orderId: String,
+    val direction: String,
+    val side: io.valroot.core.futures.FuturesSide?,
+    val price: ExactDecimal?,
+    val occurrence: Int,
+    val raw: String,
+    val origin: String,
+)
+
 /**
  * Bybit derivatives reports. The account logs (the derivatives transaction log and the derivative rows of the Unified
  * account log) are the futures ledger: a trade's closed result and fee, funding, transfers, liquidation and delivery.
@@ -66,61 +88,87 @@ internal object BybitFuturesRows {
         }
         val at = c.time(c.first("Time(UTC)", "Time")) ?: return emptyList()
         val currency = c.text("Currency")
-        val contract = c.text("Contract").takeUnless { it == "--" }.orEmpty()
-        val product = FuturesImports.product(currency)
-        val cashFlow = c.decimal("Cash Flow") ?: ZERO
-        val fee = c.decimal("Fee Paid") ?: ZERO
-        val funding = c.decimal("Funding") ?: ZERO
-        val change = c.decimal("Change")
-        val quantity = c.decimal("Quantity")
-        val tradeId = if (c.has("Trade ID")) c.text("Trade ID") else ""
-        val key = logKey(type, contract, at, quantity, change, tradeId, c.occurrence)
+        return logRecords(
+            BybitLogLine(
+                type,
+                FuturesImports.product(currency),
+                c.text("Contract").takeUnless { it == "--" }.orEmpty(),
+                currency,
+                at,
+                c.decimal("Quantity"),
+                c.decimal("Change"),
+                c.decimal("Cash Flow") ?: ZERO,
+                c.decimal("Fee Paid") ?: ZERO,
+                c.decimal("Funding") ?: ZERO,
+                if (c.has("Trade ID")) c.text("Trade ID") else "",
+                c.text("Order ID"),
+                listOf(c.text("Direction"), c.text("Action")).filter { it.isNotBlank() && it != "--" }.joinToString(" "),
+                FuturesImports.side(c.text("Action")),
+                c.decimal("Filled Price"),
+                c.occurrence,
+                c.raw,
+                c.report.id,
+            ),
+        )
+    }
+
+    /**
+     * One account log entry as futures records: a trade's fill with its closed result and fee, funding, or another
+     * settled change. Bybit's change is the cash flow less the fee, with funding added under one sign convention or the
+     * other; the convention that adds up to the entry's change is used, so either reads right.
+     */
+    fun logRecords(line: BybitLogLine): List<FuturesRecord> {
+        val key = logKey(line.type, line.contract, line.atMillis, line.quantity, line.change, line.tradeId, line.occurrence)
 
         fun cash(
             suffix: String,
             kind: FuturesCashKind,
             amount: ExactDecimal,
             label: String,
-        ) = FuturesCash(c.venue, product, contract, "$key:$suffix", at, kind, currency, amount, true, label, c.raw, c.report.id)
-        // Bybit's change is the cash flow less the fee, with funding paid as a positive number; the sign that adds up
-        // to the row's change is used, so either convention reads right.
+        ) = FuturesCash(
+            ExchangeKind.BYBIT,
+            line.product,
+            line.contract,
+            "$key:$suffix",
+            line.atMillis,
+            kind,
+            line.currency,
+            amount,
+            true,
+            label,
+            line.raw,
+            line.origin,
+        )
+        val cashFlow = line.cashFlow
+        val fee = line.fee
+        val funding = line.funding
+        val change = line.change
         val addsUp = change != null && change.compareTo(cashFlow - fee + funding) == 0 && change.compareTo(cashFlow - fee - funding) != 0
         val fundingCash = if (addsUp) funding else negate(funding)
         val records = mutableListOf<FuturesRecord>()
-        when (type) {
+        when (line.type) {
             "TRADE" -> {
                 records +=
                     FuturesFill(
-                        c.venue,
-                        product,
-                        contract,
+                        ExchangeKind.BYBIT,
+                        line.product,
+                        line.contract,
                         key,
-                        at,
-                        listOf(c.text("Direction"), c.text("Action")).filter { it.isNotBlank() && it != "--" }.joinToString(" "),
-                        FuturesImports.side(c.text("Action")),
-                        c.decimal("Filled Price"),
-                        quantity,
+                        line.atMillis,
+                        line.direction,
+                        line.side,
+                        line.price,
+                        line.quantity,
                         cashFlow,
                         fee,
-                        currency,
-                        c.text("Order ID").ifBlank { null },
-                        c.raw,
+                        line.currency,
+                        line.orderId.ifBlank { null },
+                        line.raw,
                     )
                 if (cashFlow.coefficient.sign != 0) records += cash("pnl", FuturesCashKind.REALIZED, cashFlow, "Closed profit or loss")
                 if (fee.coefficient.sign != 0) {
-                    records +=
-                        cash(
-                            "fee",
-                            if (fee.coefficient.sign >
-                                0
-                            ) {
-                                FuturesCashKind.FEE
-                            } else {
-                                FuturesCashKind.REBATE
-                            },
-                            negate(fee),
-                            "Trading fee",
-                        )
+                    val kind = if (fee.coefficient.sign > 0) FuturesCashKind.FEE else FuturesCashKind.REBATE
+                    records += cash("fee", kind, negate(fee), "Trading fee")
                 }
                 if (funding.coefficient.sign != 0) records += cash("funding", FuturesCashKind.FUNDING, fundingCash, "Funding")
             }
@@ -130,14 +178,14 @@ internal object BybitFuturesRows {
             else -> {
                 val kind =
                     when {
-                        type.startsWith("TRANSFER") -> FuturesCashKind.TRANSFER
-                        type in setOf("LIQUIDATION", "ADL", "AUTO_DELEVERAGING") -> FuturesCashKind.LIQUIDATION
-                        type == "DELIVERY" -> FuturesCashKind.DELIVERY
-                        type in setOf("BONUS", "FEE_REFUND") -> FuturesCashKind.REBATE
+                        line.type.startsWith("TRANSFER") -> FuturesCashKind.TRANSFER
+                        line.type in setOf("LIQUIDATION", "ADL", "AUTO_DELEVERAGING") -> FuturesCashKind.LIQUIDATION
+                        line.type == "DELIVERY" -> FuturesCashKind.DELIVERY
+                        line.type in setOf("BONUS", "FEE_REFUND") -> FuturesCashKind.REBATE
                         else -> FuturesCashKind.OTHER
                     }
                 val amount = change ?: cashFlow
-                if (amount.coefficient.sign != 0) records += cash("cash", kind, amount, type.lowercase().replace('_', ' '))
+                if (amount.coefficient.sign != 0) records += cash("cash", kind, amount, line.type.lowercase().replace('_', ' '))
             }
         }
         return records

@@ -1,0 +1,246 @@
+package io.valroot.core.exchange.bybit
+
+import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.application.SourceRefreshOptions
+import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.imports.AccountChoice
+import io.valroot.core.exchange.imports.ExportCsv
+import io.valroot.core.exchange.imports.ImportBudget
+import io.valroot.core.exchange.imports.ImportChoices
+import io.valroot.core.exchange.imports.ImportTable
+import io.valroot.core.futures.FuturesCashKind
+import io.valroot.core.futures.FuturesClosedPosition
+import io.valroot.core.futures.FuturesCoverageState
+import io.valroot.core.futures.FuturesRecordKind
+import io.valroot.core.futures.FuturesSide
+import io.valroot.core.futures.FuturesSource
+import io.valroot.core.model.AccountId
+import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.OwnerId
+import io.valroot.core.model.TrackingTargetId
+import io.valroot.core.ownership.Account
+import io.valroot.core.ownership.AccountKind
+import io.valroot.core.ownership.Owner
+import io.valroot.core.ownership.TargetIdentity
+import io.valroot.core.ownership.TargetRole
+import io.valroot.core.ownership.TrackingTarget
+import io.valroot.core.storage.BundledSqliteDatabase
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Bybit futures from a read-only key alone, and joined with an imported file without counting anything twice. */
+class BybitFuturesTest {
+    private val now = 1_800_000_000_000L
+    private val day = 86_400_000L
+    private val account = AccountId("bybit")
+    private val uid = "1001"
+    private val tradeAt = now - 2 * day
+
+    private inner class Fake {
+        val requests = mutableListOf<BybitRequest>()
+        val log = mutableListOf<String>()
+        val positions = mutableMapOf<String, String>()
+        val orders = mutableMapOf<String, String>()
+        val executions = mutableListOf<String>()
+        val closed = mutableListOf<String>()
+        var refusePositions = false
+
+        private fun ok(result: String) = """{"retCode":0,"retMsg":"OK","result":$result}"""
+
+        private fun list(items: List<String>) = ok("""{"list":[${items.joinToString(",")}],"nextPageCursor":""}""")
+
+        private fun inWindow(
+            rows: List<String>,
+            field: String,
+            q: Map<String, String>,
+        ) = rows.filter { row ->
+            val at = Regex("\"$field\":\"(\\d+)\"").find(row)!!.groupValues[1].toLong()
+            at in q.getValue("startTime").toLong()..q.getValue("endTime").toLong() && "\"category\":\"${q["category"]}\"" in row
+        }
+
+        fun get(request: BybitRequest): String {
+            requests += request
+            val q = request.query.toMap()
+            val scope = "${q["category"]}:${q["settleCoin"].orEmpty()}"
+            return when (request.path) {
+                "/v5/user/query-api" -> ok("""{"readOnly":1,"ips":[],"uta":1,"userID":1001,"expiredAt":""}""")
+                "/v5/account/wallet-balance" -> ok("""{"list":[{"coin":[]}]}""")
+                "/v5/asset/transfer/query-account-coins-balance" -> ok("""{"balance":[]}""")
+                "/v5/asset/asset-overview" -> ok("""{"list":[]}""")
+                "/v5/account/transaction-log" -> {
+                    val from = q.getValue("startTime").toLong()
+                    val to = q.getValue("endTime").toLong()
+                    list(log.filter { Regex("\"transactionTime\":\"(\\d+)\"").find(it)!!.groupValues[1].toLong() in from..to })
+                }
+                "/v5/asset/fundinghistory" ->
+                    if (q.getValue("createTimeFrom").toLong() * 1000 < now - 3 * 365 * day) {
+                        """{"retCode":10001,"retMsg":"Can't query earlier than 3 years","result":{}}"""
+                    } else {
+                        list(emptyList())
+                    }
+                "/v5/asset/deposit/query-record", "/v5/asset/withdraw/query-record" -> ok("""{"rows":[],"nextPageCursor":""}""")
+                "/v5/asset/exchange/query-convert-history" -> ok("""{"list":[]}""")
+                "/v5/asset/coin/query-info" -> ok("""{"rows":[]}""")
+                "/v5/position/list" ->
+                    if (refusePositions) {
+                        """{"retCode":10001,"retMsg":"params error","result":{}}"""
+                    } else {
+                        list(listOfNotNull(positions[scope]))
+                    }
+                "/v5/order/realtime" -> list(listOfNotNull(orders[scope]))
+                "/v5/execution/list" -> list(inWindow(executions, "execTime", q))
+                "/v5/position/closed-pnl" -> list(inWindow(closed, "updatedTime", q))
+                "/v5/order/history" -> list(emptyList())
+                else -> error("Unexpected ${request.path}")
+            }
+        }
+    }
+
+    private fun fake() =
+        Fake().apply {
+            log +=
+                """{"id":"1","type":"TRADE","category":"linear","symbol":"BTCUSDT","currency":"USDT","change":"9.94","cashFlow":"10",""" +
+                """"funding":"0","fee":"0.06","cashBalance":"1009.94","tradeId":"t1","orderId":"o1","transactionTime":"$tradeAt",""" +
+                """"qty":"0.1","side":"Sell","tradePrice":"100000"}"""
+            log +=
+                """{"id":"2","type":"SETTLEMENT","category":"linear","symbol":"BTCUSDT","currency":"USDT","change":"-0.5",""" +
+                """"cashFlow":"0","funding":"-0.5","fee":"0","cashBalance":"1009.44","tradeId":"","orderId":"",""" +
+                """"transactionTime":"${tradeAt + 6 * 3_600_000L}",""" +
+                """"qty":"0.1","side":"None","tradePrice":""}"""
+            positions["linear:USDT"] =
+                """{"symbol":"ETHUSDT","side":"Buy","size":"2","avgPrice":"3000","markPrice":"3100","positionValue":"6200",""" +
+                """"unrealisedPnl":"200","leverage":"5","liqPrice":"2500","positionIM":"1240","positionIdx":0}"""
+            positions["inverse:"] =
+                """{"symbol":"BTCUSD","side":"Sell","size":"100","avgPrice":"90000","markPrice":"91000","positionValue":"0.0011",""" +
+                """"unrealisedPnl":"-0.00001","leverage":"2","liqPrice":"","positionIM":"0.0005","positionIdx":0}"""
+            orders["linear:USDT"] =
+                """{"orderId":"o9","symbol":"ETHUSDT","side":"Sell","orderType":"Limit","price":"3500","qty":"1","cumExecQty":"0",""" +
+                """"orderStatus":"New","createdTime":"${now - day}","updatedTime":"${now - day}"}"""
+            executions +=
+                """{"symbol":"BTCUSDT","category":"linear","orderId":"o1","side":"Sell","execPrice":"100000","execQty":"0.1",""" +
+                """"execFee":"0.06",""" +
+                """"feeCurrency":"USDT","execId":"t1","execTime":"$tradeAt","execType":"Trade","execPnl":"10"}"""
+            closed +=
+                """{"symbol":"BTCUSDT","category":"linear","orderId":"o1","side":"Sell","qty":"0.1","closedSize":"0.1",""" +
+                """"avgEntryPrice":"99900",""" +
+                """"avgExitPrice":"100000","closedPnl":"9.94","openFee":"0.06","closeFee":"0.06","createdTime":"$tradeAt","updatedTime":"$tradeAt"}"""
+        }
+
+    private fun setUp(): PortfolioApplication {
+        val app = PortfolioApplication(BundledSqliteDatabase(":memory:")) { now }
+        app.accounts.saveOwner(Owner(OwnerId("owner"), "Owner"))
+        app.accounts.saveAccountAndTarget(
+            Account(account, OwnerId("owner"), "Bybit", AccountKind.ACCOUNT),
+            TrackingTarget(
+                TrackingTargetId("bybit"),
+                account,
+                TargetIdentity(ExchangeKind.BYBIT.network, "uid", uid),
+                TargetRole.LEAF,
+                "Bybit",
+            ),
+        )
+        app.exchanges.setKey(ExchangeKind.BYBIT, account, "KEYKEYKEYKEY", "SECRETSECRETSECRET")
+        return app
+    }
+
+    private fun refresh(
+        app: PortfolioApplication,
+        fake: Fake,
+    ) = BybitConnector { _, request -> fake.get(request) }.refresh(app, SourceRefreshOptions())
+
+    @Test
+    fun aReadOnlyKeyGivesPositionsOrdersTheLedgerAndHistoryWhereTheAccountTraded() {
+        val app = setUp()
+        val fake = fake()
+        refresh(app, fake)
+        refresh(app, fake)
+
+        val snapshot =
+            app.futures
+                .snapshots(listOf(account))
+                .single()
+                .snapshot!!
+        assertEquals(
+            listOf("ETHUSDT" to FuturesSide.LONG, "BTCUSD" to FuturesSide.SHORT),
+            snapshot.positions.map { it.instrument to it.side },
+        )
+        assertEquals("USDT", snapshot.positions.first().asset)
+        assertEquals("BTC", snapshot.positions.last().asset)
+        assertEquals(listOf("o9"), snapshot.orders.map { it.orderId })
+
+        val pnl = app.futures.pnl(listOf(account)).single()
+        assertEquals(ExactDecimal.parse("10"), pnl.components[FuturesCashKind.REALIZED])
+        assertEquals(ExactDecimal.parse("-0.06"), pnl.components[FuturesCashKind.FEE])
+        assertEquals(ExactDecimal.parse("-0.5"), pnl.components[FuturesCashKind.FUNDING])
+        assertEquals(ExactDecimal.parse("9.44"), pnl.net)
+
+        assertEquals(1, app.futures.count(listOf(account), FuturesRecordKind.FILL), "the log's trade and its execution are one fill")
+        val closed =
+            app.futures
+                .records(listOf(account), FuturesRecordKind.CLOSED)
+                .single()
+                .second as FuturesClosedPosition
+        assertEquals(FuturesSide.LONG, closed.side)
+        assertEquals(ExactDecimal.parse("0.12"), closed.fee)
+        // Only the one window in which the account traded linear contracts is read, per history stream.
+        assertEquals(1, fake.requests.count { it.path == "/v5/execution/list" })
+        assertTrue(fake.requests.none { it.path == "/v5/execution/list" && it.query.toMap()["category"] == "inverse" })
+        val coverage =
+            app.futures
+                .coverage(listOf(account))
+                .map { it.second }
+                .associateBy { it.stream }
+        assertEquals(FuturesCoverageState.RETENTION, coverage.getValue(BybitFuturesSync.LEDGER).state)
+        assertEquals(FuturesCoverageState.RETENTION, coverage.getValue(BybitFutures.History.EXECUTIONS.stream("linear")).state)
+
+        val fills =
+            ImportTable(
+                "Bybit-fills.csv",
+                "hash",
+                null,
+                null,
+                ExportCsv.read(
+                    "Contracts,Order No,Transaction Time(UTC+0),Leverage,Direction,Order Type,Filled Type,Filled Qty,Filled Price," +
+                        "Order Price," +
+                        "Trading Fee Rate,Fees Paid,Transaction ID,Symbol Type\n" +
+                        "BTCUSDT,o1,2027-01-13 08:00:00,10,Sell,Market,Trade,0.1,100000,0,0.0006,0.06,t1,USDT Perpetual\n",
+                    ImportBudget(),
+                ),
+            )
+        val preview =
+            app.exchangeImports.preview(
+                listOf(fills),
+                ImportChoices(accounts = mapOf("bybit:?" to AccountChoice.Existing(account))),
+            )
+        val batch = app.exchangeImports.commit(preview).id
+        assertEquals(1, app.futures.count(listOf(account), FuturesRecordKind.FILL), "the imported fill is the API's")
+        assertEquals(listOf("api", FuturesSource.file(batch)), app.futures.sources(account, FuturesRecordKind.FILL, "trade:t1"))
+        assertEquals(
+            ExactDecimal.parse("9.44"),
+            app.futures
+                .pnl(listOf(account))
+                .single()
+                .net,
+        )
+    }
+
+    @Test
+    fun aRefusedPositionsReadKeepsTheLastPositionsAndAnEmptyAnswerClearsThem() {
+        val app = setUp()
+        val fake = fake()
+        refresh(app, fake)
+        fake.refusePositions = true
+        refresh(app, fake)
+        val kept = app.futures.snapshots(listOf(account)).single()
+        assertEquals(2, kept.snapshot!!.positions.size)
+        assertTrue(kept.error!!.startsWith("Positions could not be read: params error"), kept.error)
+
+        fake.refusePositions = false
+        fake.positions.clear()
+        fake.orders.clear()
+        refresh(app, fake)
+        val cleared = app.futures.snapshots(listOf(account)).single()
+        assertTrue(cleared.snapshot!!.positions.isEmpty() && cleared.snapshot.orders.isEmpty() && cleared.error == null)
+    }
+}

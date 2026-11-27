@@ -44,6 +44,11 @@ class BybitTransport(
                 "/v5/asset/deposit/query-record",
                 "/v5/asset/withdraw/query-record",
                 "/v5/asset/exchange/query-convert-history",
+                "/v5/position/list",
+                "/v5/order/realtime",
+                "/v5/order/history",
+                "/v5/execution/list",
+                "/v5/position/closed-pnl",
             )
         const val TIME_PATH = "/v5/market/time"
         const val SLOW_PATH = "/v5/asset/deposit/query-record"

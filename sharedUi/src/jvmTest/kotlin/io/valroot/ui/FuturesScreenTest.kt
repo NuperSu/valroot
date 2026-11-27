@@ -241,11 +241,50 @@ class FuturesScreenTest {
         val app = app()
         runDesktopComposeUiTest(width = 800, height = 2400) {
             setContent { ExchangeAccountDetails(ExchangeKind.BINANCE, app, host, binance.id, 0, onChanged = {}, label = "Binance main") }
+            // The details load first and add lines above the button; click once they are in place.
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithText("Enter this account's API key again", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            waitForIdle()
             onNodeWithTag("binance-futures").performClick()
             waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("futures-status-bn").fetchSemanticsNodes().isNotEmpty() }
             val shown = texts()
             assertTrue("Binance main futures" in shown, shown)
             assertTrue("Trading wallet" !in shown, "another account's futures stay out:\n$shown")
         }
+    }
+
+    @Test
+    fun coverageNotesNameEachStreamAndThePeriodNoSourceHas() {
+        val day = 86_400_000L
+        val t0 = 1_767_225_600_000L
+        val notes =
+            coverageNotes(
+                ExchangeKind.BYBIT,
+                listOf(
+                    FuturesCoverage(
+                        "futures-executions-linear",
+                        FuturesSource.API,
+                        t0 + 40 * day,
+                        t0 + 400 * day,
+                        FuturesCoverageState.RETENTION,
+                        "",
+                    ),
+                    FuturesCoverage(
+                        "bybit.derivatives.0",
+                        FuturesSource.file("b1"),
+                        t0,
+                        t0 + 10 * day,
+                        FuturesCoverageState.COMPLETE,
+                        "Bybit derivatives 0",
+                    ),
+                ),
+            )
+        assertTrue(
+            notes[0].startsWith("Fills, linear contracts (read from Bybit): 2026-02-10 to 2027-02-05 · Bybit keeps nothing older"),
+            notes[0],
+        )
+        assertTrue(notes[1].startsWith("Bybit derivatives 0 (imported file): 2026-01-01 to 2026-01-11"), notes[1])
+        assertTrue(notes[2] == "History from 2026-01-11 to 2026-02-10 is missing: import Bybit futures files for that period.", notes[2])
     }
 }

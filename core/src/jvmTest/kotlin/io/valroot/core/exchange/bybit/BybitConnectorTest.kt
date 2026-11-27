@@ -215,6 +215,9 @@ class BybitConnectorTest {
                     ok(
                         """{"rows":[{"coin":"${q.getValue("coin")}","name":"${q.getValue("coin")}","chains":[]}]}""",
                     )
+                // No futures: no positions, working orders or futures history.
+                "/v5/position/list", "/v5/order/realtime", "/v5/order/history", "/v5/execution/list", "/v5/position/closed-pnl" ->
+                    ok("""{"list":[],"nextPageCursor":""}""")
                 else -> error("Unexpected ${request.path}")
             }
         }
@@ -348,8 +351,9 @@ class BybitConnectorTest {
                     .map { it.activity }
                     .toSet(),
             )
-            // Key check, three balances, one window per stream (a day of overlap) and the convert page.
-            assertEquals(9, bybit.requests.size)
+            // Key check, three balances, one window per stream (a day of overlap), the convert page, and positions and
+            // working orders for USDT and USDC linear and for inverse contracts; no futures history without futures trades.
+            assertEquals(15, bybit.requests.size)
 
             // A new airdrop: the balance follows it, and the coin Bybit holds beyond the records becomes an adjustment.
             bybit.log += bybit.logRow("4", "AIRDROP", "", "BTC", "0.4", "0", "1.0", "", now - hour)

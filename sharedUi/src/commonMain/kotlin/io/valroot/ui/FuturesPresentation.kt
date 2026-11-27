@@ -160,8 +160,9 @@ internal fun futuresStatus(
 private fun unreadReason(venue: ExchangeKind): String =
     when (venue) {
         ExchangeKind.HYPERLIQUID -> "refresh the account to read its perps."
+        ExchangeKind.BYBIT -> "refresh the account to read its futures."
         ExchangeKind.BINANCE -> "Binance futures cannot be read with a read-only key; import Binance futures files."
-        ExchangeKind.BYBIT, ExchangeKind.MEXC -> "${venue.label} futures are read from imported files."
+        ExchangeKind.MEXC -> "MEXC futures are read from imported files."
     }
 
 /**
@@ -181,6 +182,17 @@ internal fun coverageNotes(
                     c.stream == HyperliquidDecoder.FILLS -> "Fills"
                     c.stream.endsWith("funding") -> "Funding"
                     c.stream.endsWith("orders") -> "Order history"
+                    c.stream.endsWith("ledger") -> "Results, funding and fees"
+                    c.stream.startsWith("futures-") -> {
+                        val (kind, category) =
+                            c.stream
+                                .removePrefix(
+                                    "futures-",
+                                ).split('-', limit = 2)
+                                .let { it[0] to it.getOrElse(1) { "" } }
+                        val what = mapOf("executions" to "Fills", "closed" to "Closed positions", "orders" to "Order history")[kind] ?: kind
+                        if (category.isEmpty()) what else "$what, $category contracts"
+                    }
                     else -> c.stream.replace('-', ' ').replaceFirstChar { it.uppercase() }
                 }
             val source = if (file) "imported file" else "read from ${venue.label}"
