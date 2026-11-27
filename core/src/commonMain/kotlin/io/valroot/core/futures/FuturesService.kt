@@ -105,7 +105,11 @@ class FuturesService internal constructor(
         fromMillis: Long = Long.MIN_VALUE,
         toMillis: Long = Long.MAX_VALUE,
     ): List<FuturesPnl> {
-        val cash = records(accounts, FuturesRecordKind.CASH, fromMillis, toMillis).map { it.first to it.second as FuturesCash }
+        val (cash, reports) =
+            db.readTransaction {
+                repository.records(accounts, FuturesRecordKind.CASH, fromMillis, toMillis).map { it.first to it.second as FuturesCash } to
+                    repository.cashReports(accounts, fromMillis, toMillis)
+            }
         return cash
             .groupBy { it.second.asset }
             .map { (asset, all) ->
@@ -121,7 +125,10 @@ class FuturesService internal constructor(
                                 it.atMillis / 1000,
                             )
                         }.values
-                        .flatMap { same -> once(same.map { it.second }) }
+                        .flatMap { same ->
+                            val account = same.first().first
+                            once(same.map { it.second }) { reports[account to it.key].orEmpty() }
+                        }
                 val components =
                     counted
                         .groupBy { it.cashKind }
@@ -142,19 +149,27 @@ class FuturesService internal constructor(
     /**
      * The changes among [same] (equal changes of one moment): every record with an exchange ID, and those known only by
      * content that are no copy of one. Within one ledger, a content record is first matched one to one with a record
-     * another report gives an ID; the rest are matched among themselves by [byContract].
+     * another report gives an ID; one that a report holding it also lists is a row of its own there, never a copy. The
+     * rest are matched among themselves by [byContract]. [reports] gives the reports holding a record (see
+     * [FuturesRepository.cashReports]).
      */
-    private fun once(same: List<FuturesCash>): List<FuturesCash> =
+    private fun once(
+        same: List<FuturesCash>,
+        reports: (FuturesCash) -> Set<String>,
+    ): List<FuturesCash> =
         same.groupBy { LEDGERS[it.origin] ?: it.origin }.values.flatMap { ledger ->
             val (identified, content) = ledger.partition { record -> CONTENT_KEYS.none { record.key.startsWith(it) } }
+            val free = identified.toMutableList()
+            // Records naming a contract take their match first; one naming none can be a copy of any.
             val unmatched =
-                content.groupBy { it.origin }.flatMap { (origin, records) ->
-                    val free = identified.filter { it.origin != origin }.toMutableList()
-                    // Records naming a contract take their match first; one naming none can be a copy of any.
-                    records.sortedBy { it.instrument.isBlank() }.filter { record ->
-                        val match = free.firstOrNull { record.instrument.isBlank() || it.instrument == record.instrument }
-                        match == null || !free.remove(match)
-                    }
+                content.sortedBy { it.instrument.isBlank() }.filter { record ->
+                    val listedWith = reports(record)
+                    val match =
+                        free.firstOrNull { candidate ->
+                            (record.instrument.isBlank() || candidate.instrument == record.instrument) &&
+                                reports(candidate).none { it in listedWith }
+                        }
+                    match == null || !free.remove(match)
                 }
             identified + byContract(unmatched)
         }

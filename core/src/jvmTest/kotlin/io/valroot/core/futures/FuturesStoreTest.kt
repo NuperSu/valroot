@@ -175,6 +175,36 @@ class FuturesStoreTest {
     }
 
     @Test
+    fun twoRowsOfOneReportStayTwoChangesWhenTheApiConfirmsOneInEitherOrder() {
+        val file =
+            listOf(
+                cash("trade:t1:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.derivatives.0"),
+                cash("log:x:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.derivatives.0"),
+            )
+        val api = listOf(cash("trade:t1:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.api.log"))
+        listOf(
+            listOf(FuturesSource.file("b1") to file, FuturesSource.API to api),
+            listOf(
+                FuturesSource.API to api,
+                FuturesSource.file("b1") to file,
+            ),
+        ).forEach { order ->
+            val app = app()
+            order.forEach { (source, records) -> app.futures.save(account, source, records) }
+            assertEquals(
+                0,
+                ExactDecimal.parse("20").compareTo(
+                    app.futures
+                        .pnl(listOf(account))
+                        .single()
+                        .net,
+                ),
+                "$order",
+            )
+        }
+    }
+
+    @Test
     fun undoingAnImportShowsTheRecordAsTheRemainingSourceSaidIt() {
         val app = app()
         app.futures.save(account, FuturesSource.file("b1"), listOf(fill("exec-1", price = "1", raw = "first")))

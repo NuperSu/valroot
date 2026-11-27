@@ -89,6 +89,27 @@ internal class FuturesRepository(
             ).map { AccountId(it[0]!!) to FuturesCodec.decode(kind, it[1]!!) }
     }
 
+    /**
+     * The reports holding each cash record of [accounts] from [fromMillis] to [toMillis], by account and key: each
+     * source with the report it saved the record from (`<source>|<origin>`).
+     */
+    fun cashReports(
+        accounts: Collection<AccountId>,
+        fromMillis: Long,
+        toMillis: Long,
+    ): Map<Pair<AccountId, String>, Set<String>> {
+        if (accounts.isEmpty()) return emptyMap()
+        return db
+            .query(
+                "SELECT e.account, e.key, e.source, COALESCE(e.payload, r.payload) FROM futures_evidence e JOIN futures_records r " +
+                    "ON r.account=e.account AND r.kind=e.kind AND r.key=e.key WHERE e.account IN (${marks(accounts)}) AND e.kind=? " +
+                    "AND r.at BETWEEN ? AND ?",
+                accounts.map { it.value } + listOf(FuturesRecordKind.CASH.name, fromMillis.toString(), toMillis.toString()),
+            ).groupBy({ AccountId(it[0]!!) to it[1]!! }) {
+                "${it[2]}|${(FuturesCodec.decode(FuturesRecordKind.CASH, it[3]!!) as FuturesCash).origin}"
+            }.mapValues { it.value.toSet() }
+    }
+
     fun count(
         accounts: Collection<AccountId>,
         kind: FuturesRecordKind,
