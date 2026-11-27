@@ -4,6 +4,15 @@ Build read-only futures tracking for Binance, Bybit, MEXC and Hyperliquid on And
 
 This roadmap is medium-term. It is developed in milestones alongside Phase 8 acceptance; see [roadmap status](roadmap-status.md).
 
+## Division of sources
+
+The API gives the latest information; file imports give the rest of the history.
+
+- **API:** current positions, equity and working orders, plus recent history as far back as each venue's API keeps it (for example, Binance COIN-M fills go back 6 months). API history streams stop at the venue's retention limit rather than trying to rebuild older history.
+- **File imports:** history older than the API reaches, and streams the API cannot read under Valroot's read-only permissions.
+- **Coverage:** an account's futures history is the API range joined with the imported ranges. A gap between them is reported with an import action that names the missing period.
+- **Overlap:** where the two meet, records match by stable IDs (see section 1), so importing a file that also covers the API period adds nothing twice.
+
 Out of scope: options, order placement, tax reporting and reconstructed historical margin curves.
 
 ## 1. Futures records and file import
