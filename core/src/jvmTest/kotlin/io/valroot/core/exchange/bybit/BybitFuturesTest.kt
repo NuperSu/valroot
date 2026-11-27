@@ -74,6 +74,11 @@ class BybitFuturesTest {
 
         private fun list(items: List<String>) = ok("""{"list":[${items.joinToString(",")}],"nextPageCursor":""}""")
 
+        private fun time(
+            row: String,
+            field: String,
+        ) = Regex("\"$field\":\"(\\d+)\"").find(row)!!.groupValues[1].toLong()
+
         private fun inWindow(
             rows: List<String>,
             field: String,
@@ -117,12 +122,18 @@ class BybitFuturesTest {
                     if (failExecutions) throw IllegalStateException("connection reset") else paged(inWindow(executions, "execTime", q), q)
                 "/v5/position/closed-pnl" -> list(inWindow(closed, "updatedTime", q))
                 "/v5/order/history" ->
-                    if (q["category"] ==
-                        failOrders
-                    ) {
+                    if (q["category"] == failOrders) {
                         throw IllegalStateException("connection reset")
                     } else {
-                        paged(inWindow(orderHistory, "updatedTime", q), q)
+                        // Bybit lists cancelled orders without fills for a day.
+                        paged(
+                            inWindow(
+                                orderHistory.filterNot { "\"Cancelled\"" in it && time(it, "updatedTime") < clock - day },
+                                "updatedTime",
+                                q,
+                            ),
+                            q,
+                        )
                     }
                 else -> error("Unexpected ${request.path}")
             }
@@ -311,13 +322,17 @@ class BybitFuturesTest {
                 failCursor = "2"
             }
         refresh(app, fake)
-        assertEquals(2, app.futures.count(listOf(account), FuturesRecordKind.ORDER), "the third page failed")
+        assertEquals(
+            3,
+            app.futures.count(listOf(account), FuturesRecordKind.ORDER),
+            "the week pass read what the failed latest pass did not",
+        )
 
         fake.requests.clear()
         refresh(app, fake)
         assertEquals(3, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
         val inverse = fake.requests.filter { it.path == "/v5/order/history" && it.query.toMap()["category"] == "inverse" }
-        assertEquals("2", inverse.first().query.toMap()["cursor"], "the window resumes at its next page")
+        assertEquals(listOf("2"), inverse.map { it.query.toMap()["cursor"] }, "the latest pass resumes at its next page")
         assertTrue(
             inverse.all {
                 it.query
@@ -396,8 +411,31 @@ class BybitFuturesTest {
         id: String,
         category: String,
         at: Long,
+        status: String = "Cancelled",
     ) = """{"orderId":"$id","category":"$category","symbol":"BTCUSD","side":"Buy","orderType":"Limit","price":"80000",""" +
-        """"qty":"100","cumExecQty":"0","orderStatus":"Cancelled","createdTime":"$at","updatedTime":"$at"}"""
+        """"qty":"100","cumExecQty":"0","orderStatus":"$status","createdTime":"$at","updatedTime":"$at"}"""
+
+    @Test
+    fun aCancellationDuringABacklogLongerThanADayIsReadBeforeItExpires() {
+        val app = setUp()
+        val hour = 3_600_000L
+        val fake =
+            fake().apply {
+                pageSize = 1
+                orderHistory += (1..200).map { order("b$it", "inverse", now - 3 * day + it, status = "Filled") }
+            }
+        refresh(app, fake)
+        clock = now + 12 * hour
+        fake.orderHistory += order("late", "inverse", clock - hour)
+        refresh(app, fake)
+        repeat(6) {
+            clock += 12 * hour
+            refresh(app, fake)
+        }
+        assertTrue(app.futures.sources(account, FuturesRecordKind.ORDER, "order:late").isNotEmpty(), "the cancellation was read in time")
+        assertEquals(201, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
+        assertEquals(FuturesCoverageState.COMPLETE, recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "inverse").state)
+    }
 
     private fun recentCoverage(
         app: PortfolioApplication,
@@ -429,11 +467,12 @@ class BybitFuturesTest {
         val fake =
             fake().apply {
                 pageSize = 1
-                orderHistory += (1..100).map { order("i$it", "inverse", now - day + it) }
+                orderHistory += (1..100).map { order("i$it", "inverse", now - day + it, status = "Filled") }
                 orderHistory += order("l1", "linear", now - day)
             }
         refresh(app, fake)
-        assertEquals(BybitRecentOrders.SHARE + 1, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
+        assertTrue(app.futures.sources(account, FuturesRecordKind.ORDER, "order:l1").isNotEmpty(), "linear orders get their share")
+        assertTrue(app.futures.count(listOf(account), FuturesRecordKind.ORDER) < 101)
         repeat(3) {
             clock += 60_000
             refresh(app, fake)
@@ -463,5 +502,20 @@ class BybitFuturesTest {
         assertTrue(week.note.startsWith("not read from 2027-01-17 08:00 UTC to 2027-01-19 08:00 UTC"), week.note)
         assertEquals(now - 7 * day, week.fromMillis)
         assertEquals(clock, week.toMillis)
+    }
+
+    @Test
+    fun aWindowEntryMarkedReadResumesAfterItsEndWithoutSendingTheMarker() {
+        val app = setUp()
+        val from = now - 7 * day
+        app.exchanges.saveCursor(account, BybitConnector.WINDOW_CURSOR + "test", "$from|${from + 5000}|#done")
+        val requested = mutableListOf<Triple<Long, Long, String?>>()
+        val budget = RequestBudget<Unit>(5) { "" }
+        BybitConnector.pagedWindow(app, account, "test", from, from + 10_000, budget) { start, end, cursor ->
+            budget.send(Unit)
+            requested += Triple(start, end, cursor)
+            0 to null
+        }
+        assertEquals(listOf<Triple<Long, Long, String?>>(Triple(from + 5000, from + 10_000, null)), requested)
     }
 }

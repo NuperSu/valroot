@@ -290,6 +290,9 @@ class BybitConnector(
          */
         private const val OPEN_WINDOWS = 4
 
+        /** A three-part window entry's cursor meaning the window is read through its end; never a page token. */
+        private const val WINDOW_READ = "#done"
+
         /** How far a window starting at [from] has been read, and the part being read with its next page. */
         internal data class WindowProgress(
             val done: Long,
@@ -347,8 +350,8 @@ class BybitConnector(
         }
 
         /**
-         * The unfinished windows in a [WINDOW_CURSOR] value, by start. An entry `from|to|cursor` saved by an earlier
-         * version is a window being read from page `cursor`.
+         * The unfinished windows in a [WINDOW_CURSOR] value, by start. A three-part entry `from|to|cursor` is a window
+         * being read from page `cursor`, or read through `to` when the cursor is [WINDOW_READ].
          */
         internal fun openWindows(value: String?): Map<Long, WindowProgress> =
             value
@@ -358,7 +361,10 @@ class BybitConnector(
                     val parts = line.split('|', limit = 4)
                     val from = parts[0].toLongOrNull() ?: return@mapNotNull null
                     when (parts.size) {
-                        3 -> parts[1].toLongOrNull()?.takeIf { parts[2].isNotEmpty() }?.let { from to WindowProgress(from, it, parts[2]) }
+                        3 ->
+                            parts[1].toLongOrNull()?.takeIf { parts[2].isNotEmpty() }?.let { end ->
+                                from to if (parts[2] == WINDOW_READ) WindowProgress(end) else WindowProgress(from, end, parts[2])
+                            }
                         4 ->
                             parts[1].toLongOrNull()?.let { done ->
                                 val end = parts[2].toLongOrNull()
