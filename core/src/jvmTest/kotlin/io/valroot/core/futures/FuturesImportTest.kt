@@ -2,6 +2,9 @@ package io.valroot.core.futures
 
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.ExchangeRow
+import io.valroot.core.exchange.bybit.BybitDecoder
+import io.valroot.core.exchange.bybit.BybitFutures
 import io.valroot.core.exchange.imports.AccountChoice
 import io.valroot.core.exchange.imports.ExportCsv
 import io.valroot.core.exchange.imports.ImportBudget
@@ -163,6 +166,108 @@ class FuturesImportTest {
         assertEquals(ExactDecimal.parse("10"), pnl.components[FuturesCashKind.REALIZED])
         assertEquals(ExactDecimal.parse("-0.5"), pnl.components[FuturesCashKind.FUNDING])
         assertEquals(ExactDecimal.parse("9.44"), pnl.net)
+    }
+
+    @Test
+    fun bybitLogEntriesWithoutTradeIdsStayApartAndMatchTheApiLog() {
+        val header =
+            "Time,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change," +
+                "Wallet Balance,Fee Rate,Trade ID,Order ID"
+        import(
+            table(
+                "Bybit-derivatives-log.csv",
+                """
+                $header
+                2026-01-04 16:00:00,USDT,BTCUSDT,SETTLEMENT,--,0.1,0.1,100000,0.5,0,0,-0.5,1009.44,,,
+                2026-01-04 16:00:00,USDT,ETHUSDT,SETTLEMENT,--,0.1,0.1,3000,0.5,0,0,-0.5,1008.94,,,
+                2026-01-04 16:00:00,USDT,BTCUSDT,SETTLEMENT,--,0.1,0.1,100000,0.5,0,0,-0.5,1008.44,,,
+                2026-01-04 17:00:00,USDT,BTCUSDT,TRADE,Sell,0.1,0,100000,0,0.06,10,9.94,1018.38,0.0006,--,
+                2026-01-04 17:00:00,USDT,BTCUSDT,TRADE,Sell,0.1,0,100000,0,0.04,9.98,9.94,1028.32,0.0004,--,
+                """,
+            ),
+            choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC),
+        )
+        val pnl = app.futures.pnl(listOf(bybit)).single()
+        assertEquals(0, ExactDecimal.parse("-1.5").compareTo(pnl.components.getValue(FuturesCashKind.FUNDING)))
+        assertEquals(0, ExactDecimal.parse("19.98").compareTo(pnl.components.getValue(FuturesCashKind.REALIZED)))
+        assertEquals(0, ExactDecimal.parse("-0.1").compareTo(pnl.components.getValue(FuturesCashKind.FEE)))
+        assertEquals(2, app.futures.count(listOf(bybit), FuturesRecordKind.FILL))
+
+        fun api(
+            id: Int,
+            type: String,
+            symbol: String,
+            hours: Int,
+            cash: String,
+            fee: String,
+            funding: String,
+            change: String,
+        ) = ExchangeRow(
+            BybitDecoder.LOG,
+            "$id",
+            jan4 + hours * hour,
+            """{"id":"$id","type":"$type","category":"linear","symbol":"$symbol","currency":"USDT","change":"$change",""" +
+                """"cashFlow":"$cash","funding":"$funding","fee":"$fee","tradeId":"","orderId":"","qty":"0.1",""" +
+                """"transactionTime":"${jan4 + hours * hour}","side":"Sell","tradePrice":""}""",
+            "",
+        )
+        val apiKeys =
+            BybitFutures
+                .logRecords(
+                    listOf(
+                        api(5, "TRADE", "BTCUSDT", 7, "9.98", "0.04", "0", "9.94"),
+                        api(1, "SETTLEMENT", "BTCUSDT", 6, "0", "0", "-0.5", "-0.5"),
+                        api(2, "SETTLEMENT", "ETHUSDT", 6, "0", "0", "-0.5", "-0.5"),
+                        api(3, "SETTLEMENT", "BTCUSDT", 6, "0", "0", "-0.5", "-0.5"),
+                        api(4, "TRADE", "BTCUSDT", 7, "10", "0.06", "0", "9.94"),
+                    ),
+                ).map { it.kind to it.key }
+                .toSet()
+        val fileKeys =
+            FuturesRecordKind.entries
+                .flatMap { kind -> app.futures.records(listOf(bybit), kind).map { kind to it.second.key } }
+                .toSet()
+        assertEquals(fileKeys, apiKeys, "the API's log gives the file's keys, whatever its funding sign")
+    }
+
+    @Test
+    fun serialDatesOfA1904WorkbookCountFromThatDayZeroAndAgainWhenReadLater() {
+        val sheet =
+            table(
+                "capital.xlsx",
+                """
+                UID,Time(UTC+04:00),Futures Trading Pair,Crypto,Fund Type,Fund Flow Type,Amount
+                $mexcUid,44564.5,BTC_USDT,USDT,Closing PNL,Income,25
+                """,
+            )
+        val workbook =
+            sheet.copy(
+                date1904 = true,
+                rows =
+                    sheet.rows.map { row ->
+                        row.copy(
+                            cells =
+                                row.cells.map {
+                                    if (it.text ==
+                                        "44564.5"
+                                    ) {
+                                        it.copy(serialDate = true)
+                                    } else {
+                                        it
+                                    }
+                                },
+                        )
+                    },
+            )
+        val batch = import(workbook)
+        // Day 44564 of a 1904 workbook is 2026-01-04; noon at UTC+4 is 08:00 UTC.
+        val at = jan4 - 2 * hour
+        assertEquals(listOf(at), cash(mexc).map { it.atMillis })
+
+        app.futures.unlink(FuturesSource.file(batch))
+        db.execute("UPDATE exchange_import_sources SET status='DEFERRED' WHERE status='FUTURES'")
+        app.exchangeImports.rereadFutures()
+        assertEquals(listOf(at), cash(mexc).map { it.atMillis })
     }
 
     @Test

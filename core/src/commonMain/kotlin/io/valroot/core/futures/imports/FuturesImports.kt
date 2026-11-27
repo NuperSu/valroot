@@ -15,17 +15,24 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * One export row being read into futures records: its cells by header name, its time zone, and [rowKey], the identity
- * of a row without an exchange ID (its report, a digest of its cells and how many identical rows came before it).
+ * One export row being read into futures records: its cells by header name, its time zone, whether its workbook counts
+ * days from 1904, and [rowKey], the identity of a row without an exchange ID (its report, a digest of its cells and how
+ * many identical rows came before it).
  */
 internal class FuturesCells(
     val report: ExportReport,
     private val cells: List<String>,
     private val offset: ImportOffset?,
     val rowKey: String,
-    /** How many rows of the same report with identical cells came before this one. */
-    val occurrence: Int,
+    private val date1904: Boolean = false,
+    private val seen: MutableMap<String, Int> = mutableMapOf(),
 ) {
+    /**
+     * How many rows read before this one in the same file gave the identity [key]; each call counts this row, so a
+     * reader calls it once per identity.
+     */
+    fun occurrenceOf(key: String): Int = (seen[key] ?: 0).also { seen[key] = it + 1 }
+
     val venue: ExchangeKind get() = report.exchange
 
     fun has(name: String) = name in report.header
@@ -54,7 +61,7 @@ internal class FuturesCells(
         val text = text(name)
         if (text.isEmpty() || text == "--") return null
         val zone = ImportTime.columnOffset(name) ?: offset ?: return null
-        return ImportTime.millis(ImportCell(text, serialDate = SERIAL.matches(text)), zone)
+        return ImportTime.millis(ImportCell(text, serialDate = SERIAL.matches(text)), zone, date1904)
     }
 
     /** The row as `{"header": "cell"}`, the evidence a futures record keeps. */
@@ -80,23 +87,26 @@ internal object FuturesImports {
 
     /**
      * The records of each of [rows] (the cells of rows of [report], in file order) at [offset], or the file name's
-     * offset. A row nothing can be read from, or whose time is not known, gives no records.
+     * offset; [date1904] when the workbook counts days from 1904. A row nothing can be read from, or whose time is not
+     * known, gives no records.
      */
     fun read(
         report: ExportReport,
         rows: List<List<String>>,
         offset: ImportOffset?,
         fileName: String? = null,
+        date1904: Boolean = false,
     ): List<List<FuturesRecord>> {
         val reader = readers[report.id] ?: return rows.map { emptyList() }
         val zone = offset ?: fileName?.let(ImportTime::nameOffset)
+        val digests = mutableMapOf<String, Int>()
         val seen = mutableMapOf<String, Int>()
         return rows.map { cells ->
             val digest = sha256(cells.joinToString("\u0001") { it.trim() }).take(24)
-            val occurrence = seen[digest] ?: 0
-            seen[digest] = occurrence + 1
+            val occurrence = digests[digest] ?: 0
+            digests[digest] = occurrence + 1
             try {
-                reader(FuturesCells(report, cells, zone, "row:${report.id}:$digest:$occurrence", occurrence))
+                reader(FuturesCells(report, cells, zone, "row:${report.id}:$digest:$occurrence", date1904, seen))
             } catch (_: IllegalArgumentException) {
                 emptyList()
             }

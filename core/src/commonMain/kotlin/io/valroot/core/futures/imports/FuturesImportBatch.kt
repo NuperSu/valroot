@@ -34,7 +34,7 @@ internal object FuturesImportBatch {
     ): Map<Int, List<FuturesRecord>> {
         if (!FuturesImports.reads(table.report.id)) return emptyMap()
         val rows = records.filter(::deferred).sortedBy { it.source.row }
-        val read = FuturesImports.read(table.report, rows.map { it.cells }, offset, table.table.file)
+        val read = FuturesImports.read(table.report, rows.map { it.cells }, offset, table.table.file, table.table.date1904)
         return rows.map { it.source.row }.zip(read).toMap()
     }
 
@@ -77,7 +77,8 @@ internal object FuturesImportBatch {
     /**
      * Reads the futures rows of earlier imports again, a file's rows of one report together in file order, and keeps
      * those that give records ([save]); rows that still cannot be read (no time zone, a report without a reader) stay
-     * deferred. Only rows of [accounts] count, when given.
+     * deferred. Only rows of [accounts] count, when given; a file's other rows are still read with them, so each row is
+     * numbered as when the file was imported.
      */
     fun reread(
         imports: ImportRepository,
@@ -90,7 +91,6 @@ internal object FuturesImportBatch {
         val byBatch = mutableMapOf<String, MutableList<Triple<AccountId, String, List<FuturesRecord>>>>()
         imports
             .futuresSources()
-            .filter { accounts == null || it.account in accounts }
             .groupBy { listOf(it.batch, it.fileHash, it.member, it.sheet, it.report) }
             .values
             .forEach { group ->
@@ -98,11 +98,18 @@ internal object FuturesImportBatch {
                 val first = ordered.first()
                 val results =
                     ExportReports.all.firstOrNull { it.id == first.report }?.let { report ->
-                        FuturesImports.read(report, ordered.map { it.cells }, first.offsetMinutes?.let(::ImportOffset), first.fileName)
+                        FuturesImports.read(
+                            report,
+                            ordered.map { it.cells },
+                            first.offsetMinutes?.let(::ImportOffset),
+                            first.fileName,
+                            first.date1904,
+                        )
                     } ?: ordered.map { emptyList() }
                 val saved = byBatch.getOrPut(first.batch) { mutableListOf() }
                 ordered.zip(results).forEach { (row, records) ->
                     val account = row.account
+                    if (accounts != null && account !in accounts) return@forEach
                     when {
                         account == null || records.isEmpty() -> if (row.status == ImportStatus.DEFERRED) waiting++
                         row.status == ImportStatus.FUTURES -> saved += Triple(account, row.report, records)

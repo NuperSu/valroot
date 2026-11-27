@@ -17,7 +17,7 @@ Futures records stay out of holdings, portfolio totals, cost basis and Insights.
 
 `core/…/futures/`: `FuturesRecords.kt` (types), `FuturesRepository.kt` (tables), `FuturesService.kt` (`app.futures`), `FuturesCodec.kt` (saved JSON).
 
-- **Fills, orders, cash records and closed positions** are kept per account in `futures_records`, keyed by kind and the provider's identity: a trade or execution ID (`trade:<id>`, shared by Bybit's API and files), an order ID, or for rows without one the report, a digest of the row's cells and how many identical rows came before it. Amounts are exact decimals; values a source does not give stay absent, never zero. Each record keeps its evidence (the API JSON or the row's cells).
+- **Fills, orders, cash records and closed positions** are kept per account in `futures_records`, keyed by kind and the provider's identity: a trade or execution ID (`trade:<id>`, shared by Bybit's API and files), an order ID, or for rows without one the report, a digest of the row's cells and how many identical rows came before it. Bybit log entries without a trade ID are keyed by their type, contract, second and amounts, numbered when the log lists an equal entry again, so the API's log and its export match. Amounts are exact decimals; values a source does not give stay absent, never zero. Each record keeps its evidence (the API JSON or the row's cells).
 - **Evidence:** `futures_evidence` lists the sources holding each record (`api` or `file:<import batch>`) with what each said. A record shows what its API read said, else what the latest import said. Undoing an import removes its evidence and the records no other source holds; the records that remain show what their other sources said. "Re-read older history" forgets API evidence; imported records stay, as their imports saved them.
 - **Snapshots:** `futures_snapshots` keeps the latest positions, working orders and equity per source. A complete empty answer clears them. A failed read keeps the last snapshot and records the failure next to it.
 - **Coverage:** `futures_coverage` keeps, per stream and source, the period read and how it ends: complete, still reading, at the venue's retention, with a gap, or refused.
@@ -29,7 +29,7 @@ Cash records are realized results, funding, fees, rebates, liquidation and deliv
 
 ## File imports
 
-Futures rows of an import are read into futures records when the import is committed (receipt status "futures"). Each futures report is dated by one column; when its header states no time zone, the preview asks for one. Rows that still cannot be read stay deferred with their cells. Futures rows saved by earlier imports are read again from those cells with "Add them" in the Futures view; rows whose time zone was never recorded wait until their file is imported again.
+Futures rows of an import are read into futures records when the import is committed (receipt status "futures"). Each futures report is dated by one column; when its header states no time zone, the preview asks for one. Serial dates of a workbook that counts days from 1904 are read from that day, also when its rows are read again. Rows that still cannot be read stay deferred with their cells. Futures rows saved by earlier imports are read again from those cells with "Add them" in the Futures view; rows whose time zone was never recorded wait until their file is imported again.
 
 ## Futures view
 

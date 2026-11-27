@@ -640,6 +640,7 @@ class ExchangeImportService internal constructor(
                                 record.source.fileHash,
                                 table.report.version,
                                 offset?.minutes,
+                                table.table.date1904,
                             )
                         }
                     }

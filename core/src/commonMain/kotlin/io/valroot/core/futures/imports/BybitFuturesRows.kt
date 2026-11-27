@@ -52,24 +52,25 @@ internal object BybitFuturesRows {
             FILLS.associateWith { { c: FuturesCells -> fill(c) } }
 
     /**
-     * The identity of a log entry: its trade ID when it has one, else its type, contract, second, quantity and change. An
-     * API read of the same log gives the same keys, so the two match.
+     * The identity of a log entry without its repeat number: its trade ID when it has one, else its type, contract,
+     * second, quantity and change, and the size of its cash flow, fee and funding (whose signs the API and the export
+     * may write differently). An API read of the same log gives the same identities, so the two match.
      */
-    fun logKey(
-        type: String,
-        contract: String,
-        atMillis: Long,
-        quantity: ExactDecimal?,
-        change: ExactDecimal?,
-        tradeId: String,
-        occurrence: Int,
-    ): String =
-        if (tradeId.isNotBlank() && tradeId != "--") {
-            "trade:$tradeId"
+    fun logIdentity(line: BybitLogLine): String =
+        if (line.tradeId.isNotBlank() && line.tradeId != "--") {
+            "trade:${line.tradeId}"
         } else {
-            "log:${type.uppercase()}:$contract:${atMillis / 1000}:${plain(quantity)}:${plain(change)}" +
-                if (occurrence > 0) ":$occurrence" else ""
+            (listOf(line.quantity, line.change) + listOf(line.cashFlow, line.fee, line.funding).map(::size))
+                .joinToString(":", "log:${line.type.uppercase()}:${line.contract}:${line.atMillis / 1000}:") { plain(it) }
         }
+
+    private fun size(value: ExactDecimal) = if (value.coefficient.sign < 0) negate(value) else value
+
+    /** The key of a log entry: its identity, numbered when earlier entries of the same log had the same one. */
+    private fun logKey(line: BybitLogLine): String {
+        val identity = logIdentity(line)
+        return if (identity.startsWith("log:") && line.occurrence > 0) "$identity:${line.occurrence}" else identity
+    }
 
     /** The coin a contract settles in: its dollar quote, USDC for `…PERP`, else its base coin (inverse contracts). */
     fun settlement(contract: String): String {
@@ -88,7 +89,7 @@ internal object BybitFuturesRows {
         }
         val at = c.time(c.first("Time(UTC)", "Time")) ?: return emptyList()
         val currency = c.text("Currency")
-        return logRecords(
+        val line =
             BybitLogLine(
                 type,
                 FuturesImports.product(currency),
@@ -105,11 +106,11 @@ internal object BybitFuturesRows {
                 listOf(c.text("Direction"), c.text("Action")).filter { it.isNotBlank() && it != "--" }.joinToString(" "),
                 FuturesImports.side(c.text("Action")),
                 c.decimal("Filled Price"),
-                c.occurrence,
+                0,
                 c.raw,
                 c.report.id,
-            ),
-        )
+            )
+        return logRecords(line.copy(occurrence = c.occurrenceOf(logIdentity(line))))
     }
 
     /**
@@ -118,7 +119,7 @@ internal object BybitFuturesRows {
      * other; the convention that adds up to the entry's change is used, so either reads right.
      */
     fun logRecords(line: BybitLogLine): List<FuturesRecord> {
-        val key = logKey(line.type, line.contract, line.atMillis, line.quantity, line.change, line.tradeId, line.occurrence)
+        val key = logKey(line)
 
         fun cash(
             suffix: String,
@@ -227,7 +228,7 @@ internal object BybitFuturesRows {
                 ExchangeKind.BYBIT,
                 FuturesImports.product(settlement),
                 contract,
-                if (order.isNotBlank() && order != "--") "closed:$order:${c.occurrence}" else c.rowKey,
+                if (order.isNotBlank() && order != "--") "closed:$order:${c.occurrenceOf("closed:$order")}" else c.rowKey,
                 at,
                 FuturesImports.side(c.text(c.first("Closing Direction", "Trade Type", "Positions"))),
                 c.decimal("Qty"),

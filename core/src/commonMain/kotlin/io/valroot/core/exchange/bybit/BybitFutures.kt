@@ -188,39 +188,44 @@ internal object BybitFutures {
 
     /**
      * The futures records of saved transaction log rows: entries of linear and inverse contracts. Their keys match the
-     * file export's, so an imported log and the API's add each change once.
+     * file export's, with entries that agree in every keyed field numbered in turn as the file numbers them, so an
+     * imported log and the API's add each change once.
      */
-    fun logRecords(rows: List<ExchangeRow>): List<FuturesRecord> =
-        rows
+    fun logRecords(rows: List<ExchangeRow>): List<FuturesRecord> {
+        val seen = mutableMapOf<String, Int>()
+        return rows
             .filter { it.stream == BybitDecoder.LOG }
             .mapNotNull { row ->
                 val o = Bybit.row(row.payload)
                 val category = o.text("category")
                 if (category !in CATEGORIES) return@mapNotNull null
-                val side = o.text("side")
-                BybitFuturesRows.logRecords(
-                    BybitLogLine(
-                        o.text("type").uppercase(),
-                        product(category),
-                        o.text("symbol"),
-                        o.text("currency"),
-                        o.millis("transactionTime") ?: return@mapNotNull null,
-                        o.decimal("qty"),
-                        o.decimal("change"),
-                        o.decimal("cashFlow") ?: ZERO,
-                        o.decimal("fee") ?: ZERO,
-                        o.decimal("funding") ?: ZERO,
-                        o.text("tradeId"),
-                        o.text("orderId"),
-                        side,
-                        null,
-                        o.decimal("tradePrice"),
-                        0,
-                        row.payload,
-                        "bybit.api.log",
-                    ),
-                )
-            }.flatten()
+                BybitLogLine(
+                    o.text("type").uppercase(),
+                    product(category),
+                    o.text("symbol"),
+                    o.text("currency"),
+                    o.millis("transactionTime") ?: return@mapNotNull null,
+                    o.decimal("qty"),
+                    o.decimal("change"),
+                    o.decimal("cashFlow") ?: ZERO,
+                    o.decimal("fee") ?: ZERO,
+                    o.decimal("funding") ?: ZERO,
+                    o.text("tradeId"),
+                    o.text("orderId"),
+                    o.text("side"),
+                    null,
+                    o.decimal("tradePrice"),
+                    0,
+                    row.payload,
+                    "bybit.api.log",
+                ) to row.key
+            }.sortedWith(compareBy({ it.first.atMillis }, { it.second }))
+            .flatMap { (line, _) ->
+                val identity = BybitFuturesRows.logIdentity(line)
+                val occurrence = (seen[identity] ?: 0).also { seen[identity] = it + 1 }
+                BybitFuturesRows.logRecords(line.copy(occurrence = occurrence))
+            }
+    }
 
     /** When the saved log shows trades of [category], so history windows without any are not requested. */
     fun tradeTimes(

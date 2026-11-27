@@ -89,6 +89,7 @@ internal data class SavedFuturesSource(
     val status: ImportStatus,
     val cells: List<String>,
     val offsetMinutes: Int?,
+    val date1904: Boolean,
 )
 
 /** One saved source row of an import batch. */
@@ -118,8 +119,13 @@ internal class ImportRepository(
         db.execute(
             "CREATE TABLE IF NOT EXISTS exchange_import_sources (batch TEXT NOT NULL, seq INTEGER NOT NULL, file_name TEXT NOT NULL, " +
                 "file_hash TEXT NOT NULL, member TEXT, sheet TEXT, rows TEXT NOT NULL, report TEXT NOT NULL, " +
-                "parser_version INTEGER NOT NULL, time_offset INTEGER, account TEXT, record_key TEXT, status TEXT NOT NULL, cells TEXT NOT NULL, PRIMARY KEY(batch, seq))",
+                "parser_version INTEGER NOT NULL, time_offset INTEGER, account TEXT, record_key TEXT, status TEXT NOT NULL, " +
+                "cells TEXT NOT NULL, date1904 INTEGER, PRIMARY KEY(batch, seq))",
         )
+        // Whether the row's workbook counts days from 1904, so its serial dates can be read again.
+        if (db.query("PRAGMA table_info(exchange_import_sources)").none { it[1] == "date1904" }) {
+            db.execute("ALTER TABLE exchange_import_sources ADD COLUMN date1904 INTEGER")
+        }
         db.execute(
             "CREATE TABLE IF NOT EXISTS exchange_import_decisions (batch TEXT NOT NULL, account TEXT NOT NULL, group_key TEXT NOT NULL, " +
                 "payload TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY(batch, account, group_key))",
@@ -152,8 +158,9 @@ internal class ImportRepository(
         fileHash: String,
         parserVersion: Int,
         offsetMinutes: Int?,
+        date1904: Boolean = false,
     ) = db.execute(
-        "INSERT INTO exchange_import_sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO exchange_import_sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         listOf(
             batch,
             seq.toString(),
@@ -169,6 +176,7 @@ internal class ImportRepository(
             source.key,
             source.status.name,
             JsonArray(source.cells.map(::JsonPrimitive)).toString(),
+            if (date1904) "1" else null,
         ),
     )
 
@@ -441,7 +449,7 @@ internal class ImportRepository(
         db
             .query(
                 "SELECT s.batch, s.seq, s.file_name, s.file_hash, s.member, s.sheet, s.rows, s.report, s.account, s.status, s.cells, " +
-                    "s.time_offset FROM exchange_import_sources s JOIN exchange_import_batches b ON b.id = s.batch " +
+                    "s.time_offset, s.date1904 FROM exchange_import_sources s JOIN exchange_import_batches b ON b.id = s.batch " +
                     "WHERE b.undone_at IS NULL AND s.status IN (?, ?) ORDER BY s.batch, s.seq",
                 listOf(ImportStatus.DEFERRED.name, ImportStatus.FUTURES.name),
             ).map { row ->
@@ -458,6 +466,7 @@ internal class ImportRepository(
                     ImportStatus.valueOf(row[9]!!),
                     Json.parseToJsonElement(row[10]!!).jsonArray.map { it.jsonPrimitive.content },
                     row[11]?.toInt(),
+                    row[12] == "1",
                 )
             }
 
