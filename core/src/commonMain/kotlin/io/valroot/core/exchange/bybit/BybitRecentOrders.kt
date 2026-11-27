@@ -17,8 +17,9 @@ import kotlin.time.Instant
  *
  * Each category keeps a queue of fixed windows. Each refresh adds a window from where the last one ended (at most a week
  * back, and after any window still being read) to now, split at a day back so the last day is a window of its own. The
- * window of orders that arrived since the last refresh is read first with part of the category's share of the budget,
- * then the windows newest first, so new orders and saved pages both progress. A window keeps its bounds and its next
+ * window of orders that arrived since the last refresh is read first with part of the category's share of the budget.
+ * A bounded replay checks recent pages for late orders, then saved windows get priority over more new pages.
+ * A window keeps its bounds and its next
  * page until it is read to its end, and is dropped once Bybit lists nothing of it. What a read window covered is kept as
  * intervals, one set for what Bybit keeps a week and one for what it keeps a day, each claiming only what was still
  * listed when the window was finished; coverage names every period since the queue began that was not read.
@@ -37,13 +38,25 @@ internal class BybitRecentOrders(
         val keys = Keys(category)
         val cursors = app.exchanges.cursors(account)
         var windows = intervals(cursors[keys.windows])
+        val replayCutoff = now - DAY
+        var replays = intervals(cursors[keys.replays]).filter { it.second > replayCutoff }
         val through = cursors[keys.through]?.toLongOrNull()
         val updates = mutableMapOf<String, String>()
         var arrived: Pair<Long, Long>? = null
         if (through == null || through < now) {
             var from = maxOf((through ?: 0L) - OVERLAP_MILLIS, now - WEEK)
-            // A window still being read covers what it reaches; only what follows it is new.
-            windows.filter { it.first <= from }.maxOfOrNull { it.second }?.let { from = maxOf(from, it) }
+            if (through != null && windows.any { it.second > from && it.first < through }) {
+                val replayFrom = maxOf(from, replayCutoff)
+                if (replayFrom < through) {
+                    val replay = replayFrom to through
+                    if (replay !in replays) {
+                        // Keep the active replay's cursor and retain the unread span of the waiting replay.
+                        val waitingStart = replays.getOrNull(1)?.first ?: replayFrom
+                        replays = replays.take(1) + (maxOf(replayCutoff, minOf(waitingStart, replayFrom)) to through)
+                    }
+                }
+                from = through
+            }
             if (from < now) {
                 val added = if (from < now - DAY) listOf(from to now - DAY, now - DAY to now) else listOf(from to now)
                 windows = windows + added
@@ -61,38 +74,56 @@ internal class BybitRecentOrders(
         expired.forEach { updates[BybitConnector.WINDOW_CURSOR + keys.window(it)] = "" }
         windows = (windows - expired.toSet()).distinct()
         updates[keys.windows] = format(windows)
+        updates[keys.replays] = format(replays)
         // The checkpoint and the windows it added are saved together, so an interrupted save loses no period.
         app.exchanges.saveStreamEndAndCursors(account, null, updates)
 
         val share = RequestBudget<BybitRequest>(minOf(SHARE, budget.left)) { budget.send(it) }
-        val first = arrived?.let { it to RequestBudget<BybitRequest>(minOf(ARRIVED_SHARE, share.left)) { request -> share.send(request) } }
-        val order = listOfNotNull(first) + windows.sortedByDescending { it.second }.map { it to share }
         var failure: String? = null
-        for ((window, requests) in order) {
-            if (window !in windows) continue
-            val read =
-                try {
-                    BybitConnector.pagedWindow(
-                        app,
-                        account,
-                        keys.window(window),
-                        window.first,
-                        window.second,
-                        requests,
-                    ) { from, to, cursor ->
-                        sync.historyPage(BybitFutures.History.ORDERS, category, from, to, cursor, requests)
-                    }
-                } catch (e: Exception) {
-                    failure = sync.failure(e)
-                    break
-                }
-            if (read == null) {
-                if (requests === share) break else continue
+
+        fun readWindow(
+            stream: String,
+            window: Pair<Long, Long>,
+            requests: RequestBudget<BybitRequest>,
+        ): Boolean =
+            try {
+                BybitConnector.pagedWindow(app, account, stream, window.first, window.second, requests) { from, to, cursor ->
+                    sync.historyPage(BybitFutures.History.ORDERS, category, from, to, cursor, requests)
+                } != null
+            } catch (e: Exception) {
+                failure = sync.failure(e)
+                false
             }
-            windows = windows - window
-            finished(keys, window, windows)
+
+        fun readForward(
+            window: Pair<Long, Long>,
+            requests: RequestBudget<BybitRequest>,
+        ) {
+            if (readWindow(keys.window(window), window, requests)) {
+                windows = windows - window
+                finished(keys, window, windows)
+            }
         }
-        val done = windows.isEmpty() && failure == null
+
+        arrived?.let { window ->
+            readForward(window, RequestBudget(minOf(ARRIVED_SHARE, share.left), share::send))
+        }
+        val replayRequests = RequestBudget(minOf(REPLAY_SHARE, share.left), share::send)
+        while (replays.isNotEmpty() && !replayRequests.spent) {
+            if (!readWindow(keys.replay, replays.first(), replayRequests)) break
+            replays = replays.drop(1)
+            app.exchanges.saveCursor(account, keys.replays, format(replays))
+        }
+        windows
+            .filter { it != arrived }
+            .sortedWith(compareBy({ it.second <= replayCutoff }, { it.second }))
+            .forEach { window ->
+                if (!share.spent) {
+                    readForward(window, share)
+                }
+            }
+        if (arrived != null && arrived in windows && !share.spent && failure == null) readForward(arrived, share)
+        val done = windows.isEmpty() && replays.isEmpty() && failure == null
         val starts = app.exchanges.cursors(account)
         val weekNote = "${ExchangeKind.BYBIT.label} lists orders without fills for a week"
         val dayNote = "${ExchangeKind.BYBIT.label} lists cancelled or rejected orders without fills for a day"
@@ -197,6 +228,8 @@ internal class BybitRecentOrders(
         val week = "$WEEK_STREAM$category"
         val day = "$DAY_STREAM$category"
         val windows = "$week:windows"
+        val replays = "$week:replays"
+        val replay = "$week:replay"
         val through = "$week:through"
         val start = "$week:start"
         val dayStart = "$day:start"
@@ -217,6 +250,9 @@ internal class BybitRecentOrders(
 
         /** Of [SHARE], what the window of orders arrived since the last refresh may use before saved pages go on. */
         const val ARRIVED_SHARE = 20
+
+        /** Requests reserved for revisiting pages where a late-listed order may appear. */
+        private const val REPLAY_SHARE = 10
 
         /** How far before the last window's end the next starts, for orders Bybit lists late. */
         const val OVERLAP_MILLIS = 3_600_000L

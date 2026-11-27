@@ -581,6 +581,59 @@ class BybitFuturesTest {
     }
 
     @Test
+    fun savedPagesProgressEvenWhenEachRefreshHasMoreNewPagesThanItsBudget() {
+        val app = setUp()
+        val fake = fake().apply { pageSize = 1 }
+        fake.orderHistory += (1..100).map { order("old$it", "inverse", now - 120_000L + it, status = "Filled") }
+        refresh(app, fake)
+
+        repeat(2) { step ->
+            val since = clock
+            clock += 60_000
+            fake.orderHistory += (1..80).map { order("new-$step-$it", "inverse", since + it, status = "Filled") }
+            fake.requests.clear()
+            refresh(app, fake)
+            val inverse = orderRequests(fake, "inverse").map { it.query.toMap() }
+            assertTrue(inverse.first()["endTime"] == "$clock", "new orders receive the first pass")
+            assertTrue(inverse.any { it["endTime"] == "$now" && it["cursor"] != null }, "the saved window makes progress")
+        }
+        assertTrue(app.futures.sources(account, FuturesRecordKind.ORDER, "order:old100").isNotEmpty())
+    }
+
+    @Test
+    fun replayFetchesALateListedOrderBeforeAnExistingPageCursor() {
+        val app = setUp()
+        val fake =
+            fake().apply {
+                pageSize = 1
+                orderHistory += (1..80).map { order("old$it", "inverse", now - 1_800_000L + it, status = "Filled") }
+            }
+        refresh(app, fake)
+
+        clock += 3_540_000L
+        fake.orderHistory.add(0, order("late", "inverse", now - 600_000L))
+        refresh(app, fake)
+        assertTrue(app.futures.sources(account, FuturesRecordKind.ORDER, "order:late").isNotEmpty())
+    }
+
+    @Test
+    fun aNewReplayKeepsTheEarlierWaitingIntervalWhileTheActiveReplayRetries() {
+        val app = setUp()
+        val minute = 60_000L
+        val stream = BybitRecentOrders.WEEK_STREAM + "inverse"
+        val active = (now - 100 * minute) to (now - 90 * minute)
+        val waiting = (now - 90 * minute) to (now - 70 * minute)
+        app.exchanges.saveCursor(account, "$stream:through", now.toString())
+        app.exchanges.saveCursor(account, "$stream:windows", BybitRecentOrders.format(listOf((now - 60 * minute) to now)))
+        app.exchanges.saveCursor(account, "$stream:replays", BybitRecentOrders.format(listOf(active, waiting)))
+        clock += minute
+        refresh(app, fake().apply { failOrdersBefore = waiting.first })
+
+        val saved = BybitRecentOrders.intervals(app.exchanges.cursors(account)["$stream:replays"])
+        assertEquals(listOf(active, waiting.first to now), saved)
+    }
+
+    @Test
     fun anInterruptedQueueSaveLosesNoPeriod() {
         val db = BundledSqliteDatabase(":memory:")
         val app = setUp(db)
