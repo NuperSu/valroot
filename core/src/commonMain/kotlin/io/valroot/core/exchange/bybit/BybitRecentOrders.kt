@@ -16,11 +16,12 @@ import kotlin.time.Instant
  * with the history where the log shows trades).
  *
  * Each category keeps a queue of fixed windows. Each refresh adds a window from where the last one ended (at most a week
- * back) to now, split at a day back so the last day is a window of its own, and reads the windows newest first with the
- * category's share of the budget: orders that arrived since the last refresh are read first, however much older history
- * waits. A window keeps its bounds and its next page until it is read to its end, and is dropped once Bybit lists
- * nothing of it. What a read window covered is kept as intervals, one set for what Bybit keeps a week and one for what
- * it keeps a day, each claiming only what was still listed when the window was finished.
+ * back, and after any window still being read) to now, split at a day back so the last day is a window of its own. The
+ * window of orders that arrived since the last refresh is read first with part of the category's share of the budget,
+ * then the windows newest first, so new orders and saved pages both progress. A window keeps its bounds and its next
+ * page until it is read to its end, and is dropped once Bybit lists nothing of it. What a read window covered is kept as
+ * intervals, one set for what Bybit keeps a week and one for what it keeps a day, each claiming only what was still
+ * listed when the window was finished; coverage names every period since the queue began that was not read.
  */
 internal class BybitRecentOrders(
     private val app: PortfolioApplication,
@@ -37,90 +38,131 @@ internal class BybitRecentOrders(
         val cursors = app.exchanges.cursors(account)
         var windows = intervals(cursors[keys.windows])
         val through = cursors[keys.through]?.toLongOrNull()
+        val updates = mutableMapOf<String, String>()
+        var arrived: Pair<Long, Long>? = null
         if (through == null || through < now) {
-            val from = maxOf((through ?: 0L) - OVERLAP_MILLIS, now - WEEK)
-            windows = windows + if (from < now - DAY) listOf(from to now - DAY, now - DAY to now) else listOf(from to now)
-            app.exchanges.saveCursor(account, keys.through, now.toString())
+            var from = maxOf((through ?: 0L) - OVERLAP_MILLIS, now - WEEK)
+            // A window still being read covers what it reaches; only what follows it is new.
+            windows.filter { it.first <= from }.maxOfOrNull { it.second }?.let { from = maxOf(from, it) }
+            if (from < now) {
+                val added = if (from < now - DAY) listOf(from to now - DAY, now - DAY to now) else listOf(from to now)
+                windows = windows + added
+                arrived = added.last()
+            }
+            // Where coverage begins: what Bybit still listed when the queue began.
+            if (cursors[keys.start] == null) {
+                updates[keys.start] = from.toString()
+                updates[keys.dayStart] = maxOf(from, now - DAY).toString()
+            }
+            updates[keys.through] = now.toString()
         }
-        // A window ending more than a week ago holds nothing Bybit still lists.
-        windows.filter { it.second < now - WEEK }.forEach {
-            app.exchanges.clearCursor(
-                account,
-                BybitConnector.WINDOW_CURSOR + keys.window(it),
-            )
-        }
-        windows = windows.filter { it.second >= now - WEEK }.distinct()
-        saveWindows(keys, windows)
+        // A window ending more than a week ago holds nothing Bybit still lists; coverage keeps its period as unread.
+        val expired = windows.filter { it.second < now - WEEK }
+        expired.forEach { updates[BybitConnector.WINDOW_CURSOR + keys.window(it)] = "" }
+        windows = (windows - expired.toSet()).distinct()
+        updates[keys.windows] = format(windows)
+        // The checkpoint and the windows it added are saved together, so an interrupted save loses no period.
+        app.exchanges.saveStreamEndAndCursors(account, null, updates)
 
         val share = RequestBudget<BybitRequest>(minOf(SHARE, budget.left)) { budget.send(it) }
+        val first = arrived?.let { it to RequestBudget<BybitRequest>(minOf(ARRIVED_SHARE, share.left)) { request -> share.send(request) } }
+        val order = listOfNotNull(first) + windows.sortedByDescending { it.second }.map { it to share }
         var failure: String? = null
-        for (window in windows.sortedByDescending { it.second }) {
+        for ((window, requests) in order) {
+            if (window !in windows) continue
             val read =
                 try {
-                    BybitConnector.pagedWindow(app, account, keys.window(window), window.first, window.second, share) { from, to, cursor ->
-                        sync.historyPage(BybitFutures.History.ORDERS, category, from, to, cursor, share)
+                    BybitConnector.pagedWindow(
+                        app,
+                        account,
+                        keys.window(window),
+                        window.first,
+                        window.second,
+                        requests,
+                    ) { from, to, cursor ->
+                        sync.historyPage(BybitFutures.History.ORDERS, category, from, to, cursor, requests)
                     }
                 } catch (e: Exception) {
                     failure = sync.failure(e)
                     break
                 }
-            if (read == null) break
-            add(keys.weekRead, window, now - WEEK)
-            add(keys.dayRead, window, now - DAY)
+            if (read == null) {
+                if (requests === share) break else continue
+            }
             windows = windows - window
-            saveWindows(keys, windows)
-            app.exchanges.clearCursor(account, BybitConnector.WINDOW_CURSOR + keys.window(window))
+            finished(keys, window, windows)
         }
         val done = windows.isEmpty() && failure == null
-        coverage(keys.week, keys.weekRead, WEEK, done, failure, "${ExchangeKind.BYBIT.label} lists orders without fills for a week")
-        coverage(
-            keys.day,
-            keys.dayRead,
-            DAY,
-            done,
-            failure,
-            "${ExchangeKind.BYBIT.label} lists cancelled or rejected orders without fills for a day",
-        )
+        val starts = app.exchanges.cursors(account)
+        val weekNote = "${ExchangeKind.BYBIT.label} lists orders without fills for a week"
+        val dayNote = "${ExchangeKind.BYBIT.label} lists cancelled or rejected orders without fills for a day"
+        coverage(keys.week, keys.weekRead, starts[keys.start]?.toLongOrNull(), WEEK, done, failure, weekNote)
+        coverage(keys.day, keys.dayRead, starts[keys.dayStart]?.toLongOrNull(), DAY, done, failure, dayNote)
         return done
     }
 
-    private fun saveWindows(
+    /**
+     * Saves together what reading [window] covered and the windows still to read ([left]). Intervals beyond
+     * [MAX_INTERVALS] are forgotten, oldest first, and that coverage's start moves past them, so coverage never names a
+     * forgotten period as unread.
+     */
+    private fun finished(
         keys: Keys,
-        windows: List<Pair<Long, Long>>,
-    ) = app.exchanges.saveCursor(account, keys.windows, windows.joinToString(";") { "${it.first}-${it.second}" })
+        window: Pair<Long, Long>,
+        left: List<Pair<Long, Long>>,
+    ) {
+        val cursors = app.exchanges.cursors(account)
+        var week = covered(cursors[keys.weekRead], window, now - WEEK)
+        var day = covered(cursors[keys.dayRead], window, now - DAY)
+        val updates = mutableMapOf(keys.windows to format(left))
+        if (week.size > MAX_INTERVALS) {
+            week = week.takeLast(MAX_INTERVALS)
+            updates[keys.start] = maxOf(cursors[keys.start]?.toLongOrNull() ?: 0L, week.first().first).toString()
+        }
+        if (day.size > MAX_INTERVALS) {
+            day = day.takeLast(MAX_INTERVALS)
+            updates[keys.dayStart] = maxOf(cursors[keys.dayStart]?.toLongOrNull() ?: 0L, day.first().first).toString()
+        }
+        updates[keys.weekRead] = format(week)
+        updates[keys.dayRead] = format(day)
+        app.exchanges.saveStreamEndAndCursors(account, null, updates)
+        app.exchanges.clearCursor(account, BybitConnector.WINDOW_CURSOR + keys.window(window))
+    }
 
-    /** Adds what reading [window] covered: the part after [listedFrom], what Bybit still listed. */
-    private fun add(
-        key: String,
+    /** [saved] intervals with what reading [window] covered: the part after [listedFrom], what Bybit still listed. */
+    private fun covered(
+        saved: String?,
         window: Pair<Long, Long>,
         listedFrom: Long,
-    ) {
+    ): List<Pair<Long, Long>> {
         val start = maxOf(window.first, listedFrom)
-        if (start >= window.second) return
-        val merged = merge(intervals(app.exchanges.cursors(account)[key]) + (start to window.second)).takeLast(MAX_INTERVALS)
-        app.exchanges.saveCursor(account, key, merged.joinToString(";") { "${it.first}-${it.second}" })
+        val read = intervals(saved)
+        return if (start >= window.second) read else merge(read + (start to window.second))
     }
 
     /**
-     * The coverage of [stream]: the intervals read, and [failure] when this refresh's read failed. A period not read is
-     * lost once it is older than Bybit keeps such orders ([retention]), and still to read until then.
+     * The coverage of [stream]: the intervals read since its [start], and [failure] when this refresh's read
+     * failed. A period not read is lost once it is older than Bybit keeps such orders ([retention]), and still to read
+     * until then.
      */
     private fun coverage(
         stream: String,
         key: String,
+        start: Long?,
         retention: Long,
         done: Boolean,
         failure: String?,
         note: String,
     ) {
         val read = intervals(app.exchanges.cursors(account)[key])
+        val head = start?.let { from -> (read.firstOrNull()?.first ?: now).takeIf { from < it }?.let { from to it } }
         val tail =
             read
                 .lastOrNull()
                 ?.second
                 ?.takeIf { it < now }
                 ?.let { it to now }
-        val unread = read.zipWithNext { a, b -> a.second to b.first } + listOfNotNull(tail)
+        val unread = listOfNotNull(head) + read.zipWithNext { a, b -> a.second to b.first } + listOfNotNull(tail)
         val listedFrom = now - retention
         val lost = unread.map { it.first to minOf(it.second, listedFrom) }.filter { it.first < it.second }
         val pending = unread.map { maxOf(it.first, listedFrom) to it.second }.filter { it.first < it.second }
@@ -156,6 +198,8 @@ internal class BybitRecentOrders(
         val day = "$DAY_STREAM$category"
         val windows = "$week:windows"
         val through = "$week:through"
+        val start = "$week:start"
+        val dayStart = "$day:start"
         val weekRead = "$week:read"
         val dayRead = "$day:read"
 
@@ -171,11 +215,14 @@ internal class BybitRecentOrders(
         /** Requests each category may use per refresh, so one category's backlog never keeps the other unread. */
         const val SHARE = 60
 
+        /** Of [SHARE], what the window of orders arrived since the last refresh may use before saved pages go on. */
+        const val ARRIVED_SHARE = 20
+
         /** How far before the last window's end the next starts, for orders Bybit lists late. */
         const val OVERLAP_MILLIS = 3_600_000L
         private const val DAY = Bybit.DAY_MILLIS
         private const val WEEK = 7 * Bybit.DAY_MILLIS
-        private const val MAX_INTERVALS = 30
+        private const val MAX_INTERVALS = 200
 
         /** Intervals saved as `from-to` pairs joined by semicolons, in order. */
         fun intervals(value: String?): List<Pair<Long, Long>> =
@@ -186,6 +233,8 @@ internal class BybitRecentOrders(
                     val (from, to) = part.split('-').takeIf { it.size == 2 } ?: return@mapNotNull null
                     (from.toLongOrNull() ?: return@mapNotNull null) to (to.toLongOrNull() ?: return@mapNotNull null)
                 }
+
+        fun format(intervals: List<Pair<Long, Long>>) = intervals.joinToString(";") { "${it.first}-${it.second}" }
 
         /** [intervals] sorted, with those that overlap or touch joined. */
         fun merge(intervals: List<Pair<Long, Long>>): List<Pair<Long, Long>> =

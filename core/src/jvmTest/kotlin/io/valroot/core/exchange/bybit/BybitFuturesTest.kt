@@ -173,8 +173,8 @@ class BybitFuturesTest {
                 """"avgExitPrice":"100000","closedPnl":"9.94","openFee":"0.06","closeFee":"0.06","createdTime":"$tradeAt","updatedTime":"$tradeAt"}"""
         }
 
-    private fun setUp(): PortfolioApplication {
-        val app = PortfolioApplication(BundledSqliteDatabase(":memory:")) { clock }
+    private fun setUp(db: BundledSqliteDatabase = BundledSqliteDatabase(":memory:")): PortfolioApplication {
+        val app = PortfolioApplication(db) { clock }
         app.accounts.saveOwner(Owner(OwnerId("owner"), "Owner"))
         app.accounts.saveAccountAndTarget(
             Account(account, OwnerId("owner"), "Bybit", AccountKind.ACCOUNT),
@@ -433,7 +433,8 @@ class BybitFuturesTest {
         }
         assertTrue(app.futures.sources(account, FuturesRecordKind.ORDER, "order:late").isNotEmpty(), "the cancellation was read in time")
         assertEquals(201, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
-        assertEquals(FuturesCoverageState.COMPLETE, recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "inverse").state)
+        // Cancellations were read as they came; the backlog's oldest days count as unread, as it ended after Bybit's week.
+        assertEquals(FuturesCoverageState.COMPLETE, recentCoverage(app, BybitRecentOrders.DAY_STREAM + "inverse").state)
     }
 
     private fun recentCoverage(
@@ -554,5 +555,65 @@ class BybitFuturesTest {
         assertTrue("the last read failed: connection reset" in cancelled.note, cancelled.note)
         val week = recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "linear")
         assertTrue("still to read from 2027-01-15 08:00 UTC to 2027-01-16 08:00 UTC" in week.note, week.note)
+    }
+
+    private fun orderRequests(
+        fake: Fake,
+        category: String,
+    ) = fake.requests.filter { it.path == "/v5/order/history" && it.query.toMap()["category"] == category }
+
+    @Test
+    fun savedPagesProgressWhenRefreshesComeOftenOverADenseUnchangedHour() {
+        val app = setUp()
+        val fake =
+            fake().apply {
+                pageSize = 1
+                orderHistory += (1..100).map { order("d$it", "inverse", now - 1_800_000L + it * 1000L, status = "Filled") }
+            }
+        repeat(3) {
+            refresh(app, fake)
+            clock += 60_000
+        }
+        val inverse = orderRequests(fake, "inverse")
+        assertTrue(inverse.any { it.query.toMap()["cursor"] == "60" }, "page 61 is reached")
+        assertEquals(100, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
+        assertEquals(inverse.distinct(), inverse, "no page is read twice")
+    }
+
+    @Test
+    fun anInterruptedQueueSaveLosesNoPeriod() {
+        val db = BundledSqliteDatabase(":memory:")
+        val app = setUp(db)
+        val fake = fake()
+        refresh(app, fake)
+        clock = now + 2 * day
+        db.execute(
+            "CREATE TRIGGER fail_windows BEFORE INSERT ON exchange_cursors WHEN NEW.key LIKE '%:windows' " +
+                "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        )
+        refresh(app, fake)
+        db.execute("DROP TRIGGER fail_windows")
+        fake.requests.clear()
+        refresh(app, fake)
+
+        assertTrue(
+            orderRequests(fake, "linear").any { it.query.toMap()["startTime"] == "${now - BybitRecentOrders.OVERLAP_MILLIS}" },
+            "the retry reads from where the last saved queue ended",
+        )
+        assertEquals(FuturesCoverageState.COMPLETE, recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "linear").state)
+    }
+
+    @Test
+    fun aFirstWindowThatExpiresUnreadStaysAGapInCoverage() {
+        val app = setUp()
+        val fake = fake().apply { failOrdersBefore = now - day }
+        refresh(app, fake)
+        fake.failOrdersBefore = null
+        clock = now + 8 * day
+        refresh(app, fake)
+
+        val week = recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "linear")
+        assertEquals(FuturesCoverageState.GAP, week.state)
+        assertTrue("2027-01-08 08:00 UTC to 2027-01-14 08:00 UTC" in week.note, week.note)
     }
 }
