@@ -6,7 +6,9 @@ This roadmap is medium-term. It is developed in milestones alongside Phase 8 acc
 
 ## Division of sources
 
-The API gives the latest information; file imports give the rest of the history.
+The API gives the latest information; file imports give the rest of the history. Each source also works on its own: an account with only an API key, or only imported files, gets the full futures view from what that source provides, marked incomplete where the other source would add more.
+
+**Incomplete data is always shown, never hidden.** Every position, order, fill, P&L figure and total that Valroot has is displayed, with a note on what it does not cover (a period, a stream, a price or an account). Incompleteness is never a reason to blank a figure or leave a section out.
 
 - **API:** current positions, equity and working orders, plus recent history as far back as each venue's API keeps it (for example, Binance COIN-M fills go back 6 months). API history streams stop at the venue's retention limit rather than trying to rebuild older history.
 - **File imports:** history older than the API reaches, and streams the API cannot read under Valroot's read-only permissions.
@@ -34,7 +36,7 @@ Out of scope: options, order placement, tax reporting and reconstructed historic
   - Repeated equal fills are preserved.
   - Ambiguous overlaps go to review.
   - Undo removes only the evidence that import contributed.
-- **Historical evidence:** a file's orders and positions are historical. A dated snapshot can be shown as of its timestamp. Current positions and working orders require a successful current API read.
+- **Historical evidence:** a file's orders and positions are historical. Without an API read, the latest imported snapshot is shown as of its timestamp, marked as not current. With a successful current API read, the API's positions and working orders are shown as current.
 
 ## 2. Read-only API sync for all four venues
 
@@ -62,10 +64,10 @@ Out of scope: options, order placement, tax reporting and reconstructed historic
   - Position size and notional stay out of holdings.
   - Current values use the provider's equity and unrealized P&L snapshots.
   - Amounts are grouped by settlement asset and converted with saved quotes.
-  - An aggregate stays unavailable when required values or prices are missing.
+  - When values or prices are missing, an aggregate shows the total of what is known and names what it leaves out.
 - **Collateral:**
   - Separate and shared collateral are modelled explicitly.
-  - A combined spot-plus-futures total is shown only where each balance counts once.
+  - A combined spot-plus-futures total counts each balance once. Where shared collateral cannot yet be separated, the spot and futures figures are still shown side by side, with a note that they overlap.
   - Hyperliquid's existing perp contribution and Bybit's Unified wallet treatment are reconciled before combined figures are shown.
 - **Returns and Insights:**
   - The existing money-weighted return keeps its current evidence.
@@ -81,7 +83,7 @@ Out of scope: options, order placement, tax reporting and reconstructed historic
 - **Detail views:** margin, leverage, liquidation price and source evidence, when available.
 - **Layout:** Android uses compact rows with drill-down; desktop uses sortable tables.
 - **Hide amounts:** applies to summaries, rows, details, charts and accessibility labels.
-- **States:** stale snapshots, API failures, empty accounts and history gaps are shown as distinct states. An import action appears where files can extend coverage.
+- **States:** stale snapshots, API failures, empty accounts and history gaps are shown as distinct states. A failure or gap appears next to the data that is still available, never in its place. An import action appears where files can extend coverage.
 - **Staged release:**
   1. Validate file imports and reconciliation with fixtures.
   2. Verify API snapshots and restarts for each venue.
