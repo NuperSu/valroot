@@ -43,6 +43,7 @@ class FuturesStoreTest {
         ledger: Boolean = true,
         asset: String = "USDT",
         at: Long = T0,
+        origin: String = "api",
     ) = FuturesCash(
         ExchangeKind.BYBIT,
         FuturesProduct.LINEAR,
@@ -55,7 +56,25 @@ class FuturesStoreTest {
         ledger,
         kind.name,
         "{}",
+        origin,
     )
+
+    @Test
+    fun aChangeTwoReportsDescribeCountsOnceAndRepeatsWithinOneReportAllCount() {
+        val app = app()
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            listOf(
+                cash("capital:0", FuturesCashKind.FUNDING, "-0.4", origin = "mexc.futures.capital"),
+                cash("capital:1", FuturesCashKind.FUNDING, "-0.4", origin = "mexc.futures.capital"),
+                cash("statement:0", FuturesCashKind.FUNDING, "-0.4", at = T0 + 500, origin = "mexc.statement"),
+            ),
+        )
+        val pnl = app.futures.pnl(listOf(account)).single()
+        assertEquals(ExactDecimal.parse("-0.8"), pnl.net)
+        assertEquals(1, pnl.uncounted)
+    }
 
     @Test
     fun apiAndFileEvidenceForOneIdGiveOneRecordAndUndoKeepsIt() {

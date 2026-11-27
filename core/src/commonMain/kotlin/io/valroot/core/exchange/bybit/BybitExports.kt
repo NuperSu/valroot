@@ -36,21 +36,20 @@ object BybitExports : ExchangeExportAdapter {
             family,
             role,
             columns,
-            if (role ==
-                EvidenceRole.DEFERRED
-            ) {
-                emptySet()
-            } else {
-                columns
-                    .filter {
-                        it.startsWith("Date") ||
-                            it.startsWith("Time") ||
-                            it == "Transaction Date & Time" ||
-                            it == "Settlement Time"
-                    }.toSet()
-            },
+            columns
+                .filter {
+                    it.startsWith("Date") ||
+                        it.startsWith("Time") ||
+                        it == "Transaction Date & Time" ||
+                        it == "Settlement Time" ||
+                        // Derivatives reports: the one time column each row is dated by.
+                        it in DERIVATIVE_TIMES
+                }.toSet(),
         )
     }
+
+    private val DERIVATIVE_TIMES =
+        setOf("Closed On", "Trade Time(UTC+0)", "Transaction Time(UTC+0)", "Filled/Settlement Time(UTC+0)")
 
     private const val FUND_HEADER = "Date & Time(UTC),Coin,QTY,Type,Account Balance,Description"
     private const val UTA_HEADER =

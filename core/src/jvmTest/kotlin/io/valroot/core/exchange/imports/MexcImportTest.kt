@@ -154,7 +154,8 @@ class MexcImportTest {
         val derivativeReport = MexcExports.reports.first { it.role == EvidenceRole.DEFERRED }
         val derivative = interpret(derivativeReport, derivativeReport.header.joinToString(",") { "deferred" }).single()
         assertFalse(derivative.moves)
-        assertTrue(derivativeReport.timeColumns.isEmpty())
+        assertEquals("Futures", derivative.wallet)
+        assertEquals(setOf("Time(UTC+04:00)"), derivativeReport.timeColumns)
     }
 
     @Test fun snapshotsOrdersUnknownTypesAndFailedTransfersNeverMoveCoins() {

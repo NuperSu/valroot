@@ -27,7 +27,7 @@ import io.valroot.core.model.ExactDecimal
  * - **Transaction history** (statement): every balance change by wallet and operation. Its trade, convert and dust rows
  *   are grouped per second and settle against the detailed fills; deposits and withdrawals settle against the detailed
  *   histories; moves between Spot, Funding and Earn are internal; transfers to and from futures are boundary transfers;
- *   rows of the futures wallets wait for futures accounting.
+ *   rows of the futures wallets become futures records.
  * - **Spot order history:** supporting evidence only; an order never creates a trade.
  *
  * Times without their own offset use the one in the file name (`…(UTC+4)…`).

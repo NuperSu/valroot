@@ -300,7 +300,8 @@ class BinanceImportTest {
                     // The deposit history's deposit, and the two futures transfers.
                     ImportStatus.NEW to 3,
                     ImportStatus.INTERNAL to 2,
-                    ImportStatus.DEFERRED to 2,
+                    // The futures wallet's transfer and result, kept as futures records.
+                    ImportStatus.FUTURES to 2,
                     ImportStatus.UNRESOLVED to 1,
                 ),
                 preview.counts,

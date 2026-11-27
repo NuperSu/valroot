@@ -47,8 +47,11 @@ enum class ImportStatus {
     /** Balance snapshots: compared, never deposits. */
     CHECKPOINT,
 
-    /** Futures and derivative rows kept for later futures accounting. */
+    /** Futures rows Valroot cannot read into futures records yet (for example without a time zone). */
     DEFERRED,
+
+    /** Futures rows kept as futures records. */
+    FUTURES,
 
     /** Pending, cancelled or failed: moves nothing. */
     NOT_COMPLETED,
@@ -71,6 +74,22 @@ enum class ImportStatus {
     /** A statement row that disagrees with the detailed records of its moment. */
     CONFLICT,
 }
+
+/** A saved futures row of an import batch that was not undone, with where it sits in its file. */
+internal data class SavedFuturesSource(
+    val batch: String,
+    val seq: Int,
+    val fileName: String,
+    val fileHash: String,
+    val member: String?,
+    val sheet: String?,
+    val row: Int,
+    val report: String,
+    val account: AccountId?,
+    val status: ImportStatus,
+    val cells: List<String>,
+    val offsetMinutes: Int?,
+)
 
 /** One saved source row of an import batch. */
 data class ImportSourceRow(
@@ -416,4 +435,35 @@ internal class ImportRepository(
                     cells = Json.parseToJsonElement(row[8]!!).jsonArray.map { it.jsonPrimitive.content },
                 )
             }
+
+    /** Futures rows ([ImportStatus.DEFERRED] or [ImportStatus.FUTURES]) of batches that were not undone, in file order. */
+    fun futuresSources(): List<SavedFuturesSource> =
+        db
+            .query(
+                "SELECT s.batch, s.seq, s.file_name, s.file_hash, s.member, s.sheet, s.rows, s.report, s.account, s.status, s.cells, " +
+                    "s.time_offset FROM exchange_import_sources s JOIN exchange_import_batches b ON b.id = s.batch " +
+                    "WHERE b.undone_at IS NULL AND s.status IN (?, ?) ORDER BY s.batch, s.seq",
+                listOf(ImportStatus.DEFERRED.name, ImportStatus.FUTURES.name),
+            ).map { row ->
+                SavedFuturesSource(
+                    row[0]!!,
+                    row[1]!!.toInt(),
+                    row[2]!!,
+                    row[3]!!,
+                    row[4],
+                    row[5],
+                    row[6]!!.split(',').firstNotNullOfOrNull { it.toIntOrNull() } ?: 0,
+                    row[7]!!,
+                    row[8]?.let(::AccountId),
+                    ImportStatus.valueOf(row[9]!!),
+                    Json.parseToJsonElement(row[10]!!).jsonArray.map { it.jsonPrimitive.content },
+                    row[11]?.toInt(),
+                )
+            }
+
+    fun setStatus(
+        batch: String,
+        seq: Int,
+        status: ImportStatus,
+    ) = db.execute("UPDATE exchange_import_sources SET status=? WHERE batch=? AND seq=?", listOf(status.name, batch, seq.toString()))
 }

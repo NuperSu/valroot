@@ -5,7 +5,7 @@ import io.valroot.core.exchange.ExchangeKind
 /** What part of an exchange account a report covers. */
 enum class ProductFamily { SPOT, FUNDING, FUTURES, CARD }
 
-/** How a report's rows count: they create events, support them, check balances, or wait for futures accounting. */
+/** How a report's rows count: they create events, support them, check balances, or are futures rows kept apart. */
 enum class EvidenceRole { PRIMARY, SUPPORTING, CHECKPOINT, DEFERRED }
 
 /**

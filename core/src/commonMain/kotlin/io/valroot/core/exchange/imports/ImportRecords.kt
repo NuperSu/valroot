@@ -37,7 +37,7 @@ enum class RecordKind {
     /** A balance at a moment: a reconciliation checkpoint, never a deposit. */
     SNAPSHOT,
 
-    /** A futures or derivative row kept for later futures accounting. */
+    /** A futures or derivative row, read into futures records rather than the account's history. */
     DERIVATIVE,
 
     /** A row whose operation Valroot does not know; shown as unresolved. */

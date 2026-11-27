@@ -78,8 +78,9 @@ data class FuturesOrder(
 }
 
 /**
- * A settled cash change in [asset]. Only records of an account's designated ledger source count in P&L totals
- * ([ledger]); the same change described by another report is kept for display but not counted again.
+ * A settled cash change in [asset]. Only ledger records ([ledger]: account logs, funding, fees and results the venue
+ * settled) count in P&L totals. [origin] names the report or API stream the record came from; when two origins describe
+ * the same change, it counts once (see [FuturesService.pnl]).
  */
 data class FuturesCash(
     override val venue: ExchangeKind,
@@ -93,6 +94,7 @@ data class FuturesCash(
     val ledger: Boolean,
     val label: String,
     override val raw: String,
+    val origin: String = "",
 ) : FuturesRecord {
     override val kind get() = FuturesRecordKind.CASH
 }

@@ -11,8 +11,8 @@ import io.valroot.core.model.ExactDecimal
  *
  * [components] holds each cash kind that has records; a kind without records is absent, not zero. [net] adds the
  * kinds that are results (realized, funding, fees, rebates, liquidation and delivery); transfers and unknown operations
- * are in [components] but not in [net]. [uncounted] is how many cash records from other reports were left out because
- * they describe changes the ledger already counts.
+ * are in [components] but not in [net]. [uncounted] is how many cash records were left out: records that are not
+ * ledger records, and copies of a change another origin already counts.
  */
 data class FuturesPnl(
     val asset: String,
@@ -91,17 +91,37 @@ class FuturesService internal constructor(
                 FuturesRecordKind.entries.any { repository.count(accounts, it) > 0 }
         }
 
-    /** Results per settlement asset from [fromMillis] to [toMillis], both inclusive; see [FuturesPnl]. */
+    /**
+     * Results per settlement asset from [fromMillis] to [toMillis], both inclusive; see [FuturesPnl].
+     *
+     * Two reports can describe the same change (a futures statement and a funds log of one account, or an API log and
+     * its file export). Ledger records of one account with the same venue, kind, asset, amount and second are one
+     * change, counted as often as the origin listing it most often lists it, so repeated equal changes within one
+     * report all count.
+     */
     fun pnl(
         accounts: Collection<AccountId>,
         fromMillis: Long = Long.MIN_VALUE,
         toMillis: Long = Long.MAX_VALUE,
     ): List<FuturesPnl> {
-        val cash = records(accounts, FuturesRecordKind.CASH, fromMillis, toMillis).map { it.second as FuturesCash }
+        val cash = records(accounts, FuturesRecordKind.CASH, fromMillis, toMillis).map { it.first to it.second as FuturesCash }
         return cash
-            .groupBy { it.asset }
+            .groupBy { it.second.asset }
             .map { (asset, all) ->
-                val counted = all.filter { it.ledger }
+                val counted =
+                    all
+                        .filter { it.second.ledger }
+                        .groupBy { (account, it) ->
+                            listOf(
+                                account.value,
+                                it.venue.id,
+                                it.cashKind.name,
+                                it.amount.toString(),
+                                it.atMillis / 1000,
+                            )
+                        }.values
+                        .flatMap { same -> same.groupBy { it.second.origin }.values.maxBy { it.size } }
+                        .map { it.second }
                 val components =
                     counted
                         .groupBy { it.cashKind }
@@ -112,8 +132,8 @@ class FuturesService internal constructor(
                     components,
                     net,
                     counted.map { it.venue }.toSet(),
-                    all.minOf { it.atMillis },
-                    all.maxOf { it.atMillis },
+                    all.minOf { it.second.atMillis },
+                    all.maxOf { it.second.atMillis },
                     all.size - counted.size,
                 )
             }.sortedBy { it.asset }

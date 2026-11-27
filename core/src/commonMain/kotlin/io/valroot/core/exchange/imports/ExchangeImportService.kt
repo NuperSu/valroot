@@ -7,6 +7,8 @@ import io.valroot.core.exchange.ExchangeProviders
 import io.valroot.core.exchange.ExchangeRow
 import io.valroot.core.exchange.ImportOutcome
 import io.valroot.core.exchange.ImportedEvents
+import io.valroot.core.futures.imports.DeferredFutures
+import io.valroot.core.futures.imports.FuturesImportBatch
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.OwnerId
@@ -111,6 +113,8 @@ internal class Planned(
     val status: ImportStatus,
     val offset: ImportOffset?,
     val evidence: List<Triple<DetectedTable, ImportedRecord, ImportOffset?>>,
+    /** The futures records a futures row gives; empty for other rows. */
+    val futures: List<io.valroot.core.futures.FuturesRecord> = emptyList(),
 )
 
 private data class KeyedRecord(
@@ -139,6 +143,7 @@ class ExchangeImportService internal constructor(
     ): ImportPreview {
         val previewTables = mutableListOf<PreviewTable>()
         val read = mutableListOf<Triple<DetectedTable, ImportedRecord, ImportOffset?>>()
+        val futures = mutableMapOf<DetectedTable, Map<Int, List<io.valroot.core.futures.FuturesRecord>>>()
         val blockers = mutableListOf<String>()
         tables.forEach { table ->
             val detected = ExportReports.detect(table)
@@ -147,7 +152,7 @@ class ExchangeImportService internal constructor(
                     PreviewTable(table.label, null, table.rows.size, null, null, needsOffset = false, error = "Not a supported export")
                 return@forEach
             }
-            val offsets = if (detected.report.role == EvidenceRole.DEFERRED) emptyMap() else detected.offsets(choices.offset)
+            val offsets = detected.offsets(choices.offset)
             if (offsets.values.any { it == null }) {
                 previewTables +=
                     PreviewTable(table.label, detected.report, detected.rows.size, null, null, needsOffset = true, error = null)
@@ -155,9 +160,12 @@ class ExchangeImportService internal constructor(
                 return@forEach
             }
             val adapter = ExchangeProviders.of(detected.report.exchange).exports!!
+            val offset = offsets.values.firstOrNull()
             val records =
                 try {
-                    adapter.interpret(detected, offsets.mapValues { it.value!! })
+                    val interpreted = adapter.interpret(detected, offsets.mapValues { it.value!! })
+                    val rows = FuturesImportBatch.read(detected, interpreted, offset).also { futures[detected] = it }
+                    FuturesImportBatch.dated(interpreted, rows)
                 } catch (failure: ImportFileException) {
                     previewTables +=
                         PreviewTable(
@@ -182,7 +190,6 @@ class ExchangeImportService internal constructor(
                     needsOffset = false,
                     error = null,
                 )
-            val offset = offsets.values.firstOrNull()
             records.forEach { read += Triple(detected, it, offset) }
         }
 
@@ -278,18 +285,19 @@ class ExchangeImportService internal constructor(
             resolved.forEach { keyedRecord ->
                 val (key, record) = keyedRecord
                 val (table, _, offset) = keyedRecord.evidence.first()
+                val rowFutures = if (FuturesImportBatch.deferred(record)) futures[table]?.get(record.source.row).orEmpty() else emptyList()
                 val status =
                     when {
                         record.role == EvidenceRole.SUPPORTING || record.kind == RecordKind.ORDER -> ImportStatus.SUPPORTING
                         record.role == EvidenceRole.CHECKPOINT || record.kind == RecordKind.SNAPSHOT -> ImportStatus.CHECKPOINT
-                        record.role == EvidenceRole.DEFERRED || record.kind == RecordKind.DERIVATIVE -> ImportStatus.DEFERRED
+                        FuturesImportBatch.deferred(record) -> if (rowFutures.isEmpty()) ImportStatus.DEFERRED else ImportStatus.FUTURES
                         record.kind == RecordKind.UNKNOWN -> ImportStatus.UNRESOLVED
                         record.status != RecordStatus.COMPLETED -> ImportStatus.NOT_COMPLETED
                         record.kind == RecordKind.INTERNAL_TRANSFER -> ImportStatus.INTERNAL
                         key in savedKeys -> ImportStatus.ALREADY_IMPORTED
                         else -> status(outcomes[key])
                     }
-                planned += Planned(table, record, key, assignmentKey, status, offset, keyedRecord.evidence)
+                planned += Planned(table, record, key, assignmentKey, status, offset, keyedRecord.evidence, rowFutures)
             }
             outcomes.values.filterIsInstance<ImportOutcome.Ambiguous>().distinctBy { it.group }.forEach { ambiguous ->
                 val members = fresh.filter { (key, _) -> (outcomes[key] as? ImportOutcome.Ambiguous)?.group == ambiguous.group }
@@ -636,6 +644,17 @@ class ExchangeImportService internal constructor(
                         }
                     }
                 }
+                FuturesImportBatch.save(
+                    futuresRepository,
+                    batch,
+                    preview.planned.filter { it.futures.isNotEmpty() }.map {
+                        Triple(
+                            accounts.getValue(it.assignment),
+                            it.record.report,
+                            it.futures,
+                        )
+                    },
+                )
                 repository.receipts().single { it.id == batch }
             }
         invalidate()
@@ -643,6 +662,13 @@ class ExchangeImportService internal constructor(
     }
 
     fun receipts(): List<ImportReceipt> = repository.receipts()
+
+    /** Reads the futures rows of earlier imports into futures records; see [FuturesImportBatch.reread]. */
+    fun rereadFutures(): DeferredFutures = db.transaction { FuturesImportBatch.reread(repository, futuresRepository, null, save = true) }
+
+    /** How many futures rows of [accounts]' earlier imports are futures records, or could be, and how many cannot be read yet. */
+    fun deferredFutures(accounts: Collection<AccountId>): DeferredFutures =
+        db.readTransaction { FuturesImportBatch.reread(repository, futuresRepository, accounts, save = false) }
 
     fun sources(batch: String): List<ImportSourceRow> = repository.sources(batch)
 
@@ -671,6 +697,10 @@ class ExchangeImportService internal constructor(
                     keys.forEach { app.exchanges.deleteRowInTransaction(account, ImportedEvents.STREAM, it) }
                 }
                 repository.undoDecisions(batch)
+                futuresRepository.unlink(
+                    io.valroot.core.futures.FuturesSource
+                        .file(batch),
+                )
                 repository.markUndone(batch, now())
                 kinds.forEach { (account, kindUid) ->
                     app.exchanges.rederiveInTransaction(kindUid.first, account, kindUid.second, assets.getValue(account))

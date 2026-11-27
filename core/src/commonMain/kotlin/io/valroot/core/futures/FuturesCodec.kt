@@ -90,6 +90,7 @@ internal object FuturesCodec {
                         "amount" to record.amount,
                         "ledger" to record.ledger.toString(),
                         "label" to record.label,
+                        "origin" to record.origin,
                     )
                 is FuturesClosedPosition ->
                     mapOf(
@@ -164,6 +165,7 @@ internal object FuturesCodec {
                     o.text("ledger") == "true",
                     o.text("label").orEmpty(),
                     raw,
+                    o.text("origin").orEmpty(),
                 )
             FuturesRecordKind.CLOSED ->
                 FuturesClosedPosition(

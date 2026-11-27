@@ -320,9 +320,20 @@ class BybitImportTest {
         assertTrue(decode(rows(records)).activities.isEmpty())
     }
 
-    @Test fun deferredReportsRequireNoTimeZone() {
+    @Test fun derivativesReportsAreDatedByOneColumn() {
+        val dated = BybitExports.reports.filter { it.role == EvidenceRole.DEFERRED }.map { it.timeColumns }
+        assertEquals(
+            listOf(
+                "Time",
+                "Closed On",
+                "Trade Time(UTC+0)",
+                "Transaction Time(UTC+0)",
+                "Filled/Settlement Time(UTC+0)",
+                "Transaction Time(UTC+0)",
+            ),
+            dated.map { it.single() },
+        )
         val report = BybitExports.reports.first { it.role == EvidenceRole.DEFERRED }
-        assertTrue(report.timeColumns.isEmpty())
         val records = records(report.header.joinToString(","), List(report.header.size) { "--" }.joinToString(","))
         assertEquals(RecordKind.DERIVATIVE, records.single().kind)
         assertTrue(!records.single().moves)

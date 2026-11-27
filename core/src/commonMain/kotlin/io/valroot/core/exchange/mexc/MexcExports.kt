@@ -29,6 +29,7 @@ object MexcExports : ExchangeExportAdapter {
         header: String,
         role: EvidenceRole = EvidenceRole.PRIMARY,
         family: ProductFamily = ProductFamily.SPOT,
+        times: Set<String>? = null,
     ): ExportReport {
         val columns = header.split(',')
         return ExportReport(
@@ -38,19 +39,13 @@ object MexcExports : ExchangeExportAdapter {
             family,
             role,
             columns,
-            if (role ==
-                EvidenceRole.DEFERRED
-            ) {
-                emptySet()
-            } else {
-                columns
-                    .filter {
-                        it.contains("Time") ||
-                            it.startsWith("Date") ||
-                            it.startsWith("update_time") ||
-                            it.startsWith("create_time")
-                    }.toSet()
-            },
+            times ?: columns
+                .filter {
+                    it.contains("Time") ||
+                        it.startsWith("Date") ||
+                        it.startsWith("update_time") ||
+                        it.startsWith("create_time")
+                }.toSet(),
         )
     }
 
@@ -94,6 +89,16 @@ object MexcExports : ExchangeExportAdapter {
     val STATEMENT = report("statement", "Balance statement", "UID,Creation Time(UTC+04:00),Crypto,Transaction Type,Direction,Quantity")
     val SNAPSHOTS = report("snapshots", "Asset snapshots", "UID,Date(UTC+8),Account,Crypto,Total,USDT Valuation", EvidenceRole.CHECKPOINT)
 
+    private val FUTURES_TIMES =
+        setOf(
+            "Time(UTC+04:00)",
+            "Open Time(UTC+03:00)",
+            "Open Time(UTC+04:00)",
+            "Closing Time(UTC+04:00)",
+            "Stop Time",
+            "close_time(UTC+04:00)",
+        )
+
     private val derivatives =
         listOf(
             "capital" to "UID,Time(UTC+04:00),Futures Trading Pair,Crypto,Fund Type,Fund Flow Type,Amount",
@@ -111,7 +116,12 @@ object MexcExports : ExchangeExportAdapter {
                 "UID,Trading Pair,Leverage,Running Mode,Direction,Activation Time,Stop Time,Price Range,No. of Grids,Investment Amount,Total PNL,PNL (%),Grid Profit Count,Status",
             "copy" to
                 "UID,copy_trader_uid,copy_state,futures,used_margin,leverage,open_type,vol(Cont),copy_amount(USDT),deal_avg_price,close_avg_price,Position Profit/Loss(USDT),fee,create_time(UTC+04:00),close_time(UTC+04:00)",
-        ).map { (id, header) -> report("futures.$id", "Futures $id", header, EvidenceRole.DEFERRED, ProductFamily.FUTURES) }
+        ).map { (id, header) ->
+            // The time read for each row: the one column futures records are dated by, whose zone the preview asks for
+            // when the header does not state it.
+            val time = header.split(',').first { it in FUTURES_TIMES }
+            report("futures.$id", "Futures $id", header, EvidenceRole.DEFERRED, ProductFamily.FUTURES, setOf(time))
+        }
 
     override val reports =
         listOf(TRADES, ORDERS, LEGACY_ORDERS, CONVERT, DEPOSITS, WITHDRAWALS, LEGACY_WITHDRAWALS, TRANSFERS, OTHER, STATEMENT, SNAPSHOTS) +
@@ -194,7 +204,7 @@ object MexcExports : ExchangeExportAdapter {
                 } else {
                     table.uids().singleOrNull()
                 },
-            wallet = "Spot",
+            wallet = if (family == ProductFamily.FUTURES) "Futures" else "Spot",
             details = details,
             source = RecordSource(table.table.file, table.table.fileHash, table.table.member, table.table.sheet, row.number),
             cells =
