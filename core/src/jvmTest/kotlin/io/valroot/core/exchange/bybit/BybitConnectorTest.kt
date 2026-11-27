@@ -352,9 +352,9 @@ class BybitConnectorTest {
                     .toSet(),
             )
             // Key check, three balances, one window per stream (a day of overlap), the convert page, and positions and
-            // working orders for USDT and USDC linear and for inverse contracts, and the newest week of linear and inverse
-            // order history; no fills or closed positions without futures trades.
-            assertEquals(17, bybit.requests.size)
+            // working orders for USDT and USDC linear and for inverse contracts; no recent orders while no time passed since
+            // the last refresh read them, and no fills or closed positions without futures trades.
+            assertEquals(15, bybit.requests.size)
 
             // A new airdrop: the balance follows it, and the coin Bybit holds beyond the records becomes an adjustment.
             bybit.log += bybit.logRow("4", "AIRDROP", "", "BTC", "0.4", "0", "1.0", "", now - hour)

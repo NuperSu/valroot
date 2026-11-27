@@ -161,7 +161,7 @@ internal class BybitFuturesSync(
     }
 
     /** A failure's message; cancellation and failures that stop the whole refresh are thrown on. */
-    private fun failure(e: Exception): String {
+    fun failure(e: Exception): String {
         if (e is CancellationException || e is RefreshCancelled) throw e
         if (e is ExchangeApiException && e.stopsRefresh) throw e
         return e.message ?: "unknown error"

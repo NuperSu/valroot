@@ -52,6 +52,9 @@ class BybitFuturesTest {
 
         /** A category whose order history always fails. */
         var failOrders: String? = null
+
+        /** Order history requests starting before this time fail. */
+        var failOrdersBefore: Long? = null
         var pageSize = 100
 
         /** A page cursor whose request fails once, as a dropped connection does. */
@@ -122,7 +125,7 @@ class BybitFuturesTest {
                     if (failExecutions) throw IllegalStateException("connection reset") else paged(inWindow(executions, "execTime", q), q)
                 "/v5/position/closed-pnl" -> list(inWindow(closed, "updatedTime", q))
                 "/v5/order/history" ->
-                    if (q["category"] == failOrders) {
+                    if (q["category"] == failOrders || q.getValue("startTime").toLong() < (failOrdersBefore ?: Long.MIN_VALUE)) {
                         throw IllegalStateException("connection reset")
                     } else {
                         // Bybit lists cancelled orders without fills for a day.
@@ -322,17 +325,13 @@ class BybitFuturesTest {
                 failCursor = "2"
             }
         refresh(app, fake)
-        assertEquals(
-            3,
-            app.futures.count(listOf(account), FuturesRecordKind.ORDER),
-            "the week pass read what the failed latest pass did not",
-        )
+        assertEquals(2, app.futures.count(listOf(account), FuturesRecordKind.ORDER), "the third page failed")
 
         fake.requests.clear()
         refresh(app, fake)
         assertEquals(3, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
         val inverse = fake.requests.filter { it.path == "/v5/order/history" && it.query.toMap()["category"] == "inverse" }
-        assertEquals(listOf("2"), inverse.map { it.query.toMap()["cursor"] }, "the latest pass resumes at its next page")
+        assertEquals("2", inverse.first().query.toMap()["cursor"], "the window resumes at its next page")
         assertTrue(
             inverse.all {
                 it.query
@@ -517,5 +516,43 @@ class BybitFuturesTest {
             0 to null
         }
         assertEquals(listOf<Triple<Long, Long, String?>>(Triple(from + 5000, from + 10_000, null)), requested)
+    }
+
+    @Test
+    fun moreLastDayPagesThanARefreshReadsAreReadOnceAsTimeMovesOn() {
+        val app = setUp()
+        val hour = 3_600_000L
+        val fake =
+            fake().apply {
+                pageSize = 1
+                orderHistory += (1..100).map { order("c$it", "inverse", now - 20 * hour + it * 60_000L) }
+            }
+        refresh(app, fake)
+        assertTrue(app.futures.count(listOf(account), FuturesRecordKind.ORDER) < 100)
+        repeat(3) {
+            clock += hour
+            refresh(app, fake)
+        }
+        assertEquals(100, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
+        val inverse = fake.requests.filter { it.path == "/v5/order/history" && it.query.toMap()["category"] == "inverse" }
+        assertEquals(inverse.distinct(), inverse, "no page is read twice")
+    }
+
+    @Test
+    fun aFailedOlderWindowLeavesTheLatestDayItReadInCoverage() {
+        val app = setUp()
+        val fake = fake()
+        refresh(app, fake)
+        clock = now + 2 * day
+        fake.failOrdersBefore = clock - day
+        refresh(app, fake)
+
+        val cancelled = recentCoverage(app, BybitRecentOrders.DAY_STREAM + "linear")
+        assertEquals(FuturesCoverageState.GAP, cancelled.state)
+        assertEquals(clock, cancelled.toMillis, "the last day was read")
+        assertTrue("not read from 2027-01-15 08:00 UTC to 2027-01-16 08:00 UTC" in cancelled.note, cancelled.note)
+        assertTrue("the last read failed: connection reset" in cancelled.note, cancelled.note)
+        val week = recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "linear")
+        assertTrue("still to read from 2027-01-15 08:00 UTC to 2027-01-16 08:00 UTC" in week.note, week.note)
     }
 }
