@@ -321,8 +321,11 @@ internal fun ExchangeAccountDetails(
     account: AccountId,
     revision: Long,
     onChanged: () -> Unit,
+    label: String = kind.label,
+    data: PortfolioSnapshot? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var futures by rememberSaveable(account) { mutableStateOf(false) }
     var status by remember(account) { mutableStateOf(ExchangeAccountStatus(null, null, null, null)) }
     var hasKey by remember(account) { mutableStateOf(true) }
     var coverage by remember(account) { mutableStateOf<ExchangeCoverage?>(null) }
@@ -380,6 +383,10 @@ internal fun ExchangeAccountDetails(
             Text("API key expires ${evmSyncTime(it)}", style = MaterialTheme.typography.bodySmall)
         }
         spot?.let { HyperliquidSpotSummary(kind, it) }
+        TextButton(onClick = { futures = true }, modifier = Modifier.testTag("${kind.id}-futures")) { Text("Futures") }
+        if (futures) {
+            FuturesDialog(app, host, "$label futures", listOf(FuturesScopeAccount(account, label, kind)), data) { futures = false }
+        }
         unresolved.keys.forEach { symbol ->
             Text(
                 "$symbol is not matched to a coin yet, so it is not counted.",

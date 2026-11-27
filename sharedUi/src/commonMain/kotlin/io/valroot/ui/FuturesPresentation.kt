@@ -1,0 +1,225 @@
+package io.valroot.ui
+
+import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.hyperliquid.HyperliquidDecoder
+import io.valroot.core.futures.FuturesCoverage
+import io.valroot.core.futures.FuturesCoverageState
+import io.valroot.core.futures.FuturesOrder
+import io.valroot.core.futures.FuturesPnl
+import io.valroot.core.futures.FuturesRecord
+import io.valroot.core.futures.FuturesRecordKind
+import io.valroot.core.futures.FuturesSnapshot
+import io.valroot.core.futures.FuturesSource
+import io.valroot.core.futures.SavedFuturesSnapshot
+import io.valroot.core.futures.imports.DeferredFutures
+import io.valroot.core.model.AccountId
+import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.PortfolioId
+import io.valroot.core.storage.OwnershipSnapshot
+
+/** An exchange account the Futures view covers. */
+internal data class FuturesScopeAccount(
+    val id: AccountId,
+    val label: String,
+    val venue: ExchangeKind,
+)
+
+internal enum class FuturesTab(
+    val label: String,
+) {
+    POSITIONS("Positions"),
+    ORDERS("Orders"),
+    HISTORY("History"),
+}
+
+internal enum class FuturesHistoryKind(
+    val label: String,
+    val kind: FuturesRecordKind,
+) {
+    CASH("Results, funding and fees", FuturesRecordKind.CASH),
+    FILLS("Fills", FuturesRecordKind.FILL),
+    CLOSED("Closed positions", FuturesRecordKind.CLOSED),
+}
+
+internal enum class FuturesRange(
+    val label: String,
+    val days: Int?,
+) {
+    MONTH("30 days", 30),
+    QUARTER("90 days", 90),
+    YEAR("1 year", 365),
+    ALL("All", null),
+}
+
+/**
+ * One account's current state: its latest API snapshot (shown even when a later read failed), what the status line
+ * says about it, and notes on what its history covers and what is missing.
+ */
+internal data class FuturesAccountState(
+    val account: FuturesScopeAccount,
+    val snapshot: FuturesSnapshot?,
+    val status: String,
+    val failed: Boolean,
+    val notes: List<String>,
+)
+
+/** Everything the Futures view shows for its accounts and period. */
+internal data class FuturesData(
+    val accounts: List<FuturesAccountState>,
+    val pnl: List<FuturesPnl>,
+    val history: List<Pair<AccountId, FuturesRecord>>,
+    val orders: List<Pair<AccountId, FuturesOrder>>,
+    val deferred: DeferredFutures,
+)
+
+/** The exchange accounts of [portfolio] (all accounts when null), with the exchange each one is at. */
+internal fun futuresAccounts(
+    ownership: OwnershipSnapshot,
+    portfolio: PortfolioId?,
+): List<FuturesScopeAccount> {
+    val selected = ownership.portfolios.find { it.id == portfolio }
+    val scope =
+        selected
+            ?.accountIds
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { roots ->
+                ownership.accounts
+                    .filter { account ->
+                        generateSequence(account) { child -> ownership.accounts.find { it.id == child.parentId } }.any { it.id in roots }
+                    }.map { it.id }
+                    .toSet()
+            }
+    return ownership.accounts
+        .filter { scope == null || it.id in scope }
+        .filter { selected == null || selected.ownerIds.isEmpty() || it.ownerId in selected.ownerIds }
+        .mapNotNull { account ->
+            ownership.targets
+                .filter { it.accountId == account.id && it.identity.kind == "uid" }
+                .firstNotNullOfOrNull { ExchangeKind.ofNetwork(it.identity.networkId) }
+                ?.let { FuturesScopeAccount(account.id, account.label, it) }
+        }.sortedBy { it.label }
+}
+
+/** Loads the Futures view's data. Call on the host dispatcher. */
+internal fun loadFutures(
+    app: PortfolioApplication,
+    accounts: List<FuturesScopeAccount>,
+    range: FuturesRange,
+    historyKind: FuturesHistoryKind,
+    historyLimit: Int,
+    now: Long,
+): FuturesData {
+    val ids = accounts.map { it.id }
+    val from = range.days?.let { now - it * DAY_MILLIS } ?: Long.MIN_VALUE
+    val snapshots = app.futures.snapshots(ids)
+    val coverage = app.futures.coverage(ids)
+    val counts = FuturesRecordKind.entries.associateWith { kind -> ids.associateWith { app.futures.count(listOf(it), kind) } }
+    return FuturesData(
+        accounts.map { account ->
+            val api = snapshots.firstOrNull { it.account == account.id && it.source == FuturesSource.API }
+            val records = counts.values.sumOf { it[account.id] ?: 0 }
+            val (status, failed) = futuresStatus(account.venue, api, records > 0, now)
+            FuturesAccountState(
+                account,
+                api?.snapshot,
+                status,
+                failed,
+                coverageNotes(account.venue, coverage.filter { it.first == account.id }.map { it.second }),
+            )
+        },
+        app.futures.pnl(ids, from),
+        app.futures.records(ids, historyKind.kind, from, limit = historyLimit),
+        app.futures.records(ids, FuturesRecordKind.ORDER, from, limit = historyLimit).map { it.first to it.second as FuturesOrder },
+        app.exchangeImports.deferredFutures(ids),
+    )
+}
+
+/** What an account's positions are as of, and whether its last read failed; the positions stay shown either way. */
+internal fun futuresStatus(
+    venue: ExchangeKind,
+    api: SavedFuturesSnapshot?,
+    hasRecords: Boolean,
+    now: Long,
+): Pair<String, Boolean> {
+    val snapshot = api?.snapshot
+    val error = api?.error
+    return when {
+        snapshot != null && error != null -> "Positions as of ${evmSyncTime(snapshot.takenAtMillis)}. The last read failed: $error" to true
+        snapshot != null ->
+            "Positions as of ${evmSyncTime(snapshot.takenAtMillis)}" +
+                (if (now - snapshot.takenAtMillis > DAY_MILLIS) " · not refreshed since" else " · current") to false
+        error != null -> "Positions could not be read: $error" to true
+        else ->
+            "No current positions: ${unreadReason(venue)}" + (if (hasRecords) " History below comes from imported files." else "") to
+                false
+    }
+}
+
+/** Why there is no current read, and what gives one. */
+private fun unreadReason(venue: ExchangeKind): String =
+    when (venue) {
+        ExchangeKind.HYPERLIQUID -> "refresh the account to read its perps."
+        ExchangeKind.BINANCE -> "Binance futures cannot be read with a read-only key; import Binance futures files."
+        ExchangeKind.BYBIT, ExchangeKind.MEXC -> "${venue.label} futures are read from imported files."
+    }
+
+/**
+ * Notes on an account's futures history: what each API stream and imported report covers and how it ends, and the
+ * period between the API's earliest record and the imported files that is missing.
+ */
+internal fun coverageNotes(
+    venue: ExchangeKind,
+    coverage: List<FuturesCoverage>,
+): List<String> {
+    val notes =
+        coverage.map { c ->
+            val file = FuturesSource.isFile(c.source)
+            val what =
+                when {
+                    file -> c.note.ifBlank { c.stream }
+                    c.stream == HyperliquidDecoder.FILLS -> "Fills"
+                    c.stream.endsWith("funding") -> "Funding"
+                    c.stream.endsWith("orders") -> "Order history"
+                    else -> c.stream.replace('-', ' ').replaceFirstChar { it.uppercase() }
+                }
+            val source = if (file) "imported file" else "read from ${venue.label}"
+            val span =
+                if (c.fromMillis != null && c.toMillis != null) "${date(c.fromMillis!!)} to ${date(c.toMillis!!)}" else "no records yet"
+            val state =
+                when (c.state) {
+                    FuturesCoverageState.COMPLETE -> ""
+                    FuturesCoverageState.READING -> " · still reading"
+                    FuturesCoverageState.RETENTION -> " · ${venue.label} keeps nothing older"
+                    FuturesCoverageState.GAP ->
+                        " · incomplete" +
+                            c.note
+                                .takeIf { it.isNotBlank() }
+                                ?.let { ": $it" }
+                                .orEmpty()
+                    FuturesCoverageState.REFUSED ->
+                        " · refused" +
+                            c.note
+                                .takeIf { it.isNotBlank() }
+                                ?.let { ": $it" }
+                                .orEmpty()
+                }
+            "$what ($source): $span$state"
+        }
+    val limited = coverage.filter { !FuturesSource.isFile(it.source) && it.state == FuturesCoverageState.RETENTION }
+    val apiFrom = limited.mapNotNull { it.fromMillis }.minOrNull() ?: return notes
+    val filesTo = coverage.filter { FuturesSource.isFile(it.source) }.mapNotNull { it.toMillis }.maxOrNull()
+    if (filesTo != null && filesTo >= apiFrom - DAY_MILLIS) return notes
+    val missing = if (filesTo == null) "before ${date(apiFrom)}" else "from ${date(filesTo)} to ${date(apiFrom)}"
+    return notes + "History $missing is missing: import ${venue.label} futures files for that period."
+}
+
+/** An exact amount without trailing zeros, signed when [signed]. */
+internal fun futuresAmount(
+    value: ExactDecimal?,
+    signed: Boolean = false,
+): String {
+    if (value == null) return "not given"
+    val text = value.toString().let { if ('.' in it) it.trimEnd('0').trimEnd('.') else it }
+    return if (signed && value.coefficient.sign > 0) "+$text" else text
+}

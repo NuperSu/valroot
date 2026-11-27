@@ -205,7 +205,7 @@ internal fun AccountsWorkspace(
                 }
                 detail.sources.forEach { source ->
                     ExchangeKind.ofNetwork(source.identity.networkId)?.let { kind ->
-                        ExchangeAccountDetails(kind, app, host, source.accountId, revision, onChanged)
+                        ExchangeAccountDetails(kind, app, host, source.accountId, revision, onChanged, detail.account.label, data)
                     }
                 }
                 if (detail.derivedAddresses >
