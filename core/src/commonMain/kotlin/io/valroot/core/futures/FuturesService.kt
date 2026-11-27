@@ -23,6 +23,8 @@ data class FuturesPnl(
     val firstAtMillis: Long,
     val lastAtMillis: Long,
     val uncounted: Int,
+    /** Groups of equal records too large to tell apart exactly, whose count is an estimate. */
+    val estimated: Int = 0,
 )
 
 /** Exchange futures: records from API reads and imports, current and imported snapshots, and what each source covers. */
@@ -97,8 +99,9 @@ class FuturesService internal constructor(
      *
      * Records with different exchange IDs are different changes. Reports that describe one ledger without shared
      * identities (a MEXC funds log and its balance statement, a Bybit log read by API and exported with or without trade
-     * IDs) are matched by content: records of one account that agree in venue, kind, asset, amount (whatever its
-     * precision), second and contract are one change; see [once].
+     * IDs) may list one change under different keys: equal records of one account in such a ledger (same venue, kind,
+     * asset, amount whatever its precision, and second) are counted as the fewest changes the reports holding them
+     * allow; see [FuturesMatching].
      */
     fun pnl(
         accounts: Collection<AccountId>,
@@ -113,7 +116,7 @@ class FuturesService internal constructor(
         return cash
             .groupBy { it.second.asset }
             .map { (asset, all) ->
-                val counted =
+                val changes =
                     all
                         .filter { it.second.ledger }
                         .groupBy { (account, it) ->
@@ -127,8 +130,13 @@ class FuturesService internal constructor(
                         }.values
                         .flatMap { same ->
                             val account = same.first().first
-                            once(same.map { it.second }) { reports[account to it.key].orEmpty() }
+                            same.map { it.second }.groupBy { LEDGERS[it.origin] ?: it.origin }.values.map { ledger ->
+                                FuturesMatching.changes(ledger, { reports[account to it.key].orEmpty() }) { record ->
+                                    CONTENT_KEYS.none { record.key.startsWith(it) }
+                                }
+                            }
                         }
+                val counted = changes.flatMap { it.records }
                 val components =
                     counted
                         .groupBy { it.cashKind }
@@ -142,64 +150,9 @@ class FuturesService internal constructor(
                     all.minOf { it.second.atMillis },
                     all.maxOf { it.second.atMillis },
                     all.size - counted.size,
+                    changes.count { !it.exact },
                 )
             }.sortedBy { it.asset }
-    }
-
-    /**
-     * The changes among [same] (equal changes of one moment): every record with an exchange ID, and those known only by
-     * content that are no copy of one. [reports] gives the reports holding a record (see [FuturesRepository.cashReports]).
-     *
-     * Within one ledger, a content record is a copy of a record another report gives an ID when no report lists both (a
-     * report listing both has them as rows of their own). Each report's content records are matched one to one, as a
-     * report's rows are distinct changes, while one change can have copies in several reports. The content records left
-     * are matched among themselves by [byContract].
-     */
-    private fun once(
-        same: List<FuturesCash>,
-        reports: (FuturesCash) -> Set<String>,
-    ): List<FuturesCash> =
-        same.groupBy { LEDGERS[it.origin] ?: it.origin }.values.flatMap { ledger ->
-            val (identified, content) = ledger.partition { record -> CONTENT_KEYS.none { record.key.startsWith(it) } }
-            // Which identified record each report has matched a row of its own to.
-            val taken = mutableSetOf<Pair<String, String>>()
-            // Records naming a contract take their match first; one naming none can be a copy of any.
-            val unmatched =
-                content.sortedBy { it.instrument.isBlank() }.filter { record ->
-                    val listedIn = reports(record)
-                    val match =
-                        identified.firstOrNull { candidate ->
-                            (record.instrument.isBlank() || candidate.instrument == record.instrument) &&
-                                reports(candidate).none { it in listedIn } &&
-                                listedIn.none { (it to candidate.key) in taken }
-                        }
-                    match?.let { listedIn.forEach { report -> taken += report to it.key } }
-                    match == null
-                }
-            identified + byContract(unmatched, reports)
-        }
-
-    /**
-     * Records of one ledger known only by content: per contract, as many as the report listing them most often lists
-     * (a record counts in every report holding it), so repeated changes within one report all count and changes of
-     * different contracts stay apart. A report that names no contract (a balance statement) can describe any of them;
-     * when it lists more, its count is used.
-     */
-    private fun byContract(
-        same: List<FuturesCash>,
-        reports: (FuturesCash) -> Set<String>,
-    ): List<FuturesCash> {
-        fun mostListed(records: List<FuturesCash>) =
-            records
-                .flatMap { record -> reports(record).ifEmpty { setOf(record.origin) }.map { it to record } }
-                .groupBy({ it.first }) { it.second }
-                .values
-                .maxByOrNull { it.size }
-                .orEmpty()
-        val (named, unnamed) = same.partition { it.instrument.isNotBlank() }
-        val byContract = named.groupBy { it.instrument }.values.flatMap(::mostListed)
-        val withoutContract = mostListed(unnamed)
-        return if (byContract.size >= withoutContract.size) byContract else withoutContract
     }
 
     private companion object {

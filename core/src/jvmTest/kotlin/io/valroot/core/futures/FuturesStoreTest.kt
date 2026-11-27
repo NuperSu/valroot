@@ -255,6 +255,65 @@ class FuturesStoreTest {
     }
 
     @Test
+    fun rowsThatSomeReportListsApartStayApartAcrossOverlappingReports() {
+        val app = app()
+
+        fun row(
+            key: String,
+            origin: String,
+        ) = cash("log:$key:pnl", FuturesCashKind.REALIZED, "10", origin = origin)
+        app.futures.save(account, FuturesSource.file("b1"), listOf(row("a", "bybit.derivatives.0"), row("b", "bybit.derivatives.0")))
+        app.futures.save(account, FuturesSource.file("b2"), listOf(row("b", "bybit.unified"), row("c", "bybit.unified")))
+        app.futures.save(account, FuturesSource.API, listOf(row("a", "bybit.api.log"), row("c", "bybit.api.log")))
+        assertEquals(
+            0,
+            ExactDecimal.parse("30").compareTo(
+                app.futures
+                    .pnl(listOf(account))
+                    .single()
+                    .net,
+            ),
+        )
+    }
+
+    @Test
+    fun copiesAreMatchedToTradeIdsAsTheReportsAllowNotFirstComeFirstServed() {
+        val app = app()
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            listOf(cash("trade:t1:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.derivatives.0")),
+        )
+        app.futures.save(
+            account,
+            FuturesSource.file("b2"),
+            listOf(
+                cash("trade:t2:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.unified"),
+                cash("log:y:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.unified"),
+            ),
+        )
+        // x could be t1 or t2, y only t1 (its report lists t2 beside it): x is t2 and y is t1.
+        app.futures.save(account, FuturesSource.API, listOf(cash("log:x:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.api.log")))
+        val pnl = app.futures.pnl(listOf(account)).single()
+        assertEquals(0, ExactDecimal.parse("20").compareTo(pnl.net))
+        assertEquals(2, pnl.uncounted)
+        assertEquals(0, pnl.estimated)
+    }
+
+    @Test
+    fun aGroupTooLargeToTellApartExactlyIsCountedAndMarkedAsAnEstimate() {
+        val app = app()
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            (0..FuturesMatching.EXACT_LIMIT).map { cash("row:r$it", FuturesCashKind.FUNDING, "1", origin = "mexc.futures.capital") },
+        )
+        val pnl = app.futures.pnl(listOf(account)).single()
+        assertEquals(0, ExactDecimal.parse("${FuturesMatching.EXACT_LIMIT + 1}").compareTo(pnl.net), "one report's rows all count")
+        assertEquals(1, pnl.estimated)
+    }
+
+    @Test
     fun undoingAnImportShowsTheRecordAsTheRemainingSourceSaidIt() {
         val app = app()
         app.futures.save(account, FuturesSource.file("b1"), listOf(fill("exec-1", price = "1", raw = "first")))

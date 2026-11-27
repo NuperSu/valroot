@@ -275,7 +275,16 @@ private fun PnlCard(
                         result.firstAtMillis,
                     )} to " +
                         date(result.lastAtMillis) +
-                        if (result.uncounted > 0) " · ${result.uncounted} records also listed by another report are counted once" else "",
+                        (
+                            if (result.uncounted >
+                                0
+                            ) {
+                                " · ${result.uncounted} records also listed by another report are counted once"
+                            } else {
+                                ""
+                            }
+                        ) +
+                        if (result.estimated > 0) " · some equal records could not all be told apart, so this total is an estimate" else "",
                     fontSize = 12.sp,
                     color = Muted,
                 )
