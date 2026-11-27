@@ -2,7 +2,14 @@
 
 Build read-only futures tracking for Binance, Bybit, MEXC and Hyperliquid on Android and Linux desktop. Cover linear and inverse perpetuals, and dated futures where the venue offers them. The finished feature shows current positions, open and historical orders, fills, closed positions, realized and unrealized P&L, funding, fees, transfers and liquidations, wherever the source provides them.
 
-This roadmap is medium-term. It is developed in milestones alongside Phase 8 acceptance; see [roadmap status](roadmap-status.md).
+This roadmap is medium-term. It is developed in milestones alongside Phase 8 acceptance; see [roadmap status](roadmap-status.md). What exists today is described in [exchange futures](exchange-futures.md).
+
+## Progress
+
+- **Section 1:** futures records, evidence per source, undo and backups; Binance, Bybit and MEXC futures reports, and re-reading earlier imports' futures rows. Open: Hyperliquid account-history JSON and the Valroot CSV template, validation against real or sanitized samples, and review of ambiguous overlaps.
+- **Section 2:** Hyperliquid (first perp DEX) and Bybit. Open: Binance (whether a read-only key reads `/fapi` and `/dapi` is unverified), MEXC, other perp DEXes, and per-stream request budgets.
+- **Section 3:** results from ledger records, counted once across sources, per settlement asset. Open: conversion with saved quotes, collateral modelling and reconciliation, and Futures Insights.
+- **Section 4:** the Futures view from Portfolio and each exchange account, with Positions, Orders and History, coverage notes and Hide amounts. It is a full-size dialog rather than a page. Open: sortable desktop tables, filters by account and instrument, and the staged release checks.
 
 ## Division of sources
 

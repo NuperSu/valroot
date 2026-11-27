@@ -18,7 +18,7 @@ These areas have differing levels of platform, provider and end-to-end evidence.
 
 ## Planned
 
-- **Exchange futures:** read-only futures tracking for Binance, Bybit, MEXC and Hyperliquid: positions, orders, fills, P&L, funding, fees, transfers and liquidations, from file imports and API sync. Developed in milestones alongside Phase 8 acceptance. See the [exchange futures roadmap](exchange-futures-roadmap.md).
+- **Exchange futures:** read-only futures tracking for Binance, Bybit, MEXC and Hyperliquid, developed in milestones alongside Phase 8 acceptance ([roadmap](exchange-futures-roadmap.md)). Implemented: the futures store, Hyperliquid perps and Bybit futures by API, Binance, Bybit and MEXC futures files, and the Futures view ([exchange futures](exchange-futures.md)). Open: Binance and MEXC futures APIs, Hyperliquid files, other perp DEXes, combined collateral, futures in Insights, desktop tables, and checks against live accounts and statements.
 
 ## Open gates
 

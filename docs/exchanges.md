@@ -96,7 +96,7 @@ An accepted link moves lots from the outgoing asset to the incoming one with the
 
 ## Not covered
 
-- Derivatives positions are not modeled; their realized results, funding and fees change balances as other activity.
+- Derivatives results, funding and fees change balances as other activity; positions, executions, closed P&L and the log's derivative entries are also kept as [futures records](exchange-futures.md), outside holdings.
 - Earn rewards that stay inside Earn have no history and appear in the remainder.
 - Bybit ZIP/CSV exports are imported through the shared workflow; see [exchange imports](exchange-imports.md) for supported reports and evidence roles.
 
@@ -155,7 +155,7 @@ Binance keeps no balance log. Each coin's running balance goes through the activ
 
 ## Not covered
 
-- Futures, margin and options are not read; their effect on balances is an adjustment.
+- Futures, margin and options are not read; their effect on balances is an adjustment. Futures history comes from imported files ([exchange futures](exchange-futures.md)).
 - Binance exports can extend the history available from the API; see [exchange imports](exchange-imports.md) for supported report formats.
 - Retention of deposits, withdrawals, converts and rewards is not documented; the live check shows how far back they reach.
 
@@ -194,7 +194,7 @@ Balance check: as for Binance, each coin's running balance fills gaps 1 ms befor
 
 ## Not covered
 
-- Futures balances and results.
+- Futures balances and results through the API; they come from imported files ([exchange futures](exchange-futures.md)).
 - API history older than MEXC's retention appears as opening amounts when no export supplies those records. See [exchange imports](exchange-imports.md) for supported XLSX reports.
 
 # Hyperliquid (HyperCore)
@@ -209,7 +209,7 @@ Valroot retries temporary lookup failures on a later refresh and checks negative
 
 ## Requests
 
-Every request is a POST of a JSON body to `https://api.hyperliquid.xyz/info`. Only these types are sent: `userRole` (wallet discovery), `userAbstraction`, `clearinghouseState` (perp account value and open positions), `spotMeta`, `spotClearinghouseState`, `userFillsByTime` (with `aggregateByTime: false`) and `userNonFundingLedgerUpdates`. Hyperliquid allows 1,200 weight a minute per IP address; requests are paced by weight (2 for balances, 60 for `userRole`, 20 otherwise, plus one per 20 fills returned), and HTTP 429 stops requests for a minute. At most 200 requests are made per account and refresh; the rest continues with the next refresh, and the account says older history is still being read.
+Every request is a POST of a JSON body to `https://api.hyperliquid.xyz/info`. Only these types are sent: `userRole` (wallet discovery), `userAbstraction`, `clearinghouseState` (perp account value and open positions), `spotMeta`, `spotClearinghouseState`, `userFillsByTime` (with `aggregateByTime: false`), `userNonFundingLedgerUpdates`, and for perps `userFunding`, `frontendOpenOrders` and `historicalOrders`. Hyperliquid allows 1,200 weight a minute per IP address; requests are paced by weight (2 for balances, 60 for `userRole`, 20 otherwise, plus one per 20 fills, funding payments or past orders returned), and HTTP 429 stops requests for a minute. At most 200 requests are made per account and refresh; the rest continues with the next refresh, and the account says older history is still being read.
 
 ## What a refresh reads
 
@@ -217,7 +217,7 @@ Every request is a POST of a JSON body to `https://api.hyperliquid.xyz/info`. On
 2. Fills and non-funding ledger updates, forward from where the last refresh stopped (10 minutes earlier, for records indexed late) up to one moment fixed when the refresh starts. Answers are oldest first and capped (2,000 fills; 500 or more elements are treated as possibly cut). A long answer is cut at its last moment and the next request starts at that moment again, so records sharing a moment never straddle pages.
 3. **Gaps** (`StreamEndReason.GAP`, coverage incomplete, never retried): a page whose records all share one moment cannot be cut, and Hyperliquid lists only an account's 10,000 most recent fills, so reading that many in one pass may have missed older ones. Each fill counts once: records read again at a page boundary or in the overlap with the last refresh do not count.
 
-Records are saved as received: spot fills keyed by market, trade ID and side (a self-trade gives both sides one trade ID); ledger updates keyed by moment, hash and a digest of the delta, numbered when identical updates repeat. Perpetual fills are not saved.
+Records are saved as received: spot fills keyed by market, trade ID and side (a self-trade gives both sides one trade ID); ledger updates keyed by moment, hash and a digest of the delta, numbered when identical updates repeat. Perpetual fills, positions, orders and funding are kept as [futures records](exchange-futures.md); perp fills read before perps were kept are read once more.
 
 ## Modes
 
@@ -237,7 +237,7 @@ Activity IDs are `hyperliquid:<address>:fill:<market>:<trade ID>:<side>` and `hy
 - **Spot transfers and sends** that debit or credit the address's spot balance are transfers out or in; the sender's `fee` (in `feeToken`, USDC when not named) and `nativeTokenFee` (HYPE) are fees.
 - **Spot↔perp transfers:** `accountClassTransfer`, and a `send` from the address to itself between `spot` and a perp DEX, are transfers out of or into spot. They are the only records counted in the futures-transfer report (`ExchangeHistory.futuresFlows`, shown on the account with per-coin to, from and net). Coins returning from perps follow the default treatment for arrivals (unknown basis, valued at market) until linked by review.
 - **HYPE staking transfers** (`cStakingTransfer`) leave or return to spot; **genesis distributions** (`spotGenesis`) are rewards.
-- **Not spot:** bridge deposits and withdrawals, USDC transfers between perp balances, vault deposits and withdrawals, liquidations and unknown types are kept as records but move nothing in spot. Perpetual positions, trading results, funding and liquidations are not modeled.
+- **Not spot:** bridge deposits and withdrawals, USDC transfers between perp balances, vault deposits and withdrawals, liquidations and unknown types are kept as records but move nothing in spot. Perpetual positions, trading results and funding are futures records, not spot activities.
 
 **Current holdings:** the account's holdings are what Hyperliquid reports at the last refresh (`Hyperliquid.BALANCE_PROVIDER`, through the same reported-balance view as HyperEVM): every spot balance, pooled collateral included, plus perps in USDC. A standard account keeps perps apart, so the first perp DEX's whole account value is added; pooled and unknown modes already hold the collateral in spot, so only the open positions' unrealized profit or loss is added. Amounts finer than an asset's atomic unit are cut toward zero, and a coin present in history or a prior report counts as zero when absent from the current report. History, cost basis and past chart points stay as recorded; where history disagrees with the reported holding, the money-weighted return leaves that account and coin out, as for HyperEVM. Perp DEXes other than the first are not read.
 

@@ -25,7 +25,7 @@ Per column first (`Time(UTC)`, `Date(UTC+8)`, `Creation Time(UTC+04:00)`), then 
 - **Primary:** creates economic events (fills, deposits, withdrawals, conversions, balance-log rows).
 - **Supporting:** order summaries; recorded as evidence, never as trades.
 - **Checkpoint:** asset snapshots; compared with derived balances, never deposits.
-- **Deferred:** futures statements, trades, positions, funding and P&L; kept with their product family for later futures accounting, counted on the receipt, not applied.
+- **Futures:** futures statements, trades, orders, positions, funding and P&L; read into [futures records](exchange-futures.md) (receipt status "futures"), never applied to spot balances. Rows that cannot be read yet, such as rows of a wallet Valroot does not cover, stay deferred with their cells.
 
 ## Matching
 
@@ -38,9 +38,9 @@ Per column first (`Time(UTC)`, `Date(UTC+8)`, `Creation Time(UTC+04:00)`), then 
 
 ## Futures boundary
 
-Completed transfers between supported spot/funding wallets and futures are shown as transferred-in, transferred-out and net flow per exchange. Futures balances, derivatives, funding and P&L are deferred and do not enter portfolio totals or accounting. Coins returning from futures have unknown basis unless a reviewed relationship says otherwise.
+Completed transfers between supported spot/funding wallets and futures are shown as transferred-in, transferred-out and net flow per exchange. Futures rows become futures records, shown in the Futures view; futures balances, funding and P&L do not enter portfolio totals or accounting. Coins returning from futures have unknown basis unless a reviewed relationship says otherwise.
 
-The [exchange futures roadmap](exchange-futures-roadmap.md) plans futures records, including reading deferred rows again from their saved source cells.
+Each futures report is dated by one column, and the preview asks for its time zone when the header states none. Futures rows saved by earlier imports are read again from their saved cells from the Futures view. See [exchange futures](exchange-futures.md).
 
 ## Undo
 
@@ -59,7 +59,7 @@ A receipt lists the batch's files, reports and counts. Undo removes the batch's 
 ## Binance
 
 - **Trades** (current and older `Date(UTC)` form) and **deposit and withdrawal histories** are detailed records; trades split their pair by the coins written with the amounts.
-- **Transaction history:** trade, convert, dust and auto-invest rows are grouped per second and compared, net of fees, with the trades of that second; deposits and withdrawals compare by net change; Spot↔Funding and Simple Earn moves are internal; rewards, card spending, P2P and third-party wallet transfers are records; Spot↔UM/CM futures transfers are boundary transfers; rows of the futures wallets are deferred; unknown operations stay unresolved.
+- **Transaction history:** trade, convert, dust and auto-invest rows are grouped per second and compared, net of fees, with the trades of that second; deposits and withdrawals compare by net change; Spot↔Funding and Simple Earn moves are internal; rewards, card spending, P2P and third-party wallet transfers are records; Spot↔UM/CM futures transfers are boundary transfers; rows of the USDⓈ-M and COIN-M futures wallets become futures cash records; rows of other wallets stay deferred; unknown operations stay unresolved.
 - **Orders** are supporting evidence.
 
 ## Bybit
@@ -67,10 +67,10 @@ A receipt lists the batch's files, reports and counts. Undo removes the batch's 
 - **Primary records:** Unified and Funding balance logs, including legacy Spot wallet logs, carry each wallet's balance after the change. They settle against matching API records and supply movements when API history is absent.
 - **Supporting records:** transfer history supplies network and transaction details for matching deposits and withdrawals; spot-trade and card exports do not create movements by themselves. Card spending and refunds come from primary wallet logs.
 - Unified spot trade legs are grouped using the contract, time, direction, quantity and fill price. API fill IDs identify matched evidence. When several fills cannot be distinguished, the observed movements stay separate and the account reports the pairing gap.
-- Derivatives exports are deferred. Unsupported operations remain unresolved and are left out until classified.
+- Derivatives exports and the derivative rows of Unified logs become futures records: the transaction log is the futures ledger, trade histories add fills (matched with API executions by trade ID), and closed P&L reports add closed positions. Unsupported operations remain unresolved and are left out until classified.
 
 ## MEXC
 
 - **Primary records:** spot fills, conversions, deposits, withdrawals, account transfers, other-funding history, and balance statements. Unrecognized statement operations remain unresolved and are left out until classified.
 - **Supporting records:** order summaries are never trades. Asset snapshots are retained as checkpoints, not deposits; automatic checkpoint difference reporting is pending.
-- Futures statements and derivatives reports are deferred; spot-to-futures transfers are shown only as transfers across the supported-wallet boundary.
+- Futures statements and derivatives reports become futures records: the funds log and futures statements are the ledger; trades, orders and position reports add fills, order history and closed positions. Spot-to-futures transfers are shown as transfers across the supported-wallet boundary.
