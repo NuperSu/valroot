@@ -300,6 +300,24 @@ class FuturesImportTest {
     }
 
     @Test
+    fun aTradeInTheDerivativesLogAndTheUnifiedLogCountsOnce() {
+        import(bybitLog, choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC))
+        import(
+            table(
+                "Bybit-unified.csv",
+                """
+                Uid,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Action,Time(UTC)
+                555,USDT,BTCUSDT,TRADE,SELL,0.1,0,100000,0,0.06,10,9.94,1009.94,Close,2026-01-04 10:00:00
+                """,
+            ),
+        )
+        assertEquals(2, app.futures.count(listOf(bybit), FuturesRecordKind.FILL), "both reports' fills stay visible")
+        val pnl = app.futures.pnl(listOf(bybit)).single()
+        assertEquals(0, ExactDecimal.parse("9.44").compareTo(pnl.net))
+        assertEquals(2, pnl.uncounted)
+    }
+
+    @Test
     fun mexcFuturesReportsAreReadAtTheZoneTheirHeadersState() {
         import(
             table(

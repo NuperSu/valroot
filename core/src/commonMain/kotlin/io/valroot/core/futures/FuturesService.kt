@@ -95,10 +95,10 @@ class FuturesService internal constructor(
     /**
      * Results per settlement asset from [fromMillis] to [toMillis], both inclusive; see [FuturesPnl].
      *
-     * Records with different keys are different changes, except where two reports describe one ledger without shared
-     * identities (a MEXC funds log and its balance statement, a Bybit log read by API and exported): there, ledger
-     * records of one account without an exchange ID that agree in venue, kind, asset, amount (whatever its precision),
-     * second and contract are one change; see [once].
+     * Records with different exchange IDs are different changes. Reports that describe one ledger without shared
+     * identities (a MEXC funds log and its balance statement, a Bybit log read by API and exported with or without trade
+     * IDs) are matched by content: records of one account that agree in venue, kind, asset, amount (whatever its
+     * precision), second and contract are one change; see [once].
      */
     fun pnl(
         accounts: Collection<AccountId>,
@@ -139,11 +139,24 @@ class FuturesService internal constructor(
             }.sortedBy { it.asset }
     }
 
-    /** The changes among [same] (equal changes of one moment): every record, except copies of one ledger's changes. */
+    /**
+     * The changes among [same] (equal changes of one moment): every record with an exchange ID, and those known only by
+     * content that are no copy of one. Within one ledger, a content record is first matched one to one with a record
+     * another report gives an ID; the rest are matched among themselves by [byContract].
+     */
     private fun once(same: List<FuturesCash>): List<FuturesCash> =
         same.groupBy { LEDGERS[it.origin] ?: it.origin }.values.flatMap { ledger ->
             val (identified, content) = ledger.partition { record -> CONTENT_KEYS.none { record.key.startsWith(it) } }
-            identified + byContract(content)
+            val unmatched =
+                content.groupBy { it.origin }.flatMap { (origin, records) ->
+                    val free = identified.filter { it.origin != origin }.toMutableList()
+                    // Records naming a contract take their match first; one naming none can be a copy of any.
+                    records.sortedBy { it.instrument.isBlank() }.filter { record ->
+                        val match = free.firstOrNull { record.instrument.isBlank() || it.instrument == record.instrument }
+                        match == null || !free.remove(match)
+                    }
+                }
+            identified + byContract(unmatched)
         }
 
     /**

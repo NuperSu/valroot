@@ -156,6 +156,25 @@ class FuturesStoreTest {
     }
 
     @Test
+    fun aRecordKnownByContentIsACopyOfOneAnotherReportGivesAnIdButNotOfOneFromItsOwnReport() {
+        val app = app()
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            listOf(
+                cash("trade:t1:pnl", FuturesCashKind.REALIZED, "9", origin = "bybit.derivatives.0"),
+                cash("log:a:pnl", FuturesCashKind.REALIZED, "9", origin = "bybit.unified"),
+                cash("log:b:pnl", FuturesCashKind.REALIZED, "9", origin = "bybit.unified"),
+                cash("trade:t2:pnl", FuturesCashKind.REALIZED, "9", origin = "bybit.unified"),
+            ),
+        )
+        val pnl = app.futures.pnl(listOf(account)).single()
+        // t1 and t2 are two trades; one of the Unified log's entries without an ID is t1, the other a third change.
+        assertEquals(0, ExactDecimal.parse("27").compareTo(pnl.net))
+        assertEquals(1, pnl.uncounted)
+    }
+
+    @Test
     fun undoingAnImportShowsTheRecordAsTheRemainingSourceSaidIt() {
         val app = app()
         app.futures.save(account, FuturesSource.file("b1"), listOf(fill("exec-1", price = "1", raw = "first")))
