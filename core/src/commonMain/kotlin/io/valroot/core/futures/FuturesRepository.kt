@@ -1,0 +1,206 @@
+package io.valroot.core.futures
+
+import io.valroot.core.model.AccountId
+import io.valroot.core.storage.SqliteDatabase
+
+/** The latest snapshot of one source, and the last failure to read a newer one. */
+data class SavedFuturesSnapshot(
+    val account: AccountId,
+    val source: String,
+    val snapshot: FuturesSnapshot?,
+    val errorAtMillis: Long?,
+    val error: String?,
+)
+
+/**
+ * Futures records, the sources that hold evidence for each, snapshots and coverage; all part of encrypted backups.
+ * A record stays while any source still holds evidence for it.
+ */
+internal class FuturesRepository(
+    private val db: SqliteDatabase,
+) {
+    init {
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS futures_records (account TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, " +
+                "venue TEXT NOT NULL, product TEXT NOT NULL, instrument TEXT NOT NULL, at INTEGER NOT NULL, payload TEXT NOT NULL, " +
+                "PRIMARY KEY(account, kind, key))",
+        )
+        db.execute("CREATE INDEX IF NOT EXISTS futures_records_at ON futures_records(account, kind, at)")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS futures_evidence (account TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, " +
+                "source TEXT NOT NULL, PRIMARY KEY(account, kind, key, source))",
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS futures_snapshots (account TEXT NOT NULL, source TEXT NOT NULL, taken_at INTEGER, " +
+                "payload TEXT, error_at INTEGER, error TEXT, PRIMARY KEY(account, source))",
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS futures_coverage (account TEXT NOT NULL, stream TEXT NOT NULL, source TEXT NOT NULL, " +
+                "from_at INTEGER, to_at INTEGER, state TEXT NOT NULL, note TEXT NOT NULL, PRIMARY KEY(account, stream, source))",
+        )
+    }
+
+    /**
+     * Saves [records] as evidence of [source]. An API read replaces what a file said about the same record; a file never
+     * replaces what an API read saved.
+     */
+    fun save(
+        account: AccountId,
+        source: String,
+        records: List<FuturesRecord>,
+    ) = records.forEach { record ->
+        val keyArgs = listOf(account.value, record.kind.name, record.key)
+        val fromApi =
+            db
+                .query(
+                    "SELECT 1 FROM futures_evidence WHERE account=? AND kind=? AND key=? AND source=?",
+                    keyArgs + FuturesSource.API,
+                ).isNotEmpty()
+        val verb = if (source == FuturesSource.API || !fromApi) "INSERT OR REPLACE" else "INSERT OR IGNORE"
+        db.execute(
+            "$verb INTO futures_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            keyArgs +
+                listOf(record.venue.id, record.product, record.instrument, record.atMillis.toString(), FuturesCodec.encode(record)),
+        )
+        db.execute("INSERT OR IGNORE INTO futures_evidence VALUES (?, ?, ?, ?)", keyArgs + source)
+    }
+
+    fun records(
+        accounts: Collection<AccountId>,
+        kind: FuturesRecordKind,
+        fromMillis: Long = Long.MIN_VALUE,
+        toMillis: Long = Long.MAX_VALUE,
+        limit: Int = -1,
+        offset: Int = 0,
+    ): List<Pair<AccountId, FuturesRecord>> {
+        if (accounts.isEmpty()) return emptyList()
+        return db
+            .query(
+                "SELECT account, payload FROM futures_records WHERE account IN (${marks(accounts)}) AND kind=? AND at BETWEEN ? AND ? " +
+                    "ORDER BY at DESC, key LIMIT ? OFFSET ?",
+                accounts.map { it.value } +
+                    listOf(kind.name, fromMillis.toString(), toMillis.toString(), limit.toString(), offset.toString()),
+            ).map { AccountId(it[0]!!) to FuturesCodec.decode(kind, it[1]!!) }
+    }
+
+    fun count(
+        accounts: Collection<AccountId>,
+        kind: FuturesRecordKind,
+    ): Int {
+        if (accounts.isEmpty()) return 0
+        return db
+            .query(
+                "SELECT COUNT(*) FROM futures_records WHERE account IN (${marks(accounts)}) AND kind=?",
+                accounts.map { it.value } + kind.name,
+            ).single()[0]!!
+            .toInt()
+    }
+
+    fun sources(
+        account: AccountId,
+        kind: FuturesRecordKind,
+        key: String,
+    ): List<String> =
+        db
+            .query(
+                "SELECT source FROM futures_evidence WHERE account=? AND kind=? AND key=? ORDER BY source",
+                listOf(account.value, kind.name, key),
+            ).map { it[0]!! }
+
+    fun saveSnapshot(
+        account: AccountId,
+        source: String,
+        snapshot: FuturesSnapshot,
+    ) = db.execute(
+        "INSERT OR REPLACE INTO futures_snapshots VALUES (?, ?, ?, ?, NULL, NULL)",
+        listOf(account.value, source, snapshot.takenAtMillis.toString(), FuturesCodec.encode(snapshot)),
+    )
+
+    /** Records a failed read; the snapshot saved before it stays. */
+    fun saveSnapshotFailure(
+        account: AccountId,
+        source: String,
+        atMillis: Long,
+        message: String,
+    ) {
+        db.execute(
+            "INSERT OR IGNORE INTO futures_snapshots VALUES (?, ?, NULL, NULL, NULL, NULL)",
+            listOf(account.value, source),
+        )
+        db.execute(
+            "UPDATE futures_snapshots SET error_at=?, error=? WHERE account=? AND source=?",
+            listOf(atMillis.toString(), message, account.value, source),
+        )
+    }
+
+    fun snapshots(accounts: Collection<AccountId>): List<SavedFuturesSnapshot> {
+        if (accounts.isEmpty()) return emptyList()
+        return db
+            .query(
+                "SELECT account, source, payload, error_at, error FROM futures_snapshots WHERE account IN (${marks(accounts)}) " +
+                    "ORDER BY account, source",
+                accounts.map { it.value },
+            ).map {
+                SavedFuturesSnapshot(
+                    AccountId(it[0]!!),
+                    it[1]!!,
+                    it[2]?.let(FuturesCodec::decodeSnapshot),
+                    it[3]?.toLong(),
+                    it[4],
+                )
+            }
+    }
+
+    fun saveCoverage(
+        account: AccountId,
+        coverage: FuturesCoverage,
+    ) = db.execute(
+        "INSERT OR REPLACE INTO futures_coverage VALUES (?, ?, ?, ?, ?, ?, ?)",
+        listOf(
+            account.value,
+            coverage.stream,
+            coverage.source,
+            coverage.fromMillis?.toString(),
+            coverage.toMillis?.toString(),
+            coverage.state.name,
+            coverage.note,
+        ),
+    )
+
+    fun coverage(accounts: Collection<AccountId>): List<Pair<AccountId, FuturesCoverage>> {
+        if (accounts.isEmpty()) return emptyList()
+        return db
+            .query(
+                "SELECT account, stream, source, from_at, to_at, state, note FROM futures_coverage WHERE account IN (${marks(accounts)}) " +
+                    "ORDER BY account, stream, source",
+                accounts.map { it.value },
+            ).map {
+                AccountId(it[0]!!) to
+                    FuturesCoverage(it[1]!!, it[2]!!, it[3]?.toLong(), it[4]?.toLong(), FuturesCoverageState.valueOf(it[5]!!), it[6]!!)
+            }
+    }
+
+    /** Removes everything [source] holds: its evidence, records no other source supports, its snapshots and coverage. */
+    fun unlink(source: String) {
+        db.execute("DELETE FROM futures_evidence WHERE source=?", listOf(source))
+        deleteOrphans()
+        db.execute("DELETE FROM futures_snapshots WHERE source=?", listOf(source))
+        db.execute("DELETE FROM futures_coverage WHERE source=?", listOf(source))
+    }
+
+    /** Forgets what API reads saved for [account]; records an import also holds stay. */
+    fun forgetApi(account: AccountId) {
+        db.execute("DELETE FROM futures_evidence WHERE account=? AND source=?", listOf(account.value, FuturesSource.API))
+        deleteOrphans()
+        db.execute("DELETE FROM futures_snapshots WHERE account=? AND source=?", listOf(account.value, FuturesSource.API))
+        db.execute("DELETE FROM futures_coverage WHERE account=? AND source=?", listOf(account.value, FuturesSource.API))
+    }
+
+    private fun deleteOrphans() =
+        db.execute(
+            "DELETE FROM futures_records WHERE NOT EXISTS (SELECT 1 FROM futures_evidence e WHERE e.account=futures_records.account " +
+                "AND e.kind=futures_records.kind AND e.key=futures_records.key)",
+        )
+
+    private fun marks(items: Collection<*>) = items.joinToString(",") { "?" }
+}

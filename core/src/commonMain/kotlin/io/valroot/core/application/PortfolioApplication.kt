@@ -40,6 +40,9 @@ class PortfolioApplication(
     val exchangeImports: io.valroot.core.exchange.imports.ExchangeImportService =
         io.valroot.core.exchange.imports
             .ExchangeImportService(ctx)
+    val futures: io.valroot.core.futures.FuturesService =
+        io.valroot.core.futures
+            .FuturesService(ctx)
     val bitcoin: BitcoinService = BitcoinService(ctx)
     val bitcoinWallets: BitcoinWalletService = BitcoinWalletService(ctx)
     val sources: SourceService = SourceService(ctx)

@@ -1,0 +1,217 @@
+package io.valroot.core.futures
+
+import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.model.AccountId
+import io.valroot.core.model.ExactDecimal
+import io.valroot.core.storage.BundledSqliteDatabase
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class FuturesStoreTest {
+    private val account = AccountId("exchange-bybit")
+    private val other = AccountId("exchange-mexc")
+
+    private fun app(db: BundledSqliteDatabase = BundledSqliteDatabase(":memory:")) = PortfolioApplication(db) { T0 }
+
+    private fun fill(
+        key: String,
+        price: String = "100",
+        raw: String = "{}",
+    ) = FuturesFill(
+        ExchangeKind.BYBIT,
+        FuturesProduct.LINEAR,
+        "BTCUSDT",
+        key,
+        T0,
+        "Buy",
+        FuturesSide.LONG,
+        ExactDecimal.parse(price),
+        ExactDecimal.parse("0.5"),
+        fee = ExactDecimal.parse("-0.1"),
+        feeAsset = "USDT",
+        orderId = "o1",
+        raw = raw,
+    )
+
+    private fun cash(
+        key: String,
+        kind: FuturesCashKind,
+        amount: String,
+        ledger: Boolean = true,
+        asset: String = "USDT",
+        at: Long = T0,
+    ) = FuturesCash(
+        ExchangeKind.BYBIT,
+        FuturesProduct.LINEAR,
+        "BTCUSDT",
+        key,
+        at,
+        kind,
+        asset,
+        ExactDecimal.parse(amount),
+        ledger,
+        kind.name,
+        "{}",
+    )
+
+    @Test
+    fun apiAndFileEvidenceForOneIdGiveOneRecordAndUndoKeepsIt() {
+        val app = app()
+        app.futures.save(account, FuturesSource.file("b1"), listOf(fill("exec-1", raw = "cells")))
+        app.futures.save(account, FuturesSource.API, listOf(fill("exec-1", raw = "api")))
+        app.futures.save(account, FuturesSource.file("b2"), listOf(fill("exec-1", raw = "cells again")))
+
+        val records = app.futures.records(listOf(account), FuturesRecordKind.FILL)
+        assertEquals(1, records.size)
+        assertEquals("api", records.single().second.raw, "a file never replaces what an API read saved")
+        assertEquals(listOf("api", "file:b1", "file:b2"), app.futures.sources(account, FuturesRecordKind.FILL, "exec-1"))
+
+        app.futures.unlink(FuturesSource.file("b1"))
+        assertEquals(1, app.futures.count(listOf(account), FuturesRecordKind.FILL))
+        assertEquals(listOf("api", "file:b2"), app.futures.sources(account, FuturesRecordKind.FILL, "exec-1"))
+    }
+
+    @Test
+    fun undoRemovesOnlyWhatTheBatchAloneHeld() {
+        val app = app()
+        app.futures.save(account, FuturesSource.file("b1"), listOf(fill("a"), fill("b")))
+        app.futures.save(account, FuturesSource.file("b2"), listOf(fill("b")))
+        app.futures.saveCoverage(account, FuturesCoverage("fills", FuturesSource.file("b1"), T0, T0, FuturesCoverageState.COMPLETE))
+
+        app.futures.unlink(FuturesSource.file("b1"))
+
+        assertEquals(listOf("b"), app.futures.records(listOf(account), FuturesRecordKind.FILL).map { it.second.key })
+        assertTrue(app.futures.coverage(listOf(account)).isEmpty())
+    }
+
+    @Test
+    fun equalRecordsWithDistinctKeysAreBothKept() {
+        val app = app()
+        app.futures.save(account, FuturesSource.file("b1"), listOf(fill("digest:0"), fill("digest:1")))
+        app.futures.save(account, FuturesSource.file("b1"), listOf(fill("digest:0"), fill("digest:1")))
+        assertEquals(2, app.futures.count(listOf(account), FuturesRecordKind.FILL))
+    }
+
+    @Test
+    fun forgettingApiHistoryKeepsImportedRecords() {
+        val app = app()
+        app.futures.save(account, FuturesSource.API, listOf(fill("api-only"), fill("both")))
+        app.futures.save(account, FuturesSource.file("b1"), listOf(fill("both")))
+        app.futures.saveSnapshot(account, FuturesSource.API, snapshot())
+
+        app.exchanges.forgetHistory(account)
+
+        assertEquals(listOf("both"), app.futures.records(listOf(account), FuturesRecordKind.FILL).map { it.second.key })
+        assertTrue(app.futures.snapshots(listOf(account)).isEmpty())
+    }
+
+    @Test
+    fun aFailedReadKeepsTheLastSnapshot() {
+        val app = app()
+        app.futures.saveSnapshot(account, FuturesSource.API, snapshot())
+        app.futures.saveSnapshotFailure(account, FuturesSource.API, T0 + 1, "Bybit refused the request")
+
+        val saved = app.futures.snapshots(listOf(account)).single()
+        assertEquals(
+            "BTCUSDT",
+            saved.snapshot!!
+                .positions
+                .single()
+                .instrument,
+        )
+        assertEquals(ExactDecimal.parse("1000.5"), saved.snapshot.equity["USDT"])
+        assertEquals("Bybit refused the request", saved.error)
+
+        app.futures.saveSnapshot(account, FuturesSource.API, snapshot(empty = true))
+        val cleared = app.futures.snapshots(listOf(account)).single()
+        assertTrue(cleared.snapshot!!.positions.isEmpty())
+        assertNull(cleared.error)
+    }
+
+    @Test
+    fun pnlCountsOnlyLedgerRecordsAndKeepsTransfersOutOfNet() {
+        val app = app()
+        app.futures.save(
+            account,
+            FuturesSource.API,
+            listOf(
+                cash("r", FuturesCashKind.REALIZED, "50"),
+                cash("f", FuturesCashKind.FUNDING, "-2.5"),
+                cash("fee", FuturesCashKind.FEE, "-1"),
+                cash("t", FuturesCashKind.TRANSFER, "500"),
+                cash("closed", FuturesCashKind.REALIZED, "50", ledger = false),
+                cash("old", FuturesCashKind.REALIZED, "7", at = T0 - 10 * DAY),
+                cash("btc", FuturesCashKind.REALIZED, "0.01", asset = "BTC"),
+            ),
+        )
+        app.futures.save(other, FuturesSource.API, listOf(cash("m", FuturesCashKind.REALIZED, "1000")))
+
+        val pnl = app.futures.pnl(listOf(account), fromMillis = T0 - DAY)
+        assertEquals(listOf("BTC", "USDT"), pnl.map { it.asset })
+        val usdt = pnl.last()
+        assertEquals(ExactDecimal.parse("46.5"), usdt.net)
+        assertEquals(ExactDecimal.parse("500"), usdt.components[FuturesCashKind.TRANSFER])
+        assertNull(usdt.components[FuturesCashKind.REBATE], "a kind without records is absent, not zero")
+        assertEquals(1, usdt.uncounted)
+    }
+
+    @Test
+    fun backupsKeepFuturesRecordsAndOlderBackupsWithoutThemRestore() {
+        val source = app()
+        source.futures.save(account, FuturesSource.file("b1"), listOf(fill("exec-1")))
+        source.futures.saveSnapshot(account, FuturesSource.API, snapshot())
+        val password = "correct horse".toCharArray()
+
+        val staging = BundledSqliteDatabase(":memory:")
+        source.backup.restoreToStaging(staging, source.backup.export(password), password)
+        val restored = app(staging)
+        assertEquals(listOf("exec-1"), restored.futures.records(listOf(account), FuturesRecordKind.FILL).map { it.second.key })
+        assertEquals(1, restored.futures.snapshots(listOf(account)).size)
+
+        val olderDb = BundledSqliteDatabase(":memory:")
+        val older = app(olderDb)
+        listOf("futures_records", "futures_evidence", "futures_snapshots", "futures_coverage").forEach { olderDb.execute("DROP TABLE $it") }
+        val archive = older.backup.export(password)
+        val fresh = BundledSqliteDatabase(":memory:")
+        source.backup.restoreToStaging(fresh, archive, password)
+        assertEquals(0, app(fresh).futures.count(listOf(account), FuturesRecordKind.FILL))
+    }
+
+    private fun snapshot(empty: Boolean = false) =
+        FuturesSnapshot(
+            ExchangeKind.BYBIT,
+            T0,
+            complete = true,
+            equity = mapOf("USDT" to ExactDecimal.parse("1000.5")),
+            positions =
+                if (empty) {
+                    emptyList()
+                } else {
+                    listOf(
+                        FuturesPosition(
+                            FuturesProduct.LINEAR,
+                            "BTCUSDT",
+                            FuturesSide.LONG,
+                            ExactDecimal.parse("0.5"),
+                            ExactDecimal.parse("100"),
+                            ExactDecimal.parse("110"),
+                            ExactDecimal.parse("55"),
+                            ExactDecimal.parse("5"),
+                            "10",
+                            null,
+                            null,
+                            "USDT",
+                        ),
+                    )
+                },
+            orders = emptyList(),
+        )
+
+    private companion object {
+        const val T0 = 1_800_000_000_000L
+        const val DAY = 86_400_000L
+    }
+}

@@ -67,6 +67,9 @@ internal class AppContext(
     val assetLinks = AssetLinkRepository(db)
     val exchangeCoins = ExchangeCoinRepository(db)
     val exchangeSync = ExchangeSyncRepository(db)
+    val futures =
+        io.valroot.core.futures
+            .FuturesRepository(db)
     val bitcoinStage = BitcoinScanStage(db, store, activities)
     val bitcoinGraph = BitcoinGraphRepository(db)
     private var cachedLedger: EffectiveLedger? = null
@@ -223,6 +226,7 @@ abstract class AppService internal constructor(
     protected val assetLinks get() = ctx.assetLinks
     protected val exchangeCoins get() = ctx.exchangeCoins
     protected val exchangeSync get() = ctx.exchangeSync
+    internal val futuresRepository get() = ctx.futures
     protected val bitcoinStage get() = ctx.bitcoinStage
     protected val bitcoinGraph get() = ctx.bitcoinGraph
 

@@ -456,8 +456,12 @@ class ExchangeService internal constructor(
         key: String,
     ) = exchangeSync.clearCursor(account, key)
 
-    /** Forgets an exchange account's saved records, so the next refresh reads its history again. */
-    fun forgetHistory(account: AccountId) = db.transaction { exchangeSync.forget(account) }
+    /** Forgets an exchange account's API records, futures included, so the next refresh reads its history again. */
+    fun forgetHistory(account: AccountId) =
+        db.transaction {
+            exchangeSync.forget(account)
+            futuresRepository.forgetApi(account)
+        }
 
     fun status(account: AccountId): io.valroot.core.exchange.ExchangeAccountStatus = exchangeSync.status(account)
 

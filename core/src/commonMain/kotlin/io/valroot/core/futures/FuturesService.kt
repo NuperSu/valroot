@@ -1,0 +1,134 @@
+package io.valroot.core.futures
+
+import io.valroot.core.application.AppContext
+import io.valroot.core.application.AppService
+import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.model.AccountId
+import io.valroot.core.model.ExactDecimal
+
+/**
+ * Futures results in one settlement [asset] over a period, from the designated ledger records only.
+ *
+ * [components] holds each cash kind that has records; a kind without records is absent, not zero. [net] adds the
+ * kinds that are results (realized, funding, fees, rebates, liquidation and delivery); transfers and unknown operations
+ * are in [components] but not in [net]. [uncounted] is how many cash records from other reports were left out because
+ * they describe changes the ledger already counts.
+ */
+data class FuturesPnl(
+    val asset: String,
+    val components: Map<FuturesCashKind, ExactDecimal>,
+    val net: ExactDecimal,
+    val venues: Set<ExchangeKind>,
+    val firstAtMillis: Long,
+    val lastAtMillis: Long,
+    val uncounted: Int,
+)
+
+/** Exchange futures: records from API reads and imports, current and imported snapshots, and what each source covers. */
+class FuturesService internal constructor(
+    ctx: AppContext,
+) : AppService(ctx) {
+    private val repository get() = futuresRepository
+
+    fun save(
+        account: AccountId,
+        source: String,
+        records: List<FuturesRecord>,
+    ) = db.transaction { repository.save(account, source, records) }
+
+    fun saveSnapshot(
+        account: AccountId,
+        source: String,
+        snapshot: FuturesSnapshot,
+    ) = db.transaction { repository.saveSnapshot(account, source, snapshot) }
+
+    fun saveSnapshotFailure(
+        account: AccountId,
+        source: String,
+        atMillis: Long,
+        message: String,
+    ) = db.transaction { repository.saveSnapshotFailure(account, source, atMillis, message) }
+
+    fun saveCoverage(
+        account: AccountId,
+        coverage: FuturesCoverage,
+    ) = db.transaction { repository.saveCoverage(account, coverage) }
+
+    /** Removes what one import batch contributed; records another source also holds stay. */
+    fun unlink(source: String) = db.transaction { repository.unlink(source) }
+
+    fun records(
+        accounts: Collection<AccountId>,
+        kind: FuturesRecordKind,
+        fromMillis: Long = Long.MIN_VALUE,
+        toMillis: Long = Long.MAX_VALUE,
+        limit: Int = -1,
+        offset: Int = 0,
+    ): List<Pair<AccountId, FuturesRecord>> = db.readTransaction { repository.records(accounts, kind, fromMillis, toMillis, limit, offset) }
+
+    fun count(
+        accounts: Collection<AccountId>,
+        kind: FuturesRecordKind,
+    ): Int = db.readTransaction { repository.count(accounts, kind) }
+
+    /** The sources (`api`, `file:<batch>`) that hold evidence for one record. */
+    fun sources(
+        account: AccountId,
+        kind: FuturesRecordKind,
+        key: String,
+    ): List<String> = db.readTransaction { repository.sources(account, kind, key) }
+
+    fun snapshots(accounts: Collection<AccountId>): List<SavedFuturesSnapshot> = db.readTransaction { repository.snapshots(accounts) }
+
+    fun coverage(accounts: Collection<AccountId>): List<Pair<AccountId, FuturesCoverage>> =
+        db.readTransaction { repository.coverage(accounts) }
+
+    /** Whether any of [accounts] has futures records, snapshots or coverage. */
+    fun hasData(accounts: Collection<AccountId>): Boolean =
+        db.readTransaction {
+            repository.snapshots(accounts).isNotEmpty() ||
+                repository.coverage(accounts).isNotEmpty() ||
+                FuturesRecordKind.entries.any { repository.count(accounts, it) > 0 }
+        }
+
+    /** Results per settlement asset from [fromMillis] to [toMillis], both inclusive; see [FuturesPnl]. */
+    fun pnl(
+        accounts: Collection<AccountId>,
+        fromMillis: Long = Long.MIN_VALUE,
+        toMillis: Long = Long.MAX_VALUE,
+    ): List<FuturesPnl> {
+        val cash = records(accounts, FuturesRecordKind.CASH, fromMillis, toMillis).map { it.second as FuturesCash }
+        return cash
+            .groupBy { it.asset }
+            .map { (asset, all) ->
+                val counted = all.filter { it.ledger }
+                val components =
+                    counted
+                        .groupBy { it.cashKind }
+                        .mapValues { (_, list) -> list.fold(ZERO) { sum, it -> sum + it.amount } }
+                val net = components.filterKeys { it in RESULTS }.values.fold(ZERO) { sum, it -> sum + it }
+                FuturesPnl(
+                    asset,
+                    components,
+                    net,
+                    counted.map { it.venue }.toSet(),
+                    all.minOf { it.atMillis },
+                    all.maxOf { it.atMillis },
+                    all.size - counted.size,
+                )
+            }.sortedBy { it.asset }
+    }
+
+    private companion object {
+        val ZERO = ExactDecimal.parse("0")
+        val RESULTS =
+            setOf(
+                FuturesCashKind.REALIZED,
+                FuturesCashKind.FUNDING,
+                FuturesCashKind.FEE,
+                FuturesCashKind.REBATE,
+                FuturesCashKind.LIQUIDATION,
+                FuturesCashKind.DELIVERY,
+            )
+    }
+}
