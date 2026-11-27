@@ -272,12 +272,13 @@ internal class HyperliquidPerpSync(
                 .getOrNull()
         if (fundingDone != null) streamCoverage(HyperliquidPerps.FUNDING, fundingDone, retention = false)
 
+        // A failed backfill keeps its failure as the fills' coverage until a later refresh reads them.
         val backfilled =
             guarded("Earlier perp fills") { backfill() }
                 .onFailure { coverageFailure(HyperliquidDecoder.FILLS, it) }
-                .getOrNull() ?: false
-        streamCoverage(HyperliquidDecoder.FILLS, backfilled, retention = true)
-        return fundingDone == true && backfilled
+                .getOrNull()
+        if (backfilled != null) streamCoverage(HyperliquidDecoder.FILLS, backfilled, retention = true)
+        return fundingDone == true && backfilled == true
     }
 
     /** Reads perp fills up to where the fills stream stood when perps started being kept; true once none are left. */

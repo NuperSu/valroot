@@ -41,6 +41,9 @@ class HyperliquidPerpsTest {
         val funding = mutableListOf<Pair<Long, String>>()
         val failing = mutableSetOf<String>()
 
+        /** Whether fill reads from the very start (the backfill's first read) fail. */
+        var failFromStart = false
+
         fun fill(
             coin: String,
             tid: Long,
@@ -70,6 +73,9 @@ class HyperliquidPerpsTest {
             val body = Hyperliquid.row(request.body)
 
             fun long(key: String) = body[key]!!.toString().toLong()
+            if (failFromStart && request.type == "userFillsByTime" && long("startTime") == 0L) {
+                throw HyperliquidException(429, "Hyperliquid is busy")
+            }
 
             fun page(items: List<Pair<Long, String>>) =
                 "[" +
@@ -275,5 +281,27 @@ class HyperliquidPerpsTest {
                 .map { it.second }
                 .single { it.stream == HyperliquidDecoder.FILLS }
         assertEquals(FuturesCoverageState.COMPLETE, fills.state)
+    }
+
+    @Test
+    fun aFailedBackfillStaysInTheFillsCoverageUntilALaterRefreshReadsIt() {
+        val app = setUp()
+        val info = Info().apply { failFromStart = true }
+        info.fill("BTC", 1, now - 5_000_000)
+        app.exchanges.saveCursor(account, "hyperliquid:${HyperliquidDecoder.FILLS}:through", (now - 600_000).toString())
+
+        fun fills() =
+            app.futures
+                .coverage(listOf(account))
+                .map { it.second }
+                .single { it.stream == HyperliquidDecoder.FILLS }
+        refresh(app, info)
+        assertEquals(FuturesCoverageState.GAP, fills().state)
+        assertTrue(fills().note.startsWith("Earlier perp fills could not be read"), fills().note)
+
+        info.failFromStart = false
+        refresh(app, info)
+        assertEquals(FuturesCoverageState.COMPLETE, fills().state)
+        assertEquals(1, app.futures.count(listOf(account), FuturesRecordKind.FILL))
     }
 }
