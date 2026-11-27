@@ -279,12 +279,12 @@ private fun PnlCard(
                             if (result.uncounted >
                                 0
                             ) {
-                                " · ${result.uncounted} records also listed by another report are counted once"
+                                " · ${result.uncounted} records excluded from the total"
                             } else {
                                 ""
                             }
                         ) +
-                        if (result.estimated > 0) " · some equal records could not all be told apart, so this total is an estimate" else "",
+                        if (result.estimated > 0) " · provisional total due to overlapping reports" else "",
                     fontSize = 12.sp,
                     color = Muted,
                 )

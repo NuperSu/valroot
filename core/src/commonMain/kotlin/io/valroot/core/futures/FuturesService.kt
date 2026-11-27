@@ -23,7 +23,7 @@ data class FuturesPnl(
     val firstAtMillis: Long,
     val lastAtMillis: Long,
     val uncounted: Int,
-    /** Groups of equal records too large to tell apart exactly, whose count is an estimate. */
+    /** Groups whose contribution is provisional because their records could not be identified individually. */
     val estimated: Int = 0,
 )
 
@@ -101,7 +101,7 @@ class FuturesService internal constructor(
      * identities (a MEXC funds log and its balance statement, a Bybit log read by API and exported with or without trade
      * IDs) may list one change under different keys: equal records of one account in such a ledger (same venue, kind,
      * asset, amount whatever its precision, and second) are counted as the fewest changes the reports holding them
-     * allow; see [FuturesMatching].
+     * allow when the group is small. Inferred merges and large unresolved groups are provisional; see [FuturesMatching].
      */
     fun pnl(
         accounts: Collection<AccountId>,
@@ -150,7 +150,7 @@ class FuturesService internal constructor(
                     all.minOf { it.second.atMillis },
                     all.maxOf { it.second.atMillis },
                     all.size - counted.size,
-                    changes.count { !it.exact },
+                    changes.count { !it.certain },
                 )
             }.sortedBy { it.asset }
     }

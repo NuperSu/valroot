@@ -1,6 +1,7 @@
 package io.valroot.core.futures.imports
 
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.imports.ImportValues
 import io.valroot.core.futures.FuturesCash
 import io.valroot.core.futures.FuturesCashKind
 import io.valroot.core.futures.FuturesClosedPosition
@@ -10,6 +11,10 @@ import io.valroot.core.futures.imports.FuturesImports.ZERO
 import io.valroot.core.futures.imports.FuturesImports.negate
 import io.valroot.core.futures.imports.FuturesImports.plain
 import io.valroot.core.model.ExactDecimal
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** One entry of a Bybit account log, from an export row or an API answer. */
 internal data class BybitLogLine(
@@ -66,6 +71,33 @@ internal object BybitFuturesRows {
         }
 
     private fun size(value: ExactDecimal) = if (value.coefficient.sign < 0) negate(value) else value
+
+    /** Absolute trade quantity when the saved evidence supplies one, including API and export payloads. */
+    fun tradeQuantity(record: FuturesCash): String? {
+        if (record.venue != ExchangeKind.BYBIT || record.raw.isBlank() && !record.key.startsWith("log:TRADE:")) return null
+        val row =
+            try {
+                Json.parseToJsonElement(record.raw) as? JsonObject
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+
+        fun cell(name: String) = (row?.get(name) as? JsonPrimitive)?.contentOrNull
+
+        val tradeKey = record.key.startsWith("log:TRADE:")
+        val type = cell("type") ?: cell("Type")
+        if (!tradeKey && !type.equals("TRADE", ignoreCase = true)) return null
+        val saved = cell("qty") ?: cell("Quantity")
+        val keyed = if (tradeKey) record.key.split(':', limit = 7).getOrNull(5) else null
+        val text = saved.orEmpty().trim().ifBlank { keyed.orEmpty() }
+        val quantity =
+            try {
+                ImportValues.optionalDecimal(text.replace(",", ""), "trade quantity")
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+        return quantity?.takeIf { it.coefficient.sign != 0 }?.let { plain(size(it)) }
+    }
 
     /** The key of a log entry: its identity, numbered when earlier entries of the same log had the same one. */
     private fun logKey(line: BybitLogLine): String {

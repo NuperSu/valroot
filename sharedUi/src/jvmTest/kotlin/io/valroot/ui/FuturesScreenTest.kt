@@ -199,6 +199,36 @@ class FuturesScreenTest {
             .joinToString("\n") { it.text }
 
     @Test
+    fun resultsLabelAnInferredMatchAsProvisional() {
+        val app = app()
+        val bybit = FuturesScopeAccount(AccountId("bybit"), "Bybit", ExchangeKind.BYBIT)
+        val row =
+            FuturesCash(
+                ExchangeKind.BYBIT,
+                FuturesProduct.LINEAR,
+                "BTCUSDT",
+                "trade:t1:pnl",
+                now,
+                FuturesCashKind.REALIZED,
+                "USDT",
+                d("10"),
+                true,
+                "Realized",
+                "{}",
+                "bybit.api.log",
+            )
+        app.futures.save(bybit.id, FuturesSource.API, listOf(row))
+        app.futures.save(bybit.id, FuturesSource.file("b"), listOf(row.copy(key = "log:other:pnl", origin = "bybit.unified")))
+        runDesktopComposeUiTest(width = 1000, height = 1000) {
+            setContent { FuturesDialog(app, host, "Futures", listOf(bybit), null, {}) {} }
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithText("provisional total due to overlapping reports", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue("USDT: net +10" in texts())
+        }
+    }
+
+    @Test
     fun incompleteDataIsShownWithWhatItMisses() {
         val app = app()
         runDesktopComposeUiTest(width = 1000, height = 2400) {

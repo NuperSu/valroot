@@ -297,19 +297,67 @@ class FuturesStoreTest {
         val pnl = app.futures.pnl(listOf(account)).single()
         assertEquals(0, ExactDecimal.parse("20").compareTo(pnl.net))
         assertEquals(2, pnl.uncounted)
+        assertEquals(1, pnl.estimated)
+    }
+
+    @Test
+    fun differentBybitTradeQuantitiesKeepOtherwiseEqualCashChangesApart() {
+        val api = cash("trade:t1:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.api.log")
+        val file = cash("log:TRADE:BTCUSDT:USDT:1:2:10:10:0:0:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.unified")
+        val earlierEvidence =
+            listOf(
+                api.copy(raw = """{"type":"TRADE","qty":"-1.00"}"""),
+                api.copy(key = "log:TRADE:BTCUSDT:USDT:1:1:10:10:0:0:pnl"),
+            )
+        earlierEvidence.forEach { first ->
+            val app = app()
+            app.futures.save(account, FuturesSource.API, listOf(first))
+            app.futures.save(account, FuturesSource.file("b1"), listOf(file.copy(raw = """{"Type":"TRADE","Quantity":"2"}""")))
+            val pnl = app.futures.pnl(listOf(account)).single()
+            assertEquals(0, ExactDecimal.parse("20").compareTo(pnl.net))
+            assertEquals(0, pnl.estimated)
+        }
+    }
+
+    @Test
+    fun aSharedTradeIdConfirmsACopyWithoutAnEstimate() {
+        val app = app()
+        val trade = cash("trade:t1:pnl", FuturesCashKind.REALIZED, "10", origin = "bybit.derivatives.0")
+        app.futures.save(account, FuturesSource.file("b1"), listOf(trade))
+        app.futures.save(account, FuturesSource.API, listOf(trade.copy(origin = "bybit.api.log")))
+
+        val pnl = app.futures.pnl(listOf(account)).single()
+        assertEquals(0, ExactDecimal.parse("10").compareTo(pnl.net))
         assertEquals(0, pnl.estimated)
     }
 
     @Test
-    fun aGroupTooLargeToTellApartExactlyIsCountedAndMarkedAsAnEstimate() {
+    fun oneReportsRowsAndIdentifiedChangesHaveExactCountsEvenInLargeGroups() {
+        val rows = List(1000) { cash("row:r$it", FuturesCashKind.FUNDING, "1", origin = "mexc.futures.capital") }
+        val oneReport = FuturesMatching.changes(rows, { setOf("capital") }, { false })
+        val distinctIds = FuturesMatching.changes(rows, { error("Identified rows need no report lookup") }, { true })
+        assertEquals(rows, oneReport.records)
+        assertTrue(oneReport.certain)
+        assertEquals(rows, distinctIds.records)
+        assertTrue(distinctIds.certain)
+    }
+
+    @Test
+    fun aLargeAmbiguousGroupPreservesEveryRecordAndIsMarkedAsAnEstimate() {
         val app = app()
+        val limit = FuturesMatching.EXACT_LIMIT
         app.futures.save(
             account,
             FuturesSource.file("b1"),
-            (0..FuturesMatching.EXACT_LIMIT).map { cash("row:r$it", FuturesCashKind.FUNDING, "1", origin = "mexc.futures.capital") },
+            (0 until limit).map { cash("row:r$it", FuturesCashKind.FUNDING, "1", origin = "mexc.futures.capital") },
+        )
+        app.futures.save(
+            account,
+            FuturesSource.file("b2"),
+            listOf(cash("row:statement", FuturesCashKind.FUNDING, "1", origin = "mexc.statement")),
         )
         val pnl = app.futures.pnl(listOf(account)).single()
-        assertEquals(0, ExactDecimal.parse("${FuturesMatching.EXACT_LIMIT + 1}").compareTo(pnl.net), "one report's rows all count")
+        assertEquals(0, ExactDecimal.parse("${limit + 1}").compareTo(pnl.net))
         assertEquals(1, pnl.estimated)
     }
 
