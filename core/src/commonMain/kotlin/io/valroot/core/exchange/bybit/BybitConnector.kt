@@ -139,7 +139,8 @@ class BybitConnector(
      * Futures, after the account's own history: positions and working orders, the transaction log's derivative entries
      * as the futures ledger, then executions, closed positions and order history. Those are read in 7-day windows back
      * to Bybit's two-year limit once the log has been read that far, and only for windows in which the log shows trades
-     * of the category, so quiet periods cost no requests. Returns false while futures history remains to be read.
+     * of the category (and for the last week of orders), so quiet periods cost no requests. Returns false while futures
+     * history remains to be read.
      */
     private fun readFutures(
         app: PortfolioApplication,
@@ -169,17 +170,17 @@ class BybitConnector(
                         }
                     if (!complete) done = false
                 }
-                futures.coverage(stream)
+                if (history == BybitFutures.History.ORDERS) {
+                    futures.coverage(stream, retention = ORDER_RETENTION)
+                } else {
+                    futures.coverage(stream)
+                }
             }
         }
         return done
     }
 
-    /**
-     * Reads every page of one window and saves each page's records; returns how many there were, or null when the
-     * budget ran out. The next page of each unfinished window is kept in the stream's cursor, so a refresh stopped by
-     * the budget or a failure resumes that window there, even after reading a newer window first.
-     */
+    /** Reads every page of one window of [stream] and saves each page's rows; see [pagedWindow]. */
     private fun readWindow(
         app: PortfolioApplication,
         account: AccountId,
@@ -188,57 +189,31 @@ class BybitConnector(
         from: Long,
         to: Long,
         budget: RequestBudget<BybitRequest>,
-    ): Int? {
-        val pageKey = WINDOW_CURSOR + stream
-        val window = "$from|$to"
-        val open = openWindows(app.exchanges.cursors(account)[pageKey])
-        // The newest window ends at the refresh time, so an unfinished one has an earlier end now: finish it from its next
-        // page, then read the rest up to [to] as a window of its own.
-        val earlier =
-            open.keys
-                .filter { it.startsWith("$from|") && it != window }
-                .mapNotNull { it.substringAfter('|').toLongOrNull() }
-                .filter { it in (from + 1) until to }
-                .maxOrNull()
-        if (earlier != null) {
-            val first = readWindow(app, account, uid, stream, from, earlier, budget) ?: return null
-            val rest = readWindow(app, account, uid, stream, earlier, to, budget) ?: return null
-            return first + rest
-        }
-        val others = open.filterKeys { it != window }
-        var cursor: String? = open[window]
-        // A resumed window had records on its earlier pages.
-        var count = if (cursor != null) 1 else 0
-        do {
-            if (budget.spent) return null
+    ): Int? =
+        pagedWindow(app, account, stream, from, to, budget) { start, end, cursor ->
             val request = budget::send
             val (page, next) =
                 when (stream) {
                     BybitDecoder.LOG ->
-                        Bybit.parseTransactionLog(request(Bybit.transactionLog(from, to, cursor))).let { page ->
+                        Bybit.parseTransactionLog(request(Bybit.transactionLog(start, end, cursor))).let { page ->
                             page.items.map { ExchangeRow(stream, it.key, it.atMillis, it.raw, "") } to page.next
                         }
                     BybitDecoder.FUNDING ->
-                        Bybit.parseFundingHistory(request(Bybit.fundingHistory(from, to, cursor))).let { page ->
+                        Bybit.parseFundingHistory(request(Bybit.fundingHistory(start, end, cursor))).let { page ->
                             page.items.map { ExchangeRow(stream, it.id, it.atMillis, it.raw, "") } to page.next
                         }
                     BybitDecoder.DEPOSITS ->
-                        Bybit.parseDeposits(request(Bybit.deposits(from, to, cursor))).let { page ->
+                        Bybit.parseDeposits(request(Bybit.deposits(start, end, cursor))).let { page ->
                             page.items.map { ExchangeRow(stream, it.id, it.atMillis, it.raw, "") } to page.next
                         }
                     else ->
-                        Bybit.parseWithdrawals(request(Bybit.withdrawals(from, to, cursor))).let { page ->
+                        Bybit.parseWithdrawals(request(Bybit.withdrawals(start, end, cursor))).let { page ->
                             page.items.map { ExchangeRow(stream, it.id, it.atMillis, it.raw, "") } to page.next
                         }
                 }
             app.exchanges.saveRows(ExchangeKind.BYBIT, account, uid, page, BybitDecoder.VERSION)
-            count += page.size
-            cursor = next.takeIf { page.isNotEmpty() && it != cursor }
-            cursor?.let { app.exchanges.saveCursor(account, pageKey, windowsCursor(others + (window to it))) }
-        } while (cursor != null)
-        app.exchanges.saveCursor(account, pageKey, windowsCursor(others))
-        return count
-    }
+            page.size to next?.takeIf { page.isNotEmpty() }
+        }
 
     /**
      * Convert history has no time filter: pages are read newest first. New converts are read until a page holds only
@@ -295,6 +270,10 @@ class BybitConnector(
         const val CONVERTS_CURSOR = "converts-page"
         const val CONVERTS_DONE = "done"
 
+        /** What Bybit's order history holds, as Bybit documents it. */
+        private val ORDER_RETENTION =
+            "${ExchangeKind.BYBIT.label} keeps orders with fills for two years, and cancelled or rejected orders without fills for a day"
+
         /** Each unfinished window of a stream with its next page, as `from|to|cursor` entries joined by newlines. */
         const val WINDOW_CURSOR = "window:"
 
@@ -303,6 +282,52 @@ class BybitConnector(
          * back, with room for a newest window whose end moved on.
          */
         private const val OPEN_WINDOWS = 4
+
+        /**
+         * Reads every page of one window with [read], which reads and saves one page and returns how many items it held
+         * and the next page's cursor; returns how many items there were, or null when the budget ran out. The next page
+         * of each unfinished window is kept in the stream's cursor, so a refresh stopped by the budget or a failure
+         * resumes that window there, even after reading a newer window first.
+         */
+        internal fun pagedWindow(
+            app: PortfolioApplication,
+            account: AccountId,
+            stream: String,
+            from: Long,
+            to: Long,
+            budget: RequestBudget<*>,
+            read: (from: Long, to: Long, cursor: String?) -> Pair<Int, String?>,
+        ): Int? {
+            val pageKey = WINDOW_CURSOR + stream
+            val window = "$from|$to"
+            val open = openWindows(app.exchanges.cursors(account)[pageKey])
+            // The newest window ends at the refresh time, so an unfinished one has an earlier end now: finish it from its
+            // next page, then read the rest up to [to] as a window of its own.
+            val earlier =
+                open.keys
+                    .filter { it.startsWith("$from|") && it != window }
+                    .mapNotNull { it.substringAfter('|').toLongOrNull() }
+                    .filter { it in (from + 1) until to }
+                    .maxOrNull()
+            if (earlier != null) {
+                val first = pagedWindow(app, account, stream, from, earlier, budget, read) ?: return null
+                val rest = pagedWindow(app, account, stream, earlier, to, budget, read) ?: return null
+                return first + rest
+            }
+            val others = open.filterKeys { it != window }
+            var cursor: String? = open[window]
+            // A resumed window had records on its earlier pages.
+            var count = if (cursor != null) 1 else 0
+            do {
+                if (budget.spent) return null
+                val (size, next) = read(from, to, cursor)
+                count += size
+                cursor = next?.takeIf { it != cursor }
+                cursor?.let { app.exchanges.saveCursor(account, pageKey, windowsCursor(others + (window to it))) }
+            } while (cursor != null)
+            app.exchanges.saveCursor(account, pageKey, windowsCursor(others))
+            return count
+        }
 
         /** The unfinished windows in a [WINDOW_CURSOR] value, by `from|to`. */
         internal fun openWindows(value: String?): Map<String, String> =

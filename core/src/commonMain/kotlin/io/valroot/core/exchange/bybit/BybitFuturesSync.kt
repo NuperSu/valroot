@@ -38,7 +38,7 @@ internal class BybitFuturesSync(
                     val (page, next) = read(cursor)
                     items += page
                     pages++
-                    cursor = next?.takeIf { page.isNotEmpty() && it != cursor }
+                    cursor = next?.takeIf { it != cursor }
                 } while (cursor != null && pages < MAX_PAGES)
                 if (cursor != null) complete = false
                 return items
@@ -76,8 +76,10 @@ internal class BybitFuturesSync(
     }
 
     /**
-     * Reads one window of [history] for [category], page by page, when the log shows trades in it; returns how many
-     * records it held, or null when the budget ran out.
+     * Reads one window of [history] for [category], page by page, and returns how many records it held, or null when the
+     * budget ran out; an unfinished window resumes at its next page on the next refresh. Fills and closed positions
+     * exist only where the log shows trades, so other windows are skipped. Order history is read for the last
+     * [ORDER_DAYS] days whatever the log shows: Bybit lists orders without fills only that recently.
      */
     fun window(
         history: BybitFutures.History,
@@ -86,12 +88,10 @@ internal class BybitFuturesSync(
         to: Long,
         trades: List<Long>,
     ): Int? {
-        if (trades.none { it in from..to }) return 0
-        var cursor: String? = null
-        var count = 0
-        do {
-            if (budget.spent) return null
-            val payload = budget.send(BybitFutures.history(history, category, from, to, cursor))
+        val recentOrders = history == BybitFutures.History.ORDERS && to > now - ORDER_DAYS * Bybit.DAY_MILLIS
+        if (!recentOrders && trades.none { it in (from - SLACK_MILLIS)..(to + SLACK_MILLIS) }) return 0
+        return BybitConnector.pagedWindow(app, account, history.stream(category), from, to, budget) { start, end, cursor ->
+            val payload = budget.send(BybitFutures.history(history, category, start, end, cursor))
             val (records: List<FuturesRecord>, next) =
                 when (history) {
                     BybitFutures.History.EXECUTIONS -> BybitFutures.page(payload) { BybitFutures.execution(category, it) }
@@ -99,10 +99,8 @@ internal class BybitFuturesSync(
                     BybitFutures.History.ORDERS -> BybitFutures.page(payload) { BybitFutures.order(category, false, it) }
                 }
             app.futures.save(account, FuturesSource.API, records)
-            count += records.size
-            cursor = next?.takeIf { records.isNotEmpty() && it != cursor }
-        } while (cursor != null)
-        return count
+            records.size to next
+        }
     }
 
     /** Runs one stream's read; a failure becomes the stream's coverage note. Returns whether the stream finished. */
@@ -124,6 +122,7 @@ internal class BybitFuturesSync(
     fun coverage(
         stream: String,
         name: String = stream,
+        retention: String = "${ExchangeKind.BYBIT.label} keeps two years",
     ) {
         val state = app.exchanges.streams(account)[stream]
         val end = app.exchanges.streamEnds(account)[stream]
@@ -131,7 +130,7 @@ internal class BybitFuturesSync(
             when {
                 end?.reason == StreamEndReason.REFUSED || end?.reason == StreamEndReason.GAP ->
                     (if (end.reason == StreamEndReason.GAP) FuturesCoverageState.GAP else FuturesCoverageState.REFUSED) to end.message
-                state?.complete == true -> FuturesCoverageState.RETENTION to "${ExchangeKind.BYBIT.label} keeps two years"
+                state?.complete == true -> FuturesCoverageState.RETENTION to retention
                 else -> FuturesCoverageState.READING to ""
             }
         app.futures.saveCoverage(account, FuturesCoverage(name, FuturesSource.API, state?.fromMillis, state?.toMillis, coverage, note))
@@ -150,5 +149,11 @@ internal class BybitFuturesSync(
 
         /** Pages of positions or working orders read per settlement scope. */
         const val MAX_PAGES = 10
+
+        /** Days of order history read whether or not the log shows trades; older orders without fills are not kept. */
+        const val ORDER_DAYS = 7
+
+        /** How far from a window a logged trade may fall and still have its execution in that window. */
+        const val SLACK_MILLIS = 60_000L
     }
 }

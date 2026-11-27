@@ -77,14 +77,17 @@ internal object BybitFutures {
 
     private fun cursorOf(cursor: String?) = if (cursor.isNullOrEmpty()) emptyList() else listOf("cursor" to cursor)
 
-    /** A page's items and the cursor of the next page, null on the last. */
+    /**
+     * A page's items and the cursor of the next page, null on the last: a page Bybit listed nothing on. A page whose
+     * every entry [item] leaves out (funding executions) is not the last.
+     */
     fun <T> page(
         payload: String,
         item: (JsonObject) -> T?,
     ): Pair<List<T>, String?> {
         val result = Bybit.result(payload)
-        val items = (result["list"] as? JsonArray).orEmpty().mapNotNull { item(it.jsonObject) }
-        return items to result.text("nextPageCursor").takeIf { it.isNotEmpty() }
+        val list = (result["list"] as? JsonArray).orEmpty()
+        return list.mapNotNull { item(it.jsonObject) } to result.text("nextPageCursor").takeIf { it.isNotEmpty() && list.isNotEmpty() }
     }
 
     private fun product(category: String) = if (category == "inverse") FuturesProduct.INVERSE else FuturesProduct.LINEAR

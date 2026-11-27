@@ -44,9 +44,27 @@ class BybitFuturesTest {
         val orders = mutableMapOf<String, String>()
         val executions = mutableListOf<String>()
         val closed = mutableListOf<String>()
+        val orderHistory = mutableListOf<String>()
         var refusePositions = false
+        var pageSize = 100
+
+        /** A page cursor whose request fails once, as a dropped connection does. */
+        var failCursor: String? = null
 
         private fun ok(result: String) = """{"retCode":0,"retMsg":"OK","result":$result}"""
+
+        private fun paged(
+            items: List<String>,
+            q: Map<String, String>,
+        ): String {
+            val start = q["cursor"]?.toInt() ?: 0
+            if (q["cursor"] != null && q["cursor"] == failCursor) {
+                failCursor = null
+                throw IllegalStateException("connection reset")
+            }
+            val next = if (start + pageSize < items.size) "${start + pageSize}" else ""
+            return ok("""{"list":[${items.drop(start).take(pageSize).joinToString(",")}],"nextPageCursor":"$next"}""")
+        }
 
         private fun list(items: List<String>) = ok("""{"list":[${items.joinToString(",")}],"nextPageCursor":""}""")
 
@@ -89,9 +107,9 @@ class BybitFuturesTest {
                         list(listOfNotNull(positions[scope]))
                     }
                 "/v5/order/realtime" -> list(listOfNotNull(orders[scope]))
-                "/v5/execution/list" -> list(inWindow(executions, "execTime", q))
+                "/v5/execution/list" -> paged(inWindow(executions, "execTime", q), q)
                 "/v5/position/closed-pnl" -> list(inWindow(closed, "updatedTime", q))
-                "/v5/order/history" -> list(emptyList())
+                "/v5/order/history" -> paged(inWindow(orderHistory, "updatedTime", q), q)
                 else -> error("Unexpected ${request.path}")
             }
         }
@@ -242,5 +260,58 @@ class BybitFuturesTest {
         refresh(app, fake)
         val cleared = app.futures.snapshots(listOf(account)).single()
         assertTrue(cleared.snapshot!!.positions.isEmpty() && cleared.snapshot.orders.isEmpty() && cleared.error == null)
+    }
+
+    private fun execution(
+        id: String,
+        type: String,
+    ) = """{"symbol":"BTCUSDT","category":"linear","orderId":"o1","side":"Sell","execPrice":"100000","execQty":"0.1",""" +
+        """"execFee":"0","feeCurrency":"USDT","execId":"$id","execTime":"$tradeAt","execType":"$type","execPnl":"0"}"""
+
+    @Test
+    fun aPageOfFundingExecutionsIsNotTheLastPage() {
+        val app = setUp()
+        val fake =
+            fake().apply {
+                pageSize = 1
+                executions.add(0, execution("f1", "Funding"))
+                executions += execution("t2", "Trade")
+            }
+        refresh(app, fake)
+        assertEquals(listOf("api"), app.futures.sources(account, FuturesRecordKind.FILL, "trade:t2"))
+        assertEquals(emptyList(), app.futures.sources(account, FuturesRecordKind.FILL, "trade:f1"))
+    }
+
+    @Test
+    fun recentOrderHistoryIsReadWithoutLoggedTradesAndAnInterruptedWindowResumesAtItsNextPage() {
+        val app = setUp()
+        val fake =
+            fake().apply {
+                pageSize = 1
+                orderHistory +=
+                    (1..3).map {
+                        """{"orderId":"c$it","category":"inverse","symbol":"BTCUSD","side":"Buy","orderType":"Limit","price":"80000",""" +
+                            """"qty":"100","cumExecQty":"0","orderStatus":"Cancelled","createdTime":"${now - day + it}",""" +
+                            """"updatedTime":"${now - day + it}"}"""
+                    }
+                failCursor = "2"
+            }
+        refresh(app, fake)
+        assertEquals(2, app.futures.count(listOf(account), FuturesRecordKind.ORDER), "the third page failed")
+
+        fake.requests.clear()
+        refresh(app, fake)
+        assertEquals(3, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
+        val inverse = fake.requests.filter { it.path == "/v5/order/history" && it.query.toMap()["category"] == "inverse" }
+        assertEquals("2", inverse.first().query.toMap()["cursor"], "the window resumes at its next page")
+        assertTrue(
+            inverse.all {
+                it.query
+                    .toMap()
+                    .getValue("endTime")
+                    .toLong() > now - BybitFuturesSync.ORDER_DAYS * day
+            },
+        )
+        assertTrue(fake.requests.none { it.path == "/v5/execution/list" && it.query.toMap()["category"] == "inverse" })
     }
 }
