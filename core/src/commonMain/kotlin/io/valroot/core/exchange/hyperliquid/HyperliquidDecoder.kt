@@ -22,7 +22,7 @@ import io.valroot.core.model.SourceRecordId
  * Turns a Hyperliquid account's saved fills and ledger updates into activities of its spot balance:
  *
  * - **Spot fills** are trades of the market's base and quote token; the fee is a movement in the fee token, a rebate
- *   (negative fee) a reward. Perpetual fills are not saved.
+ *   (negative fee) a reward. Perpetual fills are futures records, not part of this history.
  * - **Spot transfers and sends** that debit or credit the address's spot balance are transfers out or in, with the
  *   sender's fee as a fee.
  * - **Spot↔perpetual transfers** (`accountClassTransfer`, or a `send` between the address's own spot and perp

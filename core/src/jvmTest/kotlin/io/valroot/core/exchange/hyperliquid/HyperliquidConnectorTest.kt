@@ -111,6 +111,7 @@ class HyperliquidConnectorTest {
                     page(kept, long("startTime"), long("endTime"), Hyperliquid.FILL_PAGE)
                 }
                 "userNonFundingLedgerUpdates" -> page(ledger.sortedBy { it.first }, long("startTime"), long("endTime"), ledgerPage)
+                "userFunding", "frontendOpenOrders", "historicalOrders" -> "[]"
                 else -> error("Unexpected ${request.type}")
             }
         }

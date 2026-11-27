@@ -50,6 +50,9 @@ internal data class PageItem(
  * starts at that moment again, so records sharing a moment are never split between pages. A page whose records all
  * share one moment cannot be split further: what it misses is recorded as a gap. Hyperliquid keeps only an account's
  * 10,000 most recent fills, so reading that many in one pass records a gap before them.
+ *
+ * Perps are kept as futures records ([HyperliquidPerpSync]): positions from the same `clearinghouseState` answer that
+ * gives the account's perp value, perp fills from the fills stream, then working orders, order history and funding.
  */
 class HyperliquidConnector(
     private val requestLimit: Int = MAX_REQUESTS,
@@ -67,7 +70,8 @@ class HyperliquidConnector(
         val now = app.clockMillis()
         options.onProgress("Hyperliquid · balances")
         val abstraction = Hyperliquid.parseAbstraction(budget.send(Hyperliquid.abstraction(uid)))
-        val perps = Hyperliquid.parsePerpState(budget.send(Hyperliquid.perpState(uid)))
+        val perpPayload = budget.send(Hyperliquid.perpState(uid))
+        val perps = Hyperliquid.parsePerpState(perpPayload)
         val mode = Hyperliquid.mode(abstraction, perps.accountValue)
         app.exchanges.saveCursor(account, MODE_CURSOR, mode.name)
         val meta = Hyperliquid.parseSpotMeta(budget.send(Hyperliquid.spotMeta()))
@@ -78,10 +82,15 @@ class HyperliquidConnector(
             state: ExchangeStreamState,
             cursors: Map<String, String>,
         ) = app.exchanges.savePage(ExchangeKind.HYPERLIQUID, account, uid, rows, HyperliquidDecoder.VERSION, state, cursors)
+        val perpSync = HyperliquidPerpSync(app, account, uid, budget, now)
+        perpSync.prepareBackfill()
         options.onProgress("Hyperliquid · trades")
         val fillsDone =
             readForward(app, account, HyperliquidDecoder.FILLS, now, budget, ::save, countsFills = true) { from, to ->
-                Hyperliquid.parseFills(budget.send(Hyperliquid.fills(uid, from, to))).map { fill ->
+                val fills = Hyperliquid.parseFills(budget.send(Hyperliquid.fills(uid, from, to)))
+                // Perp fills go to the futures records; spot fills are the account's history.
+                perpSync.saveFills(fills)
+                fills.map { fill ->
                     PageItem(
                         fill.atMillis,
                         if (fill.spot) ExchangeRow(HyperliquidDecoder.FILLS, fill.key, fill.atMillis, fill.raw, "") else null,
@@ -93,12 +102,21 @@ class HyperliquidConnector(
             readForward(app, account, HyperliquidDecoder.LEDGER, now, budget, ::save, countsFills = false) { from, to ->
                 ledgerItems(Hyperliquid.parseLedger(budget.send(Hyperliquid.ledger(uid, from, to))))
             }
+        options.onProgress("Hyperliquid · perps")
+        val perpsDone =
+            perpSync.run(perpPayload) {
+                readForward(app, account, HyperliquidPerps.FUNDING, now, budget, ::save, countsFills = false) { from, to ->
+                    val payments = HyperliquidPerps.funding(budget.send(Hyperliquid.funding(uid, from, to)))
+                    app.futures.save(account, io.valroot.core.futures.FuturesSource.API, payments)
+                    payments.map { PageItem(it.atMillis, null) }
+                }
+            }
 
         val gaps =
             app.exchanges
                 .streamEnds(account)
                 .values
-                .any { it.reason == StreamEndReason.GAP }
+                .any { it.reason == StreamEndReason.GAP && it.stream != HyperliquidPerps.FUNDING }
         val snapshot =
             ExchangeSnapshot(
                 now,
@@ -122,7 +140,7 @@ class HyperliquidConnector(
             reported[HyperliquidDecoder.USDC] = (reported[HyperliquidDecoder.USDC] ?: ExactDecimal.parse("0")) + perpUsdc
         }
         app.exchanges.recordReportedBalances(ExchangeKind.HYPERLIQUID, account, now, reported, Hyperliquid.BALANCE_PROVIDER)
-        return !fillsDone || !ledgerDone
+        return !fillsDone || !ledgerDone || !perpsDone
     }
 
     /**
@@ -252,7 +270,7 @@ class HyperliquidConnector(
     }
 }
 
-/** Hyperliquid: spot balances, spot trades and spot transfers of an address. */
+/** Hyperliquid: spot balances, spot trades and spot transfers of an address, and its perps as futures records. */
 object HyperliquidProvider : ExchangeProvider<HyperliquidRequest> {
     override val kind = ExchangeKind.HYPERLIQUID
     override val manifest = HYPERLIQUID_MANIFEST

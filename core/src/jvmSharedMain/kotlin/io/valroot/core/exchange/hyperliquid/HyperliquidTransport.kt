@@ -68,6 +68,12 @@ class HyperliquidTransport(
     private companion object {
         const val MAX_RESPONSE_BYTES = 32 * 1024 * 1024
         val LIGHT = setOf("spotClearinghouseState", "clearinghouseState")
+        val ITEM_MARKERS =
+            mapOf(
+                "userFillsByTime" to "\"tid\":",
+                "userFunding" to "\"fundingRate\":",
+                "historicalOrders" to "\"statusTimestamp\":",
+            )
     }
 
     override fun get(
@@ -79,7 +85,8 @@ class HyperliquidTransport(
         }
         pacer.await(weight(request.type), beforeRequest)
         val answer = send(request)
-        if (request.type == "userFillsByTime") pacer.charge((answer.split("\"tid\":").size - 1 + 19) / 20)
+        // Answers that list items cost one more unit of weight per 20 items.
+        ITEM_MARKERS[request.type]?.let { marker -> pacer.charge((answer.split(marker).size - 1 + 19) / 20) }
         return answer
     }
 

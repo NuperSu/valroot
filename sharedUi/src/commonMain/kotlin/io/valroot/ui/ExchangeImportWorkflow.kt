@@ -299,7 +299,16 @@ internal fun FuturesSummary(flows: List<FuturesFlow>) {
     if (flows.isEmpty()) return
     Column {
         Text("Futures transfers", fontWeight = FontWeight.SemiBold)
-        Text("Transfers only. Futures balances are outside portfolio totals; returns have unknown cost basis.")
+        val perps = flows.any { it.exchange == ExchangeKind.HYPERLIQUID }
+        val apart = flows.any { it.exchange != ExchangeKind.HYPERLIQUID }
+        Text(
+            "Transfers only; coins returning from futures have unknown cost basis. " +
+                when {
+                    perps && apart -> "Hyperliquid perps count in USDC holdings; other futures balances stay outside portfolio totals."
+                    perps -> "Hyperliquid perps count in USDC holdings."
+                    else -> "Futures balances stay outside portfolio totals."
+                },
+        )
         val hidden = LocalAmountsHidden.current
         flows.forEach { flow ->
             Text(

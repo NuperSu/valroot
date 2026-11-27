@@ -152,6 +152,9 @@ object Hyperliquid {
             "spotClearinghouseState",
             "userFillsByTime",
             "userNonFundingLedgerUpdates",
+            "userFunding",
+            "frontendOpenOrders",
+            "historicalOrders",
         )
 
     /** Most fills one `userFillsByTime` answer holds. */
@@ -165,6 +168,9 @@ object Hyperliquid {
      * cut, so reading continues from its last moment.
      */
     const val SATURATED = 500
+
+    /** Hyperliquid lists an account's 2,000 most recent orders; older ones cannot be read. */
+    const val ORDER_RETENTION = 2000
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -218,6 +224,22 @@ object Hyperliquid {
         require(from in 0..to)
         return request("userNonFundingLedgerUpdates", mapOf("user" to evmAddress(user), "startTime" to from, "endTime" to to))
     }
+
+    /** Funding payments of perp positions from [from] to [to], both inclusive, oldest first. */
+    fun funding(
+        user: String,
+        from: Long,
+        to: Long,
+    ): HyperliquidRequest {
+        require(from in 0..to)
+        return request("userFunding", mapOf("user" to evmAddress(user), "startTime" to from, "endTime" to to))
+    }
+
+    /** The account's working orders, spot and perp. */
+    fun openOrders(user: String) = request("frontendOpenOrders", mapOf("user" to evmAddress(user)))
+
+    /** The account's most recent orders ([ORDER_RETENTION] at most), with their final status. */
+    fun historicalOrders(user: String) = request("historicalOrders", mapOf("user" to evmAddress(user)))
 
     /** A response as JSON; an object with an `error` field or a non-JSON answer throws. */
     fun body(payload: String): JsonElement {
