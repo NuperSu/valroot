@@ -461,6 +461,30 @@ class BybitFuturesTest {
     }
 
     @Test
+    fun aFailedNewWindowDefersTheReplayAndEverySavedWindowForThatCategory() {
+        val app = setUp()
+        val minute = 60_000L
+        val stream = BybitRecentOrders.WEEK_STREAM + "inverse"
+        val windows = (1L..5L).map { (now - it * minute) to (now - (it - 1) * minute) }
+        app.exchanges.saveCursor(account, "$stream:through", now.toString())
+        app.exchanges.saveCursor(account, "$stream:windows", BybitRecentOrders.format(windows))
+        app.exchanges.saveCursor(account, "$stream:replays", BybitRecentOrders.format(listOf((now - 2 * minute) to now)))
+        clock += minute
+        val fake = fake().apply { failOrders = "inverse" }
+        refresh(app, fake)
+
+        assertEquals(1, orderRequests(fake, "inverse").size)
+        assertTrue(orderRequests(fake, "linear").isNotEmpty())
+        assertEquals(FuturesCoverageState.GAP, recentCoverage(app, stream).state)
+        val pending = BybitRecentOrders.intervals(app.exchanges.cursors(account)["$stream:windows"])
+        assertTrue(windows.all { it in pending })
+
+        fake.failOrders = null
+        refresh(app, fake)
+        assertTrue(BybitRecentOrders.intervals(app.exchanges.cursors(account)["$stream:windows"]).isEmpty())
+    }
+
+    @Test
     fun aLongBacklogInOneCategoryLeavesTheOtherItsShareAndIsReadOnceAcrossRefreshes() {
         val app = setUp()
         // The backlog is in inverse contracts, which the log shows no trades of, so only recent orders read them.
@@ -627,10 +651,12 @@ class BybitFuturesTest {
         app.exchanges.saveCursor(account, "$stream:windows", BybitRecentOrders.format(listOf((now - 60 * minute) to now)))
         app.exchanges.saveCursor(account, "$stream:replays", BybitRecentOrders.format(listOf(active, waiting)))
         clock += minute
-        refresh(app, fake().apply { failOrdersBefore = waiting.first })
+        val fake = fake().apply { failOrdersBefore = waiting.first }
+        refresh(app, fake)
 
         val saved = BybitRecentOrders.intervals(app.exchanges.cursors(account)["$stream:replays"])
         assertEquals(listOf(active, waiting.first to now), saved)
+        assertEquals(2, orderRequests(fake, "inverse").size, "the replay failure leaves the saved forward window queued")
     }
 
     @Test

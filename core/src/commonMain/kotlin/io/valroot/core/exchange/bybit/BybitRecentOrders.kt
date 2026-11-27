@@ -19,8 +19,8 @@ import kotlin.time.Instant
  * back, and after any window still being read) to now, split at a day back so the last day is a window of its own. The
  * window of orders that arrived since the last refresh is read first with part of the category's share of the budget.
  * A bounded replay checks recent pages for late orders, then saved windows get priority over more new pages.
- * A window keeps its bounds and its next
- * page until it is read to its end, and is dropped once Bybit lists nothing of it. What a read window covered is kept as
+ * Each window keeps its bounds and next page until it finishes or expires. The first request failure stops that
+ * category's reads for the refresh. What a read window covered is kept as
  * intervals, one set for what Bybit keeps a week and one for what it keeps a day, each claiming only what was still
  * listed when the window was finished; coverage names every period since the queue began that was not read.
  */
@@ -109,19 +109,16 @@ internal class BybitRecentOrders(
             readForward(window, RequestBudget(minOf(ARRIVED_SHARE, share.left), share::send))
         }
         val replayRequests = RequestBudget(minOf(REPLAY_SHARE, share.left), share::send)
-        while (replays.isNotEmpty() && !replayRequests.spent) {
+        while (failure == null && replays.isNotEmpty() && !replayRequests.spent) {
             if (!readWindow(keys.replay, replays.first(), replayRequests)) break
             replays = replays.drop(1)
             app.exchanges.saveCursor(account, keys.replays, format(replays))
         }
-        windows
-            .filter { it != arrived }
-            .sortedWith(compareBy({ it.second <= replayCutoff }, { it.second }))
-            .forEach { window ->
-                if (!share.spent) {
-                    readForward(window, share)
-                }
-            }
+        val saved = windows.filter { it != arrived }.sortedWith(compareBy({ it.second <= replayCutoff }, { it.second }))
+        for (window in saved) {
+            if (failure != null || share.spent) break
+            readForward(window, share)
+        }
         if (arrived != null && arrived in windows && !share.spent && failure == null) readForward(arrived, share)
         val done = windows.isEmpty() && replays.isEmpty() && failure == null
         val starts = app.exchanges.cursors(account)
