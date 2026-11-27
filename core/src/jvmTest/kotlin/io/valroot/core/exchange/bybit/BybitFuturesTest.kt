@@ -37,6 +37,7 @@ class BybitFuturesTest {
     private val account = AccountId("bybit")
     private val uid = "1001"
     private val tradeAt = now - 2 * day
+    private var clock = now
 
     private inner class Fake {
         val requests = mutableListOf<BybitRequest>()
@@ -48,6 +49,9 @@ class BybitFuturesTest {
         val orderHistory = mutableListOf<String>()
         var refusePositions = false
         var failExecutions = false
+
+        /** A category whose order history always fails. */
+        var failOrders: String? = null
         var pageSize = 100
 
         /** A page cursor whose request fails once, as a dropped connection does. */
@@ -112,7 +116,14 @@ class BybitFuturesTest {
                 "/v5/execution/list" ->
                     if (failExecutions) throw IllegalStateException("connection reset") else paged(inWindow(executions, "execTime", q), q)
                 "/v5/position/closed-pnl" -> list(inWindow(closed, "updatedTime", q))
-                "/v5/order/history" -> paged(inWindow(orderHistory, "updatedTime", q), q)
+                "/v5/order/history" ->
+                    if (q["category"] ==
+                        failOrders
+                    ) {
+                        throw IllegalStateException("connection reset")
+                    } else {
+                        paged(inWindow(orderHistory, "updatedTime", q), q)
+                    }
                 else -> error("Unexpected ${request.path}")
             }
         }
@@ -149,7 +160,7 @@ class BybitFuturesTest {
         }
 
     private fun setUp(): PortfolioApplication {
-        val app = PortfolioApplication(BundledSqliteDatabase(":memory:")) { now }
+        val app = PortfolioApplication(BundledSqliteDatabase(":memory:")) { clock }
         app.accounts.saveOwner(Owner(OwnerId("owner"), "Owner"))
         app.accounts.saveAccountAndTarget(
             Account(account, OwnerId("owner"), "Bybit", AccountKind.ACCOUNT),
@@ -312,7 +323,7 @@ class BybitFuturesTest {
                 it.query
                     .toMap()
                     .getValue("endTime")
-                    .toLong() > now - BybitFuturesSync.ORDER_DAYS * day
+                    .toLong() > now - 7 * day
             },
         )
         assertTrue(fake.requests.none { it.path == "/v5/execution/list" && it.query.toMap()["category"] == "inverse" })
@@ -329,8 +340,9 @@ class BybitFuturesTest {
             app.futures
                 .coverage(listOf(account))
                 .map { it.second }
-                .single { it.stream == BybitFuturesSync.RECENT_ORDERS }
-        assertEquals(FuturesCoverageState.COMPLETE, recent.state)
+                .filter { it.stream.startsWith(BybitRecentOrders.WEEK_STREAM) || it.stream.startsWith(BybitRecentOrders.DAY_STREAM) }
+        assertEquals(4, recent.size)
+        assertTrue(recent.all { it.state == FuturesCoverageState.COMPLETE && it.fromMillis in setOf(now - 7 * day, now - day) }, "$recent")
     }
 
     @Test
@@ -349,29 +361,107 @@ class BybitFuturesTest {
     }
 
     @Test
-    fun aWindowWhoseEndMovesIsReadToItsEndWhateverTheBudgetLeftForTheNewerPart() {
+    fun aWindowWhoseEndMovesWithEachRefreshIsReadToItsEndWithoutReadingAPageTwice() {
         val app = setUp()
         val from = now - 7 * day
-        val times = (1..6).map { from + it * 1000L }
-        val read = mutableSetOf<Long>()
-        var to = from + 10_000
+        // Items keep arriving while the window is read with one request per refresh.
+        val times = (1..12).map { from + it * 1000L }
+        val requested = mutableListOf<Triple<Long, Long, String?>>()
+        val read = mutableListOf<Long>()
+        var to = from + 3000
         var finished: Int? = null
-        // Two requests per refresh, each refresh's window ending later: the older part ends with the budget's last
-        // request, and the newer part waits for the next refresh.
-        repeat(10) {
-            if (finished != null) return@repeat
-            to += 1000
-            val budget = RequestBudget<Unit>(2) { "" }
+        var refreshes = 0
+        while (finished == null && refreshes < 60) {
+            refreshes++
+            to += 2000
+            val budget = RequestBudget<Unit>(1) { "" }
             finished =
                 BybitConnector.pagedWindow(app, account, "test", from, to, budget) { start, end, cursor ->
                     budget.send(Unit)
-                    val inside = times.filter { it in start..end }
+                    requested += Triple(start, end, cursor)
+                    val inside = times.filter { it in start until end }
                     val index = cursor?.toInt() ?: 0
                     inside.getOrNull(index)?.let { read += it }
                     (if (index < inside.size) 1 else 0) to (index + 1).takeIf { it < inside.size }?.toString()
                 }
         }
         assertTrue(finished != null, "the window was never read to its end")
-        assertEquals(times.toSet(), read)
+        assertTrue(refreshes > 10)
+        assertEquals(times, read.sorted(), "every item once")
+        assertEquals(requested.distinct(), requested, "no page requested twice")
+        assertEquals("", app.exchanges.cursors(account)[BybitConnector.WINDOW_CURSOR + "test"])
+    }
+
+    private fun order(
+        id: String,
+        category: String,
+        at: Long,
+    ) = """{"orderId":"$id","category":"$category","symbol":"BTCUSD","side":"Buy","orderType":"Limit","price":"80000",""" +
+        """"qty":"100","cumExecQty":"0","orderStatus":"Cancelled","createdTime":"$at","updatedTime":"$at"}"""
+
+    private fun recentCoverage(
+        app: PortfolioApplication,
+        stream: String,
+    ) = app.futures
+        .coverage(listOf(account))
+        .map { it.second }
+        .single { it.stream == stream }
+
+    @Test
+    fun aCategoryWhoseOrdersFailLeavesTheOtherToBeRead() {
+        val app = setUp()
+        val fake =
+            fake().apply {
+                orderHistory += order("i1", "inverse", now - day)
+                failOrders = "linear"
+            }
+        val outcome = refresh(app, fake)
+        assertTrue(outcome.notes.any { "still being read" in it }, outcome.notes.toString())
+        assertEquals(listOf("order:i1"), app.futures.records(listOf(account), FuturesRecordKind.ORDER).map { it.second.key })
+        assertEquals(FuturesCoverageState.GAP, recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "linear").state)
+        assertEquals(FuturesCoverageState.COMPLETE, recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "inverse").state)
+    }
+
+    @Test
+    fun aLongBacklogInOneCategoryLeavesTheOtherItsShareAndIsReadOnceAcrossRefreshes() {
+        val app = setUp()
+        // The backlog is in inverse contracts, which the log shows no trades of, so only recent orders read them.
+        val fake =
+            fake().apply {
+                pageSize = 1
+                orderHistory += (1..100).map { order("i$it", "inverse", now - day + it) }
+                orderHistory += order("l1", "linear", now - day)
+            }
+        refresh(app, fake)
+        assertEquals(BybitRecentOrders.SHARE + 1, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
+        repeat(3) {
+            clock += 60_000
+            refresh(app, fake)
+        }
+        assertEquals(101, app.futures.count(listOf(account), FuturesRecordKind.ORDER))
+        val inverse = fake.requests.filter { it.path == "/v5/order/history" && it.query.toMap()["category"] == "inverse" }
+        assertEquals(inverse.distinct(), inverse, "no page is read twice while time moves on")
+    }
+
+    @Test
+    fun recentOrderCoverageNamesWhatAPauseLeftUnread() {
+        val app = setUp()
+        val fake = fake()
+        refresh(app, fake)
+
+        clock = now + 2 * day
+        refresh(app, fake)
+        assertEquals(FuturesCoverageState.COMPLETE, recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "linear").state)
+        val cancelled = recentCoverage(app, BybitRecentOrders.DAY_STREAM + "linear")
+        assertEquals(FuturesCoverageState.GAP, cancelled.state)
+        assertTrue(cancelled.note.startsWith("not read from 2027-01-15 08:00 UTC to 2027-01-16 08:00 UTC"), cancelled.note)
+
+        clock = now + 11 * day
+        refresh(app, fake)
+        val week = recentCoverage(app, BybitRecentOrders.WEEK_STREAM + "linear")
+        assertEquals(FuturesCoverageState.GAP, week.state)
+        assertTrue(week.note.startsWith("not read from 2027-01-17 08:00 UTC to 2027-01-19 08:00 UTC"), week.note)
+        assertEquals(now - 7 * day, week.fromMillis)
+        assertEquals(clock, week.toMillis)
     }
 }

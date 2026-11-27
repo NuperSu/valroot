@@ -77,7 +77,7 @@ class BybitConnector(
                 Bybit.parseOverview(get(account, Bybit.overview()))
         val budget = RequestBudget<BybitRequest>(MAX_REQUESTS) { get(account, it) }
         // Orders without fills are listed only briefly, so they are read before older history can spend the budget.
-        if (key.unified) BybitFuturesSync(app, account, budget, now).recentOrders()
+        val recentRead = !key.unified || BybitRecentOrders(app, account, budget, now, BybitFuturesSync(app, account, budget, now)).read()
         val streams =
             listOfNotNull(
                 BybitStream(BybitDecoder.LOG, Bybit.LOG_WINDOW_MILLIS, Bybit.LOG_RETENTION_MILLIS, null).takeIf { key.unified },
@@ -87,7 +87,7 @@ class BybitConnector(
                 BybitStream(BybitDecoder.DEPOSITS, Bybit.RECORD_WINDOW_MILLIS, MAX_RETENTION_MILLIS, 12),
                 BybitStream(BybitDecoder.WITHDRAWALS, Bybit.RECORD_WINDOW_MILLIS, MAX_RETENTION_MILLIS, 12),
             )
-        var unfinished = false
+        var unfinished = !recentRead
         streams.forEach { stream ->
             options.onProgress("Bybit · ${STREAM_LABELS.getValue(stream.name)}")
             val windows = StreamWindows(stream.name, stream.windowMillis, now - stream.retentionMillis, stream.stopAfterEmpty)
@@ -278,23 +278,31 @@ class BybitConnector(
         private val ORDER_RETENTION =
             "${ExchangeKind.BYBIT.label} keeps orders with fills for two years, and cancelled or rejected orders without fills for a day"
 
-        /** Each unfinished window of a stream with its next page, as `from|to|cursor` entries joined by newlines. */
+        /**
+         * The progress of each unfinished window of a stream by its start, as `from|done|end|cursor` entries joined by
+         * newlines: read through `done`, and reading `done`..`end` from page `cursor` when a part is under way.
+         */
         const val WINDOW_CURSOR = "window:"
 
-        /** The cursor of a window read to its end while the newer window it began has not been yet. */
-        private const val WINDOW_DONE = "#done"
-
         /**
-         * Unfinished windows kept per stream: the newer window read first on each refresh and the older one being read
-         * back, with room for a newest window whose end moved on.
+         * Unfinished windows kept per stream: the newest window, whose end moves with each refresh, and the older one
+         * being read back, with room to spare.
          */
         private const val OPEN_WINDOWS = 4
 
+        /** How far a window starting at [from] has been read, and the part being read with its next page. */
+        internal data class WindowProgress(
+            val done: Long,
+            val end: Long? = null,
+            val cursor: String? = null,
+        )
+
         /**
-         * Reads every page of one window with [read], which reads and saves one page and returns how many items it held
-         * and the next page's cursor; returns how many items there were, or null when the budget ran out. The next page
-         * of each unfinished window is kept in the stream's cursor, so a refresh stopped by the budget or a failure
-         * resumes that window there, even after reading a newer window first.
+         * Reads every page of the window [from]..[to] with [read], which reads and saves one page of a part of it and
+         * returns how many items it held and the next page's cursor; returns how many items there were, or null when the
+         * budget ran out. Progress is kept per window start: a part, once begun, keeps its bounds and resumes at its next
+         * page, and a finished part counts as read even when the budget is spent with its last page, so a window whose end
+         * moves on with each refresh (the newest one) never reads a page twice.
          */
         internal fun pagedWindow(
             app: PortfolioApplication,
@@ -306,64 +314,73 @@ class BybitConnector(
             read: (from: Long, to: Long, cursor: String?) -> Pair<Int, String?>,
         ): Int? {
             val pageKey = WINDOW_CURSOR + stream
-            val window = "$from|$to"
-            val open = openWindows(app.exchanges.cursors(account)[pageKey])
-            // The newest window ends at the refresh time, so an unfinished one has an earlier end now: finish it from its
-            // next page, then read the rest up to [to] as a window of its own.
-            val earlier =
-                open.keys
-                    .filter { it.startsWith("$from|") && it != window }
-                    .mapNotNull { it.substringAfter('|').toLongOrNull() }
-                    .filter { it in (from + 1) until to }
-                    .maxOrNull()
-            if (earlier != null) {
-                // The earlier part stays marked read until the rest is, so a budget spent between them resumes with the rest.
-                val part = "$from|$earlier"
-                val first =
-                    if (open[part] == WINDOW_DONE) {
-                        1
-                    } else {
-                        val count = pagedWindow(app, account, stream, from, earlier, budget, read) ?: return null
-                        val saved = openWindows(app.exchanges.cursors(account)[pageKey])
-                        app.exchanges.saveCursor(account, pageKey, windowsCursor(saved - part + (part to WINDOW_DONE)))
-                        count
-                    }
-                val rest = pagedWindow(app, account, stream, earlier, to, budget, read) ?: return null
-                app.exchanges.saveCursor(account, pageKey, windowsCursor(openWindows(app.exchanges.cursors(account)[pageKey]) - part))
-                return first + rest
+
+            fun save(progress: WindowProgress?) {
+                val others = openWindows(app.exchanges.cursors(account)[pageKey]) - from
+                app.exchanges.saveCursor(account, pageKey, windowsCursor(if (progress == null) others else others + (from to progress)))
             }
-            val others = open.filterKeys { it != window }
-            if (open[window] == WINDOW_DONE) {
-                app.exchanges.saveCursor(account, pageKey, windowsCursor(others))
-                return 1
-            }
-            var cursor: String? = open[window]
+            val saved = openWindows(app.exchanges.cursors(account)[pageKey])[from]
+            var done = saved?.done ?: from
+            var end = saved?.end
+            var cursor = saved?.cursor
             // A resumed window had records on its earlier pages.
-            var count = if (cursor != null) 1 else 0
-            do {
-                if (budget.spent) return null
-                val (size, next) = read(from, to, cursor)
-                count += size
-                cursor = next?.takeIf { it != cursor }
-                cursor?.let { app.exchanges.saveCursor(account, pageKey, windowsCursor(others + (window to it))) }
-            } while (cursor != null)
-            app.exchanges.saveCursor(account, pageKey, windowsCursor(others))
+            var count = if (saved != null) 1 else 0
+            while (done < to) {
+                val partEnd = end?.takeIf { cursor != null && it in (done + 1)..to } ?: to
+                if (partEnd != end) cursor = null
+                do {
+                    if (budget.spent) {
+                        save(WindowProgress(done, partEnd.takeIf { cursor != null }, cursor))
+                        return null
+                    }
+                    val (size, next) = read(done, partEnd, cursor)
+                    count += size
+                    cursor = next?.takeIf { it != cursor }
+                    if (cursor != null) save(WindowProgress(done, partEnd, cursor))
+                } while (cursor != null)
+                done = partEnd
+                end = null
+                if (done < to) save(WindowProgress(done))
+            }
+            save(null)
             return count
         }
 
-        /** The unfinished windows in a [WINDOW_CURSOR] value, by `from|to`. */
-        internal fun openWindows(value: String?): Map<String, String> =
+        /**
+         * The unfinished windows in a [WINDOW_CURSOR] value, by start. An entry `from|to|cursor` saved by an earlier
+         * version is a window being read from page `cursor`.
+         */
+        internal fun openWindows(value: String?): Map<Long, WindowProgress> =
             value
                 .orEmpty()
                 .lines()
-                .mapNotNull { line -> line.split('|', limit = 3).takeIf { it.size == 3 && it[2].isNotEmpty() } }
-                .associate { "${it[0]}|${it[1]}" to it[2] }
+                .mapNotNull { line ->
+                    val parts = line.split('|', limit = 4)
+                    val from = parts[0].toLongOrNull() ?: return@mapNotNull null
+                    when (parts.size) {
+                        3 -> parts[1].toLongOrNull()?.takeIf { parts[2].isNotEmpty() }?.let { from to WindowProgress(from, it, parts[2]) }
+                        4 ->
+                            parts[1].toLongOrNull()?.let { done ->
+                                val end = parts[2].toLongOrNull()
+                                from to
+                                    WindowProgress(
+                                        done,
+                                        end?.takeIf { parts[3].isNotEmpty() },
+                                        parts[3].ifEmpty { null }?.takeIf {
+                                            end !=
+                                                null
+                                        },
+                                    )
+                            }
+                        else -> null
+                    }
+                }.toMap()
 
-        private fun windowsCursor(windows: Map<String, String>) =
+        private fun windowsCursor(windows: Map<Long, WindowProgress>) =
             windows.entries
                 .toList()
                 .takeLast(OPEN_WINDOWS)
-                .joinToString("\n") { "${it.key}|${it.value}" }
+                .joinToString("\n") { (from, p) -> "$from|${p.done}|${p.end ?: ""}|${p.cursor.orEmpty()}" }
 
         /** Coins whose contracts are looked up per refresh; the rest follow on later refreshes. */
         const val MAX_COIN_LOOKUPS = 50

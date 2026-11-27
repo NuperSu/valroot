@@ -21,6 +21,7 @@ import io.valroot.core.futures.FuturesProduct
 import io.valroot.core.futures.FuturesSide
 import io.valroot.core.futures.FuturesSnapshot
 import io.valroot.core.futures.FuturesSource
+import io.valroot.core.futures.FuturesStreams
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.OwnerId
@@ -294,6 +295,26 @@ class FuturesScreenTest {
         )
         assertTrue(notes[1].startsWith("Bybit derivatives 0 (imported file): 2026-01-01 to 2026-01-11"), notes[1])
         assertTrue(notes[2] == "History from 2026-01-11 to 2026-02-10 is missing: import Bybit futures files for that period.", notes[2])
+
+        val orders =
+            coverageNotes(
+                ExchangeKind.BYBIT,
+                listOf(
+                    FuturesCoverage(
+                        FuturesStreams.BYBIT_CANCELLED_ORDERS + "inverse",
+                        FuturesSource.API,
+                        t0,
+                        t0 + 3 * day,
+                        FuturesCoverageState.GAP,
+                        "not read from 2026-01-02 00:00 UTC to 2026-01-03 00:00 UTC",
+                    ),
+                ),
+            )
+        assertEquals(
+            "Cancelled and rejected orders, inverse contracts (read from Bybit): 2026-01-01 to 2026-01-04 · " +
+                "incomplete: not read from 2026-01-02 00:00 UTC to 2026-01-03 00:00 UTC",
+            orders.single(),
+        )
     }
 
     @Test

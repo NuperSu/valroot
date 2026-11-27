@@ -11,6 +11,7 @@ import io.valroot.core.futures.FuturesRecord
 import io.valroot.core.futures.FuturesRecordKind
 import io.valroot.core.futures.FuturesSnapshot
 import io.valroot.core.futures.FuturesSource
+import io.valroot.core.futures.FuturesStreams
 import io.valroot.core.futures.SavedFuturesSnapshot
 import io.valroot.core.futures.imports.DeferredFutures
 import io.valroot.core.model.AccountId
@@ -187,6 +188,10 @@ internal fun coverageNotes(
                 when {
                     file -> c.note.ifBlank { c.stream }
                     c.stream == HyperliquidDecoder.FILLS -> "Fills"
+                    c.stream.startsWith(FuturesStreams.BYBIT_RECENT_ORDERS) ->
+                        "Recent orders, ${c.stream.removePrefix(FuturesStreams.BYBIT_RECENT_ORDERS)} contracts"
+                    c.stream.startsWith(FuturesStreams.BYBIT_CANCELLED_ORDERS) ->
+                        "Cancelled and rejected orders, ${c.stream.removePrefix(FuturesStreams.BYBIT_CANCELLED_ORDERS)} contracts"
                     c.stream.endsWith("funding") -> "Funding"
                     c.stream.endsWith("orders") -> "Order history"
                     c.stream.endsWith("ledger") -> "Results, funding and fees"

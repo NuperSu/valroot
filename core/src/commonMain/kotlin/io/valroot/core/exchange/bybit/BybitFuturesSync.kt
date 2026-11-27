@@ -78,7 +78,7 @@ internal class BybitFuturesSync(
     /**
      * Reads one window of [history] for [category], page by page, when the log shows trades in it, and returns how many
      * records it held, or null when the budget ran out; an unfinished window resumes at its next page on the next
-     * refresh. Orders without fills are read by [recentOrders].
+     * refresh. Orders without fills are read by [BybitRecentOrders].
      */
     fun window(
         history: BybitFutures.History,
@@ -94,45 +94,18 @@ internal class BybitFuturesSync(
     }
 
     /**
-     * Reads order history since the last such read, at most [ORDER_DAYS] back, whatever the log shows: Bybit lists
-     * orders without fills only that recently (cancelled or rejected ones for a day). It runs at the start of each
-     * refresh, before older history spends the budget; a failure or a spent budget is read again next time.
+     * Reads and saves one page of [history] through [through]; returns how many records it held and the next page's
+     * cursor.
      */
-    fun recentOrders() {
-        val since = app.exchanges.cursors(account)[RECENT_ORDERS]?.toLongOrNull()
-        val from = maxOf((since ?: 0L) - RECENT_OVERLAP_MILLIS, now - ORDER_DAYS * Bybit.DAY_MILLIS)
-        val read =
-            guarded(RECENT_ORDERS) {
-                BybitFutures.CATEGORIES.all { category ->
-                    val stream = "$RECENT_ORDERS-$category"
-                    BybitConnector.pagedWindow(app, account, stream, from, now, budget) { start, end, cursor ->
-                        historyPage(BybitFutures.History.ORDERS, category, start, end, cursor)
-                    } != null
-                }
-            }
-        if (read != true) return
-        app.exchanges.saveCursor(account, RECENT_ORDERS, now.toString())
-        val oldest =
-            app.futures
-                .coverage(listOf(account))
-                .firstOrNull { it.second.stream == RECENT_ORDERS }
-                ?.second
-                ?.fromMillis
-        app.futures.saveCoverage(
-            account,
-            FuturesCoverage(RECENT_ORDERS, FuturesSource.API, minOf(oldest ?: from, from), now, FuturesCoverageState.COMPLETE, ""),
-        )
-    }
-
-    /** Reads and saves one page of [history]; returns how many records it held and the next page's cursor. */
-    private fun historyPage(
+    fun historyPage(
         history: BybitFutures.History,
         category: String,
         from: Long,
         to: Long,
         cursor: String?,
+        through: RequestBudget<BybitRequest> = budget,
     ): Pair<Int, String?> {
-        val payload = budget.send(BybitFutures.history(history, category, from, to, cursor))
+        val payload = through.send(BybitFutures.history(history, category, from, to, cursor))
         val (records: List<FuturesRecord>, next) =
             when (history) {
                 BybitFutures.History.EXECUTIONS -> BybitFutures.page(payload) { BybitFutures.execution(category, it) }
@@ -200,15 +173,6 @@ internal class BybitFuturesSync(
 
         /** Pages of positions or working orders read per settlement scope. */
         const val MAX_PAGES = 10
-
-        /** Days of order history read whether or not the log shows trades; older orders without fills are not kept. */
-        const val ORDER_DAYS = 7
-
-        /** The coverage name and cursor of [recentOrders]. */
-        const val RECENT_ORDERS = "bybit-recent-orders"
-
-        /** How far before the last read [recentOrders] starts, for orders Bybit lists late. */
-        const val RECENT_OVERLAP_MILLIS = 3_600_000L
 
         /** How far from a window a logged trade may fall and still have its execution in that window. */
         const val SLACK_MILLIS = 60_000L

@@ -151,6 +151,15 @@ data class FuturesSnapshot(
 /** How far a stream reaches: read in full, stopped at the venue's retention, missing records, refused, or still reading. */
 enum class FuturesCoverageState { COMPLETE, READING, RETENTION, GAP, REFUSED }
 
+/** Coverage stream names shared by the venue reads that save them and the view that names them. */
+object FuturesStreams {
+    /** Prefix, before a category, of Bybit's recent orders: closed orders without fills it lists for a week. */
+    const val BYBIT_RECENT_ORDERS = "bybit-recent-orders-"
+
+    /** Prefix, before a category, of Bybit's cancelled and rejected orders without fills, which it lists for a day. */
+    const val BYBIT_CANCELLED_ORDERS = "bybit-cancelled-orders-"
+}
+
 /** What one source (`api` or `file:<batch>`) holds of one stream, from [fromMillis] to [toMillis]. */
 data class FuturesCoverage(
     val stream: String,
