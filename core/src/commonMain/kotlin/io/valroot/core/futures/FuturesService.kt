@@ -3,6 +3,7 @@ package io.valroot.core.futures
 import io.valroot.core.application.AppContext
 import io.valroot.core.application.AppService
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.futures.imports.FuturesImports
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
 
@@ -95,9 +96,8 @@ class FuturesService internal constructor(
      * Results per settlement asset from [fromMillis] to [toMillis], both inclusive; see [FuturesPnl].
      *
      * Two reports can describe the same change (a futures statement and a funds log of one account, or an API log and
-     * its file export). Ledger records of one account with the same venue, kind, asset, amount and second are one
-     * change, counted as often as the origin listing it most often lists it, so repeated equal changes within one
-     * report all count.
+     * its file export). Ledger records of one account with the same venue, kind, asset, amount (whatever its precision)
+     * and second are one change when their contracts agree; see [once].
      */
     fun pnl(
         accounts: Collection<AccountId>,
@@ -116,12 +116,11 @@ class FuturesService internal constructor(
                                 account.value,
                                 it.venue.id,
                                 it.cashKind.name,
-                                it.amount.toString(),
+                                FuturesImports.plain(it.amount),
                                 it.atMillis / 1000,
                             )
                         }.values
-                        .flatMap { same -> same.groupBy { it.second.origin }.values.maxBy { it.size } }
-                        .map { it.second }
+                        .flatMap { same -> once(same.map { it.second }) }
                 val components =
                     counted
                         .groupBy { it.cashKind }
@@ -137,6 +136,24 @@ class FuturesService internal constructor(
                     all.size - counted.size,
                 )
             }.sortedBy { it.asset }
+    }
+
+    /**
+     * The changes among [same] (equal changes of one moment): per contract, as many as the origin listing it most often
+     * lists, so repeated changes within one report all count and changes of different contracts stay apart. A report
+     * that names no contract (a balance statement) can describe any of them; when it lists more, its count is used.
+     */
+    private fun once(same: List<FuturesCash>): List<FuturesCash> {
+        fun mostListed(records: List<FuturesCash>) =
+            records
+                .groupBy { it.origin }
+                .values
+                .maxByOrNull { it.size }
+                .orEmpty()
+        val (named, unnamed) = same.partition { it.instrument.isNotBlank() }
+        val byContract = named.groupBy { it.instrument }.values.flatMap(::mostListed)
+        val withoutContract = mostListed(unnamed)
+        return if (byContract.size >= withoutContract.size) byContract else withoutContract
     }
 
     private companion object {

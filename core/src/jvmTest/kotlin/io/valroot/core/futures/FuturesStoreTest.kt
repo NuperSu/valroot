@@ -44,10 +44,11 @@ class FuturesStoreTest {
         asset: String = "USDT",
         at: Long = T0,
         origin: String = "api",
+        instrument: String = "BTCUSDT",
     ) = FuturesCash(
         ExchangeKind.BYBIT,
         FuturesProduct.LINEAR,
-        "BTCUSDT",
+        instrument,
         key,
         at,
         kind,
@@ -74,6 +75,117 @@ class FuturesStoreTest {
         val pnl = app.futures.pnl(listOf(account)).single()
         assertEquals(ExactDecimal.parse("-0.8"), pnl.net)
         assertEquals(1, pnl.uncounted)
+    }
+
+    @Test
+    fun oneChangeWrittenAtTwoPrecisionsCountsOnce() {
+        val app = app()
+        app.futures.save(account, FuturesSource.API, listOf(cash("api", FuturesCashKind.FUNDING, "2.0", origin = "bybit.api.log")))
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            listOf(cash("file", FuturesCashKind.FUNDING, "2.00", origin = "bybit.derivatives.0")),
+        )
+        assertEquals(
+            0,
+            ExactDecimal.parse("2").compareTo(
+                app.futures
+                    .pnl(listOf(account))
+                    .single()
+                    .net,
+            ),
+        )
+    }
+
+    @Test
+    fun equalChangesOfDifferentContractsBothCountAndAStatementWithoutContractsMatchesThem() {
+        val app = app()
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            listOf(
+                cash("btc", FuturesCashKind.FUNDING, "2", origin = "mexc.futures.capital"),
+                cash("eth", FuturesCashKind.FUNDING, "2", origin = "mexc.futures.capital", instrument = "ETHUSDT"),
+                cash("statement:0", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = ""),
+                cash("statement:1", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = ""),
+            ),
+        )
+        val pnl = app.futures.pnl(listOf(account)).single()
+        assertEquals(0, ExactDecimal.parse("4").compareTo(pnl.net))
+        assertEquals(2, pnl.uncounted)
+
+        app.futures.save(
+            account,
+            FuturesSource.file("b1"),
+            listOf(cash("statement:2", FuturesCashKind.FUNDING, "2", origin = "mexc.statement", instrument = "")),
+        )
+        assertEquals(
+            0,
+            ExactDecimal.parse("6").compareTo(
+                app.futures
+                    .pnl(listOf(account))
+                    .single()
+                    .net,
+            ),
+            "the statement lists more",
+        )
+    }
+
+    @Test
+    fun undoingAnImportShowsTheRecordAsTheRemainingSourceSaidIt() {
+        val app = app()
+        app.futures.save(account, FuturesSource.file("b1"), listOf(fill("exec-1", price = "1", raw = "first")))
+        app.futures.save(account, FuturesSource.file("b2"), listOf(fill("exec-1", price = "3", raw = "second")))
+        assertEquals(
+            "second",
+            app.futures
+                .records(listOf(account), FuturesRecordKind.FILL)
+                .single()
+                .second.raw,
+        )
+
+        app.futures.unlink(FuturesSource.file("b2"))
+        val kept =
+            app.futures
+                .records(listOf(account), FuturesRecordKind.FILL)
+                .single()
+                .second as FuturesFill
+        assertEquals("first", kept.raw)
+        assertEquals(0, ExactDecimal.parse("1").compareTo(kept.price!!))
+
+        app.futures.save(account, FuturesSource.API, listOf(fill("exec-1", price = "2", raw = "api")))
+        app.exchanges.forgetHistory(account)
+        assertEquals(
+            "first",
+            app.futures
+                .records(listOf(account), FuturesRecordKind.FILL)
+                .single()
+                .second.raw,
+        )
+    }
+
+    @Test
+    fun evidenceSavedBeforeSourcesKeptTheirOwnValuesStaysReadable() {
+        val db = BundledSqliteDatabase(":memory:")
+        db.execute(
+            "CREATE TABLE futures_evidence (account TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, " +
+                "source TEXT NOT NULL, PRIMARY KEY(account, kind, key, source))",
+        )
+        val app = app(db)
+        app.futures.save(account, FuturesSource.file("b1"), listOf(fill("exec-1", raw = "first")))
+        db.execute("UPDATE futures_evidence SET payload=NULL")
+        app.futures.save(account, FuturesSource.file("b2"), listOf(fill("exec-1", raw = "second")))
+
+        app.futures.unlink(FuturesSource.file("b2"))
+        assertEquals(
+            "second",
+            app.futures
+                .records(listOf(account), FuturesRecordKind.FILL)
+                .single()
+                .second.raw,
+        )
+        app.futures.unlink(FuturesSource.file("b1"))
+        assertEquals(0, app.futures.count(listOf(account), FuturesRecordKind.FILL))
     }
 
     @Test

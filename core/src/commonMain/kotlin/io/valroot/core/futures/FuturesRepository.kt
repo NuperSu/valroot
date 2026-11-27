@@ -28,8 +28,11 @@ internal class FuturesRepository(
         db.execute("CREATE INDEX IF NOT EXISTS futures_records_at ON futures_records(account, kind, at)")
         db.execute(
             "CREATE TABLE IF NOT EXISTS futures_evidence (account TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, " +
-                "source TEXT NOT NULL, PRIMARY KEY(account, kind, key, source))",
+                "source TEXT NOT NULL, payload TEXT, PRIMARY KEY(account, kind, key, source))",
         )
+        if (db.query("PRAGMA table_info(futures_evidence)").none { it[1] == "payload" }) {
+            db.execute("ALTER TABLE futures_evidence ADD COLUMN payload TEXT")
+        }
         db.execute(
             "CREATE TABLE IF NOT EXISTS futures_snapshots (account TEXT NOT NULL, source TEXT NOT NULL, taken_at INTEGER, " +
                 "payload TEXT, error_at INTEGER, error TEXT, PRIMARY KEY(account, source))",
@@ -41,8 +44,8 @@ internal class FuturesRepository(
     }
 
     /**
-     * Saves [records] as evidence of [source]. An API read replaces what a file said about the same record; a file never
-     * replaces what an API read saved.
+     * Saves [records] as evidence of [source], each source keeping what it said. A record shows what its API read said,
+     * else what the latest import said; a file never replaces what an API read saved.
      */
     fun save(
         account: AccountId,
@@ -50,6 +53,7 @@ internal class FuturesRepository(
         records: List<FuturesRecord>,
     ) = records.forEach { record ->
         val keyArgs = listOf(account.value, record.kind.name, record.key)
+        val payload = FuturesCodec.encode(record)
         val fromApi =
             db
                 .query(
@@ -59,10 +63,12 @@ internal class FuturesRepository(
         val verb = if (source == FuturesSource.API || !fromApi) "INSERT OR REPLACE" else "INSERT OR IGNORE"
         db.execute(
             "$verb INTO futures_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            keyArgs +
-                listOf(record.venue.id, record.product, record.instrument, record.atMillis.toString(), FuturesCodec.encode(record)),
+            keyArgs + listOf(record.venue.id, record.product, record.instrument, record.atMillis.toString(), payload),
         )
-        db.execute("INSERT OR IGNORE INTO futures_evidence VALUES (?, ?, ?, ?)", keyArgs + source)
+        db.execute(
+            "INSERT OR REPLACE INTO futures_evidence (account, kind, key, source, payload) VALUES (?, ?, ?, ?, ?)",
+            keyArgs + source + payload,
+        )
     }
 
     fun records(
@@ -182,25 +188,49 @@ internal class FuturesRepository(
 
     /** Removes everything [source] holds: its evidence, records no other source supports, its snapshots and coverage. */
     fun unlink(source: String) {
-        db.execute("DELETE FROM futures_evidence WHERE source=?", listOf(source))
-        deleteOrphans()
+        forget("source=?", listOf(source))
         db.execute("DELETE FROM futures_snapshots WHERE source=?", listOf(source))
         db.execute("DELETE FROM futures_coverage WHERE source=?", listOf(source))
     }
 
-    /** Forgets what API reads saved for [account]; records an import also holds stay. */
+    /** Forgets what API reads saved for [account]; records an import also holds stay, as that import saved them. */
     fun forgetApi(account: AccountId) {
-        db.execute("DELETE FROM futures_evidence WHERE account=? AND source=?", listOf(account.value, FuturesSource.API))
-        deleteOrphans()
-        db.execute("DELETE FROM futures_snapshots WHERE account=? AND source=?", listOf(account.value, FuturesSource.API))
-        db.execute("DELETE FROM futures_coverage WHERE account=? AND source=?", listOf(account.value, FuturesSource.API))
+        val args = listOf(account.value, FuturesSource.API)
+        forget("account=? AND source=?", args)
+        db.execute("DELETE FROM futures_snapshots WHERE account=? AND source=?", args)
+        db.execute("DELETE FROM futures_coverage WHERE account=? AND source=?", args)
     }
 
-    private fun deleteOrphans() =
+    /**
+     * Removes the evidence matching [where], deletes records left without any, and shows each remaining record as its
+     * other sources said it: the API read's, else the latest import's.
+     */
+    private fun forget(
+        where: String,
+        args: List<String>,
+    ) {
+        val affected = db.query("SELECT account, kind, key FROM futures_evidence WHERE $where", args).map { it.map { cell -> cell!! } }
+        db.execute("DELETE FROM futures_evidence WHERE $where", args)
         db.execute(
             "DELETE FROM futures_records WHERE NOT EXISTS (SELECT 1 FROM futures_evidence e WHERE e.account=futures_records.account " +
                 "AND e.kind=futures_records.kind AND e.key=futures_records.key)",
         )
+        affected.forEach { keyArgs ->
+            val payload =
+                db
+                    .query(
+                        "SELECT payload FROM futures_evidence WHERE account=? AND kind=? AND key=? AND payload IS NOT NULL " +
+                            "ORDER BY source=? DESC, rowid DESC LIMIT 1",
+                        keyArgs + FuturesSource.API,
+                    ).singleOrNull()
+                    ?.get(0) ?: return@forEach
+            val record = FuturesCodec.decode(FuturesRecordKind.valueOf(keyArgs[1]), payload)
+            db.execute(
+                "UPDATE futures_records SET venue=?, product=?, instrument=?, at=?, payload=? WHERE account=? AND kind=? AND key=?",
+                listOf(record.venue.id, record.product, record.instrument, record.atMillis.toString(), payload) + keyArgs,
+            )
+        }
+    }
 
     private fun marks(items: Collection<*>) = items.joinToString(",") { "?" }
 }
