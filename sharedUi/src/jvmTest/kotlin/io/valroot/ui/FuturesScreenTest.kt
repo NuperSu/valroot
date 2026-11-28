@@ -316,7 +316,7 @@ class FuturesScreenTest {
                         t0,
                         t0 + 10 * day,
                         FuturesCoverageState.COMPLETE,
-                        "Bybit derivatives 0",
+                        "Bybit derivatives transaction log",
                     ),
                 ),
             )
@@ -324,7 +324,7 @@ class FuturesScreenTest {
             notes[0].startsWith("Fills, linear contracts (read from Bybit): 2026-02-10 to 2027-02-05 · Bybit keeps nothing older"),
             notes[0],
         )
-        assertTrue(notes[1].startsWith("Bybit derivatives 0 (imported file): 2026-01-01 to 2026-01-11"), notes[1])
+        assertTrue(notes[1].startsWith("Bybit derivatives transaction log (imported file): 2026-01-01 to 2026-01-11"), notes[1])
         assertTrue(notes[2] == "History from 2026-01-11 to 2026-02-10 is missing: import Bybit futures files for that period.", notes[2])
 
         val orders =

@@ -27,12 +27,13 @@ object BybitExports : ExchangeExportAdapter {
         family: ProductFamily,
         role: EvidenceRole,
         header: String,
+        label: String = id.replace('.', ' '),
     ): ExportReport {
         val columns = header.split(',')
         return ExportReport(
             "bybit.$id",
             kind,
-            id.replace('.', ' '),
+            label,
             family,
             role,
             columns,
@@ -108,13 +109,36 @@ object BybitExports : ExchangeExportAdapter {
     override val reports =
         listOf(FUNDING, FUNDING_LEGACY, UNIFIED, UNIFIED_LEGACY, SPOT, TRANSFERS, TRADES, TRADES_LEGACY, CARD) +
             listOf(
-                "Time,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Fee Rate,Trade ID,Order ID",
-                "Master Trader,Positions,Qty,Opened On,Entry Price,Closed On,Closing Price,Close By,Closed P&L,Fees,Order No.",
-                "Contracts,Closing Direction,Qty,Entry Price,Exit Price,Closed P&L,Exit Type,Trade Time(UTC+0),Order No,Create Time,Symbol Type",
-                "Contracts,Order No,Transaction Time(UTC+0),Leverage,Direction,Order Type,Filled Type,Filled Qty,Filled Price,Order Price,Trading Fee Rate,Fees Paid,Transaction ID,Symbol Type",
-                "Contracts,Trade Type,Qty,Entry Price,Realized P&L,Filled Price,Exit Type,Filled/Settlement Time(UTC+0),Create Time",
-                "contracts,Order No.,Direction,Order Type,Filled Qty,Filled Price,Order Price,Filled Type,Trading Fee Rate,Fees Paid,Transaction ID,Transaction Time(UTC+0)",
-            ).mapIndexed { index, header -> report("derivatives.$index", ProductFamily.FUTURES, EvidenceRole.DEFERRED, header) }
+                Pair(
+                    "Time,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Fee Rate,Trade ID,Order ID",
+                    "derivatives transaction log",
+                ),
+                Pair(
+                    "Master Trader,Positions,Qty,Opened On,Entry Price,Closed On,Closing Price,Close By,Closed P&L,Fees,Order No.",
+                    "copy trading closed positions",
+                ),
+                Pair(
+                    "Contracts,Closing Direction,Qty,Entry Price,Exit Price,Closed P&L,Exit Type,Trade Time(UTC+0),Order No,Create Time,Symbol Type",
+                    "derivatives closed P&L",
+                ),
+                Pair(
+                    "Contracts,Order No,Transaction Time(UTC+0),Leverage,Direction,Order Type,Filled Type,Filled Qty,Filled Price,Order Price,Trading Fee Rate,Fees Paid,Transaction ID,Symbol Type",
+                    "derivatives trade history",
+                ),
+                Pair(
+                    "Contracts,Trade Type,Qty,Entry Price,Realized P&L,Filled Price,Exit Type,Filled/Settlement Time(UTC+0),Create Time",
+                    "perpetual closed P&L",
+                ),
+                Pair(
+                    "contracts,Order No.,Direction,Order Type,Filled Qty,Filled Price,Order Price,Filled Type,Trading Fee Rate,Fees Paid,Transaction ID,Transaction Time(UTC+0)",
+                    "perpetual trade history",
+                ),
+            ).mapIndexed {
+                index,
+                (header, label),
+                ->
+                report("derivatives.$index", ProductFamily.FUTURES, EvidenceRole.DEFERRED, header, label)
+            }
 
     override fun interpret(
         table: DetectedTable,
