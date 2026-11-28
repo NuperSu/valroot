@@ -155,8 +155,24 @@ internal object HyperliquidPerps {
             )
         }
 
-    /** Perp orders from `frontendOpenOrders` (working) or `historicalOrders` (with their final status). */
+    /** How many entries an order list holds, spot and perp orders and each status change alike. */
+    fun entries(payload: String): Int = (Hyperliquid.body(payload) as JsonArray).size
+
+    /**
+     * Perp orders from `frontendOpenOrders` (working) or `historicalOrders`. The history lists an order once per status
+     * change, newest first, and an order filled at once has its opening and fill at the same time; each order keeps its
+     * latest status, a final one over `open` at the same time.
+     */
     fun orders(
+        payload: String,
+        working: Boolean,
+    ): List<FuturesOrder> {
+        val orders = parsed(payload, working)
+        if (working) return orders
+        return orders.groupBy { it.key }.values.map { changes -> changes.maxWith(compareBy({ it.atMillis }, { it.status != "open" })) }
+    }
+
+    private fun parsed(
         payload: String,
         working: Boolean,
     ): List<FuturesOrder> =
@@ -249,10 +265,12 @@ internal class HyperliquidPerpSync(
         app.futures.saveSnapshot(account, FuturesSource.API, HyperliquidPerps.snapshot(statePayload, now, working))
         failure?.let { app.futures.saveSnapshotFailure(account, FuturesSource.API, now, it) }
 
-        guarded("Order history") { HyperliquidPerps.orders(budget.send(Hyperliquid.historicalOrders(uid)), working = false) }
-            .onSuccess { orders ->
+        guarded(
+            "Order history",
+        ) { budget.send(Hyperliquid.historicalOrders(uid)).let { it to HyperliquidPerps.orders(it, working = false) } }
+            .onSuccess { (payload, orders) ->
                 app.futures.save(account, FuturesSource.API, orders)
-                val full = orders.size >= Hyperliquid.ORDER_RETENTION
+                val full = HyperliquidPerps.entries(payload) >= Hyperliquid.ORDER_RETENTION
                 app.futures.saveCoverage(
                     account,
                     FuturesCoverage(

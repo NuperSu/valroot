@@ -230,6 +230,47 @@ class HyperliquidPerpsTest {
     }
 
     @Test
+    fun anOrderListedOnceForEachStatusKeepsItsFinalStatus() {
+        val app = setUp()
+        val info =
+            Info().apply {
+                historicalOrders =
+                    listOf(
+                        """{"order":${order(1)},"status":"canceled","statusTimestamp":${now - 10}}""",
+                        """{"order":${order(2)},"status":"open","statusTimestamp":${now - 20}}""",
+                        """{"order":${order(2)},"status":"filled","statusTimestamp":${now - 20}}""",
+                        """{"order":${order(1)},"status":"open","statusTimestamp":${now - 30}}""",
+                        """{"order":${order(3)},"status":"open","statusTimestamp":${now - 40}}""",
+                    ).joinToString(",", "[", "]")
+            }
+        refresh(app, info)
+
+        val statuses = records<FuturesOrder>(app, FuturesRecordKind.ORDER).associate { it.orderId to it.status }
+        assertEquals(mapOf("1" to "canceled", "2" to "filled", "3" to "open"), statuses)
+    }
+
+    @Test
+    fun anOrderHistoryFullOfSpotOrdersAndStatusChangesIsMarkedAsRetention() {
+        val app = setUp()
+        val info =
+            Info().apply {
+                historicalOrders =
+                    (1..Hyperliquid.ORDER_RETENTION).joinToString(",", "[", "]") {
+                        val order = if (it % 2 == 0) order((it / 4).toLong()) else order(it.toLong(), coin = "@107")
+                        """{"order":$order,"status":"${if (it % 4 == 0) "filled" else "open"}","statusTimestamp":${now - it}}"""
+                    }
+            }
+        refresh(app, info)
+
+        val orders =
+            app.futures
+                .coverage(listOf(account))
+                .map { it.second }
+                .single { it.stream == HyperliquidPerpSync.ORDERS }
+        assertEquals(FuturesCoverageState.RETENTION, orders.state)
+    }
+
+    @Test
     fun failedOrderAndFundingReadsKeepPositionsAndShowTheFailure() {
         val app = setUp()
         val info =
