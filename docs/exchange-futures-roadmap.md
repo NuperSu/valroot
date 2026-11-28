@@ -6,8 +6,8 @@ This roadmap is medium-term. It is developed in milestones alongside Phase 8 acc
 
 ## Progress
 
-- **Section 1:** futures records, evidence per source, undo and backups; Binance, Bybit and MEXC futures reports, and re-reading earlier imports' futures rows. Open: Hyperliquid account-history JSON and the Valroot CSV template, validation against real or sanitized samples, and review of ambiguous overlaps.
-- **Section 2:** Hyperliquid (first perp DEX) and Bybit. Open: Binance (whether a read-only key reads `/fapi` and `/dapi` is unverified), MEXC, other perp DEXes, and per-stream request budgets.
+- **Section 1:** futures records, evidence per source, undo and backups; Binance, Bybit and MEXC futures reports, and re-reading earlier imports' futures rows. Real Bybit derivatives, Unified, trade history, closed P&L and copy-trading exports, MEXC futures workbooks and a Binance transaction history were read with their API overlap; the results equal the sum of each ledger's own change column. Open: Hyperliquid account-history JSON and the Valroot CSV template, the MEXC event, grid and copy-trading reports (the samples had no rows), the meaning of the numeric types in Bybit's copy-trading log, and review of ambiguous overlaps.
+- **Section 2:** Hyperliquid (first perp DEX) and Bybit, both read from live accounts: positions, orders, funding and fills on Hyperliquid, and the Bybit transaction log, executions, closed P&L and order history, whose results equal the venues' own figures. Open: Binance (whether a read-only key reads `/fapi` and `/dapi` is unverified), MEXC, other perp DEXes, and per-stream request budgets.
 - **Section 3:** results from ledger records, counted once across sources, per settlement asset. Open: conversion with saved quotes, collateral modelling and reconciliation, and Futures Insights.
 - **Section 4:** the Futures view from Portfolio and each exchange account, with Positions, Orders and History, coverage notes and Hide amounts. It is a full-size dialog rather than a page. Open: sortable desktop tables, filters by account and instrument, and the staged release checks.
 
