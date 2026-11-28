@@ -86,10 +86,12 @@ class CoinCandlesTest {
                 runOnIdle { pending.removeAt(0).second(CandleResult.Loaded(day)) }
                 waitForIdle()
                 assertSame(day, state!!.series)
+                assertEquals(CandleRange.DAY, state!!.range)
                 range = CandleRange.WEEK
                 waitForIdle()
-                // The day's candles stay on screen, dimmed, while the week's load.
+                // The day's candles stay on screen, dimmed, while the week's load; they still say they are the day's.
                 assertSame(day, state!!.series)
+                assertEquals(CandleRange.DAY, state!!.range)
                 assertEquals(true, state!!.loading)
                 runOnIdle { pending.removeAt(0).second(CandleResult.Loaded(week)) }
                 waitForIdle()
@@ -102,5 +104,73 @@ class CoinCandlesTest {
                 assertEquals(0, pending.size)
             }
         }
+    }
+
+    @Test fun aRangeLeftWhileLoadingLeavesTheNextRangeLoading() {
+        ModelWorkspaceRestorationTest.RestorationHost().use { delegate ->
+            val pending = mutableListOf<Pair<CandleRange, (CandleResult) -> Unit>>()
+            val host =
+                object : PlatformActions by delegate {
+                    override fun fetchCandles(
+                        coinId: String,
+                        range: CandleRange,
+                        onResult: (CandleResult) -> Unit,
+                    ) {
+                        pending += range to onResult
+                    }
+                }
+            var range by mutableStateOf(CandleRange.DAY)
+            var state: CoinCandlesState? = null
+            runDesktopComposeUiTest {
+                setContent { state = rememberCoinCandles(host, "bitcoin", range, AssetId("USD"), active = true, now = { 0L }) }
+                waitForIdle()
+                range = CandleRange.WEEK
+                waitForIdle()
+                range = CandleRange.MONTH
+                waitForIdle()
+                assertEquals(true, state!!.loading, "the month is still loading")
+                assertEquals("Loading candles…", candleNote(state!!))
+            }
+        }
+    }
+
+    private val day = CandleSeries("CoinGecko", 1_800_000L, listOf(candle(1_800_000L, "100", "120", "90", "110")))
+    private val line =
+        io.valroot.ui.model
+            .ChartData(listOf(1.0, 2.0), listOf(0L, 1L), { "" }, { "" })
+    private val dayChart = candleChartData(day, AssetId("USD"))
+
+    @Test fun aCoinChartedByItsWeekSparklineFollowsTheChosenRangesCandles() {
+        val choice =
+            coinChartChoice("1D", true, CoinCandlesState(day, null, false, CandleRange.DAY), dayChart, line, true, "-8.30%", null)
+        assertEquals("1D", choice.selectedRange, "the chip shows the range the candles are for")
+        assertEquals("Price change · 1D · 10.00%", choice.change)
+        assertSame(dayChart, choice.chart)
+    }
+
+    @Test fun withoutCandlesTheWeekSparklineIsNotShownUnderAnotherRange() {
+        val unavailable = CoinCandlesState(null, "No candles", false)
+        val day = coinChartChoice("1D", true, unavailable, null, line, true, "-8.30%", null)
+        assertEquals("1D", day.selectedRange)
+        assertEquals("Price change · 1D · —", day.change)
+        assertEquals(null, day.chart, "a 7-day line would mislabel the day")
+        val week = coinChartChoice("1W", true, unavailable, null, line, true, "-8.30%", null)
+        assertSame(line, week.chart)
+        assertEquals("Price change · 7D · -8.30%", week.change)
+    }
+
+    @Test fun theLineChartOfASparklineCoinStaysOnItsWeek() {
+        val choice = coinChartChoice("1D", false, CoinCandlesState(null, null, false), null, line, true, "-8.30%", null)
+        assertEquals("1W", choice.selectedRange)
+        assertEquals("Price change · 7D · -8.30%", choice.change)
+        assertSame(line, choice.chart)
+    }
+
+    @Test fun anotherRangesCandlesStillOnScreenDoNotGiveThePriceChange() {
+        val loading = CoinCandlesState(day, null, true, CandleRange.DAY)
+        val choice = coinChartChoice("1W", true, loading, dayChart, line, false, "", "Price change · 1W · 2.00%")
+        assertEquals("1W", choice.selectedRange)
+        assertEquals("Price change · 1W · 2.00%", choice.change)
+        assertSame(dayChart, choice.chart, "the day's candles stay, dimmed, while the week's load")
     }
 }

@@ -15,13 +15,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /**
- * Market candles of one coin: [series] is the latest loaded, which while [loading] may still be the previous range's, so
- * the chart keeps candles instead of falling back to its line. [message] says why none could be loaded.
+ * Market candles of one coin: [series] is the latest loaded, of [range], which while [loading] may still be the previous
+ * range's, so the chart keeps candles instead of falling back to its line. [message] says why none could be loaded.
  */
 internal class CoinCandlesState(
     val series: CandleSeries?,
     val message: String?,
     val loading: Boolean,
+    val range: CandleRange? = null,
 )
 
 /** Candles loaded less than this long ago are shown again without a request. */
@@ -52,6 +53,7 @@ internal fun rememberCoinCandles(
 ): CoinCandlesState {
     val loaded = remember(coinId, currency) { androidx.compose.runtime.mutableStateMapOf<CandleRange, LoadedCandles>() }
     var shown by remember(coinId, currency) { mutableStateOf<CandleSeries?>(null) }
+    var shownRange by remember(coinId, currency) { mutableStateOf<CandleRange?>(null) }
     var message by remember(coinId, range, currency) { mutableStateOf<String?>(null) }
     var loading by remember(coinId, currency) { mutableStateOf(false) }
     LaunchedEffect(host, coinId, range, currency, active) {
@@ -59,6 +61,7 @@ internal fun rememberCoinCandles(
         val saved = loaded[range]
         if (saved != null) {
             shown = saved.series
+            shownRange = range
             if (now() - saved.atMillis < CANDLES_REUSE_MILLIS) return@LaunchedEffect
         }
         loading = true
@@ -74,17 +77,19 @@ internal fun rememberCoinCandles(
             is CandleResult.Loaded -> {
                 loaded[range] = LoadedCandles(result.series, now())
                 shown = result.series
+                shownRange = range
                 message = null
             }
             is CandleResult.Unavailable ->
                 if (saved == null) {
                     // Another range's candles would mislabel this one: the chart shows its line and why.
                     shown = null
+                    shownRange = null
                     message = result.message
                 }
         }
     }
-    return CoinCandlesState(shown, message, loading)
+    return CoinCandlesState(shown, message, loading, shownRange)
 }
 
 /** Chart data drawing [series] as candles, with each candle's close for the line. */
@@ -131,4 +136,41 @@ private fun candleLength(millis: Long): String {
         minutes == 1440L -> "daily"
         else -> "${minutes / 1440}-day"
     }
+}
+
+/** What the coin chart shows for the chosen range: the chip, the price change across it, and its chart. */
+internal class CoinChartChoice(
+    val selectedRange: String,
+    val change: String,
+    val chart: ChartData?,
+)
+
+/**
+ * The coin chart for [range]. In candle mode the chip and price change follow the candles of [range] once they arrive;
+ * until then, and when none can be loaded, a [line] drawn for that range is shown. [weekListing] says the line is
+ * CoinGecko's 7-day sparkline ([listingChange] its change), which covers only 1W: under another range it would mislabel
+ * the chart, so none is drawn. [savedChange] is the change across saved prices, when there are enough.
+ */
+internal fun coinChartChoice(
+    range: String,
+    candleMode: Boolean,
+    candles: CoinCandlesState,
+    candleChart: ChartData?,
+    line: ChartData?,
+    weekListing: Boolean,
+    listingChange: String,
+    savedChange: String?,
+): CoinChartChoice {
+    val current = candles.series?.takeIf { candleMode && candles.range?.label == range && it.candles.isNotEmpty() }
+    val listingFits = weekListing && (!candleMode || range == "1W")
+    val change =
+        when {
+            current != null -> unitPriceChange(current.candles.first().open, current.candles.last().close, range)
+            listingFits -> "Price change · 7D · $listingChange"
+            savedChange != null -> savedChange
+            else -> "Price change · $range · —"
+        }
+    val rangeLine = line.takeIf { !weekListing || listingFits }
+    val chart = if (candleMode) candleChart ?: rangeLine.takeUnless { candles.loading } else rangeLine
+    return CoinChartChoice(if (weekListing && !candleMode) "1W" else range, change, chart)
 }

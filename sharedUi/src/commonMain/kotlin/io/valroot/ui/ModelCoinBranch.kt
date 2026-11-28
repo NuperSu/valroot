@@ -224,6 +224,17 @@ internal fun ColumnScope.ModelCoinBranch(
         )
     val candleChart = remember(candleState.series, data.currency) { candleState.series?.let { candleChartData(it, data.currency) } }
     val candleMode = chartStyle == ChartStyle.CANDLES && coinId != null
+    val chartChoice =
+        coinChartChoice(
+            coinRange,
+            candleMode,
+            candleState,
+            candleChart,
+            coinChart,
+            useListing,
+            listing?.let { percentChange(it.change7d) }.orEmpty(),
+            if (observationCount >= 2) unitPriceChange(observed.firstOrNull(), observed.lastOrNull(), coinRange) else null,
+        )
     val alertBlock = coinLoad?.let { alertBlockReason(coinId, it.marketConsent, listedCoin != null) }
     val orderConsent = coinLoad?.orderConsent == true
     val orderBook =
@@ -308,14 +319,7 @@ internal fun ColumnScope.ModelCoinBranch(
                         quotePrice(it.price.value, it.price.quoteAssetId)
                     }
                 } ?: "—",
-            change =
-                if (useListing) {
-                    "Price change · 7D · ${percentChange(listing.change7d)}"
-                } else if (observationCount >= 2) {
-                    unitPriceChange(observed.firstOrNull(), observed.lastOrNull(), coinRange)
-                } else {
-                    "Price change · $coinRange · —"
-                },
+            change = chartChoice.change,
             priceSource =
                 asset.price?.let {
                     val observedAt =
@@ -325,7 +329,7 @@ internal fun ColumnScope.ModelCoinBranch(
                     val provider = if (it.manual) "Manual quote" else it.providerId?.value ?: "Provider"
                     "$provider · ${asset.priceStatus.name.lowercase()} · observed $observedAt"
                 } ?: "Price unavailable",
-            selectedRange = if (useListing) "1W" else coinRange,
+            selectedRange = chartChoice.selectedRange,
             chartPoints = if (useListing) listingPoints else priceCoordinates,
             chartTopLabel =
                 if (useListing) {
@@ -374,8 +378,7 @@ internal fun ColumnScope.ModelCoinBranch(
             orderRows = orderBookRows(orderBookData),
             enabledRanges = if (useListing && !candleMode) setOf("1W") else setOf("1H", "1D", "1W", "1M", "3M", "1Y"),
             canAddTransaction = !asset.asset.value.startsWith("coingecko:"),
-            // Candles never fall back to the line while they load, only when none can be loaded.
-            chart = if (candleMode) candleChart ?: coinChart.takeUnless { candleState.loading } else coinChart,
+            chart = chartChoice.chart,
             chartStyle = chartStyle,
             chartNote = if (candleMode) candleNote(candleState) else null,
             chartLoading = candleMode && candleState.loading,
