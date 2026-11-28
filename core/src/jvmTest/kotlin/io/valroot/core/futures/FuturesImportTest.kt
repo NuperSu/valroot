@@ -430,6 +430,37 @@ class FuturesImportTest {
     }
 
     @Test
+    fun mexcsStatementMatchesItsFundsLogAtTheEightPlacesItRoundsTo() {
+        import(
+            table(
+                "Futures-Futures Capital Flow.csv",
+                """
+                UID,Time(UTC+04:00),Futures Trading Pair,Crypto,Fund Type,Fund Flow Type,Amount
+                $mexcUid,2026-01-04 14:00:00,BTCUSDT,USDT,CLOSE_POSITION,Inflow,16.470432467532467532
+                $mexcUid,2026-01-04 14:00:00,BTCUSDT,MX,FEE,Outflow,0.2187735758284472
+                $mexcUid,2026-01-04 15:00:00,BTCUSDT,USDT,FUNDING,Inflow,0.123456785
+                """,
+            ),
+            table(
+                "Futures-Futures Statement.csv",
+                """
+                UID,Creation Time(UTC+04:00),Crypto,Transaction Type,Direction,Quantity
+                $mexcUid,2026-01-04 14:00:00,USDT,Closing PNL,Inflow,16.47043247
+                $mexcUid,2026-01-04 14:00:00,MX,Trading Fee,Outflow,0.21877358
+                $mexcUid,2026-01-04 15:00:00,USDT,Funding Fee,Inflow,0.12345679
+                """,
+            ),
+        )
+        val pnl = app.futures.pnl(listOf(mexc)).associateBy { it.asset }
+        val usdt = pnl.getValue("USDT")
+        assertEquals(0, ExactDecimal.parse("16.470432467532467532").compareTo(usdt.components.getValue(FuturesCashKind.REALIZED)))
+        assertEquals(0, ExactDecimal.parse("0.123456785").compareTo(usdt.components.getValue(FuturesCashKind.FUNDING)))
+        assertEquals(null, usdt.components[FuturesCashKind.OTHER], "a closed position's result is a realized result")
+        assertEquals(2, usdt.possibleCopies)
+        assertEquals(0, ExactDecimal.parse("-0.2187735758284472").compareTo(pnl.getValue("MX").net), "the fee counts once")
+    }
+
+    @Test
     fun futuresRowsOfEarlierImportsAreReadAgainWhenTheirTimeIsKnown() {
         val binanceBatch = import(statement)
         val bybitBatch = import(bybitLog, bybitFills, choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC))

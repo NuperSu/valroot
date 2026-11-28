@@ -7,6 +7,7 @@ import io.valroot.core.futures.imports.BybitFuturesRows
 import io.valroot.core.futures.imports.FuturesImports
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.Rounding
 
 /**
  * Futures results in one settlement [asset] over a period, from the designated ledger records only.
@@ -102,7 +103,7 @@ class FuturesService internal constructor(
      * Records with different exchange IDs are different changes. Reports that describe one ledger without shared
      * identities (a MEXC funds log and its balance statement, a Bybit log read by API and exported with or without trade
      * IDs) may list one change under different keys: equal records of one account in such a ledger (same venue, kind,
-     * asset, amount whatever its precision, and second) are counted as the fewest changes the reports holding them
+     * asset, amount whatever its precision, or at [LEDGER_DECIMALS] where a report rounds another's, and second) are counted as the fewest changes the reports holding them
      * allow when the group is small. Large groups use a bounded greedy estimate. Inferred matches are provisional.
      */
     fun pnl(
@@ -122,19 +123,21 @@ class FuturesService internal constructor(
                 val changes =
                     ledgerRows
                         .groupBy { (account, it) ->
+                            val amount = LEDGER_DECIMALS[LEDGERS[it.origin]]?.let { places -> it.amount.rescale(places, Rounding.HALF_UP) }
                             listOf(
                                 account.value,
                                 it.venue.id,
                                 it.cashKind.name,
-                                FuturesImports.plain(it.amount),
+                                FuturesImports.plain(amount ?: it.amount),
                                 it.atMillis / 1000,
                             )
                         }.values
                         .flatMap { same ->
                             val account = same.first().first
                             same.map { it.second }.groupBy { LEDGERS[it.origin] ?: it.origin }.values.map { ledger ->
+                                // Each change counts at its most precise amount.
                                 FuturesMatching.changes(
-                                    ledger,
+                                    ledger.sortedByDescending { it.amount.scale },
                                     reports = { reports[account to it.key].orEmpty() },
                                     identified = { record -> CONTENT_KEYS.none { record.key.startsWith(it) } },
                                     quantity = BybitFuturesRows::tradeQuantity,
@@ -174,6 +177,12 @@ class FuturesService internal constructor(
                 "bybit.unified" to "bybit",
                 "bybit.unified.legacy" to "bybit",
             )
+
+        /**
+         * Decimal places a ledger's reports are compared at: MEXC's balance statement rounds its funds log's amounts
+         * half up to 8 places.
+         */
+        val LEDGER_DECIMALS = mapOf("mexc" to 8)
 
         /** Key prefixes of records known by their content, not an exchange ID: export rows and Bybit log entries. */
         val CONTENT_KEYS = listOf("row:", "log:")

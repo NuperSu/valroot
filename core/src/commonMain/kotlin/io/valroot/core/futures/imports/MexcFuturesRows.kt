@@ -40,7 +40,7 @@ internal object MexcFuturesRows {
         val text = operation.lowercase()
         return when {
             "funding" in text -> FuturesCashKind.FUNDING
-            "pnl" in text || "profit" in text -> FuturesCashKind.REALIZED
+            "pnl" in text || "profit" in text || "close_position" in text -> FuturesCashKind.REALIZED
             "liquidat" in text -> FuturesCashKind.LIQUIDATION
             "rebate" in text || "bonus" in text || "kickback" in text -> FuturesCashKind.REBATE
             "transfer" in text -> FuturesCashKind.TRANSFER
