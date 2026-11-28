@@ -286,7 +286,14 @@ class MarketRepository(
                         ),
                     ).singleOrNull()
                     ?.single()
-            if (latest != observation.price.value.toString()) recordPriceInTransaction(observation)
+            if (latest != observation.price.value.toString()) {
+                // A provider can revise a point it gave before: the revision is kept beside it under its own ID, and
+                // lookups prefer the later observation.
+                val taken = db.query("SELECT 1 FROM market_prices WHERE id=?", listOf(observation.id)).isNotEmpty()
+                recordPriceInTransaction(
+                    if (taken) observation.copy(id = "${observation.id}@${observation.observedAtMillis}") else observation,
+                )
+            }
         }
         authorize()
     }

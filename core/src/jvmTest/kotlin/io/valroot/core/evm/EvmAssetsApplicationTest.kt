@@ -293,6 +293,45 @@ class EvmAssetsApplicationTest {
         }
     }
 
+    @Test fun historyFetchedAgainAfterTheProviderRevisedAPointKeepsTheRevision() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            var clock = 1_800_000_000_000L
+            val app = setUp(db) { clock }
+            val now = clock
+            val day = 86_400_000L
+            app.assets.setShown(ethBase, false)
+            var ethereum = "3000"
+            val requests = mutableListOf<String>()
+            val transport: (String, String?) -> String = { url, _ ->
+                requests += url.substringAfter("/coins/").substringBefore("/market_chart")
+                val price = if (url.contains("/ethereum/")) ethereum else "1"
+                """{"prices":[[${now - 200 * day},$price],[${now - 100 * day},$price]]}"""
+            }
+
+            fun pastPrice(asset: AssetId) =
+                app.analytics
+                    .priceSeries(asset, AssetId("USD"), listOf(now - 100 * day))
+                    .single()
+                    .price
+                    ?.price
+                    ?.value
+                    ?.toString()
+            app.linkedCoins.backfillHistory(transport)
+            // CoinGecko has since revised its point; Base's ETH joining the coin fetches its history again.
+            ethereum = "3010"
+            clock += day
+            app.assets.setShown(ethBase, true)
+            requests.clear()
+            app.linkedCoins.backfillHistory(transport)
+            assertEquals(listOf("ethereum", "ethereum"), requests, "the coin's history is fetched again and finished")
+            assertEquals("3010", pastPrice(ethMain))
+            assertEquals("3010", pastPrice(ethBase))
+            requests.clear()
+            app.linkedCoins.backfillHistory(transport)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
     @Test fun aCoinSoldSinceStillGetsItsHistory() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
