@@ -14,34 +14,29 @@ internal object FuturesMatching {
         val certain: Boolean,
     )
 
-    /** Counts [records] using their [reports], whether they are [identified], and any comparable trade [quantity]. */
+    /**
+     * Counts [records] using their [reports], whether they are [identified], and [traits]: facts such as a trade's
+     * quantity or an exact amount, null where a record does not state one. Records whose contract or any trait differ
+     * are different changes.
+     */
     fun changes(
         records: List<FuturesCash>,
         reports: (FuturesCash) -> Set<String>,
         identified: (FuturesCash) -> Boolean,
-        quantity: (FuturesCash) -> String? = { null },
+        traits: List<(FuturesCash) -> String?> = emptyList(),
     ): Changes {
         val ids = records.map(identified)
         if (ids.all { it }) return Changes(records, certain = true)
 
         val held = records.map { record -> reports(record).ifEmpty { setOf("|${record.origin}") } }
         if (held.first().any { report -> held.all { report in it } }) return Changes(records, certain = true)
-        val quantities = records.map(quantity)
-        if (records.size > EXACT_LIMIT) return greedy(records, held, ids, quantities)
+        val facts = records.map { record -> listOf(record.instrument.ifBlank { null }) + traits.map { it(record) } }
+        if (records.size > EXACT_LIMIT) return greedy(records, held, ids, facts)
 
         fun different(
             i: Int,
             j: Int,
-        ): Boolean {
-            val a = records[i].instrument
-            val b = records[j].instrument
-            val aq = quantities[i]
-            val bq = quantities[j]
-            return (ids[i] && ids[j]) ||
-                held[i].any { it in held[j] } ||
-                (a.isNotBlank() && b.isNotBlank() && a != b) ||
-                (aq != null && bq != null && aq != bq)
-        }
+        ): Boolean = (ids[i] && ids[j]) || held[i].any { it in held[j] } || !compatible(facts[i], facts[j])
         val apart = List(records.size) { i -> records.indices.filter { j -> j != i && different(i, j) }.toSet() }
         val change = fewest(apart)
         val representatives =
@@ -57,7 +52,7 @@ internal object FuturesMatching {
         records: List<FuturesCash>,
         held: List<Set<String>>,
         ids: List<Boolean>,
-        quantities: List<String?>,
+        facts: List<List<String?>>,
     ): Changes {
         val groups = mutableListOf<GreedyGroup>()
         var checks = MAX_GREEDY_CHECKS
@@ -66,8 +61,7 @@ internal object FuturesMatching {
         for ((position, index) in order.withIndex()) {
             if (checks == 0) return Changes(groups.map { it.record } + order.drop(position).map(records::get), certain = false)
             val record = records[index]
-            val instrument = record.instrument.ifBlank { null }
-            val quantity = quantities[index]
+            val known = facts[index]
             val reports = held[index]
             val id = ids[index]
             val match =
@@ -76,13 +70,12 @@ internal object FuturesMatching {
                     .take(checks)
                     .firstOrNull {
                         checks--
-                        it.accepts(id, instrument, quantity, reports)
+                        it.accepts(id, known, reports)
                     }
             if (match == null) {
-                groups += GreedyGroup(record, id, instrument, quantity, reports.toMutableSet())
+                groups += GreedyGroup(record, id, known.toMutableList(), reports.toMutableSet())
             } else {
-                match.instrument = match.instrument ?: instrument
-                match.quantity = match.quantity ?: quantity
+                known.forEachIndexed { i, fact -> match.facts[i] = match.facts[i] ?: fact }
                 match.reports += reports
             }
         }
@@ -93,21 +86,21 @@ internal object FuturesMatching {
     private class GreedyGroup(
         val record: FuturesCash,
         val identified: Boolean,
-        var instrument: String?,
-        var quantity: String?,
+        val facts: MutableList<String?>,
         val reports: MutableSet<String>,
     ) {
         fun accepts(
             hasId: Boolean,
-            contract: String?,
-            size: String?,
+            known: List<String?>,
             evidence: Set<String>,
-        ): Boolean =
-            (!identified || !hasId) &&
-                (instrument == null || contract == null || instrument == contract) &&
-                (quantity == null || size == null || quantity == size) &&
-                evidence.none { it in reports }
+        ): Boolean = (!identified || !hasId) && compatible(facts, known) && evidence.none { it in reports }
     }
+
+    /** Whether two records' facts agree wherever both state one. */
+    private fun compatible(
+        a: List<String?>,
+        b: List<String?>,
+    ) = a.indices.all { a[it] == null || b[it] == null || a[it] == b[it] }
 
     /** The change of each record in a split into as few changes as possible, none holding two records [apart]. */
     private fun fewest(apart: List<Set<Int>>): IntArray {

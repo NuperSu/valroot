@@ -460,6 +460,33 @@ class FuturesImportTest {
         assertEquals(0, ExactDecimal.parse("-0.2187735758284472").compareTo(pnl.getValue("MX").net), "the fee counts once")
     }
 
+    private val capitalHeader = "UID,Time(UTC+04:00),Futures Trading Pair,Crypto,Fund Type,Fund Flow Type,Amount"
+
+    @Test
+    fun unequalMexcFundsLogRowsOfSeparateImportsStayApartWhereTheyRoundAlike() {
+        import(table("capital-1.csv", "$capitalHeader\n$mexcUid,2026-01-04 15:00:00,BTCUSDT,USDT,FUNDING,Inflow,0.123456781"))
+        import(table("capital-2.csv", "$capitalHeader\n$mexcUid,2026-01-04 15:00:00,BTCUSDT,USDT,FUNDING,Inflow,0.123456782"))
+
+        val pnl = app.futures.pnl(listOf(mexc)).single()
+        assertEquals(0, ExactDecimal.parse("0.246913563").compareTo(pnl.net))
+        assertEquals(0, pnl.possibleCopies)
+    }
+
+    @Test
+    fun aMexcStatementPaddedWithZerosCountsAtItsFundsLogAmount() {
+        import(
+            table("capital.csv", "$capitalHeader\n$mexcUid,2026-01-04 15:00:00,BTCUSDT,USDT,FUNDING,Inflow,0.123456785"),
+            table(
+                "statement.csv",
+                "UID,Creation Time(UTC+04:00),Crypto,Transaction Type,Direction,Quantity\n" +
+                    "$mexcUid,2026-01-04 15:00:00,USDT,Funding Fee,Inflow,0.12345679000",
+            ),
+        )
+        val pnl = app.futures.pnl(listOf(mexc)).single()
+        assertEquals("0.123456785", pnl.net.toString())
+        assertEquals(1, pnl.possibleCopies)
+    }
+
     @Test
     fun futuresRowsOfEarlierImportsAreReadAgainWhenTheirTimeIsKnown() {
         val binanceBatch = import(statement)
