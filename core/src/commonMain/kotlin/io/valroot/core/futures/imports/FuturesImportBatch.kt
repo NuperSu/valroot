@@ -78,13 +78,15 @@ internal object FuturesImportBatch {
      * Reads the futures rows of earlier imports again, a file's rows of one report together in file order, and keeps
      * those that give records ([save]); rows that still cannot be read (no time zone, a report without a reader) stay
      * deferred. Only rows of [accounts] count, when given; a file's other rows are still read with them, so each row is
-     * numbered as when the file was imported. When saving, each batch's records are replaced by what its rows give now.
+     * numbered as when the file was imported. When saving, each batch's records are replaced by what its rows give now;
+     * deferred rows that give records are added only when [addDeferred].
      */
     fun reread(
         imports: ImportRepository,
         futures: FuturesRepository,
         accounts: Collection<AccountId>?,
         save: Boolean,
+        addDeferred: Boolean = true,
     ): DeferredFutures {
         var read = 0
         var waiting = 0
@@ -115,6 +117,7 @@ internal object FuturesImportBatch {
                         row.status == ImportStatus.FUTURES -> saved += Triple(account, row.report, records)
                         else -> {
                             read++
+                            if (save && !addDeferred) return@forEach
                             saved += Triple(account, row.report, records)
                             if (save) imports.setStatus(row.batch, row.seq, ImportStatus.FUTURES)
                         }

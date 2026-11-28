@@ -9,6 +9,7 @@ import io.valroot.core.exchange.ImportOutcome
 import io.valroot.core.exchange.ImportedEvents
 import io.valroot.core.futures.imports.DeferredFutures
 import io.valroot.core.futures.imports.FuturesImportBatch
+import io.valroot.core.futures.imports.FuturesImports
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.OwnerId
@@ -522,6 +523,8 @@ class ExchangeImportService internal constructor(
             }
         val receipt =
             db.transaction {
+                // Without rows an earlier reading read, every futures row is read by the current one.
+                val currentReading = setting(FUTURES_READING) == FuturesImports.READING || !repository.hasFuturesRows()
                 val catalog = ownership.loadInTransaction()
                 var owners = catalog.owners
                 var addedAccounts = catalog.accounts
@@ -658,6 +661,7 @@ class ExchangeImportService internal constructor(
                         )
                     },
                 )
+                if (currentReading && preview.planned.any { it.futures.isNotEmpty() }) putSetting(FUTURES_READING, FuturesImports.READING)
                 repository.receipts().single { it.id == batch }
             }
         invalidate()
@@ -667,7 +671,27 @@ class ExchangeImportService internal constructor(
     fun receipts(): List<ImportReceipt> = repository.receipts()
 
     /** Reads the futures rows of earlier imports into futures records; see [FuturesImportBatch.reread]. */
-    fun rereadFutures(): DeferredFutures = db.transaction { FuturesImportBatch.reread(repository, futuresRepository, null, save = true) }
+    fun rereadFutures(): DeferredFutures =
+        db.transaction {
+            FuturesImportBatch.reread(repository, futuresRepository, null, save = true).also {
+                putSetting(FUTURES_READING, FuturesImports.READING)
+            }
+        }
+
+    /**
+     * Reads the rows earlier imports read into futures records again when an earlier version of the reading
+     * ([FuturesImports.READING]) read them, as after an update or the restore of an older backup, so their records have
+     * the keys and values the current reading gives. Rows not read yet stay for [rereadFutures]. A database without
+     * such rows is left unchanged.
+     */
+    fun updateFuturesReading() {
+        if (setting(FUTURES_READING) == FuturesImports.READING) return
+        db.transaction {
+            if (setting(FUTURES_READING) == FuturesImports.READING || !repository.hasFuturesRows()) return@transaction
+            FuturesImportBatch.reread(repository, futuresRepository, null, save = true, addDeferred = false)
+            putSetting(FUTURES_READING, FuturesImports.READING)
+        }
+    }
 
     /** How many futures rows of [accounts]' earlier imports are futures records, or could be, and how many cannot be read yet. */
     fun deferredFutures(accounts: Collection<AccountId>): DeferredFutures =
@@ -719,6 +743,9 @@ class ExchangeImportService internal constructor(
     private companion object {
         /** Detail naming the source rows of a grouped statement record: provenance, not identity. */
         const val PROVENANCE_ROWS = "rows"
+
+        /** Setting holding the [FuturesImports.READING] that read the saved futures rows. */
+        const val FUTURES_READING = "futures_reading"
 
         val ZERO = ExactDecimal.parse("0")
     }

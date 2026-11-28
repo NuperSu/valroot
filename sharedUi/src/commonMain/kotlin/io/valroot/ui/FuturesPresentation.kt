@@ -118,6 +118,12 @@ internal fun loadFutures(
     historyLimit: Int,
     now: Long,
 ): FuturesData {
+    // Rows earlier imports read are read again once after the reading changes, so the view shows today's records. If
+    // that fails, the saved records are still shown, and the next load tries again.
+    try {
+        app.exchangeImports.updateFuturesReading()
+    } catch (_: Exception) {
+    }
     val ids = accounts.map { it.id }
     val from = range.days?.let { now - it * DAY_MILLIS } ?: Long.MIN_VALUE
     val snapshots = app.futures.snapshots(ids)

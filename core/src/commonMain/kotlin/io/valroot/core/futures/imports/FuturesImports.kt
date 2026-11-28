@@ -79,6 +79,12 @@ internal class FuturesCells(
  * MEXC futures reports. Rows are read from their cells alone, so rows saved by earlier imports can be read again.
  */
 internal object FuturesImports {
+    /**
+     * The version of how futures rows are read into records. Change it whenever a change gives saved rows other keys
+     * or values, so rows earlier imports read are read again ([io.valroot.core.exchange.imports.ExchangeImportService]).
+     */
+    const val READING = "1"
+
     private val readers: Map<String, (FuturesCells) -> List<FuturesRecord>> =
         BinanceFuturesRows.readers + BybitFuturesRows.readers + MexcFuturesRows.readers
 

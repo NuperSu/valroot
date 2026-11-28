@@ -444,6 +444,10 @@ internal class ImportRepository(
                 )
             }
 
+    /** Whether any saved row was read into futures records. */
+    fun hasFuturesRows(): Boolean =
+        db.query("SELECT 1 FROM exchange_import_sources WHERE status=? LIMIT 1", listOf(ImportStatus.FUTURES.name)).isNotEmpty()
+
     /** Futures rows ([ImportStatus.DEFERRED] or [ImportStatus.FUTURES]) of batches that were not undone, in file order. */
     fun futuresSources(): List<SavedFuturesSource> =
         db

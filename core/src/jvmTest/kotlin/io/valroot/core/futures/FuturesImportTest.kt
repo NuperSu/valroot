@@ -13,6 +13,7 @@ import io.valroot.core.exchange.imports.ImportOffset
 import io.valroot.core.exchange.imports.ImportStatus
 import io.valroot.core.exchange.imports.ImportTable
 import io.valroot.core.futures.imports.DeferredFutures
+import io.valroot.core.futures.imports.FuturesImports
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.OwnerId
@@ -597,8 +598,11 @@ class FuturesImportTest {
             cash(bybit).filter { it.key == "trade:t1:pnl" }.map { it.copy(origin = "bybit.api.log") },
         )
         // The saved state of an earlier reading, which named the type without its word break.
-        db.execute("UPDATE futures_records SET key=replace(key, 'TRANSFER_IN', 'TRANSFERIN')")
-        db.execute("UPDATE futures_evidence SET key=replace(key, 'TRANSFER_IN', 'TRANSFERIN')")
+        listOf("futures_records", "futures_evidence").forEach { table ->
+            db.execute(
+                "UPDATE $table SET key=replace(key, 'TRANSFER_IN', 'TRANSFERIN'), payload=replace(payload, 'TRANSFER_IN', 'TRANSFERIN')",
+            )
+        }
 
         repeat(2) { app.exchangeImports.rereadFutures() }
 
@@ -614,6 +618,61 @@ class FuturesImportTest {
                     .net,
             ),
         )
+    }
+
+    @Test
+    fun rowsAnEarlierReadingReadAreReadAgainOnceAndRowsNotReadYetWaitToBeAdded() {
+        val logHeader =
+            "Time,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance," +
+                "Fee Rate,Trade ID,Order ID"
+        import(
+            table("Bybit-transfers.csv", "$logHeader\n2026-01-04 13:00:00,USDT,,transferIn,,,,,0,0,100,100,100,,,"),
+            choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC),
+        )
+        val waiting =
+            import(
+                table("Bybit-funding.csv", "$logHeader\n2026-01-04 16:00:00,USDT,BTCUSDT,SETTLEMENT,--,0,0.1,100000,0.5,0,0,-0.5,99.5,,,"),
+                choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC),
+            )
+
+        // An earlier reading's saved state: a key without the type's word break, a row it could not read, and no
+        // record of the reading.
+        fun earlierReading() =
+            listOf("futures_records", "futures_evidence").forEach { table ->
+                val old = "replace(%s, 'TRANSFER_IN', 'TRANSFERIN')"
+                db.execute("UPDATE $table SET key=${old.format("key")}, payload=${old.format("payload")}")
+            }
+        earlierReading()
+        db.execute("DELETE FROM application_settings WHERE key='futures_reading'")
+        app.futures.unlink(FuturesSource.file(waiting))
+        db.execute("UPDATE exchange_import_sources SET status='DEFERRED' WHERE batch=?", listOf(waiting))
+
+        fun keys() = db.query("SELECT key FROM futures_records WHERE kind='CASH'").map { it.single()!!.split(':')[1] }
+        app.exchangeImports.updateFuturesReading()
+        assertEquals(listOf("TRANSFER_IN"), keys())
+        assertEquals(DeferredFutures(read = 1, waiting = 0), app.exchangeImports.deferredFutures(listOf(bybit)), "still to be added")
+
+        earlierReading()
+        app.exchangeImports.updateFuturesReading()
+        assertEquals(listOf("TRANSFERIN"), keys(), "the current reading's rows are not read again")
+
+        // A backup restored from before the reading changed holds no reading version.
+        db.execute("DELETE FROM application_settings WHERE key='futures_reading'")
+        app.exchangeImports.updateFuturesReading()
+        assertEquals(listOf("TRANSFER_IN"), keys())
+    }
+
+    @Test
+    fun aFirstImportRecordsThatTheCurrentReadingReadItsRows() {
+        import(bybitLog, choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC))
+        assertEquals(listOf(listOf(FuturesImports.READING)), db.query("SELECT value FROM application_settings WHERE key='futures_reading'"))
+    }
+
+    @Test
+    fun aDatabaseWithoutFuturesRowsIsLeftUnchanged() {
+        val settings = db.query("SELECT key FROM application_settings")
+        app.exchangeImports.updateFuturesReading()
+        assertEquals(settings, db.query("SELECT key FROM application_settings"), "an empty staging database stays empty")
     }
 
     @Test

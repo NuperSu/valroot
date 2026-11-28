@@ -103,8 +103,9 @@ class FuturesService internal constructor(
      * Records with different exchange IDs are different changes. Reports that describe one ledger without shared
      * identities (a MEXC funds log and its balance statement, a Bybit log read by API and exported with or without trade
      * IDs) may list one change under different keys: equal records of one account in such a ledger (same venue, kind,
-     * asset, amount whatever its precision, or at the places of [ROUNDING_REPORTS], and second) are counted as the fewest changes the reports holding them
-     * allow when the group is small. Large groups use a bounded greedy estimate. Inferred matches are provisional.
+     * asset, amount whatever its precision, or at the places of [ROUNDING_REPORTS], and second) are counted as the
+     * fewest changes the reports holding them allow when the group is small. Large groups use a bounded greedy
+     * estimate. Inferred matches are provisional.
      */
     fun pnl(
         accounts: Collection<AccountId>,
