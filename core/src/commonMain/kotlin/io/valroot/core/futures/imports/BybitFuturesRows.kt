@@ -115,18 +115,23 @@ internal object BybitFuturesRows {
         }
     }
 
+    /** A log type in Bybit's API form: `TRANSFER_IN` for the older logs' `transferIn`. */
+    private fun typeName(text: String) = text.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").uppercase()
+
     private fun log(c: FuturesCells): List<FuturesRecord> {
-        val type = c.text("Type").uppercase()
+        val type = typeName(c.text("Type"))
         if (c.report.id in UNIFIED && c.text("Action") in setOf("", "--") && type !in setOf("SETTLEMENT", "LIQUIDATION", "FUNDING")) {
             return emptyList()
         }
         val at = c.time(c.first("Time(UTC)", "Time")) ?: return emptyList()
-        val currency = c.text("Currency")
+        val contract = c.text("Contract").takeUnless { it == "--" }.orEmpty()
+        // The older derivatives log leaves the currency of inverse contracts blank.
+        val currency = c.text("Currency").ifBlank { if (contract.isBlank()) "" else settlement(contract) }
         val line =
             BybitLogLine(
                 type,
                 FuturesImports.product(currency),
-                c.text("Contract").takeUnless { it == "--" }.orEmpty(),
+                contract,
                 currency,
                 at,
                 c.decimal("Quantity"),
@@ -148,8 +153,10 @@ internal object BybitFuturesRows {
 
     /**
      * One account log entry as futures records: a trade's fill with its closed result and fee, funding, or another
-     * settled change. Bybit's change is the cash flow less the fee, with funding added under one sign convention or the
-     * other; the convention that adds up to the entry's change is used, so either reads right.
+     * settled change. Bybit's change is the cash flow less the fee paid, with funding added, but its reports differ in
+     * signs: the API and the derivatives log write a paid fee as positive, the Unified log export as negative, and
+     * funding appears under either sign. The signs that add up to the entry's change are used, so each report reads
+     * right; when both fit, the API's are.
      */
     fun logRecords(line: BybitLogLine): List<FuturesRecord> {
         val key = logKey(line)
@@ -174,9 +181,12 @@ internal object BybitFuturesRows {
             line.origin,
         )
         val cashFlow = line.cashFlow
-        val fee = line.fee
         val funding = line.funding
         val change = line.change
+
+        fun fits(fee: ExactDecimal) =
+            change != null && (change.compareTo(cashFlow - fee + funding) == 0 || change.compareTo(cashFlow - fee - funding) == 0)
+        val fee = if (line.fee.coefficient.sign != 0 && fits(negate(line.fee)) && !fits(line.fee)) negate(line.fee) else line.fee
         val addsUp = change != null && change.compareTo(cashFlow - fee + funding) == 0 && change.compareTo(cashFlow - fee - funding) != 0
         val fundingCash = if (addsUp) funding else negate(funding)
         val records = mutableListOf<FuturesRecord>()
@@ -213,9 +223,10 @@ internal object BybitFuturesRows {
                 val kind =
                     when {
                         line.type.startsWith("TRANSFER") -> FuturesCashKind.TRANSFER
+                        line.type in setOf("WITHDRAW", "DEPOSIT") -> FuturesCashKind.TRANSFER
                         line.type in setOf("LIQUIDATION", "ADL", "AUTO_DELEVERAGING") -> FuturesCashKind.LIQUIDATION
                         line.type == "DELIVERY" -> FuturesCashKind.DELIVERY
-                        line.type in setOf("BONUS", "FEE_REFUND") -> FuturesCashKind.REBATE
+                        line.type.startsWith("BONUS") || line.type == "FEE_REFUND" -> FuturesCashKind.REBATE
                         else -> FuturesCashKind.OTHER
                     }
                 val amount = change ?: cashFlow

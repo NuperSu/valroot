@@ -318,6 +318,79 @@ class FuturesImportTest {
     }
 
     @Test
+    fun theUnifiedExportsNegativeFeesArePaidFeesAndItsTradesMatchTheApiLog() {
+        import(
+            table(
+                "Bybit-unified-fees.csv",
+                """
+                Uid,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Action,Time(UTC)
+                555,USDT,BTCUSDT,TRADE,BUY,0.002,0.002,100000,0,-0.11,0,-0.11,1000,Open,2026-01-04 10:00:00
+                555,USDT,BTCUSDT,TRADE,SELL,0.002,0,101000,0,-0.111,2,1.889,1001.889,Close,2026-01-04 11:00:00
+                """,
+            ),
+            choices = ImportChoices(accounts = toBybit),
+        )
+
+        fun check(copies: Int) {
+            val pnl = app.futures.pnl(listOf(bybit)).single()
+            assertEquals(0, ExactDecimal.parse("1.779").compareTo(pnl.net), "the net is the sum of the log's changes")
+            assertEquals(0, ExactDecimal.parse("-0.221").compareTo(pnl.components.getValue(FuturesCashKind.FEE)))
+            assertEquals(null, pnl.components[FuturesCashKind.REBATE], "a paid fee is not a rebate")
+            assertEquals(copies, pnl.possibleCopies)
+        }
+        check(copies = 0)
+
+        fun api(
+            id: String,
+            hours: Int,
+            cash: String,
+            fee: String,
+            change: String,
+        ) = ExchangeRow(
+            BybitDecoder.LOG,
+            id,
+            jan4 + hours * hour + 250,
+            """{"id":"$id","type":"TRADE","category":"linear","symbol":"BTCUSDT","currency":"USDT","change":"$change",""" +
+                """"cashFlow":"$cash","funding":"0","fee":"$fee","tradeId":"$id","orderId":"","qty":"0.002",""" +
+                """"transactionTime":"${jan4 + hours * hour + 250}","side":"Buy","tradePrice":"100000"}""",
+            "",
+        )
+        app.futures.save(
+            bybit,
+            FuturesSource.API,
+            BybitFutures.logRecords(listOf(api("a1", 0, "0", "0.11", "-0.11"), api("a2", 1, "2", "0.111", "1.889"))),
+        )
+        check(copies = 3)
+    }
+
+    @Test
+    fun theOlderDerivativesLogsTypesAndInverseRowsWithoutACurrencyAreRead() {
+        import(
+            table(
+                "Bybit-derivatives-2020.csv",
+                """
+                Time,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Fee Rate,Trade ID,Order ID
+                2026-01-04 10:00:00,,BTCUSD,trade,Close Short,100,0,90000,0,0.00000868,0.00116136,0.00115268,0.01,0.00075,t9,o9
+                2026-01-04 12:00:00,USDT,,feeRefund,,,,,0,0,0.5,0.5,10,,,
+                2026-01-04 13:00:00,USDT,,transferIn,,,,,0,0,100,100,110,,,
+                2026-01-04 14:00:00,USDT,,bonusClaimed,,,,,0,0,20,20,130,,,
+                2026-01-04 15:00:00,BTC,,withdraw,,,,,0,0,-0.001,-0.001,0,,,
+                """,
+            ),
+            choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC),
+        )
+        val pnl = app.futures.pnl(listOf(bybit)).associateBy { it.asset }
+        assertEquals(setOf("BTC", "USDT"), pnl.keys)
+        val btc = pnl.getValue("BTC")
+        assertEquals(0, ExactDecimal.parse("0.00115268").compareTo(btc.net))
+        assertEquals(0, ExactDecimal.parse("-0.001").compareTo(btc.components.getValue(FuturesCashKind.TRANSFER)))
+        val usdt = pnl.getValue("USDT")
+        assertEquals(0, ExactDecimal.parse("20.5").compareTo(usdt.components.getValue(FuturesCashKind.REBATE)))
+        assertEquals(0, ExactDecimal.parse("100").compareTo(usdt.components.getValue(FuturesCashKind.TRANSFER)))
+        assertEquals(null, usdt.components[FuturesCashKind.OTHER])
+    }
+
+    @Test
     fun mexcFuturesReportsAreReadAtTheZoneTheirHeadersState() {
         import(
             table(
