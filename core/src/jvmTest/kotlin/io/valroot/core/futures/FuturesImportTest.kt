@@ -488,6 +488,97 @@ class FuturesImportTest {
     }
 
     @Test
+    fun bybitLogFeesWithoutAChangeOrFittingBothSignsReadAsTheirReportWritesThem() {
+        import(
+            table(
+                "Bybit-unified-signs.csv",
+                """
+                Uid,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Action,Time(UTC)
+                555,USDT,ETHUSDT,TRADE,BUY,0.1,0.1,3000,1,-1,0,0,999,Open,2026-01-04 11:00:00
+                """,
+            ),
+            choices = ImportChoices(accounts = toBybit),
+        )
+        import(
+            table(
+                "Bybit-derivatives-signs.csv",
+                """
+                Time,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Fee Rate,Trade ID,Order ID
+                2026-01-04 12:00:00,USDT,SOLUSDT,TRADE,Buy,1,1,100,0,0.5,0,,998.5,0.0005,t7,o7
+                2026-01-04 16:00:00,USDT,SOLUSDT,SETTLEMENT,--,1,1,100,0.2,0,0,,998.7,,,
+                """,
+            ),
+            choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC),
+        )
+        val unifiedWithoutChange =
+            io.valroot.core.futures.imports.BybitFuturesRows
+                .logRecords(
+                    io.valroot.core.futures.imports.BybitLogLine(
+                        "TRADE",
+                        FuturesProduct.LINEAR,
+                        "BTCUSDT",
+                        "USDT",
+                        jan4,
+                        ExactDecimal.parse("0.1"),
+                        null,
+                        ExactDecimal.parse("0"),
+                        ExactDecimal.parse("-1"),
+                        ExactDecimal.parse("0"),
+                        "",
+                        "",
+                        "Buy",
+                        null,
+                        null,
+                        0,
+                        "",
+                        "bybit.unified",
+                    ),
+                ).filterIsInstance<FuturesCash>()
+                .single()
+        assertEquals(FuturesCashKind.FEE, unifiedWithoutChange.cashKind, "without a change, the Unified log's negative fee is paid")
+        assertEquals(0, ExactDecimal.parse("-1").compareTo(unifiedWithoutChange.amount))
+
+        val pnl = app.futures.pnl(listOf(bybit)).single()
+        assertEquals(0, ExactDecimal.parse("-1.5").compareTo(pnl.components.getValue(FuturesCashKind.FEE)), "paid fees, not rebates")
+        assertEquals(null, pnl.components[FuturesCashKind.REBATE])
+        assertEquals(
+            0,
+            ExactDecimal.parse("0.8").compareTo(pnl.components.getValue(FuturesCashKind.FUNDING)),
+            "the Unified log's funding as written, the derivatives log's negated",
+        )
+    }
+
+    @Test
+    fun bybitBonusTransfersAreTransfersAndBonusesAndFeeRefundsAreRebates() {
+        fun api(
+            id: Int,
+            type: String,
+            change: String,
+        ) = ExchangeRow(
+            BybitDecoder.LOG,
+            "$id",
+            jan4 + id * hour,
+            """{"id":"$id","type":"$type","category":"linear","symbol":"","currency":"USDT","change":"$change",""" +
+                """"cashFlow":"$change","funding":"0","fee":"0","tradeId":"","orderId":"","qty":"0","transactionTime":"${jan4 + id * hour}"}""",
+            "",
+        )
+        val rows =
+            listOf(
+                api(1, "BONUS_TRANSFER_IN", "3"),
+                api(2, "BONUS_TRANSFER_OUT", "-1"),
+                api(3, "BONUS", "5"),
+                api(4, "BONUS_RECOLLECT", "-2"),
+                api(5, "FEE_REFUND", "0.5"),
+            )
+        app.futures.save(bybit, FuturesSource.API, BybitFutures.logRecords(rows))
+
+        val pnl = app.futures.pnl(listOf(bybit)).single()
+        assertEquals(0, ExactDecimal.parse("2").compareTo(pnl.components.getValue(FuturesCashKind.TRANSFER)))
+        assertEquals(0, ExactDecimal.parse("3.5").compareTo(pnl.components.getValue(FuturesCashKind.REBATE)))
+        assertEquals(0, ExactDecimal.parse("3.5").compareTo(pnl.net), "bonus transfers leave the net unchanged")
+    }
+
+    @Test
     fun futuresRowsOfEarlierImportsAreReadAgainWhenTheirTimeIsKnown() {
         val binanceBatch = import(statement)
         val bybitBatch = import(bybitLog, bybitFills, choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC))

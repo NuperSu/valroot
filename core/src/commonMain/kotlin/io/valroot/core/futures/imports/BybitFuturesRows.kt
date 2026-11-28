@@ -99,6 +99,29 @@ internal object BybitFuturesRows {
         return quantity?.takeIf { it.coefficient.sign != 0 }?.let { plain(size(it)) }
     }
 
+    /** How a report writes signs: a paid fee as negative (the Unified log exports), funding received as negative. */
+    private class Signs(
+        val paidFeeNegative: Boolean,
+        val receivedFundingNegative: Boolean,
+    )
+
+    /**
+     * Each export's signs, as its rows add up: the Unified log exports write a paid fee as negative, the older
+     * derivatives log writes funding received as negative. The API writes neither.
+     */
+    private val SIGNS =
+        mapOf(
+            "bybit.unified" to Signs(paidFeeNegative = true, receivedFundingNegative = false),
+            "bybit.unified.legacy" to Signs(paidFeeNegative = true, receivedFundingNegative = false),
+            LOG to Signs(paidFeeNegative = false, receivedFundingNegative = true),
+        )
+
+    /**
+     * Log types that are rebates: a trading fee refunded, and bonus claimed or reclaimed after expiring, as the API
+     * and the older derivatives log name them.
+     */
+    private val REBATES = setOf("FEE_REFUND", "BONUS", "BONUS_RECOLLECT", "BONUS_CLAIMED", "BONUS_RECYCLE")
+
     /** The key of a log entry: its identity, numbered when earlier entries of the same log had the same one. */
     private fun logKey(line: BybitLogLine): String {
         val identity = logIdentity(line)
@@ -153,10 +176,9 @@ internal object BybitFuturesRows {
 
     /**
      * One account log entry as futures records: a trade's fill with its closed result and fee, funding, or another
-     * settled change. Bybit's change is the cash flow less the fee paid, with funding added, but its reports differ in
-     * signs: the API and the derivatives log write a paid fee as positive, the Unified log export as negative, and
-     * funding appears under either sign. The signs that add up to the entry's change are used, so each report reads
-     * right; when both fit, the API's are.
+     * settled change. Bybit's change is the cash flow less the fee paid, with funding received added, but its reports
+     * write signs differently ([SIGNS]). The fee's and then the funding's sign are the ones that add up to the entry's
+     * change; when the change is missing or both signs fit, the report's own.
      */
     fun logRecords(line: BybitLogLine): List<FuturesRecord> {
         val key = logKey(line)
@@ -184,11 +206,30 @@ internal object BybitFuturesRows {
         val funding = line.funding
         val change = line.change
 
-        fun fits(fee: ExactDecimal) =
-            change != null && (change.compareTo(cashFlow - fee + funding) == 0 || change.compareTo(cashFlow - fee - funding) == 0)
-        val fee = if (line.fee.coefficient.sign != 0 && fits(negate(line.fee)) && !fits(line.fee)) negate(line.fee) else line.fee
-        val addsUp = change != null && change.compareTo(cashFlow - fee + funding) == 0 && change.compareTo(cashFlow - fee - funding) != 0
-        val fundingCash = if (addsUp) funding else negate(funding)
+        val signs = SIGNS[line.origin] ?: Signs(paidFeeNegative = false, receivedFundingNegative = false)
+
+        /** [written] as the report means it: itself or negated, by which [fits] the change, else by the report's [negative]. */
+        fun resolve(
+            written: ExactDecimal,
+            negative: Boolean,
+            fits: (ExactDecimal) -> Boolean,
+        ): ExactDecimal {
+            val other = negate(written)
+            return when {
+                written.coefficient.sign == 0 -> written
+                fits(written) && !fits(other) -> written
+                fits(other) && !fits(written) -> other
+                negative -> other
+                else -> written
+            }
+        }
+
+        fun adds(
+            fee: ExactDecimal,
+            received: ExactDecimal,
+        ) = change != null && change.compareTo(cashFlow - fee + received) == 0
+        val fee = resolve(line.fee, signs.paidFeeNegative) { adds(it, funding) || adds(it, negate(funding)) }
+        val fundingCash = resolve(funding, signs.receivedFundingNegative) { adds(fee, it) }
         val records = mutableListOf<FuturesRecord>()
         when (line.type) {
             "TRADE" -> {
@@ -222,11 +263,11 @@ internal object BybitFuturesRows {
             else -> {
                 val kind =
                     when {
-                        line.type.startsWith("TRANSFER") -> FuturesCashKind.TRANSFER
-                        line.type in setOf("WITHDRAW", "DEPOSIT") -> FuturesCashKind.TRANSFER
+                        // Bonus transfers move bonus between wallets; they are not bonus received.
+                        "TRANSFER" in line.type || line.type in setOf("WITHDRAW", "DEPOSIT") -> FuturesCashKind.TRANSFER
                         line.type in setOf("LIQUIDATION", "ADL", "AUTO_DELEVERAGING") -> FuturesCashKind.LIQUIDATION
                         line.type == "DELIVERY" -> FuturesCashKind.DELIVERY
-                        line.type.startsWith("BONUS") || line.type == "FEE_REFUND" -> FuturesCashKind.REBATE
+                        line.type in REBATES -> FuturesCashKind.REBATE
                         else -> FuturesCashKind.OTHER
                     }
                 val amount = change ?: cashFlow
