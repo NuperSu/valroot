@@ -78,7 +78,7 @@ internal object FuturesImportBatch {
      * Reads the futures rows of earlier imports again, a file's rows of one report together in file order, and keeps
      * those that give records ([save]); rows that still cannot be read (no time zone, a report without a reader) stay
      * deferred. Only rows of [accounts] count, when given; a file's other rows are still read with them, so each row is
-     * numbered as when the file was imported.
+     * numbered as when the file was imported. When saving, each batch's records are replaced by what its rows give now.
      */
     fun reread(
         imports: ImportRepository,
@@ -121,7 +121,14 @@ internal object FuturesImportBatch {
                     }
                 }
             }
-        if (save) byBatch.forEach { (batch, records) -> if (records.isNotEmpty()) save(futures, batch, records) }
+        if (save) {
+            // Every futures row of a batch was read again: what the batch saved before, under keys an earlier reading
+            // gave, is replaced by what its rows give now. Other sources' evidence stays.
+            byBatch.forEach { (batch, records) ->
+                futures.forgetEvidence(FuturesSource.file(batch))
+                if (records.isNotEmpty()) save(futures, batch, records)
+            }
+        }
         return DeferredFutures(read, waiting)
     }
 }

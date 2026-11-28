@@ -579,6 +579,44 @@ class FuturesImportTest {
     }
 
     @Test
+    fun rereadingAnImportReplacesRecordsSavedUnderAnEarlierReadingsKeys() {
+        import(
+            table(
+                "Bybit-derivatives-transfer.csv",
+                """
+                Time,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Fee Rate,Trade ID,Order ID
+                2026-01-04 10:00:00,USDT,BTCUSDT,TRADE,Sell,0.1,0,100000,0,0.06,10,9.94,1009.94,0.0006,t1,o1
+                2026-01-04 13:00:00,USDT,,transferIn,,,,,0,0,100,100,1109.94,,,
+                """,
+            ),
+            choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC),
+        )
+        app.futures.save(
+            bybit,
+            FuturesSource.API,
+            cash(bybit).filter { it.key == "trade:t1:pnl" }.map { it.copy(origin = "bybit.api.log") },
+        )
+        // The saved state of an earlier reading, which named the type without its word break.
+        db.execute("UPDATE futures_records SET key=replace(key, 'TRANSFER_IN', 'TRANSFERIN')")
+        db.execute("UPDATE futures_evidence SET key=replace(key, 'TRANSFER_IN', 'TRANSFERIN')")
+
+        repeat(2) { app.exchangeImports.rereadFutures() }
+
+        val transfers = cash(bybit).filter { it.cashKind == FuturesCashKind.TRANSFER }
+        assertEquals(listOf("TRANSFER_IN"), transfers.map { it.key.split(':')[1] })
+        assertEquals(2, app.futures.sources(bybit, FuturesRecordKind.CASH, "trade:t1:pnl").size, "the API's evidence stays")
+        assertEquals(
+            0,
+            ExactDecimal.parse("9.94").compareTo(
+                app.futures
+                    .pnl(listOf(bybit))
+                    .single()
+                    .net,
+            ),
+        )
+    }
+
+    @Test
     fun futuresRowsOfEarlierImportsAreReadAgainWhenTheirTimeIsKnown() {
         val binanceBatch = import(statement)
         val bybitBatch = import(bybitLog, bybitFills, choices = ImportChoices(accounts = toBybit, offset = ImportOffset.UTC))

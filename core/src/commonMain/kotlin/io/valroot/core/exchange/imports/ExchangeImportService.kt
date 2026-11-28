@@ -288,9 +288,11 @@ class ExchangeImportService internal constructor(
                 val rowFutures = if (FuturesImportBatch.deferred(record)) futures[table]?.get(record.source.row).orEmpty() else emptyList()
                 val status =
                     when {
+                        // A row that gives futures records is a futures row, so reading saved rows again finds it.
+                        rowFutures.isNotEmpty() -> ImportStatus.FUTURES
                         record.role == EvidenceRole.SUPPORTING || record.kind == RecordKind.ORDER -> ImportStatus.SUPPORTING
                         record.role == EvidenceRole.CHECKPOINT || record.kind == RecordKind.SNAPSHOT -> ImportStatus.CHECKPOINT
-                        FuturesImportBatch.deferred(record) -> if (rowFutures.isEmpty()) ImportStatus.DEFERRED else ImportStatus.FUTURES
+                        FuturesImportBatch.deferred(record) -> ImportStatus.DEFERRED
                         record.kind == RecordKind.UNKNOWN -> ImportStatus.UNRESOLVED
                         record.status != RecordStatus.COMPLETED -> ImportStatus.NOT_COMPLETED
                         record.kind == RecordKind.INTERNAL_TRANSFER -> ImportStatus.INTERNAL

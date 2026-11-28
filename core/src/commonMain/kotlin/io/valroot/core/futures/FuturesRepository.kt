@@ -214,6 +214,9 @@ internal class FuturesRepository(
         db.execute("DELETE FROM futures_coverage WHERE source=?", listOf(source))
     }
 
+    /** Removes [source]'s evidence and the records no other source supports, keeping its coverage and snapshots. */
+    fun forgetEvidence(source: String) = forget("source=?", listOf(source))
+
     /** Forgets what API reads saved for [account]; records an import also holds stay, as that import saved them. */
     fun forgetApi(account: AccountId) {
         val args = listOf(account.value, FuturesSource.API)
