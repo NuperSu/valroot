@@ -199,6 +199,16 @@ class FuturesScreenTest {
             .joinToString("\n") { it.text }
 
     @Test
+    fun orderStatusesReadAsPlainWords() {
+        assertEquals("filled", orderStatus("Filled"))
+        assertEquals("partially filled, then cancelled", orderStatus("PartiallyFilledCanceled"))
+        assertEquals("cancelled (reduce only)", orderStatus("reduceOnlyCanceled"))
+        assertEquals("rejected (below the minimum order value)", orderStatus("minTradeNtlRejected"))
+        assertEquals("open", orderStatus("open"))
+        assertEquals("status not given", orderStatus(""))
+    }
+
+    @Test
     fun resultsLabelAnInferredMatchAsProvisional() {
         val app = app()
         val bybit = FuturesScopeAccount(AccountId("bybit"), "Bybit", ExchangeKind.BYBIT)

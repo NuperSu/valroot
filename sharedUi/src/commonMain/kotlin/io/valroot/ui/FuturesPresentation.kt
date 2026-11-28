@@ -238,6 +238,28 @@ internal fun coverageNotes(
     return notes + "History $missing is missing: import ${venue.label} futures files for that period."
 }
 
+/**
+ * An order status as the venue gives it, in plain words: `reduceOnlyCanceled` reads "cancelled (reduce only)",
+ * `PartiallyFilled` "partially filled".
+ */
+internal fun orderStatus(status: String): String {
+    if (status.isBlank()) return "status not given"
+    val words =
+        status
+            .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
+            .replace('_', ' ')
+            .lowercase()
+            .replace("canceled", "cancelled")
+    return when (words) {
+        "reduce only cancelled" -> "cancelled (reduce only)"
+        "margin cancelled" -> "cancelled (not enough margin)"
+        "min trade ntl rejected" -> "rejected (below the minimum order value)"
+        "partially filled cancelled" -> "partially filled, then cancelled"
+        "untriggered" -> "not triggered"
+        else -> words
+    }
+}
+
 /** An exact amount without trailing zeros, signed when [signed]. */
 internal fun futuresAmount(
     value: ExactDecimal?,

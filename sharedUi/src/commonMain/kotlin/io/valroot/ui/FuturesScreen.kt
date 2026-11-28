@@ -455,7 +455,7 @@ private fun recordLines(
             "$instrument · ${record.direction} ${record.type}".trim() to
                 "${amount(
                     record.size,
-                )} at ${amount(record.price)} · filled ${amount(record.filled)} · ${record.status.ifBlank { "status not given" }}"
+                )} at ${amount(record.price)} · filled ${amount(record.filled)} · ${orderStatus(record.status)}"
     }
 }
 
