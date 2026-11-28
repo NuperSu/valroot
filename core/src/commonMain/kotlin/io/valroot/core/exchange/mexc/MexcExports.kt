@@ -99,6 +99,17 @@ object MexcExports : ExchangeExportAdapter {
             "close_time(UTC+04:00)",
         )
 
+    private val FUTURES_LABELS =
+        mapOf(
+            "capital" to "Futures capital flow",
+            "orders" to "Futures order history",
+            "trades" to "Futures trade history",
+            "positions" to "Futures position history",
+            "events" to "Event futures trades",
+            "grid" to "Futures grid trading",
+            "copy" to "Copy trade order history",
+        )
+
     private val derivatives =
         listOf(
             "capital" to "UID,Time(UTC+04:00),Futures Trading Pair,Crypto,Fund Type,Fund Flow Type,Amount",
@@ -120,7 +131,14 @@ object MexcExports : ExchangeExportAdapter {
             // The time read for each row: the one column futures records are dated by, whose zone the preview asks for
             // when the header does not state it.
             val time = header.split(',').first { it in FUTURES_TIMES }
-            report("futures.$id", "Futures $id", header, EvidenceRole.DEFERRED, ProductFamily.FUTURES, setOf(time))
+            report(
+                "futures.$id",
+                FUTURES_LABELS.getValue(id.substringBefore('.')),
+                header,
+                EvidenceRole.DEFERRED,
+                ProductFamily.FUTURES,
+                setOf(time),
+            )
         }
 
     override val reports =
