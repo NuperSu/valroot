@@ -3,6 +3,7 @@ package io.valroot.core.exchange.hyperliquid
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.RefreshCancelled
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.ExchangeRow
 import io.valroot.core.exchange.RequestBudget
 import io.valroot.core.exchange.StreamEndReason
 import io.valroot.core.exchange.hyperliquid.Hyperliquid.text
@@ -221,10 +222,18 @@ internal class HyperliquidPerpSync(
     private val budget: RequestBudget<HyperliquidRequest>,
     private val now: Long,
 ) {
-    /** Saves the perp fills of a page the fills stream read. */
+    /** Saves the perp fills of a page the fills stream read: as futures records, and as the account's records. */
     fun saveFills(fills: List<HyperliquidFill>) {
         val perps = fills.filterNot { HyperliquidPerps.isSpot(it.coin) }
-        if (perps.isNotEmpty()) app.futures.save(account, FuturesSource.API, perps.flatMap(HyperliquidPerps::records))
+        if (perps.isEmpty()) return
+        app.futures.save(account, FuturesSource.API, perps.flatMap(HyperliquidPerps::records))
+        app.exchanges.saveRows(
+            ExchangeKind.HYPERLIQUID,
+            account,
+            uid,
+            perps.map { ExchangeRow(HyperliquidDecoder.PERP_FILLS, it.key, it.atMillis, it.raw, "") },
+            HyperliquidDecoder.VERSION,
+        )
     }
 
     /**
@@ -233,10 +242,13 @@ internal class HyperliquidPerpSync(
      */
     fun prepareBackfill() {
         val cursors = app.exchanges.cursors(account)
-        if (SINCE in cursors) return
+        if (SINCE in cursors && ROWS in cursors) return
         val through = cursors[FILLS_THROUGH]?.toLongOrNull() ?: 0L
-        app.exchanges.saveCursor(account, SINCE, through.toString())
-        if (through > 0) app.exchanges.saveCursor(account, BACKFILL_TO, through.toString())
+        // Perp fills and funding read before they were kept as the account's records are read again, once.
+        val updates = mutableMapOf(SINCE to through.toString(), ROWS to "1", FUNDING_THROUGH to "")
+        if (through > 0) updates[BACKFILL_TO] = through.toString()
+        updates[BACKFILL_FROM] = ""
+        app.exchanges.saveStreamEndAndCursors(account, null, updates)
     }
 
     /**
@@ -399,5 +411,9 @@ internal class HyperliquidPerpSync(
         const val SINCE = "hyperliquid:perp-fills:since"
         const val BACKFILL_TO = "hyperliquid:perp-fills:backfill-to"
         const val BACKFILL_FROM = "hyperliquid:perp-fills:backfill-from"
+
+        /** Set once perp fills and funding are kept as the account's records too. */
+        const val ROWS = "hyperliquid:perp-rows"
+        private val FUNDING_THROUGH = "hyperliquid:${HyperliquidPerps.FUNDING}:through"
     }
 }

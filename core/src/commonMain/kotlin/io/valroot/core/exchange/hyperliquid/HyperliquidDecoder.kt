@@ -30,7 +30,9 @@ import io.valroot.core.model.SourceRecordId
  * - **Staking transfers** of HYPE are transfers out of or into spot; **genesis distributions** are rewards; HYPE paid
  *   in gossip priority auctions is a fee.
  * - Everything else (bridge deposits and withdrawals, vaults, liquidations, USDC moves between perp balances, unknown
- *   types) changes perpetual or pooled balances, so it is kept as a record but moves nothing in spot.
+ *   types) changes perpetual or pooled balances, so it is kept as a record but moves nothing in spot. Once an account
+ *   Hyperliquid reports as pooled has pooled, its perp collateral is its spot USDC: perp deposits, withdrawals and
+ *   transfers with others, perp results and funding change spot ([HyperliquidPooled]).
  *
  * **Balance check:** only after a refresh read the whole history of a standard-mode account, with no recorded gap
  * ([ExchangeSnapshot.reconcilable]), is each coin's running balance filled 1 ms before it would fall below zero and the
@@ -41,6 +43,9 @@ object HyperliquidDecoder : ExchangeHistory {
     const val VERSION = "hyperliquid-1"
     const val FILLS = "fills"
     const val LEDGER = "ledger"
+
+    /** Perpetual fills, kept for their closed results and fees, which change spot once an account pools ([HyperliquidPooled]). */
+    const val PERP_FILLS = "perp-fills"
 
     /** Snapshot wallet of balances read in standard mode, which describe spot holdings alone. */
     const val WALLET_SPOT = "spot"
@@ -78,7 +83,13 @@ object HyperliquidDecoder : ExchangeHistory {
                         val o = Hyperliquid.row(row.payload)
                         listOfNotNull(pairs[o.text("coin")]?.first, pairs[o.text("coin")]?.second, o.text("feeToken"))
                     }
-                    LEDGER -> spotEffect(entry(row), "").movements.map { it.first }
+                    LEDGER -> {
+                        val entry = entry(row)
+                        spotEffect(entry, "").movements.map { it.first } +
+                            listOfNotNull(entry.delta.text("token").takeIf { entry.type == "send" })
+                    }
+                    PERP_FILLS -> listOf(USDC, Hyperliquid.row(row.payload).text("feeToken"))
+                    HyperliquidPerps.FUNDING -> listOf(USDC)
                     else -> emptyList()
                 }
             }.filter { it.isNotBlank() }
@@ -119,7 +130,8 @@ object HyperliquidDecoder : ExchangeHistory {
     ): ExchangeDecoded {
         val ledger = ExchangeLedgerBuilder(ExchangeKind.HYPERLIQUID, account, uid, assets, decimals, VERSION)
         val fills = mutableMapOf<HyperliquidFill, ActivityId>()
-        rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns).forEach { row ->
+        val apiRows = rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns)
+        apiRows.forEach { row ->
             val sources = setOf(SourceRecordId(row.source))
             when (row.stream) {
                 FILLS -> {
@@ -147,6 +159,14 @@ object HyperliquidDecoder : ExchangeHistory {
                         effect.movements.forEach { (coin, amount, role) -> add(coin, amount, role) }
                         effect.kind
                     }
+                }
+            }
+        }
+        if (snapshot.balances.any { it.wallet == WALLET_POOLED }) {
+            HyperliquidPooled.pooled(apiRows, uid).forEach { event ->
+                ledger.build("pooled:${event.row.stream}:${event.row.key}", event.atMillis, setOf(SourceRecordId(event.row.source))) {
+                    event.movements.forEach { (coin, amount, role) -> add(coin, amount, role) }
+                    event.kind
                 }
             }
         }

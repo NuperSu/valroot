@@ -108,7 +108,7 @@ class HyperliquidConnector(
                 readForward(app, account, HyperliquidPerps.FUNDING, now, budget, ::save, countsFills = false) { from, to ->
                     val payments = HyperliquidPerps.funding(budget.send(Hyperliquid.funding(uid, from, to)))
                     app.futures.save(account, io.valroot.core.futures.FuturesSource.API, payments)
-                    payments.map { PageItem(it.atMillis, null) }
+                    payments.map { PageItem(it.atMillis, ExchangeRow(HyperliquidPerps.FUNDING, it.key, it.atMillis, it.raw, "")) }
                 }
             }
 

@@ -3,6 +3,7 @@ package io.valroot.core.exchange.hyperliquid
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.SourceRefreshOptions
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.hyperliquid.Hyperliquid.text
 import io.valroot.core.futures.FuturesCash
 import io.valroot.core.futures.FuturesCashKind
 import io.valroot.core.futures.FuturesCoverageState
@@ -67,8 +68,14 @@ class HyperliquidPerpsTest {
                 """{"time":$time,"hash":"0x0","delta":{"type":"funding","coin":"$coin","usdc":"$usdc","szi":"2","fundingRate":"0.0000125","nSamples":null}}"""
         }
 
+        val bodies = mutableListOf<String>()
+
+        /** Where each funding read of the last refresh started. */
+        fun fundingStarts() = bodies.map(Hyperliquid::row).filter { it.text("type") == "userFunding" }.map { it.text("startTime").toLong() }
+
         fun post(request: HyperliquidRequest): String {
             requests += request.type
+            bodies += request.body
             if (request.type in failing) throw HyperliquidException(429, "Hyperliquid is busy")
             val body = Hyperliquid.row(request.body)
 
@@ -173,6 +180,38 @@ class HyperliquidPerpsTest {
                 .single()
                 .snapshot!!
         assertTrue(cleared.positions.isEmpty() && cleared.orders.isEmpty())
+    }
+
+    @Test
+    fun perpFillsAndFundingAreKeptAsTheAccountsRecordsAlsoWhenReadBeforeTheyWere() {
+        val app = setUp()
+        val info =
+            Info().apply {
+                fill("BTC", 1, now - 5000, dir = "Close Long", closedPnl = "25.5")
+                fill("@107", 3, now - 3000)
+                payment("BTC", now - 3600_000, "-1.25")
+            }
+        refresh(app, info)
+
+        fun rows() =
+            app.exchanges
+                .savedRows(account)
+                .filter { it.stream == HyperliquidDecoder.PERP_FILLS || it.stream == HyperliquidPerps.FUNDING }
+                .map { it.stream to it.key }
+                .toSet()
+        val kept = setOf(HyperliquidDecoder.PERP_FILLS to "BTC:1:B", HyperliquidPerps.FUNDING to "funding:BTC:${now - 3600_000}")
+        assertEquals(kept, rows())
+
+        // An account read before these records were kept reads its perp fills and funding again, once.
+        kept.forEach { (stream, key) -> app.exchanges.deleteRowInTransaction(account, stream, key) }
+        app.exchanges.clearCursor(account, HyperliquidPerpSync.ROWS)
+        info.bodies.clear()
+        refresh(app, info)
+        assertEquals(kept, rows())
+        assertTrue(0L in info.fundingStarts(), "funding is read again from the start")
+        info.bodies.clear()
+        refresh(app, info)
+        assertTrue(info.fundingStarts().none { it == 0L }, "only once")
     }
 
     @Test
