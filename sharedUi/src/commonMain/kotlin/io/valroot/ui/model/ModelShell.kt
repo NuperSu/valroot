@@ -205,14 +205,16 @@ fun ModelShell(
                                 // The add button steps aside while the page scrolls down, so it covers no row being read.
                                 var showAdd by remember { mutableStateOf(true) }
                                 LaunchedEffect(scroll) {
-                                    var last = scroll.value
+                                    // Measured from where the direction last changed, so slow scrolling counts too.
+                                    var anchor = scroll.value
                                     snapshotFlow { scroll.value }.collect { value ->
                                         when {
                                             value == 0 || value >= scroll.maxValue -> showAdd = true
-                                            value > last + 8 -> showAdd = false
-                                            value < last - 8 -> showAdd = true
+                                            value > anchor + 24 -> showAdd = false
+                                            value < anchor - 24 -> showAdd = true
+                                            else -> return@collect
                                         }
-                                        last = value
+                                        anchor = value
                                     }
                                 }
                                 CompositionLocalProvider(LocalShortWindow provides shortWindow) {
