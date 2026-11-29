@@ -233,8 +233,17 @@ private fun ModelHeader(
     onAdd: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box {
+    // The title is centred on the whole bar, so it stays in place whether or not a page adds controls at either end.
+    Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp)) {
+        Text(
+            title,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 112.dp).semantics { heading() },
+        )
+        Box(Modifier.align(Alignment.CenterStart)) {
             TouchTarget(
                 target =
                     Modifier
@@ -279,28 +288,27 @@ private fun ModelHeader(
                 }
             }
         }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-        }
-        if (onAdd != null) AddButton(onAdd)
-        TextButton(
-            onClick = refresh,
-            enabled = !refreshQueued && !refreshing,
-            modifier =
-                Modifier
-                    .semantics {
-                        contentDescription =
-                            when {
-                                refreshQueued -> "Price refresh queued"
-                                refreshing -> "Refreshing prices"
-                                else -> "Refresh prices"
-                            }
-                    }.testTag("model-refresh"),
-        ) {
-            when {
-                refreshQueued -> Text("Queued", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                refreshing -> Text("Refreshing", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                else -> Text("↻", color = MaterialTheme.colorScheme.onSurface, fontSize = 25.sp)
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+            if (onAdd != null) AddButton(onAdd)
+            TextButton(
+                onClick = refresh,
+                enabled = !refreshQueued && !refreshing,
+                modifier =
+                    Modifier
+                        .semantics {
+                            contentDescription =
+                                when {
+                                    refreshQueued -> "Price refresh queued"
+                                    refreshing -> "Refreshing prices"
+                                    else -> "Refresh prices"
+                                }
+                        }.testTag("model-refresh"),
+            ) {
+                when {
+                    refreshQueued -> Text("Queued", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    refreshing -> Text("Refreshing", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    else -> Text("↻", color = MaterialTheme.colorScheme.onSurface, fontSize = 25.sp)
+                }
             }
         }
     }
