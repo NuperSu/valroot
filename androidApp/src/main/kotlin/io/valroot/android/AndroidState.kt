@@ -66,6 +66,17 @@ internal class AndroidState(
     val files = BackupFiles(activity)
     val notificationPermission = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /**
+     * Asks for the notification permission the first time a sync starts without it: the sync's progress notification
+     * needs it. Later syncs do not ask again; turning on alerts in Settings still does.
+     */
+    fun askNotificationPermissionOnce() {
+        val prefs = activity.getSharedPreferences("valroot-device", android.content.Context.MODE_PRIVATE)
+        if (!notificationPermissionMissing() || prefs.getBoolean("sync_notification_asked", false)) return
+        prefs.edit().putBoolean("sync_notification_asked", true).apply()
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     /** True on Android 13 and later when the notification permission has not been granted. */
     fun notificationPermissionMissing(): Boolean =
         Build.VERSION.SDK_INT >= 33 &&

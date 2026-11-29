@@ -1,6 +1,5 @@
 package io.valroot.android
 
-import android.Manifest
 import android.content.Intent
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.model.TrackingTargetId
@@ -84,9 +83,7 @@ internal class AndroidSync(
     ) {
         state.main.post {
             try {
-                if (state.notificationPermissionMissing()) {
-                    state.notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
+                state.askNotificationPermissionOnce()
                 state.syncStatus.value =
                     SyncStatus(SyncPhase.SYNCING, if (recoverHistory) "Starting full history recovery…" else "Starting background sync…")
                 state.activity.startForegroundService(
