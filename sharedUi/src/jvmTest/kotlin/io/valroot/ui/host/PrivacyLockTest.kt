@@ -119,7 +119,8 @@ class PrivacyLockTest {
         val db = BundledSqliteDatabase(":memory:")
         val app = PortfolioApplication(db) { 1_700_000_000_000 }
         app.demo.seed()
-        app.prices.setAutomaticRefresh(true)
+        app.settings.setRefreshPreferences(automatic = true, wifiOnly = false)
+        app.prices.setAutomaticConsent(true)
         store.verifier =
             io.valroot.core.backup.LockPassword
                 .create("long enough")
@@ -128,7 +129,8 @@ class PrivacyLockTest {
         lock.eraseAndRemoveLock { message = it }
         assertEquals("Local data erased and privacy lock removed", message)
         assertTrue(app.snapshot().activities.isEmpty())
-        assertFalse(app.prices.automaticConsent() && app.settings.automaticRefresh() == true)
+        assertFalse(app.prices.automaticConsent())
+        assertEquals(false, app.settings.automaticRefresh())
         assertNull(store.verifier)
         assertFalse(lock.locked.value)
         assertEquals(1, erased)

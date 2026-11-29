@@ -206,7 +206,7 @@ internal fun ColumnScope.ProductSettings(
             SettingsSwitchRow(
                 "Auto-sync",
                 preferences.automaticRefresh,
-                description = "Prices hourly and wallets every 30 minutes",
+                description = "Allowed prices hourly and wallets every 30 minutes",
             ) { actions.onAutomatic(it) }
             SettingsSwitchRow(
                 "Unmetered networks only in background",
@@ -486,7 +486,7 @@ internal fun ColumnScope.ProductSettings(
             SettingsSwitchRow(
                 "Auto-sync",
                 preferences.automaticRefresh,
-                description = "Refresh prices and wallet history automatically",
+                description = "Refresh allowed prices and wallet history automatically",
                 tag = "automatic-refresh",
             ) { actions.onAutomatic(it) }
         }

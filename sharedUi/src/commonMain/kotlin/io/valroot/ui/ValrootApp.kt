@@ -367,7 +367,6 @@ internal fun Product(
     }
 
     fun onAutomaticSwitch(enabled: Boolean) {
-        // Turning automatic refresh on sends data to Kraken and the wallet provider, so it asks first.
         if (enabled) automaticDisclosure = true else changeAutomaticRefresh(false)
     }
 
@@ -418,7 +417,7 @@ internal fun Product(
                     onClick = {
                         marketDisclosure = false
                         priceScope.launch {
-                            withContext(host.dispatcher) { app.market.setConsent(true) }
+                            withContext(host.dispatcher) { applyMarketDataConsent(app, host, true) }
                             refreshMarkets()
                         }
                     },
@@ -434,12 +433,8 @@ internal fun Product(
             title = { Text("Turn on automatic refresh?") },
             text = {
                 Text(
-                    "Automatic refresh updates Bitcoin prices, market lists and wallet history on a schedule. CoinGecko, the first " +
-                        "price source, receives the coins you hold and your IP address; Kraken, the Bitcoin price fallback, " +
-                        "receives Bitcoin price requests and your IP address; wallet addresses are sent to neither. " +
-                        "Your Bitcoin provider receives watched " +
-                        "addresses when wallet history refreshes, and only if you have allowed it. Turning this off withdraws " +
-                        "automatic price consent.",
+                    "Valroot will refresh prices and wallet history on a schedule using the sources you’ve allowed. " +
+                        "To choose price providers, open Settings › General › Prices and price sources.",
                 )
             },
             confirmButton = {

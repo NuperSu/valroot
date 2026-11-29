@@ -77,35 +77,46 @@ class AutomaticPriceWorker(
         try {
             BundledSqliteDatabase(applicationContext.getDatabasePath("portfolio.sqlite").path).use { db ->
                 val app = io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(db, System::currentTimeMillis, check) }
-                if (!app.prices.automaticConsent() ||
-                    (inputData.getBoolean("automatic", false) && app.settings.automaticRefresh() == false)
-                ) {
+                val periodic = inputData.getBoolean("automatic", false)
+
+                fun mayContinue() = !isStopped && !AutomaticPriceGate.paused && (!periodic || app.settings.automaticRefresh() == true)
+                if (!mayContinue() || (!app.prices.automaticConsent() && (!periodic || !app.market.consent()))) {
                     return Result.success()
                 }
                 try {
-                    val generation = app.prices.automaticGeneration()
-                    val transport =
-                        KrakenPriceTransport(beforeRequest = {
-                            check(
-                                !isStopped && !AutomaticPriceGate.paused && app.prices.automaticConsent() &&
-                                    (!inputData.getBoolean("automatic", false) || app.settings.automaticRefresh() != false) &&
-                                    app.prices.automaticGeneration() == generation,
+                    var providerFailure: Exception? = null
+                    if (app.prices.automaticConsent()) {
+                        try {
+                            val generation = app.prices.automaticGeneration()
+                            val transport =
+                                KrakenPriceTransport(beforeRequest = {
+                                    check(mayContinue() && app.prices.automaticConsent() && app.prices.automaticGeneration() == generation)
+                                })
+                            app.prices.refreshAutomaticSet(transport::get) { check(mayContinue()) }
+                            app.prices.recordAutomaticStatus(true)
+                        } catch (failure: Exception) {
+                            providerFailure = failure
+                            if (mayContinue() && app.prices.automaticConsent()) {
+                                app.prices.recordAutomaticStatus(false, failure is KrakenRateLimitedException)
+                            }
+                        }
+                    }
+                    // CoinGecko runs on its own consent, even when Kraken price refresh is disabled.
+                    if (app.market.consent() && mayContinue()) {
+                        runCatching {
+                            app.market.refreshFeeds(
+                                { url, key ->
+                                    check(mayContinue() && app.market.consent())
+                                    MarketFeedRefresher.transport.feed(url, key)
+                                },
+                                MARKET_SCHEDULED_AGE_MILLIS,
                             )
-                        })
-                    app.prices.refreshAutomaticSet(transport::get) { check(!isStopped && !AutomaticPriceGate.paused) }
-                    app.prices.recordAutomaticStatus(true)
-                    // Market lists ride on the same schedule; a failure here never fails the price refresh.
-                    if (app.market.consent()) {
-                        runCatching { app.market.refreshFeeds(MarketFeedRefresher.transport::feed, MARKET_SCHEDULED_AGE_MILLIS) }
-                        MarketFeedRefresher.refreshCatalogAndPrices(app)
-                        MarketFeedRefresher.queueHistory(applicationContext)
+                        }
+                        MarketFeedRefresher.refreshCatalogAndPrices(app) { check(mayContinue() && app.market.consent()) }
+                        if (mayContinue() && app.market.consent()) MarketFeedRefresher.queueHistory(applicationContext, periodic)
                     }
+                    providerFailure?.let { throw it }
                 } catch (failure: Exception) {
-                    if (!isStopped &&
-                        !AutomaticPriceGate.paused
-                    ) {
-                        app.prices.recordAutomaticStatus(false, failure is KrakenRateLimitedException)
-                    }
                     RefreshWorker.dataRevision.update { it + 1 }
                     throw failure
                 }

@@ -152,24 +152,28 @@ class AutomaticPriceWorkflowTest {
         }
     }
 
-    @Test fun automaticRefreshSwitchSetsPreferenceAndPriceConsentTogether() {
+    @Test fun automaticRefreshPreferencesPreservePriceConsentAndGeneration() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { now }
+            app.prices.setAutomaticConsent(false)
             assertEquals(null, app.settings.automaticRefresh())
             assertEquals(false, app.prices.automaticConsent())
 
             val before = app.prices.automaticGeneration()
-            app.prices.setAutomaticRefresh(true)
+            app.settings.setRefreshPreferences(automatic = true, wifiOnly = false)
             assertEquals(true, app.settings.automaticRefresh())
-            assertEquals(true, app.prices.automaticConsent())
+            assertEquals(false, app.prices.automaticConsent())
+            assertEquals(before, app.prices.automaticGeneration())
+
+            app.prices.setAutomaticConsent(true)
             assertEquals(true, app.prices.automaticPortfolioConsent())
             val enabledGeneration = app.prices.automaticGeneration()
             assertNotEquals(before, enabledGeneration)
 
-            app.prices.setAutomaticRefresh(false)
+            app.settings.setRefreshPreferences(automatic = false, wifiOnly = false)
             assertEquals(false, app.settings.automaticRefresh())
-            assertEquals(false, app.prices.automaticConsent())
-            assertNotEquals(enabledGeneration, app.prices.automaticGeneration())
+            assertEquals(true, app.prices.automaticConsent())
+            assertEquals(enabledGeneration, app.prices.automaticGeneration())
         }
     }
 
@@ -177,7 +181,7 @@ class AutomaticPriceWorkflowTest {
         BundledSqliteDatabase(":memory:").use { db ->
             var clock = now
             val app = PortfolioApplication(db) { clock }
-            app.prices.setAutomaticRefresh(true)
+            app.prices.setAutomaticConsent(true)
             assertEquals(null, app.prices.automaticLastRunMillis())
             app.prices.recordAutomaticStatus(success = true)
             assertEquals(now, app.prices.automaticLastRunMillis())

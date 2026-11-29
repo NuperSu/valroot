@@ -142,16 +142,6 @@ class MarketFeedsTest {
         }
     }
 
-    @Test fun autoSyncGrantsMarketConsent() {
-        BundledSqliteDatabase(":memory:").use { db ->
-            val app = PortfolioApplication(db) { 1_800_000_000_000L }
-            app.prices.setAutomaticRefresh(true)
-            assertTrue(app.market.consent())
-            app.prices.setAutomaticRefresh(false)
-            assertTrue(app.market.consent())
-        }
-    }
-
     @Test fun logosUseCoingeckoSmallImagesAndStayOnTheDevice() {
         val btc = CoingeckoMarkets.parseMarkets(markets).first()
         assertTrue(btc.image!!.startsWith("https://coin-images.coingecko.com/coins/images/1/small/bitcoin.png"))

@@ -23,14 +23,12 @@ private const val NOTIFICATION_INTERVAL_MILLIS = 300_000L
 
 /**
  * Background alert checks and the scheduled automatic price refresh. Both run on the price worker under the price gate,
- * and each is scheduled only while its setting allows. [automaticPriceTransport] builds the Kraken transport for a run;
- * [automaticRefreshOn] reports the automatic-refresh preference.
+ * and each is scheduled only while its setting allows. [automaticPriceTransport] builds the Kraken transport for a run.
  */
 internal class DesktopNotificationRunner(
     private val state: DesktopState,
     private val prices: DesktopPrices,
     private val automaticPriceTransport: (() -> Unit) -> (String) -> String,
-    private val automaticRefreshOn: () -> Boolean,
     /** True while the privacy lock covers the app; notifications then say only that something arrived. */
     private val locked: () -> Boolean = { false },
 ) {
@@ -141,7 +139,7 @@ internal class DesktopNotificationRunner(
     internal fun schedulePrices(enabled: Boolean) {
         automaticPriceTask?.cancel(false)
         automaticPriceTask =
-            if (enabled && automaticRefreshOn() && app.value.prices.automaticConsent() && !state.closing.get()) {
+            if (enabled && !state.closing.get()) {
                 val delay =
                     cooldownDelayMillis(
                         app.value.prices.automaticLastRunMillis(),
@@ -149,7 +147,7 @@ internal class DesktopNotificationRunner(
                         System.currentTimeMillis(),
                     )
                 state.priceExecutor.scheduleWithFixedDelay(
-                    ::runAutomaticPriceRefresh,
+                    { runAutomaticPriceRefresh(periodic = true) },
                     delay,
                     PRICE_REFRESH_INTERVAL_MILLIS,
                     TimeUnit.MILLISECONDS,
@@ -165,7 +163,7 @@ internal class DesktopNotificationRunner(
         synchronized(state.hostLock) { notificationTask?.cancel(false) }
     }
 
-    private fun runAutomaticPriceRefresh() {
+    private fun runAutomaticPriceRefresh(periodic: Boolean = false) {
         synchronized(state.priceGate) {
             if (state.priceRestorePaused) {
                 state.priceRefreshStatus.value = PriceRefreshPhase.IDLE
@@ -178,44 +176,53 @@ internal class DesktopNotificationRunner(
                         io.valroot.core.storage.ProcessStorageCheck.open { check ->
                             PortfolioApplication(connection, System::currentTimeMillis, check)
                         }
-                    if (application.prices.automaticConsent()) {
-                        try {
-                            val generation = application.prices.automaticGeneration()
-                            val transport =
-                                automaticPriceTransport {
-                                    check(
-                                        !state.closing.get() &&
-                                            !state.priceRestorePaused &&
-                                            application.prices.automaticConsent() &&
-                                            application.prices.automaticGeneration() == generation,
-                                    )
-                                }
-                            application.prices.refreshAutomaticSet(transport) { check(!state.closing.get() && !state.priceRestorePaused) }
-                            application.prices.recordAutomaticStatus(true)
-                            // Market lists ride on the same schedule; a failure here never fails the price refresh.
-                            if (application.market.consent()) {
-                                runCatching { application.market.refreshFeeds(state.priceTransport::feed, MARKET_SCHEDULED_AGE_MILLIS) }
-                                prices.refreshCatalogAndPrices(application)
-                            }
-                        } catch (failure: Exception) {
-                            if (!state.closing.get() &&
-                                !state.priceRestorePaused
-                            ) {
-                                application.prices.recordAutomaticStatus(
-                                    false,
-                                    failure is io.valroot.core.market.KrakenRateLimitedException,
+
+                    fun mayContinue() =
+                        !state.closing.get() && !state.priceRestorePaused && (!periodic || application.settings.automaticRefresh() == true)
+                    val kraken = application.prices.automaticConsent()
+                    if (!mayContinue() || (!kraken && (!periodic || !application.market.consent()))) return@use
+                    try {
+                        if (kraken) refreshKraken(application, ::mayContinue)
+                        if (mayContinue() && application.market.consent()) {
+                            val beforeRequest = { check(mayContinue() && application.market.consent()) }
+                            runCatching {
+                                application.market.refreshFeeds(
+                                    { url, key ->
+                                        beforeRequest()
+                                        state.priceTransport.feed(url, key)
+                                    },
+                                    MARKET_SCHEDULED_AGE_MILLIS,
                                 )
                             }
-                            throw failure
-                        } finally {
-                            state.dataRevision.update { it + 1 }
+                            prices.refreshCatalogAndPrices(application, periodic, beforeRequest)
                         }
+                    } finally {
+                        state.dataRevision.update { it + 1 }
                     }
                 }
             } catch (_: Exception) {
                 // Saved observations remain available until a later refresh succeeds.
             } finally {
                 state.priceRefreshStatus.value = PriceRefreshPhase.IDLE
+            }
+        }
+    }
+
+    private fun refreshKraken(
+        application: PortfolioApplication,
+        mayContinue: () -> Boolean,
+    ) {
+        val generation = application.prices.automaticGeneration()
+        val transport =
+            automaticPriceTransport {
+                check(mayContinue() && application.prices.automaticConsent() && application.prices.automaticGeneration() == generation)
+            }
+        try {
+            application.prices.refreshAutomaticSet(transport) { check(mayContinue()) }
+            application.prices.recordAutomaticStatus(true)
+        } catch (failure: Exception) {
+            if (mayContinue() && application.prices.automaticConsent()) {
+                application.prices.recordAutomaticStatus(false, failure is io.valroot.core.market.KrakenRateLimitedException)
             }
         }
     }

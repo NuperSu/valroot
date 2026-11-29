@@ -505,7 +505,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                 ModelSettingsState(
                     preferences.automaticRefresh,
                     preferences.wifiOnly,
-                    "Prices and wallet history refresh together. Unchanged wallets are only checked, not downloaded again.",
+                    "Valroot refreshes allowed price sources and checks connected wallets for new history.",
                     if (wifiOnlyRefreshSupported) {
                         "Background jobs use an unmetered network. Manual refresh uses the current connection."
                     } else {

@@ -65,17 +65,15 @@ fun cooldownDelayMillis(
     return (lastSuccessMillis + intervalMillis - nowMillis).coerceAtLeast(0L)
 }
 
-/**
- * The single automatic-refresh switch. Core consent and the schedule preference change in one transaction, then the host
- * reschedules prices and wallet history from them. Callers run this on the host dispatcher.
- */
+/** Saves the schedule preference and reschedules work using the existing provider permissions. */
 internal fun applyAutomaticRefresh(
     app: PortfolioApplication,
     host: PlatformActions,
     enabled: Boolean,
 ) {
-    app.prices.setAutomaticRefresh(enabled)
-    host.updateRefreshPreferences(RefreshPreferences(enabled, host.refreshPreferences().wifiOnly))
+    val preferences = host.refreshPreferences().copy(automaticRefresh = enabled)
+    app.settings.setRefreshPreferences(enabled, preferences.wifiOnly)
+    host.updateRefreshPreferences(preferences)
 }
 
 internal const val SOURCE_SCHEDULE_FAILURE = "Account saved. Automatic refresh could not be scheduled. Check sync settings."

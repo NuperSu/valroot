@@ -84,18 +84,6 @@ class PriceService internal constructor(
         if (accepted) putSetting("automatic_price_scope", "all")
     }
 
-    /**
-     * The single automatic-refresh switch. Enabling it grants automatic Kraken price and CoinGecko market consent with the
-     * schedule preference; disabling it withdraws the Kraken consent. Both change in one transaction, so prices and wallet history cannot disagree.
-     */
-    fun setAutomaticRefresh(enabled: Boolean) =
-        db.transaction {
-            putSetting("refresh_automatic", enabled.toString())
-            putAutomaticConsent(enabled)
-            // Auto-sync also refreshes market lists; turning it off keeps manual market refresh available.
-            if (enabled) app.market.setConsent(true)
-        }
-
     fun setAutomaticPortfolioConsent(accepted: Boolean) =
         db.transaction {
             require(automaticConsent()) { "Price provider consent required" }

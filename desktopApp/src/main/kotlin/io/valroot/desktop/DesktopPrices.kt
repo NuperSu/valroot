@@ -106,20 +106,32 @@ internal class DesktopPrices(
      * US dollar prices as the fallback), logos and missing price history. Each step is isolated, so a failure leaves the caller's refresh
      * successful. Does nothing without market data consent.
      */
-    internal fun refreshCatalogAndPrices(application: PortfolioApplication) {
+    internal fun refreshCatalogAndPrices(
+        application: PortfolioApplication,
+        periodic: Boolean = false,
+        beforeRequest: () -> Unit = {},
+    ) {
         if (!application.market.consent()) return
-        runCatching { application.solanaAssetLinks.refreshCatalog(state.priceTransport::feed) }
-        runCatching { application.linkedCoins.refreshUsdPrices(state.defiLlamaTransport::get) }
-        runCatching { application.linkedCoins.refreshPrices(state.priceTransport::feed) }
-        runCatching { application.linkedCoins.refreshLogos(state.priceTransport::feed) }
-        backfillLinkedCoinHistory()
+        val feed: (String, String?) -> String = { url, key ->
+            beforeRequest()
+            state.priceTransport.feed(url, key)
+        }
+        val usd: (String) -> String = { url ->
+            beforeRequest()
+            state.defiLlamaTransport.get(url)
+        }
+        runCatching { application.solanaAssetLinks.refreshCatalog(feed) }
+        runCatching { application.linkedCoins.refreshUsdPrices(usd) }
+        runCatching { application.linkedCoins.refreshPrices(feed) }
+        runCatching { application.linkedCoins.refreshLogos(feed) }
+        backfillLinkedCoinHistory(periodic)
     }
 
     /**
      * Fills missing linked-coin price history in the background: DefiLlama's US dollar history back to each coin's
      * first movement, then CoinGecko's year, which is preferred where both exist. Later calls while one is queued do nothing.
      */
-    private fun backfillLinkedCoinHistory() {
+    private fun backfillLinkedCoinHistory(periodic: Boolean) {
         if (state.closing.get() || !historyBackfillQueued.compareAndSet(false, true)) return
         runCatching {
             state.historyExecutor.execute {
@@ -127,7 +139,7 @@ internal class DesktopPrices(
                 // An interrupted pause (the app closing) ends the run.
                 val usd =
                     runCatching {
-                        backfillSteps(LINKED_USD_HISTORY_REQUESTS_PER_RUN, LINKED_USD_HISTORY_INTERVAL_MILLIS) { application ->
+                        backfillSteps(LINKED_USD_HISTORY_REQUESTS_PER_RUN, LINKED_USD_HISTORY_INTERVAL_MILLIS, periodic) { application ->
                             application.linkedCoins.backfillUsdHistory(state.defiLlamaTransport::get, maxRequests = 1)
                         }
                     }.getOrDefault(true)
@@ -137,6 +149,7 @@ internal class DesktopPrices(
                             backfillSteps(
                                 LINKED_HISTORY_REQUESTS_PER_RUN,
                                 LINKED_HISTORY_INTERVAL_MILLIS,
+                                periodic,
                                 { it.linkedCoins.historyIntervalMillis() },
                                 yieldToScreen = true,
                             ) { application ->
@@ -162,6 +175,7 @@ internal class DesktopPrices(
     private fun backfillSteps(
         steps: Int,
         intervalMillis: Long,
+        periodic: Boolean,
         nextInterval: (PortfolioApplication) -> Long = { intervalMillis },
         yieldToScreen: Boolean = false,
         step: (PortfolioApplication) -> Int,
@@ -186,7 +200,11 @@ internal class DesktopPrices(
                                 io.valroot.core.storage.ProcessStorageCheck.open { check ->
                                     PortfolioApplication(connection, System::currentTimeMillis, check)
                                 }
-                            if (!application.market.consent()) return changed
+                            if (!application.market.consent() ||
+                                (periodic && application.settings.automaticRefresh() != true)
+                            ) {
+                                return changed
+                            }
                             wait = nextInterval(application)
                             step(application)
                         }

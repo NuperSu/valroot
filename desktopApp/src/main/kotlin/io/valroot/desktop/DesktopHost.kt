@@ -45,7 +45,6 @@ internal class DesktopHost(
             state,
             prices,
             automaticPriceTransport,
-            automaticRefreshOn = { refreshPreferences().automaticRefresh },
             locked = { privacyLock.locked.value },
         )
     private val sync = DesktopSync(state, prices)
@@ -238,7 +237,12 @@ internal class DesktopHost(
     private fun reconcileRefreshPreferences() {
         val preference = refreshPreferences()
         app.value.settings.setRefreshPreferences(preference.automaticRefresh, preference.wifiOnly)
-        val plan = refreshSchedulePlan(preference, app.value.sources.anyHistorySource(), app.value.prices.automaticConsent())
+        val plan =
+            refreshSchedulePlan(
+                preference,
+                app.value.sources.anyHistorySource(),
+                app.value.prices.automaticConsent() || app.value.market.consent(),
+            )
         scheduleWalletRefresh(plan.walletHistory)
         notifications.schedulePrices(plan.prices)
     }

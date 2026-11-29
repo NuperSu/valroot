@@ -42,12 +42,23 @@ internal object MarketFeedRefresher {
      * US dollar prices as the fallback) and logos. Each step is isolated, so a failure never fails the caller. Does nothing without market
      * data consent. Missing price history is filled afterwards by [queueHistory], outside the caller's connection and locks.
      */
-    fun refreshCatalogAndPrices(app: PortfolioApplication) {
+    fun refreshCatalogAndPrices(
+        app: PortfolioApplication,
+        beforeRequest: () -> Unit = {},
+    ) {
         if (!app.market.consent()) return
-        runCatching { app.solanaAssetLinks.refreshCatalog(transport::feed) }
-        runCatching { app.linkedCoins.refreshUsdPrices(defiLlama::get) }
-        runCatching { app.linkedCoins.refreshPrices(transport::feed) }
-        runCatching { app.linkedCoins.refreshLogos(transport::feed) }
+        val feed: (String, String?) -> String = { url, key ->
+            beforeRequest()
+            transport.feed(url, key)
+        }
+        val usd: (String) -> String = { url ->
+            beforeRequest()
+            defiLlama.get(url)
+        }
+        runCatching { app.solanaAssetLinks.refreshCatalog(feed) }
+        runCatching { app.linkedCoins.refreshUsdPrices(usd) }
+        runCatching { app.linkedCoins.refreshPrices(feed) }
+        runCatching { app.linkedCoins.refreshLogos(feed) }
     }
 
     private val historyExecutor = Executors.newSingleThreadExecutor()
@@ -59,17 +70,20 @@ internal object MarketFeedRefresher {
      * waits the providers' rate limits need run outside the gate, so price checks, order books and restores are not held
      * up. A call while one is queued does nothing.
      */
-    fun queueHistory(context: Context) {
+    fun queueHistory(
+        context: Context,
+        periodic: Boolean = false,
+    ) {
         if (!historyQueued.compareAndSet(false, true)) return
         val path = context.applicationContext.getDatabasePath("portfolio.sqlite").path
         historyExecutor.execute {
             historyQueued.set(false)
             val usd =
-                historySteps(path, USD_HISTORY_REQUESTS_PER_RUN) { app ->
+                historySteps(path, USD_HISTORY_REQUESTS_PER_RUN, periodic) { app ->
                     app.linkedCoins.backfillUsdHistory(defiLlama::get, maxRequests = 1) to USD_HISTORY_INTERVAL_MILLIS
                 }
             val coingecko =
-                historySteps(path, HISTORY_REQUESTS_PER_RUN, yieldToScreen = true) { app ->
+                historySteps(path, HISTORY_REQUESTS_PER_RUN, periodic, yieldToScreen = true) { app ->
                     app.linkedCoins.backfillHistory({ url, key -> transport.get(url, key.orEmpty()) }, maxRequests = 1) to
                         app.linkedCoins.historyIntervalMillis()
                 }
@@ -86,6 +100,7 @@ internal object MarketFeedRefresher {
     private fun historySteps(
         path: String,
         steps: Int,
+        periodic: Boolean,
         yieldToScreen: Boolean = false,
         step: (PortfolioApplication) -> Pair<Int, Long>,
     ): Boolean {
@@ -102,7 +117,7 @@ internal object MarketFeedRefresher {
                                 io.valroot.core.storage.ProcessStorageCheck.open { check ->
                                     PortfolioApplication(db, System::currentTimeMillis, check)
                                 }
-                            if (!app.market.consent()) return changed
+                            if (!app.market.consent() || (periodic && app.settings.automaticRefresh() != true)) return changed
                             step(app)
                         }
                     }

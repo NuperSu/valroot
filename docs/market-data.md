@@ -10,11 +10,11 @@ Code: `core/…/market/MarketFeeds.kt` (parsing and cache), `MarketService.refre
   - `/coins/markets?vs_currency=<display currency>&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h,7d` returns the top 250 coins with prices, market caps, changes and 7-day hourly sparklines (about 1 MB);
   - `/search/trending` returns CoinGecko's trending searches.
 - **Rate limit.** The keyless limit is a few requests per minute.
-  - The market list is refetched at most once a minute on manual refresh, and every 15 minutes on schedule or when Main opens with Auto-sync on.
+  - The market list is refetched at most once a minute on manual refresh. With Auto-sync on, the hourly price job and opening Main refresh a list older than 15 minutes.
   - Trending is refetched at most every 10 minutes.
   - An HTTP 429 pauses every feed request for one minute, and the saved lists stay on screen.
 - **API key.** An optional CoinGecko Demo key (Settings › API Keys › External services) is sent as `x-cg-demo-api-key` for feeds and price history. It is kept in `device_settings`, sealed with the device key (see [architecture](architecture.md)), and is not part of backups.
-- **Consent.** CoinGecko receives the display currency and the device's IP address, and no wallet data. DefiLlama, which prices coins on EVM chains in USD, receives those coin IDs and the IP address. Market requests need market-data consent: the "Load market data" prompt on Main, or turning on Auto-sync. Consent is stored in `application_settings` and therefore backed up.
+- **Consent.** CoinGecko receives coin IDs, the display currency and the device's IP address. DefiLlama receives coin IDs and the IP address for USD prices. Market-data consent can be granted on Main or changed under Settings › General › Prices and price sources. The choice is backed up in `application_settings`.
 - **Attribution.** "Data by CoinGecko" appears under the Main sections.
 
 ## Identity and caching
@@ -27,11 +27,11 @@ Code: `core/…/market/MarketFeeds.kt` (parsing and cache), `MarketService.refre
 
 Every price is looked for in this order, and a later source is used only when the earlier ones have nothing fresh enough (two hours for current values, a day for history):
 
-1. **CoinGecko**: current prices of linked coins (`/simple/price`), their history (`/market_chart`, a year of daily prices, then 90 days of hourly ones) and Bitcoin history fetched on request. The free Demo key reaches back 365 days.
-2. **Kraken**: Bitcoin's hourly and daily prices from automatic refresh, and the fallback for candles. Its switch in Settings › General › Prices and price sources covers Kraken prices only; automatic refresh of prices and wallets follows Auto-sync.
-
-The same dialog fetches a range of past prices for any held coin CoinGecko prices (`PriceService.fetchHistory`), and saves a price entered by hand.
+1. **CoinGecko**: current prices of linked coins (`/simple/price`) and their history (`/market_chart`, a year of daily prices, then 90 days of hourly ones). The free Demo key reaches back 365 days.
+2. **Kraken**: Bitcoin's hourly and daily prices and the fallback for candles. Candle requests use the order-book permission.
 3. **DefiLlama**: US dollar prices of linked coins (EVM tokens, exchange coins), current and back to each coin's first movement. It fills coins CoinGecko does not price and history older than CoinGecko's year.
+
+Auto-sync schedules wallet history and refreshes enabled price sources hourly. Market data and Kraken Bitcoin prices have separate permissions in the Prices dialog. A third permission enables manual CoinGecko history for Bitcoin and any held asset with a CoinGecko mapping. The same dialog saves a price entered by hand.
 
 A manual price newer than the chosen provider price still replaces it (`PricePolicy.preferSource` in `Market.kt`, `PriceService.policy`).
 

@@ -17,6 +17,8 @@ internal class TestHost :
 
     @Volatile var priceRequests = 0
 
+    @Volatile var historyAsset: AssetId? = null
+
     @Volatile var automaticPrices = false
 
     @Volatile var recoveryRequests = 0
@@ -72,8 +74,9 @@ internal class TestHost :
         apiKey: String,
         onResult: (String) -> Unit,
     ) {
+        historyAsset = asset
         priceRequests++
-        onResult("Saved Bitcoin price history.")
+        onResult("Saved price history.")
     }
 
     override fun updateRefreshPreferences(preferences: RefreshPreferences) {

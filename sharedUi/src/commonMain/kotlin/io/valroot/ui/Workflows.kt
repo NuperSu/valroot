@@ -95,6 +95,7 @@ internal fun WorkflowDialog(
     val assetState = rememberSaveable(stateSaver = assetIdSaver) { mutableStateOf(initialAsset ?: AssetId("bitcoin:btc")) }
     val consentState = rememberSaveable { mutableStateOf(data.sourceConsent) }
     val priceConsentState = rememberSaveable { mutableStateOf(false) }
+    val marketConsentState = remember { mutableStateOf<Boolean?>(null) }
     val automaticPriceConsentState = remember { mutableStateOf(false) }
     val automaticPriceStatusState = remember { mutableStateOf<String?>(null) }
     val priceDaysState = rememberSaveable { mutableIntStateOf(90) }
@@ -128,8 +129,13 @@ internal fun WorkflowDialog(
             rulesLoaded = true
         }
         if (type == "price") {
-            priceConsent = withContext(host.dispatcher) { app.prices.sourceConsent() }
-            automaticPriceConsent = withContext(host.dispatcher) { app.prices.automaticConsent() }
+            val (historyConsent, krakenConsent, marketConsent) =
+                withContext(host.dispatcher) {
+                    Triple(app.prices.sourceConsent(), app.prices.automaticConsent(), app.market.consent())
+                }
+            priceConsent = historyConsent
+            automaticPriceConsent = krakenConsent
+            marketConsentState.value = marketConsent
         }
         if (type == "reconcile") {
             withContext(host.dispatcher) {
@@ -227,6 +233,7 @@ internal fun WorkflowDialog(
                     assetState = assetState,
                     errorState = errorState,
                     priceConsentState = priceConsentState,
+                    marketConsentState = marketConsentState,
                     automaticPriceConsentState = automaticPriceConsentState,
                     automaticPriceStatusState = automaticPriceStatusState,
                     priceDaysState = priceDaysState,

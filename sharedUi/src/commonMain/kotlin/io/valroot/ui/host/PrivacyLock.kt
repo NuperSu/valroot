@@ -174,7 +174,7 @@ class PrivacyLock(
                 runCatching {
                     application()?.let { app ->
                         app.backup.wipe()
-                        app.prices.setAutomaticRefresh(false)
+                        app.settings.setRefreshPreferences(automatic = false, wifiOnly = false)
                         afterErase(app)
                     }
                     store.remove()
