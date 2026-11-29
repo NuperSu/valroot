@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.core.application.SourceStatus
-import kotlin.time.Instant
 
 /** Running, failed or interrupted work is shown; a finished success is not kept as a permanent banner. */
 internal fun shouldShowSyncBanner(
@@ -38,6 +37,8 @@ internal fun SyncBanner(
     onDetails: () -> Unit,
 ) {
     val running = status.phase == SyncPhase.SYNCING
+    // A short window, such as a phone in landscape, keeps the banner to its title, two lines of message and progress.
+    val brief = io.valroot.ui.model.LocalShortWindow.current
     val operation =
         when (status.operation) {
             SyncOperation.HISTORY -> "Sync"
@@ -88,23 +89,22 @@ internal fun SyncBanner(
                 status.message
             } else {
                 saved?.takeIf { it.interrupted }?.let { "The previous sync stopped before completion. Tap Sync to retry safely." }
-                    ?: saved?.lastSuccessfulRefresh?.let {
-                        "Last successful sync: ${Instant.fromEpochMilliseconds(
-                            it,
-                        ).toString().replace('T', ' ').take(19)} UTC"
-                    }
+                    ?: saved?.lastSuccessfulRefresh?.let { "Last successful sync: ${dateTime(it)}" }
                     ?: "Add an address and allow a provider to fetch public history."
             },
             fontSize = 12.sp,
             color = Muted,
+            maxLines = if (brief) 2 else Int.MAX_VALUE,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         if (running) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Teal, trackColor = MaterialTheme.colorScheme.surface)
-            if (status.operation == SyncOperation.HISTORY || status.operation == SyncOperation.DISCOVERY) {
+            if (!brief && (status.operation == SyncOperation.HISTORY || status.operation == SyncOperation.DISCOVERY)) {
                 Text("History is being fetched. Saved balances update after the full scan is checked.", fontSize = 11.sp, color = Muted)
             }
         }
-        if (!running &&
+        if (!brief &&
+            !running &&
             saved?.lastError != null
         ) {
             Text("Previous sync incomplete. Saved history has been retained.", fontSize = 11.sp, color = Orange)

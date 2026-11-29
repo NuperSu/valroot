@@ -1,5 +1,10 @@
 package io.valroot.ui.model
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,11 +40,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +100,9 @@ data class ModelShellState(
     val dark: Boolean = true,
     val refreshQueued: Boolean = false,
 )
+
+/** True in a window too short for more than a few lines, such as a phone in landscape: pages keep their notices brief. */
+val LocalShortWindow = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
 fun ModelTheme(
@@ -169,6 +180,7 @@ fun ModelShell(
                 val short = maxHeight < 850.dp
                 // A phone in landscape is too short for a bottom bar: destinations move to a narrow rail at the side.
                 val rail = !wide && maxHeight < 480.dp && maxWidth > maxHeight
+                val shortWindow = maxHeight < 480.dp
                 Row(Modifier.fillMaxSize()) {
                     if (wide) SideNavigation(state.page, onPage, state.sidebarFooter)
                     if (rail) RailNavigation(state.page, onPage)
@@ -189,35 +201,34 @@ fun ModelShell(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         ) {
                             key(state.page, state.title) {
-                                Column(
-                                    Modifier
-                                        .widthIn(max = if (wide) 1120.dp else 680.dp)
-                                        .fillMaxWidth()
-                                        .align(Alignment.TopCenter)
-                                        .verticalScroll(rememberScrollState())
-                                        .testTag("model-content")
-                                        .padding(horizontal = if (wide) 32.dp else 16.dp)
-                                        .padding(top = 12.dp, bottom = 100.dp),
-                                    verticalArrangement = Arrangement.spacedBy(22.dp),
-                                ) { content(wide, short) }
-                            }
-                            if (onAdd != null) {
-                                Box(
-                                    Modifier
-                                        .align(
-                                            Alignment.BottomEnd,
-                                        ).padding(20.dp)
-                                        .size(54.dp)
-                                        .background(MaterialTheme.colorScheme.onSurface, CircleShape)
-                                        .clickable(
-                                            role = Role.Button,
-                                            onClick = onAdd,
-                                        ).semantics { contentDescription = "Add transaction" }
-                                        .testTag("add-transaction"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("+", fontSize = 35.sp, color = MaterialTheme.colorScheme.background)
+                                val scroll = rememberScrollState()
+                                // The add button steps aside while the page scrolls down, so it covers no row being read.
+                                var showAdd by remember { mutableStateOf(true) }
+                                LaunchedEffect(scroll) {
+                                    var last = scroll.value
+                                    snapshotFlow { scroll.value }.collect { value ->
+                                        when {
+                                            value == 0 || value >= scroll.maxValue -> showAdd = true
+                                            value > last + 8 -> showAdd = false
+                                            value < last - 8 -> showAdd = true
+                                        }
+                                        last = value
+                                    }
                                 }
+                                CompositionLocalProvider(LocalShortWindow provides shortWindow) {
+                                    Column(
+                                        Modifier
+                                            .widthIn(max = if (wide) 1120.dp else 680.dp)
+                                            .fillMaxWidth()
+                                            .align(Alignment.TopCenter)
+                                            .verticalScroll(scroll)
+                                            .testTag("model-content")
+                                            .padding(horizontal = if (wide) 32.dp else 16.dp)
+                                            .padding(top = 12.dp, bottom = 100.dp),
+                                        verticalArrangement = Arrangement.spacedBy(22.dp),
+                                    ) { content(wide, short) }
+                                }
+                                if (onAdd != null) AddButton(showAdd, onAdd, Modifier.align(Alignment.BottomEnd))
                             }
                         }
                         statusContent()
@@ -550,6 +561,29 @@ private fun ModelIcon(
                 path.close()
                 drawPath(path, tint, style = Stroke(s))
             }
+        }
+    }
+}
+
+/** The round add button, faded out while [visible] is false. */
+@Composable
+private fun AddButton(
+    visible: Boolean,
+    onAdd: () -> Unit,
+    modifier: Modifier,
+) {
+    AnimatedVisibility(visible, modifier, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+        Box(
+            Modifier
+                .padding(20.dp)
+                .size(54.dp)
+                .background(MaterialTheme.colorScheme.onSurface, CircleShape)
+                .clickable(role = Role.Button, onClick = onAdd)
+                .semantics { contentDescription = "Add transaction" }
+                .testTag("add-transaction"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("+", fontSize = 35.sp, color = MaterialTheme.colorScheme.background)
         }
     }
 }
