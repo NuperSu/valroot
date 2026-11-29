@@ -51,6 +51,11 @@ class MarketRepository(
                     "Market schema is incomplete"
                 }
             }
+            // A default preserves restoration of portable backups containing the original price columns.
+            if (db.query("PRAGMA table_info(market_prices)").none { it[1] == "revision" }) {
+                db.execute("ALTER TABLE market_prices ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+            }
+            db.execute("CREATE INDEX IF NOT EXISTS market_prices_revision ON market_prices(revision)")
             // Each lookup asks for one source (manual or a provider); this index finds its newest row directly.
             db.execute(
                 "CREATE INDEX IF NOT EXISTS market_prices_source_time ON market_prices(base_asset, quote_asset, manual, provider, valid_at, observed_at)",
@@ -277,7 +282,7 @@ class MarketRepository(
                 db
                     .query(
                         "SELECT value FROM market_prices WHERE base_asset=? AND quote_asset=? AND provider=? AND valid_at=? " +
-                            "ORDER BY observed_at DESC, id ASC LIMIT 1",
+                            "ORDER BY ${priceOrder()} LIMIT 1",
                         listOf(
                             observation.price.baseAssetId.value,
                             observation.price.quoteAssetId.value,
@@ -287,18 +292,27 @@ class MarketRepository(
                     ).singleOrNull()
                     ?.single()
             if (latest != observation.price.value.toString()) {
-                // A provider can revise a point it gave before: the revision is kept beside it under its own ID, and
-                // lookups prefer the later observation.
-                val taken = db.query("SELECT 1 FROM market_prices WHERE id=?", listOf(observation.id)).isNotEmpty()
-                recordPriceInTransaction(
-                    if (taken) observation.copy(id = "${observation.id}@${observation.observedAtMillis}") else observation,
-                )
+                val revision =
+                    db
+                        .query("SELECT COALESCE(MAX(revision), 0) + 1 FROM market_prices")
+                        .single()
+                        .single()!!
+                        .toLong()
+                var id = observation.id
+                var collision = 0L
+                while (db.query("SELECT 1 FROM market_prices WHERE id=?", listOf(id)).isNotEmpty()) {
+                    id = "${observation.id}@${observation.observedAtMillis}:$revision:${collision++}"
+                }
+                recordPriceInTransaction(observation.copy(id = id), revision)
             }
         }
         authorize()
     }
 
-    private fun recordPriceInTransaction(observation: PriceObservation) {
+    private fun recordPriceInTransaction(
+        observation: PriceObservation,
+        revision: Long = 0,
+    ) {
         requireAsset(observation.price.baseAssetId)
         requireAsset(observation.price.quoteAssetId)
         val values =
@@ -319,7 +333,11 @@ class MarketRepository(
                     listOf(observation.id),
                 ).singleOrNull()
         require(existing == null || existing == values) { "Price observation ID already exists with different data" }
-        db.execute("INSERT OR IGNORE INTO market_prices VALUES (?, ?, ?, ?, ?, ?, ?, ?)", values)
+        db.execute(
+            "INSERT OR IGNORE INTO market_prices (id, base_asset, quote_asset, value, provider, valid_at, observed_at, manual, revision) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            values + revision.toString(),
+        )
     }
 
     /** Withdraw an override from its effective time without rewriting earlier history. */
@@ -407,7 +425,7 @@ class MarketRepository(
                         "AND p.observed_at<=CAST(? AS INTEGER) " +
                         "AND NOT EXISTS (SELECT 1 FROM market_override_withdrawals w WHERE w.price_id=p.id " +
                         "AND w.effective_at<=CAST(? AS INTEGER) AND w.observed_at<=CAST(? AS INTEGER)) AND $filter " +
-                        "ORDER BY p.valid_at DESC, p.observed_at DESC, p.id ASC LIMIT 1",
+                        "ORDER BY ${priceOrder("p.")} LIMIT 1",
                     args,
                 ).singleOrNull() ?: return null
         return PriceObservation(
@@ -530,7 +548,7 @@ class MarketRepository(
                             "WHERE q.base_asset=? AND q.quote_asset=? AND q.valid_at<=t.at AND q.observed_at<=CAST(? AS INTEGER) " +
                             "AND NOT EXISTS (SELECT 1 FROM market_override_withdrawals w WHERE w.price_id=q.id " +
                             "AND w.effective_at<=t.at AND w.observed_at<=CAST(? AS INTEGER)) AND $filter " +
-                            "ORDER BY q.valid_at DESC, q.observed_at DESC, q.id ASC LIMIT 1)",
+                            "ORDER BY ${priceOrder("q.")} LIMIT 1)",
                         chunk.map { it.toString() } +
                             listOf(base.value, quote.value, knownAtMillis.toString(), knownAtMillis.toString()) +
                             listOfNotNull(source?.value),
@@ -566,10 +584,21 @@ class MarketRepository(
         val rows =
             db
                 .query(
-                    "SELECT id, value, provider, valid_at, observed_at, manual FROM market_prices WHERE base_asset=? AND quote_asset=? " +
+                    "SELECT id, value, provider, valid_at, observed_at, manual, revision FROM market_prices " +
+                        "WHERE base_asset=? AND quote_asset=? " +
                         "AND valid_at>=CAST(? AS INTEGER) AND valid_at<=CAST(? AS INTEGER) AND observed_at<=CAST(? AS INTEGER)",
                     listOf(base.value, quote.value, low.toString(), high.toString(), knownAtMillis.toString()),
-                ).map { WindowRow(it[0]!!, it[1]!!, it[2]?.let(::ProviderId), it[3]!!.toLong(), it[4]!!.toLong(), it[5] == "1") }
+                ).map {
+                    WindowRow(
+                        it[0]!!,
+                        it[1]!!,
+                        it[2]?.let(::ProviderId),
+                        it[3]!!.toLong(),
+                        it[4]!!.toLong(),
+                        it[5] == "1",
+                        it[6]!!.toLong(),
+                    )
+                }
         // Withdrawals are few, so SQLite reads them first (CROSS JOIN keeps that order) instead of every price of the pair.
         val withdrawals =
             db
@@ -579,7 +608,11 @@ class MarketRepository(
                     listOf(base.value, quote.value, knownAtMillis.toString()),
                 ).groupBy({ it[0]!! }, { it[1]!!.toLong() })
                 .mapValues { (_, at) -> at.min() }
-        val order = compareByDescending<WindowRow> { it.validAt }.thenByDescending { it.observedAt }.thenBy { it.id }
+        val order =
+            compareByDescending<WindowRow> { it.validAt }
+                .thenByDescending { it.observedAt }
+                .thenByDescending { it.revision }
+                .thenBy { it.id }
         // Manual observations form one source; provider observations one source per provider, as in [lookup].
         val bySource =
             rows
@@ -658,7 +691,12 @@ class MarketRepository(
         val validAt: Long,
         val observedAt: Long,
         val manual: Boolean,
+        val revision: Long,
     )
+
+    /** Shared SQL ordering for single, series and unchanged-point queries. */
+    private fun priceOrder(prefix: String = ""): String =
+        "${prefix}valid_at DESC, ${prefix}observed_at DESC, ${prefix}revision DESC, ${prefix}id ASC"
 
     private fun requireAsset(id: AssetId) {
         require(db.query("SELECT id FROM market_assets WHERE id=?", listOf(id.value)).isNotEmpty()) { "Unknown asset" }

@@ -33,6 +33,8 @@ Every price is looked for in this order, and a later source is used only when th
 
 A manual price newer than the chosen provider price still replaces it (`PricePolicy.preferSource` in `Market.kt`, `PriceService.policy`).
 
+Provider corrections and reversions are saved as separate immutable observations. For an equal market time and observation time, the latest recorded correction wins; unchanged repeated responses add no row. Single-price and series queries use the same ordering. Portable backups preserve this revision order; observations restored from backups without revision data receive revision zero.
+
 ## Currencies
 
 Values are shown in US dollars only for now (`DISPLAY_CURRENCIES` in `ApplicationTypes.kt`). The currency selectors on Portfolio and in Settings list euros and pounds as planned and do not select them. A display, secondary or portfolio currency saved earlier reads as US dollars and stays saved. Euros and pounds remain assets: a trade paid in euros is recorded in euros, and its cost basis in dollars is unknown until it is classified with a dollar value.
