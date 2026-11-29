@@ -133,12 +133,27 @@ internal fun marketMainState(
         }
     val consent = overview?.consent == true
     val loaded = listings.isNotEmpty()
-    val empty = if (!consent) "Market data is off" else "No market data yet. Refresh to load it."
+    // Until the saved overview is read, sections keep their usual titles instead of the market-off or saved-price layout.
+    val reading = overview == null
+    val empty =
+        when {
+            reading -> "Loading market data…"
+            !consent -> "Market data is off"
+            else -> "No market data yet. Refresh to load it."
+        }
+    val sectionEmpty = if (reading) "—" else "Off"
     val ranked = listings.filter { it.change24h != null }
     val favoriteCoins =
         (listings.map(::coin) + trending + saved).filter { it.identity.id in favorites.map(AssetId::value) }.distinctBy { it.identity.id }
     return ModelMainState(
-        topCoins = if (loaded) listings.take(TOP_COINS_SHOWN).map(::coin) else saved,
+        topCoins =
+            if (loaded) {
+                listings.take(TOP_COINS_SHOWN).map(::coin)
+            } else if (reading) {
+                emptyList()
+            } else {
+                saved
+            },
         favorites = favoriteCoins,
         trending = trending,
         gainers =
@@ -153,14 +168,14 @@ internal fun marketMainState(
                 .sortedBy { it.change24h }
                 .take(MOVERS_SHOWN)
                 .map(::coin),
-        topCoinsTitle = if (loaded || saved.isEmpty()) "Top Coins" else "Saved prices",
-        topCoinsEyebrow = if (loaded || saved.isEmpty()) "BY MARKET CAP · 24H CHANGE" else "LOCAL MARKET DATA",
+        topCoinsTitle = if (loaded || reading || saved.isEmpty()) "Top Coins" else "Saved prices",
+        topCoinsEyebrow = if (loaded || reading || saved.isEmpty()) "BY MARKET CAP · 24H CHANGE" else "LOCAL MARKET DATA",
         topCoinsEmptyMessage = empty,
         favoritesEmptyMessage = "No favorites yet. Tap ☆ on a coin to add it.",
         // The load card and Top Coins explain why lists are empty; the other sections stay short.
         trendingEmptyMessage =
             if (!consent) {
-                "Off"
+                sectionEmpty
             } else if (loaded) {
                 "No trending coins yet"
             } else {
@@ -168,7 +183,7 @@ internal fun marketMainState(
             },
         gainersEmptyMessage =
             if (!consent) {
-                "Off"
+                sectionEmpty
             } else if (loaded) {
                 "No coin rose in the last 24 hours"
             } else {
@@ -176,7 +191,7 @@ internal fun marketMainState(
             },
         losersEmptyMessage =
             if (!consent) {
-                "Off"
+                sectionEmpty
             } else if (loaded) {
                 "No coin fell in the last 24 hours"
             } else {

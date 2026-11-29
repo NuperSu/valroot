@@ -69,6 +69,31 @@ class MarketDiscoveryTest {
         assertTrue(sparklinePoints(listOf(1.0)).isEmpty())
     }
 
+    @Test fun mainKeepsItsSectionTitlesWhileMarketDataIsRead() {
+        val saved =
+            listOf(
+                io.valroot.core.application.MarketCoin(
+                    AssetId("BTC"),
+                    null,
+                    io.valroot.core.market.PriceStatus.FRESH,
+                    io.valroot.core.market.PriceObservation(
+                        "p",
+                        io.valroot.core.model
+                            .Price(AssetId("BTC"), AssetId("USD"), ExactDecimal.parse("1")),
+                        null,
+                        0,
+                        0,
+                        true,
+                    ),
+                ),
+            )
+        val reading = marketMainState(null, saved, emptySet(), 0)
+        assertEquals("Top Coins", reading.topCoinsTitle)
+        assertTrue(reading.topCoins.isEmpty())
+        assertEquals("Loading market data…", reading.topCoinsEmptyMessage)
+        assertEquals("—", reading.trendingEmptyMessage)
+    }
+
     @Test fun moversAreRankedWithinTheNamedUniverse() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { System.currentTimeMillis() }
