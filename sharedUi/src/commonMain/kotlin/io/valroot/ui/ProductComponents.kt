@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,17 +134,16 @@ import io.valroot.core.model.PortfolioId
     }
 }
 
+/** The portfolio shown, with each one to choose, the current one checked, and [onNew] to create one when given. */
 @Composable internal fun PortfolioSelector(
     data: PortfolioSnapshot,
     selected: PortfolioId?,
+    onNew: (() -> Unit)? = null,
     onSelect: (PortfolioId?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = {
-            expanded =
-                true
-        }, contentPadding = PaddingValues(0.dp)) {
+        TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("portfolio-selector")) {
             Text(
                 data.ownership.portfolios
                     .find { it.id == selected }
@@ -153,20 +153,27 @@ import io.valroot.core.model.PortfolioId
             )
             Text("  ▾")
         }
-        ; DropdownMenu(expanded, {
-            expanded =
-                false
-        }) {
-            DropdownMenuItem({ Text("All portfolios") }, {
-                onSelect(null)
-                expanded = false
-            })
-            data.ownership.portfolios.forEach { p ->
-                DropdownMenuItem({ Text(p.label) }, {
-                    onSelect(p.id)
-                    expanded =
-                        false
-                })
+        DropdownMenu(expanded, { expanded = false }) {
+            (listOf(null to "All portfolios") + data.ownership.portfolios.map { it.id to it.label }).forEach { (id, label) ->
+                DropdownMenuItem(
+                    { Text(label) },
+                    {
+                        onSelect(id)
+                        expanded = false
+                    },
+                    trailingIcon = { Text(if (id == selected) "✓" else "", color = MaterialTheme.colorScheme.primary) },
+                )
+            }
+            onNew?.let { create ->
+                androidx.compose.material3.HorizontalDivider()
+                DropdownMenuItem(
+                    { Text("New portfolio…") },
+                    {
+                        expanded = false
+                        create()
+                    },
+                    modifier = Modifier.testTag("portfolio-new"),
+                )
             }
         }
     }

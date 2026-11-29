@@ -42,6 +42,8 @@ class PhaseTwoControlsTest {
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     onNodeWithText("All portfolios").performClick()
+                    // The menu can also start a new portfolio.
+                    onNodeWithTag("portfolio-new").assertExists()
                     onNodeWithText("Second test").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Second test").fetchSemanticsNodes().size == 1 }
                     onNodeWithTag("model-MAIN").performClick()

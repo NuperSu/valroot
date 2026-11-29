@@ -89,6 +89,7 @@ internal fun ModelWorkspace(
     /** Reports a change to hidden or shown tokens; the message is shown to the user. */
     onAssetChanged: (String) -> Unit = {},
     onAccountTool: (AccountTool) -> Unit = {},
+    onNewPortfolio: () -> Unit = {},
     onTransaction: (EffectiveActivity) -> Unit = {},
     statusContent: @Composable () -> Unit = {},
     onMarketRefresh: (maxAgeMillis: Long) -> Unit = {},
@@ -674,6 +675,7 @@ internal fun ModelWorkspace(
                     onAccountChanged = onAccountChanged,
                     onAccountTool = onAccountTool,
                     onAdd = onAdd,
+                    onNewPortfolio = onNewPortfolio,
                     onConnectBitcoin = onConnectBitcoin,
                     hiddenReviewState = hiddenReviewState,
                     marketOverviewState = marketOverviewState,

@@ -213,6 +213,7 @@ internal fun ModelLayout(
             onConnectBitcoin = { setConnectChooser(true) },
             onAccountChanged = { execute("Account updated; saved history retained") {} },
             onAssetChanged = { message -> execute(message) {} },
+            onNewPortfolio = { setDialog("portfolio") },
             onAccountTool = { tool ->
                 setDialog(
                     when (tool) {

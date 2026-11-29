@@ -99,6 +99,7 @@ internal fun ColumnScope.ModelPortfolioPages(
     onAccountChanged: () -> Unit,
     onAccountTool: (AccountTool) -> Unit,
     onAdd: () -> Unit = {},
+    onNewPortfolio: () -> Unit = {},
     onConnectBitcoin: () -> Unit,
     hiddenReviewState: MutableState<Boolean>,
     marketOverviewState: MutableState<MarketOverview?>,
@@ -159,7 +160,7 @@ internal fun ColumnScope.ModelPortfolioPages(
             }
         }
         Page.OVERVIEW -> {
-            PortfolioSelector(data, selectedPortfolio, onPortfolio)
+            PortfolioSelector(data, selectedPortfolio, onNewPortfolio, onPortfolio)
             if (data.ownership.accounts.none { it.kind != io.valroot.core.ownership.AccountKind.GROUP }) EmptyPortfolio(onAdd)
             val summary = pricingSummary(data.valuations)
             // The secondary total is shown only when it covers the same holdings as the main total.
