@@ -109,13 +109,23 @@ private fun HiddenAssetRow(
     valued: Boolean,
     onAction: () -> Unit,
 ) {
-    val symbol = asset.metadata?.symbol ?: asset.asset.value
-    val name = asset.metadata?.name.orEmpty()
+    val rawSymbol = asset.metadata?.symbol ?: if (isEvmNft(asset.asset)) "NFT" else "Unnamed token"
+    val rawName = asset.metadata?.name.orEmpty()
+    // A name that advertises a site is the usual sign of an airdropped scam token; its text is not repeated.
+    val spam = looksLikeSpam(rawSymbol) || looksLikeSpam(rawName)
+    val symbol = if (spam) "Likely scam token" else rawSymbol
+    val name =
+        when {
+            spam -> "Its name advertises a website, so it is not shown"
+            rawName.equals(rawSymbol, ignoreCase = true) -> ""
+            else -> rawName
+        }
     val quantity =
         if (isEvmNft(asset.asset)) {
             "Quantity ${asset.amount.atomicUnits}"
         } else {
-            holdingQuantity(asset)
+            asset.metadata?.let { "${quantity(asset.amount.atomicUnits, it.decimals)} ${if (spam) "" else it.symbol}".trim() }
+                ?: holdingQuantity(asset)
         }
     Row(
         Modifier.fillMaxWidth().testTag("hidden-asset-${asset.asset.value}"),
@@ -135,4 +145,20 @@ private fun HiddenAssetRow(
             modifier = Modifier.testTag("hidden-$action-${asset.asset.value}"),
         ) { Text(action) }
     }
+}
+
+private val SITE =
+    Regex(
+        """[\p{L}\p{N}]\s*[.．。]\s*(com|io|xyz|net|org|app|finance|fi|co|gift|site|top|cc|me|vip|pro|live|info)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+private val LURES = listOf("http", "www", "airdrop", "claim", "reward", "visit", "t.me", "voucher", "bonus")
+
+/**
+ * Whether a token's symbol or name reads like a scam airdrop: it names a website, offers a claim or reward, or uses
+ * Lisu letters, which scam tokens use to look like Latin capitals.
+ */
+internal fun looksLikeSpam(text: String): Boolean {
+    val lower = text.lowercase()
+    return SITE.containsMatchIn(text) || LURES.any { it in lower } || text.any { it.code in 0xA4D0..0xA4FF }
 }

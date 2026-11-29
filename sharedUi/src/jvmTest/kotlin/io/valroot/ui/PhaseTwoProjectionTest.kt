@@ -150,6 +150,15 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun scamTokenNamesAreRecognised() {
+        assertTrue(looksLikeSpam("OPEN LIDOV5.COM FOR YOUR AIRDROP"))
+        assertTrue(looksLikeSpam("\uA4D1\uA4F2 claim at site"))
+        assertTrue(looksLikeSpam("Visit usdc-gift.io"))
+        assertTrue(!looksLikeSpam("USD Coin"))
+        assertTrue(!looksLikeSpam("Wrapped Ether"))
+    }
+
+    @Test
     fun aMarketCoinIsHeldThroughItsLinkedAssets() {
         val market = AssetId("coingecko:ethereum")
         val base = AssetId("eip155:8453/native")
