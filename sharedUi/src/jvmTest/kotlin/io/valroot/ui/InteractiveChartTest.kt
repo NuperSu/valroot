@@ -2,6 +2,7 @@ package io.valroot.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.LandingPage
@@ -154,6 +156,52 @@ class InteractiveChartTest {
             onNodeWithTag("interactive-chart").performTouchInput { up() }
             waitForIdle()
             onNodeWithTag("chart-tooltip").assertDoesNotExist()
+        }
+    }
+
+    @Test fun aVerticalDragOnTheChartScrollsThePageAndASidewaysDragScrubs() {
+        runDesktopComposeUiTest(width = 400, height = 300) {
+            val scroll =
+                androidx.compose.foundation
+                    .ScrollState(0)
+            setContent {
+                ValrootTheme(AppearanceTheme.DARK) {
+                    androidx.compose.foundation.layout.Column(
+                        Modifier.fillMaxWidth().height(300.dp).verticalScroll(scroll),
+                    ) {
+                        ModelInteractiveChart(data, ChartStyle.LINE, Modifier.fillMaxWidth().height(200.dp))
+                        androidx.compose.foundation.layout
+                            .Spacer(Modifier.height(800.dp))
+                    }
+                }
+            }
+            onNodeWithTag("interactive-chart").performTouchInput {
+                swipe(
+                    androidx.compose.ui.geometry
+                        .Offset(width / 2f, height * 0.8f),
+                    androidx.compose.ui.geometry
+                        .Offset(width / 2f, height * 0.2f),
+                    300,
+                )
+            }
+            waitForIdle()
+            assertTrue(scroll.value > 0, "page scrolled: ${scroll.value}")
+            onNodeWithTag("chart-tooltip").assertDoesNotExist()
+            runOnIdle { kotlinx.coroutines.runBlocking { scroll.scrollTo(0) } }
+            onNodeWithTag("interactive-chart").performTouchInput {
+                down(
+                    androidx.compose.ui.geometry
+                        .Offset(10f, height / 2f),
+                )
+                moveTo(
+                    androidx.compose.ui.geometry
+                        .Offset(width - 1f, height / 2f + 20f),
+                )
+            }
+            waitForIdle()
+            assertEquals(0, scroll.value)
+            onNodeWithText("$140 · +40.00%").assertExists()
+            onNodeWithTag("interactive-chart").performTouchInput { up() }
         }
     }
 

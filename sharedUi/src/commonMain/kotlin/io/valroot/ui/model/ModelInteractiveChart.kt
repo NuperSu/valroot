@@ -185,27 +185,58 @@ fun ModelInteractiveChart(
                 .padding(vertical = 20.dp)
                 .pointerInput(slots) {
                     awaitPointerEventScope {
+                        // A touch scrubs once it moves sideways; a drag that goes up or down first scrolls the page.
+                        var origin: Offset? = null
+                        var scrubbing = false
+                        var scrolling = false
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull() ?: continue
-                            val touch = change.type == PointerType.Touch
-                            when (event.type) {
-                                PointerEventType.Exit -> selected = null
-                                PointerEventType.Release -> if (touch) selected = null
-                                PointerEventType.Enter, PointerEventType.Press, PointerEventType.Move -> {
-                                    if (!touch || change.pressed) {
-                                        if (slots >= 2) {
-                                            val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                                            selected =
-                                                if (candleMode) {
-                                                    (fraction * slots).toInt().coerceIn(0, slots - 1)
-                                                } else {
-                                                    (fraction * (slots - 1)).roundToInt()
-                                                }
-                                        }
-                                        // Scrubbing on a phone should not scroll the page.
-                                        if (touch) change.consume()
+
+                            fun select() {
+                                if (slots < 2) return
+                                val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                selected =
+                                    if (candleMode) {
+                                        (fraction * slots).toInt().coerceIn(0, slots - 1)
+                                    } else {
+                                        (fraction * (slots - 1)).roundToInt()
                                     }
+                            }
+                            if (change.type != PointerType.Touch) {
+                                when (event.type) {
+                                    PointerEventType.Exit -> selected = null
+                                    PointerEventType.Enter, PointerEventType.Press, PointerEventType.Move -> select()
+                                    else -> Unit
+                                }
+                                continue
+                            }
+                            when (event.type) {
+                                PointerEventType.Press -> {
+                                    origin = change.position
+                                    scrubbing = false
+                                    scrolling = false
+                                    select()
+                                }
+                                PointerEventType.Move ->
+                                    if (change.pressed && !scrolling) {
+                                        val start = origin ?: change.position
+                                        val across = abs(change.position.x - start.x)
+                                        val down = abs(change.position.y - start.y)
+                                        if (!scrubbing && down > viewConfiguration.touchSlop && down > across) {
+                                            scrolling = true
+                                            selected = null
+                                        } else if (!scrubbing && across > viewConfiguration.touchSlop) {
+                                            scrubbing = true
+                                        }
+                                        if (scrubbing) {
+                                            select()
+                                            change.consume()
+                                        }
+                                    }
+                                PointerEventType.Release -> {
+                                    selected = null
+                                    origin = null
                                 }
                                 else -> Unit
                             }
