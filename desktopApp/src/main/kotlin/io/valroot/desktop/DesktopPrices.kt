@@ -138,6 +138,7 @@ internal class DesktopPrices(
                                 LINKED_HISTORY_REQUESTS_PER_RUN,
                                 LINKED_HISTORY_INTERVAL_MILLIS,
                                 { it.linkedCoins.historyIntervalMillis() },
+                                yieldToScreen = true,
                             ) { application ->
                                 application.linkedCoins.backfillHistory(
                                     { url, key -> state.priceTransport.get(url, key.orEmpty()) },
@@ -154,12 +155,15 @@ internal class DesktopPrices(
      * Runs [step] up to [steps] times until it reports no work: [intervalMillis] before the first, then what [nextInterval]
      * gives for the provider's rate limit. Each step and its write run under
      * the price gate on a fresh connection, so a restore never meets an open connection; the pauses run outside it. A
-     * rate limit is waited out twice at most; any other failure ends the run. Returns whether any step did work.
+     * rate limit is waited out twice at most; any other failure ends the run. With [yieldToScreen], the run ends while a
+     * CoinGecko request for the screen is recent ([io.valroot.core.market.CoingeckoPriority]); the next run continues.
+     * Returns whether any step did work.
      */
     private fun backfillSteps(
         steps: Int,
         intervalMillis: Long,
         nextInterval: (PortfolioApplication) -> Long = { intervalMillis },
+        yieldToScreen: Boolean = false,
         step: (PortfolioApplication) -> Int,
     ): Boolean {
         var changed = false
@@ -167,6 +171,12 @@ internal class DesktopPrices(
         var wait = intervalMillis
         repeat(steps) {
             Thread.sleep(wait)
+            if (yieldToScreen &&
+                !io.valroot.core.market.CoingeckoPriority
+                    .backgroundMayRun(System.currentTimeMillis())
+            ) {
+                return changed
+            }
             val done =
                 try {
                     synchronized(state.priceGate) {

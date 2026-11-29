@@ -69,7 +69,7 @@ internal object MarketFeedRefresher {
                     app.linkedCoins.backfillUsdHistory(defiLlama::get, maxRequests = 1) to USD_HISTORY_INTERVAL_MILLIS
                 }
             val coingecko =
-                historySteps(path, HISTORY_REQUESTS_PER_RUN) { app ->
+                historySteps(path, HISTORY_REQUESTS_PER_RUN, yieldToScreen = true) { app ->
                     app.linkedCoins.backfillHistory({ url, key -> transport.get(url, key.orEmpty()) }, maxRequests = 1) to
                         app.linkedCoins.historyIntervalMillis()
                 }
@@ -79,16 +79,20 @@ internal object MarketFeedRefresher {
 
     /**
      * Runs [step] up to [steps] times until it reports no work, waiting the interval it returns between steps. A rate
-     * limit is waited out twice at most; any other failure ends the run. Returns whether any step did work.
+     * limit is waited out twice at most; any other failure ends the run. With [yieldToScreen], the run ends while a
+     * CoinGecko request for the screen is recent ([io.valroot.core.market.CoingeckoPriority]); the next run continues.
+     * Returns whether any step did work.
      */
     private fun historySteps(
         path: String,
         steps: Int,
+        yieldToScreen: Boolean = false,
         step: (PortfolioApplication) -> Pair<Int, Long>,
     ): Boolean {
         var changed = false
         var limits = 0
         repeat(steps) {
+            if (yieldToScreen && !io.valroot.core.market.CoingeckoPriority.backgroundMayRun(System.currentTimeMillis())) return changed
             val (done, wait) =
                 try {
                     synchronized(AutomaticPriceGate.lock) {

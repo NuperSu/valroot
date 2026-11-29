@@ -47,10 +47,17 @@ class MarketWork(
     fun candles(
         coinId: String,
         range: CandleRange,
-    ): CandleResult =
-        gated(CandleResult.Unavailable(PAUSED), CandleResult.Unavailable("Could not load candles.")) { app ->
+    ): CandleResult {
+        // The chart on screen comes before background price history in CoinGecko's request limit.
+        io.valroot.core.market.CoingeckoPriority.foreground(
+            kotlin.time.Clock.System
+                .now()
+                .toEpochMilliseconds(),
+        )
+        return gated(CandleResult.Unavailable(PAUSED), CandleResult.Unavailable("Could not load candles.")) { app ->
             loadCandles(app, coinId, range, coingecko, krakenUntilStopped())
         }
+    }
 
     private fun krakenUntilStopped() = kraken { check(!gate.stopped) }
 
