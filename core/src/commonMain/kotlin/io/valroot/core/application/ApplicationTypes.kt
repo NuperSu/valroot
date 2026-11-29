@@ -193,6 +193,8 @@ data class PortfolioSnapshot(
     val pendingCount: Int,
     val sourceEndpoint: String,
     val sourceConsent: Boolean,
+    /** Whether an active account other than a group belongs to the selected portfolio. */
+    val hasActiveAccounts: Boolean,
     val activityNetworks: List<String> = emptyList(),
     val marketCoins: List<MarketCoin> = emptyList(),
     /** The same balances valued in the secondary currency from Settings; null when none is chosen or it equals [currency]. */

@@ -9,6 +9,16 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import io.valroot.core.application.ActivityFilter
+import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.model.AccountId
+import io.valroot.core.model.OwnerId
+import io.valroot.core.model.PortfolioId
+import io.valroot.core.ownership.Account
+import io.valroot.core.ownership.AccountKind
+import io.valroot.core.ownership.Owner
+import io.valroot.core.ownership.Portfolio
+import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.ui.model.ModelPortfolioSummary
 import io.valroot.ui.model.ModelPortfolioSummaryState
 import kotlin.test.Test
@@ -16,6 +26,31 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class ModelPortfolioSummaryTest {
+    @Test
+    fun emptyPortfolioCardUsesOnlyActiveNongroupAccountsInTheSelectedScope() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 1_800_000_000_000L }
+            val owner = OwnerId("owner")
+            val group = Account(AccountId("group"), owner, "Group", AccountKind.GROUP)
+            val child = Account(AccountId("child"), owner, "Child", AccountKind.ACCOUNT, group.id)
+            val outside = Account(AccountId("outside"), owner, "Outside", AccountKind.ACCOUNT)
+            val portfolio = PortfolioId("selected")
+            app.accounts.saveOwner(Owner(owner, "Owner"))
+            app.accounts.saveAccount(group)
+            app.accounts.saveAccount(child)
+            app.accounts.saveAccount(outside)
+            app.accounts.savePortfolio(Portfolio(portfolio, "Selected", "USD", accountIds = setOf(group.id)))
+            val filter = ActivityFilter(portfolio = portfolio)
+
+            assertEquals(true, app.snapshot(filter).hasActiveAccounts)
+            app.accounts.archiveAccount(child.id)
+            assertEquals(false, app.snapshot(filter).hasActiveAccounts)
+            assertEquals(true, app.snapshot().hasActiveAccounts)
+            app.accounts.archiveAccount(outside.id)
+            assertEquals(false, app.snapshot().hasActiveAccounts)
+        }
+    }
+
     @Test
     fun unsupportedRangesAreDisabled() {
         val selected = mutableListOf<String>()

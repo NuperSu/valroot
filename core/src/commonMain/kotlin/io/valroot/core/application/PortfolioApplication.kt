@@ -10,6 +10,7 @@ import io.valroot.core.holdings.BalanceCoverage
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.market.LinkedCoinService
 import io.valroot.core.market.MarketService
+import io.valroot.core.ownership.AccountKind
 import io.valroot.core.ownership.AccountService
 import io.valroot.core.reconcile.EffectiveActivity
 import io.valroot.core.solana.SolanaAssetLinks
@@ -132,6 +133,7 @@ class PortfolioApplication(
             },
             sources.endpoint(),
             sources.consent(),
+            catalog.accounts.any { it.id in selected && it.kind != AccountKind.GROUP },
             if (filter.includeNetworkChoices) {
                 ctx.db
                     .query(
