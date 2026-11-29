@@ -235,6 +235,9 @@ internal fun ColumnScope.ModelCoinBranch(
             listing?.let { percentChange(it.change7d) }.orEmpty(),
             if (observationCount >= 2) unitPriceChange(observed.firstOrNull(), observed.lastOrNull(), coinRange) else null,
         )
+    // DetailChart is the plain-line fallback when there is no interactive chart. Keep its labels and data aligned with
+    // the selected range just like the interactive chart selection above.
+    val showListingFallback = usesListingChartFallback(useListing, chartChoice.chart, coinChart)
     val alertBlock = coinLoad?.let { alertBlockReason(coinId, it.marketConsent, listedCoin != null) }
     val orderConsent = coinLoad?.orderConsent == true
     val orderBook =
@@ -330,16 +333,16 @@ internal fun ColumnScope.ModelCoinBranch(
                     "$provider · ${asset.priceStatus.name.lowercase()} · observed $observedAt"
                 } ?: "Price unavailable",
             selectedRange = chartChoice.selectedRange,
-            chartPoints = if (useListing) listingPoints else priceCoordinates,
+            chartPoints = if (showListingFallback) listingPoints else priceCoordinates,
             chartTopLabel =
-                if (useListing) {
-                    listing.sparkline.maxOrNull()?.let { sparklinePrice(it, data.currency) } ?: "—"
+                if (showListingFallback) {
+                    listing?.sparkline?.maxOrNull()?.let { sparklinePrice(it, data.currency) } ?: "—"
                 } else {
                     observed.filterNotNull().maxOrNull()?.let { quotePrice(it, data.currency) } ?: "—"
                 },
             chartBottomLabel =
-                if (useListing) {
-                    listing.sparkline.minOrNull()?.let { sparklinePrice(it, data.currency) } ?: "—"
+                if (showListingFallback) {
+                    listing?.sparkline?.minOrNull()?.let { sparklinePrice(it, data.currency) } ?: "—"
                 } else {
                     observed.filterNotNull().minOrNull()?.let { quotePrice(it, data.currency) } ?: "—"
                 },

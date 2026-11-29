@@ -174,3 +174,10 @@ internal fun coinChartChoice(
     val chart = if (candleMode) candleChart ?: rangeLine.takeUnless { candles.loading } else rangeLine
     return CoinChartChoice(if (weekListing && !candleMode) "1W" else range, change, chart)
 }
+
+/** The plain detail-chart fallback may use listing values only when the selected chart is that listing line. */
+internal fun usesListingChartFallback(
+    weekListing: Boolean,
+    selectedChart: ChartData?,
+    listingChart: ChartData?,
+): Boolean = weekListing && selectedChart != null && selectedChart === listingChart

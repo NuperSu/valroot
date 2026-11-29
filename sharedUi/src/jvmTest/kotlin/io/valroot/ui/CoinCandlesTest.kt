@@ -159,6 +159,14 @@ class CoinCandlesTest {
         assertEquals("Price change · 7D · -8.30%", week.change)
     }
 
+    @Test fun plainChartFallbackUsesListingPointsOnlyWhenTheSelectedChartIsTheWeekListing() {
+        val unavailable = CoinCandlesState(null, "No candles", false)
+        val day = coinChartChoice("1D", true, unavailable, null, line, true, "-8.30%", null)
+        val week = coinChartChoice("1W", true, unavailable, null, line, true, "-8.30%", null)
+        assertEquals(false, usesListingChartFallback(true, day.chart, line))
+        assertEquals(true, usesListingChartFallback(true, week.chart, line))
+    }
+
     @Test fun theLineChartOfASparklineCoinStaysOnItsWeek() {
         val choice = coinChartChoice("1D", false, CoinCandlesState(null, null, false), null, line, true, "-8.30%", null)
         assertEquals("1W", choice.selectedRange)
