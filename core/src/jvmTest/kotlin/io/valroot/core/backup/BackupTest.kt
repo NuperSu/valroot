@@ -120,6 +120,24 @@ class BackupTest {
         }
     }
 
+    @Test fun aBackupFromANewerVersionSaysToUpdateValroot() {
+        fun archive(change: String): ByteArray =
+            BundledSqliteDatabase(":memory:").use { source ->
+                io.valroot.core.application
+                    .PortfolioApplication(source) { 0L }
+                source.execute(change)
+                PortableBackup.discover(source).export(source)
+            }
+        for (change in listOf("ALTER TABLE market_prices ADD COLUMN later TEXT", "CREATE TABLE later_feature (id TEXT PRIMARY KEY)")) {
+            BundledSqliteDatabase(":memory:").use { staging ->
+                io.valroot.core.application
+                    .PortfolioApplication(staging) { 0L }
+                val result = runCatching { PortableBackup.discover(staging).restoreToStaging(staging, archive(change)) }
+                assertEquals(PortableBackup.NEWER_VERSION, result.exceptionOrNull()?.message, change)
+            }
+        }
+    }
+
     @Test fun restoreRejectsDataAfterTheEndOfTheBody() {
         BundledSqliteDatabase(":memory:").use { source ->
             source.execute("CREATE TABLE item (id TEXT PRIMARY KEY)")

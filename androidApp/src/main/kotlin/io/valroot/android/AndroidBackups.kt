@@ -83,13 +83,28 @@ internal class AndroidBackups(
             restoreBackup(opened, password, onResult)
             return
         }
-        state.main.post {
-            state.files.chooseSource(BACKUP_TYPES) { uri ->
-                when {
-                    uri == null -> onResult("No backup selected")
-                    !isBackupName(state.files.displayName(uri)) -> onResult("Choose a Valroot backup (a .valroot file)")
-                    else -> restoreBackup(uri, password, onResult)
-                }
+        state.main.post { chooseBackup(password, onResult) }
+    }
+
+    /**
+     * Asks for the backup to restore with [password]. The picker lists every file, so another file says what to choose
+     * and opens the picker again, keeping the password and confirmation already given. Main thread.
+     */
+    private fun chooseBackup(
+        password: String,
+        onResult: (String) -> Unit,
+    ) {
+        state.files.chooseSource(BACKUP_TYPES) { uri ->
+            when {
+                uri == null -> onResult("No backup selected")
+                !isBackupName(state.files.displayName(uri)) ->
+                    state.main.post {
+                        android.widget.Toast
+                            .makeText(state.activity, "Choose a Valroot backup (a .valroot file)", android.widget.Toast.LENGTH_LONG)
+                            .show()
+                        chooseBackup(password, onResult)
+                    }
+                else -> restoreBackup(uri, password, onResult)
             }
         }
     }

@@ -26,6 +26,10 @@ class PortableBackup(
         const val FORMAT = "3"
         private const val MAGIC = "VALROOT-BACKUP"
 
+        /** A backup with a table or column this build does not have was made by a later version. */
+        internal const val NEWER_VERSION = "This backup comes from a newer version of Valroot. Update Valroot, then restore it."
+        internal const val NOT_THIS_VERSION = "This backup does not match this version of Valroot."
+
         /**
          * The durable tables every schema-6 database has. Tables added since then without a schema change can be missing
          * from a backup made by an earlier build; they restore empty. A backup missing one of these is refused.
@@ -167,7 +171,8 @@ class PortableBackup(
         require(input.next() == FORMAT) { "This backup was made by an unsupported Valroot version" }
         val archiveVersion = input.required().toInt()
         val tableCount = input.required().toInt()
-        require(tableCount in 1..tables.size) { "Backup table set mismatch" }
+        require(tableCount >= 1) { "Backup table set mismatch" }
+        require(tableCount <= tables.size) { NEWER_VERSION }
         db.transaction {
             val stagingVersion =
                 db
@@ -175,7 +180,8 @@ class PortableBackup(
                     .single()
                     .single()!!
                     .toInt()
-            require(archiveVersion == stagingVersion) { "Database schema version mismatch" }
+            require(archiveVersion <= stagingVersion) { NEWER_VERSION }
+            require(archiveVersion == stagingVersion) { NOT_THIS_VERSION }
             val targetTables =
                 db
                     .query(
@@ -203,6 +209,7 @@ class PortableBackup(
             repeat(tableCount) {
                 val table = input.required()
                 val position = tables.indexOf(table)
+                require(position >= 0) { NEWER_VERSION }
                 require(position >= expectedIndex) { "Backup table order mismatch" }
                 expectedIndex = position + 1
                 restored += table
@@ -213,10 +220,9 @@ class PortableBackup(
                 // its default. Columns keep their order, and an unknown column is refused.
                 val staged = db.query("PRAGMA table_info($table)")
                 val names = staged.map { it[1]!! }
-                require(columns.distinct() == columns && columns.all { it in names } && columns == names.filter { it in columns }) {
-                    "Schema mismatch"
-                }
-                require(staged.filter { it[1] !in columns }.all { it[3] == "0" || it[4] != null }) { "Schema mismatch" }
+                require(columns.all { it in names }) { NEWER_VERSION }
+                require(columns.distinct() == columns && columns == names.filter { it in columns }) { NOT_THIS_VERSION }
+                require(staged.filter { it[1] !in columns }.all { it[3] == "0" || it[4] != null }) { NOT_THIS_VERSION }
                 val insert = "INSERT INTO $table (${columns.joinToString(",")}) VALUES (${List(columnCount) { "?" }.joinToString(",")})"
                 var rows = 0L
                 while (true) {
