@@ -126,8 +126,7 @@ private fun ExchangeImportContent(
         preview?.let { current ->
             current.tables.forEach { table ->
                 Text(table.label, fontWeight = FontWeight.SemiBold)
-                Text("${table.report?.label ?: "Unrecognised report"} · ${table.rows} rows")
-                table.report?.let { Text("${it.exchange.label} · ${it.family.name.lowercase()} · ${it.role.name.lowercase()}") }
+                Text("${table.report?.let { "${it.exchange.label} · ${it.label}" } ?: "Not a report Valroot reads"} · ${rows(table.rows)}")
                 if (table.fromMillis != null) Text("${importTimestamp(table.fromMillis)} – ${importTimestamp(table.toMillis)}")
                 table.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -143,8 +142,11 @@ private fun ExchangeImportContent(
             current.warnings.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             current.groups.forEach { group ->
                 HorizontalDivider()
-                Text("${group.exchange.label} · ${group.kind.name.lowercase()} · ${importTimestamp(group.atMillis)}")
-                Text("${group.records} records may match ${group.candidates} existing events")
+                Text("${group.exchange.label} · ${group.kind.name.lowercase().replace('_', ' ')} · ${importTimestamp(group.atMillis)}")
+                Text(
+                    "${rows(group.records)} may be the same as ${group.candidates} saved " +
+                        if (group.candidates == 1) "transaction. Is it the same?" else "transactions. Are they the same?",
+                )
                 val hidden = LocalAmountsHidden.current
                 Text(group.coins.entries.joinToString { "${"${it.value}".hiddenIf(hidden)} ${it.key}" })
                 GroupDecision.entries.forEach { decision ->
@@ -241,8 +243,8 @@ private fun ImportAccountChoice(
     var label by remember(assignment.key) { mutableStateOf(assignment.exchange.label) }
     var uid by remember(assignment.key) { mutableStateOf(assignment.uid.orEmpty()) }
     HorizontalDivider()
-    Text("${assignment.exchange.label}: ${assignment.records} records", fontWeight = FontWeight.SemiBold)
-    assignment.uid?.let { Text("Exchange user ID: $it") }
+    Text("Which ${assignment.exchange.label} account? ${rows(assignment.records)}", fontWeight = FontWeight.SemiBold)
+    assignment.uid?.let { Text("${assignment.exchange.label} user ID $it, from the files") }
     assignment.account?.let { account ->
         Text(
             "Assigned to ${data.ownership.accounts
@@ -258,7 +260,7 @@ private fun ImportAccountChoice(
             Text(
                 "${data.ownership.accounts
                     .find { it.id == account }
-                    ?.label ?: assignment.exchange.label} · $accountUid",
+                    ?.label ?: assignment.exchange.label} (user ID $accountUid)",
             )
         }
     }
@@ -281,18 +283,47 @@ private fun OffsetChoice(
     offset: ImportOffset?,
     choose: (ImportOffset) -> Unit,
 ) {
-    var value by remember { mutableStateOf(offset?.minutes?.toString().orEmpty()) }
-    Text("Choose the UTC offset for report times without a stated zone. Stated report offsets take precedence.")
-    Field("UTC offset in minutes (UTC = 0, UTC+8 = 480)", value) { value = it }
-    val minutes = value.toIntOrNull()?.takeIf { it in -840..840 }
+    var value by remember { mutableStateOf(offset?.minutes?.let { hoursText(it) }.orEmpty()) }
+    Text("Some report times do not say their time zone. Enter the zone the exchange used for them; times that state one keep it.")
+    Field("Hours from UTC, for example 0, 8 or -5.5", value) { value = it }
+    val minutes =
+        value
+            .trim()
+            .replace(',', '.')
+            .toDoubleOrNull()
+            ?.let { kotlin.math.round(it * 60).toInt() }
+            ?.takeIf { it in -840..840 }
     TextButton(enabled = minutes != null, onClick = { minutes?.let { choose(ImportOffset(it)) } }) { Text("Apply time zone") }
     offset?.let { Text("Selected: ${it.label}") }
 }
 
 @Composable
 private fun ImportCounts(counts: Map<ImportStatus, Int>) {
-    Text(counts.entries.joinToString(" · ") { "${it.key.name.lowercase().replace('_', ' ')}: ${it.value}" })
+    Text(counts.entries.filter { it.value > 0 }.joinToString(" · ") { "${it.value} ${importStatusText(it.key)}" })
 }
+
+private fun rows(count: Int) = if (count == 1) "1 row" else "$count rows"
+
+private fun hoursText(minutes: Int): String = if (minutes % 60 == 0) "${minutes / 60}" else "${minutes / 60.0}"
+
+/** What happened to an imported row, in words: "3 new", "2 imported before". */
+internal fun importStatusText(status: ImportStatus): String =
+    when (status) {
+        ImportStatus.NEW -> "new"
+        ImportStatus.MATCHED -> "already in the account"
+        ImportStatus.ALREADY_IMPORTED -> "imported before"
+        ImportStatus.SUPPORTING -> "order details kept as evidence"
+        ImportStatus.CHECKPOINT -> "balance checks"
+        ImportStatus.DEFERRED -> "futures rows kept to read later"
+        ImportStatus.FUTURES -> "futures records"
+        ImportStatus.NOT_COMPLETED -> "not completed"
+        ImportStatus.INTERNAL -> "moves between own wallets"
+        ImportStatus.UNRESOLVED -> "not recognised yet"
+        ImportStatus.AMBIGUOUS -> "waiting for your choice"
+        ImportStatus.EXCLUDED -> "excluded"
+        ImportStatus.COIN_PENDING -> "waiting for a coin choice"
+        ImportStatus.CONFLICT -> "disagree with other rows"
+    }
 
 @Composable
 internal fun FuturesSummary(flows: List<FuturesFlow>) {
@@ -319,9 +350,4 @@ internal fun FuturesSummary(flows: List<FuturesFlow>) {
     }
 }
 
-internal fun importTimestamp(millis: Long?): String =
-    millis?.let {
-        kotlin.time.Instant
-            .fromEpochMilliseconds(it)
-            .toString()
-    } ?: "Unknown time"
+internal fun importTimestamp(millis: Long?): String = millis?.let(::dateTime) ?: "Unknown time"

@@ -81,7 +81,7 @@ class ExchangeImportWorkflowTest {
                     waitUntil(timeoutMillis = 10_000) {
                         runCatching { onNodeWithTag("exchange-import-commit").assertIsNotEnabled() }.isSuccess
                     }
-                    onNodeWithText("Synthetic exchange · 123456").performScrollTo().performClick()
+                    onNodeWithText("Synthetic exchange (user ID 123456)").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
                         runCatching { onNodeWithTag("exchange-import-commit").assertIsEnabled() }.isSuccess
                     }

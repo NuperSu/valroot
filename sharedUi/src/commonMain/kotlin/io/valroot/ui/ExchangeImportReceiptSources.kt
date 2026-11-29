@@ -70,7 +70,7 @@ internal fun ExchangeImportReceiptSources(
                         ?.label ?: "Exchange account"}",
                 )
             }
-            Text("Outcome: ${row.status.name.lowercase().replace('_', ' ')}")
+            Text("Outcome: ${importStatusText(row.status)}")
         }
         if (page > 0) TextButton(onClick = { page-- }) { Text("Previous source rows") }
         if (start + SOURCE_PAGE_SIZE < sources.size) TextButton(onClick = { page++ }) { Text("Next source rows") }

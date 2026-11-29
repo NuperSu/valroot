@@ -59,10 +59,10 @@ object BybitExports : ExchangeExportAdapter {
     private const val TRADES_HEADER =
         "Spot Pairs,Order Type,Direction,Filled Value,Filled Price,Filled Quantity," +
             "Fees,Transaction ID,Order No.,Timestamp (UTC+0)"
-    val FUNDING = report("funding", ProductFamily.FUNDING, EvidenceRole.PRIMARY, "Uid,$FUND_HEADER")
-    val FUNDING_LEGACY = report("funding.legacy", ProductFamily.FUNDING, EvidenceRole.PRIMARY, FUND_HEADER)
-    val UNIFIED = report("unified", ProductFamily.SPOT, EvidenceRole.PRIMARY, "Uid,$UTA_HEADER")
-    val UNIFIED_LEGACY = report("unified.legacy", ProductFamily.SPOT, EvidenceRole.PRIMARY, UTA_HEADER)
+    val FUNDING = report("funding", ProductFamily.FUNDING, EvidenceRole.PRIMARY, "Uid,$FUND_HEADER", "funding account history")
+    val FUNDING_LEGACY = report("funding.legacy", ProductFamily.FUNDING, EvidenceRole.PRIMARY, FUND_HEADER, "funding account history")
+    val UNIFIED = report("unified", ProductFamily.SPOT, EvidenceRole.PRIMARY, "Uid,$UTA_HEADER", "unified trading account history")
+    val UNIFIED_LEGACY = report("unified.legacy", ProductFamily.SPOT, EvidenceRole.PRIMARY, UTA_HEADER, "unified trading account history")
 
     internal val fillFields = setOf("direction", "quantity", "filledPrice")
 
@@ -89,22 +89,24 @@ object BybitExports : ExchangeExportAdapter {
         }.getOrDefault(emptyMap())
     }
 
-    val SPOT = report("spot", ProductFamily.SPOT, EvidenceRole.PRIMARY, "Type,Coin,Amount,Wallet Balance,Time(UTC)")
+    val SPOT = report("spot", ProductFamily.SPOT, EvidenceRole.PRIMARY, "Type,Coin,Amount,Wallet Balance,Time(UTC)", "spot account history")
     val TRANSFERS =
         report(
             "transfers",
             ProductFamily.FUNDING,
             EvidenceRole.SUPPORTING,
             "Uid,Date,Type,Asset,Chain,Amount,Tx ID,Status,Received Address",
+            "deposit and withdrawal history",
         )
-    val TRADES = report("trades", ProductFamily.SPOT, EvidenceRole.SUPPORTING, "Uid,$TRADES_HEADER")
-    val TRADES_LEGACY = report("trades.legacy", ProductFamily.SPOT, EvidenceRole.SUPPORTING, TRADES_HEADER)
+    val TRADES = report("trades", ProductFamily.SPOT, EvidenceRole.SUPPORTING, "Uid,$TRADES_HEADER", "spot trade history")
+    val TRADES_LEGACY = report("trades.legacy", ProductFamily.SPOT, EvidenceRole.SUPPORTING, TRADES_HEADER, "spot trade history")
     val CARD =
         report(
             "card",
             ProductFamily.CARD,
             EvidenceRole.SUPPORTING,
             "Uid,Last 4 Digits,Type,Order Type,Status,Transaction Amount,Total Fee,Currency,Merchant Name,Transaction Date & Time,Transaction ID,Payment ID,Category,Location,Settlement Time,Payment Amount,Payment Currency,Total Mark-up over ECB Rate,Points Earned",
+            "card transactions",
         )
     override val reports =
         listOf(FUNDING, FUNDING_LEGACY, UNIFIED, UNIFIED_LEGACY, SPOT, TRANSFERS, TRADES, TRADES_LEGACY, CARD) +
