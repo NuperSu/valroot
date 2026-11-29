@@ -157,17 +157,16 @@ internal fun ColumnScope.ModelCoinBranch(
 
     val asset = selectedAsset
     val symbol = asset.metadata?.symbol ?: asset.asset.value
-    val tracked = data.valuations.any { it.asset == asset.asset }
-    // Held assets of this coin on other chains, such as ETH on Base next to ETH on Ethereum.
-    val coinHoldings =
-        if (tracked) {
-            data.valuations.filter {
-                it.asset == asset.asset || it.asset in coinAssets
-            }
+    val coinHoldings = coinHoldings(data.valuations, asset.asset, coinAssets)
+    val tracked = coinHoldings.isNotEmpty()
+    val coinSummary =
+        if (coinHoldings.map { it.asset } != listOf(asset.asset) &&
+            tracked
+        ) {
+            coinTotals(coinHoldings, data.currency, chainChoices)
         } else {
-            emptyList()
+            null
         }
-    val coinSummary = if (coinHoldings.size > 1) coinTotals(coinHoldings, data.currency, chainChoices) else null
 
     fun transactionHoldingLabel(holding: AssetValuation): String {
         val name = holding.metadata?.name ?: holding.asset.value

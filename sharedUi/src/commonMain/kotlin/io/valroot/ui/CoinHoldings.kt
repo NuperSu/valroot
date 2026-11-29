@@ -25,6 +25,16 @@ internal data class CoinTotals(
 
 internal fun isEvmNft(asset: AssetId): Boolean = asset.value.contains("/nft:")
 
+/**
+ * What a coin page counts as held: the [selected] asset and the assets [linked] to the same coin, such as ETH on Base
+ * next to ETH on Ethereum. A coin opened from the market lists is held only through its linked assets.
+ */
+internal fun coinHoldings(
+    valuations: List<AssetValuation>,
+    selected: AssetId,
+    linked: Set<AssetId>,
+): List<AssetValuation> = valuations.filter { it.asset == selected || it.asset in linked }
+
 /** An EVM token contract (not the native coin and not an NFT). */
 internal fun isEvmToken(asset: AssetId): Boolean = EvmAssets.chainOf(asset) != null && !isEvmNft(asset) && !asset.value.endsWith("/native")
 

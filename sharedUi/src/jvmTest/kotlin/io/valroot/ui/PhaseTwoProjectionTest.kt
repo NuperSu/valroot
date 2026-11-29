@@ -141,6 +141,19 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun aMarketCoinIsHeldThroughItsLinkedAssets() {
+        val market = AssetId("coingecko:ethereum")
+        val base = AssetId("eip155:8453/native")
+        val mainnet = AssetId("eip155:1/native")
+
+        fun held(id: AssetId) = AssetValuation(id, AtomicAmount(id, ExactInteger.parse("1")), null, PriceStatus.FRESH, null, null)
+        val valuations = listOf(held(base), held(mainnet), held(asset))
+        assertEquals(listOf(base, mainnet), coinHoldings(valuations, market, setOf(base, mainnet)).map { it.asset })
+        assertEquals(listOf(asset), coinHoldings(valuations, asset, emptySet()).map { it.asset })
+        assertEquals(emptyList(), coinHoldings(valuations, market, emptySet()))
+    }
+
+    @Test
     fun everydayQuantitiesAreGroupedAndShortened() {
         assertEquals("20,801.32", quantity(ExactInteger.parse("20801324000"), 6))
         assertEquals("1,287.57", quantity(ExactInteger.parse("1287568581952836602739"), 18))
