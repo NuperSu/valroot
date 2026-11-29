@@ -450,8 +450,6 @@ internal fun ColumnScope.ModelPortfolioPages(
                 },
             )
             TextButton(onClick = { onAdvanced(Page.OVERVIEW) }) { Text("Portfolio tools and currency") }
-            // Room for the floating add button, so it never covers the last holding.
-            Spacer(Modifier.height(88.dp))
         }
         Page.REPORTS -> {
             val labels = HISTORY_RANGE_LABELS

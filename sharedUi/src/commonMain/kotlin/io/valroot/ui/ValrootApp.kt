@@ -353,7 +353,8 @@ internal fun Product(
     val snackbarInset =
         with(LocalDensity.current) { snackbarHeight.toDp() } +
             if (snackbarHeight > 0) {
-                if (page == Page.OVERVIEW) 88.dp else 16.dp
+                // The advanced tools' overview keeps a floating add button; the main screens put add in the top bar.
+                if (advancedMode && page == Page.OVERVIEW) 88.dp else 16.dp
             } else {
                 0.dp
             }
