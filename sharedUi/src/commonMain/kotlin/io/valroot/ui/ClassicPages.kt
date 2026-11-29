@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.core.application.ActivityFilter
-import io.valroot.core.application.AssetAllocation
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.HistoryPoint
@@ -121,51 +120,25 @@ internal fun LazyListScope.classicOverviewItems(
 internal fun LazyListScope.classicReportsItems(
     selectedPortfolio: PortfolioId?,
     setSelectedPortfolio: (PortfolioId?) -> Unit,
-    setSelectedAsset: (AssetValuation?) -> Unit,
-    period: Int,
-    setPeriod: (Int) -> Unit,
     setDialog: (String?) -> Unit,
     setMessage: (String?) -> Unit,
-    chart: List<HistoryPoint>,
     revision: Int,
     onRevision: () -> Unit,
     app: PortfolioApplication,
     host: PlatformActions,
     data: PortfolioSnapshot,
-    compact: Boolean,
-    presenter: ProductPresenter,
     hostRevision: Long,
     execute: (String, () -> Unit) -> Unit,
 ) {
+    // Value, chart, return and allocation are on Insights; these tools hold the records behind them.
     item {
-        Panel {
-            Text("Investment returns · —", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            Text(
-                "Money-flow-adjusted performance is unavailable. Portfolio value changes include deposits and withdrawals.",
-                color = Muted,
-            )
-        }
-    }
-    item { PortfolioSelector(data, selectedPortfolio) { setSelectedPortfolio(it) } }
-    item {
-        BalanceHero(
-            data,
-            chart,
-            presenter.state.chartLoading,
-            presenter.state.chartError,
-            compact,
-            period,
-            {
-                setPeriod(it)
-            },
-            { setDialog("price") },
+        Text(
+            "Records behind Insights: activity by kind, transaction treatments for cost basis, and the CSV export. " +
+                "Value, returns and allocation are on Insights.",
+            color = Muted,
         )
     }
-    item {
-        AllocationPanel(AssetAllocation.project(data.valuations, data.currency, data.coverage)) {
-            setSelectedAsset(it)
-        }
-    }
+    item { PortfolioSelector(data, selectedPortfolio) { setSelectedPortfolio(it) } }
     item { AnalyticsPanel(app, host, selectedPortfolio, revision + hostRevision.toInt()) }
     item {
         AccountingPanel(
