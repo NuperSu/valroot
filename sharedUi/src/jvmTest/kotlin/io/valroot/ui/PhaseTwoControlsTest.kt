@@ -74,12 +74,12 @@ class PhaseTwoControlsTest {
                     onNodeWithText("Portfolio value").assertIsDisplayed()
                     onNodeWithText("Close").performClick()
                     onNodeWithText("Highest Holdings").performScrollTo().performClick()
-                    onNodeWithText("name").performClick()
+                    onNodeWithText("Name").performClick()
                     waitUntil(timeoutMillis = 10_000) { app.settings.assetList().sort == AssetSort.NAME }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("☷").performScrollTo().performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Hide empty: true").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("Hide empty: true").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Hide empty holdings").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithText("Hide empty holdings").performClick()
                     waitUntil(timeoutMillis = 10_000) { !app.settings.assetList().hideEmpty }
                     // Other currencies are listed as planned and cannot be chosen while prices are in US dollars only.
                     onNodeWithText("USD").performScrollTo().performClick()

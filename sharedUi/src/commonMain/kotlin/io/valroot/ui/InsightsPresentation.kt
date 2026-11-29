@@ -117,26 +117,22 @@ internal fun insightsState(
 
     fun moneyOrHidden(value: ExactDecimal?) = (value?.let { money(it, currency) } ?: "—").hiddenIf(hidden)
 
-    fun color(asset: AssetId) =
-        identity(
-            asset.value,
-            data.valuations
-                .find { it.asset == asset }
-                ?.metadata
-                ?.symbol,
-            null,
-        ).color
     val shares = allocation(data.valuations)
     val diversity =
-        shares.take(SLICES).map { (asset, share) ->
-            ModelSlice(
-                asset.asset.value,
-                asset.metadata?.symbol ?: asset.asset.value,
-                share.toFloat(),
-                moneyOrHidden(asset.value),
-                color(asset.asset),
-            )
-        } +
+        shares
+            .take(SLICES)
+            .let { top ->
+                top.zip(sliceColors(top.map { (asset, _) -> asset.metadata?.symbol ?: asset.asset.value }))
+            }.map { (entry, color) ->
+                val (asset, share) = entry
+                ModelSlice(
+                    asset.asset.value,
+                    asset.metadata?.symbol ?: asset.asset.value,
+                    share.toFloat(),
+                    moneyOrHidden(asset.value),
+                    color,
+                )
+            } +
             listOfNotNull(
                 shares.drop(SLICES).takeIf { it.isNotEmpty() }?.let { rest ->
                     ModelSlice("other", "Other", rest.sumOf { it.second }.toFloat(), "", Color.Gray)

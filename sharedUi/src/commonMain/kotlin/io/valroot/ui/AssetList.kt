@@ -48,7 +48,8 @@ internal fun displayedAssets(
                 )
         }
     return if (preference.sort == AssetSort.NAME) {
-        visible.sortedWith(compareBy({ (it.metadata?.name ?: it.asset.value).lowercase() }, { it.asset.value }))
+        // Rows show symbols, so the list is in their order.
+        visible.sortedWith(compareBy({ (it.metadata?.symbol ?: it.asset.value).lowercase() }, { it.asset.value }))
     } else {
         visible.sortedWith { a, b ->
             val aValue = a.value

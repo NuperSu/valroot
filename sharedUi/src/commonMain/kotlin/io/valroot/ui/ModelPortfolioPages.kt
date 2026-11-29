@@ -17,6 +17,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.core.application.AccountingView
@@ -315,9 +321,9 @@ internal fun ColumnScope.ModelPortfolioPages(
                 allocation(data.valuations).let { shares ->
                     val top = shares.take(5)
                     val rest = shares.drop(5).sumOf { it.second }
-                    top.map { (asset, share) ->
-                        val symbol = asset.metadata?.symbol ?: asset.asset.value
-                        ModelAllocationSlice(symbol, share.toFloat(), identity(asset.asset.value, symbol, null).color)
+                    val symbols = top.map { (asset, _) -> asset.metadata?.symbol ?: asset.asset.value }
+                    top.zip(sliceColors(symbols)).map { (entry, color) ->
+                        ModelAllocationSlice(entry.first.metadata?.symbol ?: entry.first.asset.value, entry.second.toFloat(), color)
                     } +
                         listOfNotNull(
                             ModelAllocationSlice("Other", rest.toFloat(), MaterialTheme.colorScheme.onSurfaceVariant).takeIf {
@@ -392,27 +398,29 @@ internal fun ColumnScope.ModelPortfolioPages(
                 onHidden = { hiddenReview = true },
                 viewMenuContent = {
                     DropdownMenu(filterMenu, { filterMenu = false }) {
-                        DropdownMenuItem(text = { Text("Hide empty: ${assetPreference.hideEmpty}") }, onClick = {
+                        CheckedMenuItem("Hide empty holdings", assetPreference.hideEmpty) {
                             onAssetPreference(assetPreference.copy(hideEmpty = !assetPreference.hideEmpty))
                             filterMenu = false
-                        })
-                        DropdownMenuItem(text = {
-                            Text(
-                                "Hide under 1 ${data.currency.value}: ${assetPreference.hideSmall}",
-                            )
-                        }, onClick = {
+                        }
+                        val small =
+                            money(
+                                io.valroot.core.model.ExactDecimal
+                                    .parse("1"),
+                                data.currency,
+                            ).removeSuffix(".00")
+                        CheckedMenuItem("Hide holdings under $small", assetPreference.hideSmall) {
                             onAssetPreference(assetPreference.copy(hideSmall = !assetPreference.hideSmall))
                             filterMenu = false
-                        })
+                        }
                     }
                 },
                 sortMenuContent = {
                     DropdownMenu(sortMenu, { sortMenu = false }) {
-                        AssetSort.entries.forEach { sort ->
-                            DropdownMenuItem(text = { Text(sort.name.lowercase()) }, onClick = {
+                        listOf(AssetSort.VALUE to "Highest Holdings", AssetSort.NAME to "Name").forEach { (sort, label) ->
+                            CheckedMenuItem(label, assetPreference.sort == sort, choice = true) {
                                 sortMenu = false
                                 onAssetPreference(assetPreference.copy(sort = sort))
-                            })
+                            }
                         }
                     }
                 },
@@ -508,4 +516,29 @@ internal fun ColumnScope.ModelPortfolioPages(
         }
         else -> Unit
     }
+}
+
+/** A menu item with a check mark while [checked]: one of several choices when [choice], otherwise an on/off option. */
+@Composable
+private fun CheckedMenuItem(
+    label: String,
+    checked: Boolean,
+    choice: Boolean = false,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        onClick = onClick,
+        trailingIcon = { Text(if (checked) "✓" else "", color = MaterialTheme.colorScheme.primary) },
+        modifier =
+            Modifier.semantics {
+                if (choice) {
+                    role = Role.RadioButton
+                    selected = checked
+                } else {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(checked)
+                }
+            },
+    )
 }

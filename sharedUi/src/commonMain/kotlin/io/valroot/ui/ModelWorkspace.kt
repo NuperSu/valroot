@@ -706,5 +706,17 @@ internal fun identity(
     id,
 )
 
+/**
+ * Distinct colours for chart slices in order: Bitcoin keeps its orange and the others take the next palette colour, so
+ * neighbouring slices never share one the way colours derived from IDs can.
+ */
+internal fun sliceColors(symbols: List<String>): List<Color> {
+    var next = 0
+    return symbols.map { symbol -> if (symbol == "BTC") Color(0xFFF7931A) else SLICE_PALETTE[next++ % SLICE_PALETTE.size] }
+}
+
+private val SLICE_PALETTE =
+    listOf(0xFF2BB39A, 0xFF5B8DEF, 0xFF9B6BDF, 0xFFE4697A, 0xFF4BC6D6, 0xFF9CCC65, 0xFFD67BC2, 0xFFD4B13F).map { Color(it) }
+
 /** The accounting report depends on the clock through current prices, so an unchanged one is reused for five minutes. */
 private const val ACCOUNTING_REUSE_MILLIS = 300_000L
