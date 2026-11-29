@@ -62,7 +62,7 @@ class SettingsMenuTest {
             onNodeWithTag("settings-lock-now").assertIsNotEnabled()
             onNodeWithTag("settings-biometric").performClick()
             onNodeWithText("Not available on this device. Unlock with your password.").assertExists()
-            assertEquals(listOf("automatic:true", "hide-empty:true", "connect", "export"), calls)
+            assertEquals(listOf("automatic:true", "hide-empty:false", "connect", "export"), calls)
         }
     }
 

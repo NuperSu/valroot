@@ -54,8 +54,8 @@ class LayoutUiTest {
                     waitUntil(
                         conditionDescription = "hide empty preference persisted",
                         timeoutMillis = 10_000,
-                    ) { app.settings.assetList().hideEmpty }
-                    assertEquals(true, PortfolioApplication(db) { System.currentTimeMillis() }.settings.assetList().hideEmpty)
+                    ) { !app.settings.assetList().hideEmpty }
+                    assertEquals(false, PortfolioApplication(db) { System.currentTimeMillis() }.settings.assetList().hideEmpty)
                     onNodeWithTag("page-content").performScrollToNode(hasTestTag("hide-small-assets"))
                     waitUntil(conditionDescription = "hide small control enabled", timeoutMillis = 10_000) {
                         onAllNodes(hasTestTag("hide-small-assets") and isEnabled()).fetchSemanticsNodes().isNotEmpty()

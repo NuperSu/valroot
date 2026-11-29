@@ -151,6 +151,9 @@ class PhaseTwoProjectionTest {
         assertEquals("<0.00000001", quantity(ExactInteger.parse("17943"), 18))
         assertEquals("-1.5", quantity(ExactInteger.parse("-150"), 2))
         assertEquals("0", quantity(ExactInteger.ZERO, 18))
+        assertEquals("Base", assetPlace(AssetId("eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913")))
+        assertEquals("HyperEVM", assetPlace(AssetId("eip155:999/native")))
+        assertEquals(null, assetPlace(AssetId("coin:usd-coin")))
     }
 
     @Test

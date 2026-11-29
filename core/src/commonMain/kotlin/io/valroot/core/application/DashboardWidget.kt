@@ -11,6 +11,6 @@ enum class AssetSort { VALUE, NAME }
 
 data class AssetListPreference(
     val sort: AssetSort = AssetSort.VALUE,
-    val hideEmpty: Boolean = false,
+    val hideEmpty: Boolean = true,
     val hideSmall: Boolean = false,
 )

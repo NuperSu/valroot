@@ -28,6 +28,14 @@ internal fun isEvmNft(asset: AssetId): Boolean = asset.value.contains("/nft:")
 /** An EVM token contract (not the native coin and not an NFT). */
 internal fun isEvmToken(asset: AssetId): Boolean = EvmAssets.chainOf(asset) != null && !isEvmNft(asset) && !asset.value.endsWith("/native")
 
+/** Where an EVM asset is, by its network's name, or null for an asset that is not on an EVM chain. */
+internal fun assetPlace(asset: AssetId): String? =
+    EvmAssets.chainOf(asset)?.let { chain ->
+        io.valroot.core.evm.Alchemy.NETWORKS
+            .firstOrNull { it.chainId == chain }
+            ?.name ?: "Chain $chain"
+    }
+
 /** The chain name for an EVM asset, or "Other" for an asset that is not on an EVM chain. */
 internal fun assetChainName(
     asset: AssetId,

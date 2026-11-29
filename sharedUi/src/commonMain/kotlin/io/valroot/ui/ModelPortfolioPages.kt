@@ -302,12 +302,12 @@ internal fun ColumnScope.ModelPortfolioPages(
                     listOfNotNull(
                         performance.differing.takeIf { it > 0 }?.let { count ->
                             "Cost basis and unrealized gains leave out $count ${if (count == 1) "holding" else "holdings"} " +
-                                "whose reported balance differs from recorded activity."
+                                "whose current balance differs from ${if (count == 1) "its" else "their"} recorded history."
                         },
                         "Figures needing a missing classification show —.".takeIf {
                             performance.total == null || performance.basis == null
                         },
-                        "Leaves out ${performance.leftOut} without a historical price.".takeIf { performance.leftOut > 0 },
+                        "They also leave out ${performance.leftOut} without a past price.".takeIf { performance.leftOut > 0 },
                     ).joinToString(" ").ifEmpty { null },
                 )
             }
@@ -329,47 +329,60 @@ internal fun ColumnScope.ModelPortfolioPages(
             )
             ModelPortfolioHoldings(
                 ModelPortfolioHoldingsState(
-                    displayedAssets(data.valuations, assetPreference).map { asset ->
-                        val symbol = asset.metadata?.symbol ?: asset.asset.value
-                        val quantity =
-                            asset.metadata?.let { formatUnits(asset.amount.atomicUnits, it.decimals) }
-                                ?: "${asset.amount.atomicUnits} atomic units"
-                        // A row's change is unavailable only when its own asset's reported and recorded quantities differ.
-                        val assetHistory =
-                            chart.map { point ->
-                                point.copy(
-                                    valuations = point.valuations.filter { it.asset == asset.asset },
-                                    reportedBalanceDifferences =
-                                        point.reportedBalanceDifferences
-                                            .filter {
-                                                it.asset == asset.asset
-                                            }.toSet(),
-                                )
+                    displayedAssets(data.valuations, assetPreference)
+                        .let { shown ->
+                            // Rows sharing a symbol (USDC on several chains) also name where each one is.
+                            val repeated =
+                                shown
+                                    .groupingBy { it.metadata?.symbol ?: it.asset.value }
+                                    .eachCount()
+                                    .filterValues { it > 1 }
+                                    .keys
+                            shown.map { asset ->
+                                asset to
+                                    (asset.metadata?.symbol ?: asset.asset.value).takeIf { it in repeated }?.let { assetPlace(asset.asset) }
                             }
-                        ModelHoldingRow(
-                            identity(asset.asset.value, symbol, asset.metadata?.name),
-                            "${quantity.hiddenIf(amountsHidden)} $symbol · ${asset.price?.let {
-                                quotePrice(it.price.value, it.price.quoteAssetId)
-                            } ?: "—"}",
-                            (asset.value?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
-                            portfolioValueDelta(assetHistory, data.currency).hiddenIf(amountsHidden),
-                            portfolioValuePercent(assetHistory),
-                            assetHistory.firstOrNull()?.let(::historyTotal)?.let { first ->
-                                assetHistory.lastOrNull()?.let(::historyTotal)?.let { last ->
-                                    if (assetHistory.size >=
-                                        2
-                                    ) {
-                                        tone(
-                                            io.valroot.core.model.Rational
-                                                .fromDecimal(last - first),
-                                        )
-                                    } else {
-                                        null
-                                    }
+                        }.map { (asset, place) ->
+                            val symbol = asset.metadata?.symbol ?: asset.asset.value
+                            val amount =
+                                asset.metadata?.let { quantity(asset.amount.atomicUnits, it.decimals) }
+                                    ?: "${asset.amount.atomicUnits} atomic units"
+                            // A row's change follows the chart's range for its own asset.
+                            val assetHistory =
+                                chart.map { point ->
+                                    point.copy(
+                                        valuations = point.valuations.filter { it.asset == asset.asset },
+                                        reportedBalanceDifferences =
+                                            point.reportedBalanceDifferences
+                                                .filter {
+                                                    it.asset == asset.asset
+                                                }.toSet(),
+                                    )
                                 }
-                            } ?: io.valroot.ui.model.ModelChangeTone.NEUTRAL,
-                        )
-                    },
+                            ModelHoldingRow(
+                                identity(asset.asset.value, symbol, asset.metadata?.name),
+                                "${amount.hiddenIf(amountsHidden)} $symbol${place?.let { " · $it" }.orEmpty()} · ${asset.price?.let {
+                                    quotePrice(it.price.value, it.price.quoteAssetId)
+                                } ?: "—"}",
+                                (asset.value?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
+                                portfolioValueDelta(assetHistory, data.currency).hiddenIf(amountsHidden),
+                                portfolioValuePercent(assetHistory),
+                                assetHistory.firstOrNull()?.let(::historyTotal)?.let { first ->
+                                    assetHistory.lastOrNull()?.let(::historyTotal)?.let { last ->
+                                        if (assetHistory.size >=
+                                            2
+                                        ) {
+                                            tone(
+                                                io.valroot.core.model.Rational
+                                                    .fromDecimal(last - first),
+                                            )
+                                        } else {
+                                            null
+                                        }
+                                    }
+                                } ?: io.valroot.ui.model.ModelChangeTone.NEUTRAL,
+                            )
+                        },
                     if (assetPreference.sort == AssetSort.VALUE) "Highest Holdings" else "Name",
                 ),
                 onHolding = { coin -> onAsset(data.valuations.find { it.asset.value == coin.id }) },

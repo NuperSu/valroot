@@ -64,7 +64,7 @@ class AssetListTest {
             )
         assertEquals(
             setOf("boundary", "stale", "missing", "negative", "zero"),
-            displayedAssets(input, AssetListPreference(hideSmall = true)).map { it.asset.value }.toSet(),
+            displayedAssets(input, AssetListPreference(hideEmpty = false, hideSmall = true)).map { it.asset.value }.toSet(),
         )
         assertEquals(6, input.size)
     }
@@ -85,12 +85,12 @@ class AssetListTest {
         )
         val input =
             listOf(asset("zero", "0", "0"), asset("negative", "-2", "-10"), asset("unknown", "1", null), asset("positive", "2", "100"))
-        val visible = displayedAssets(input, AssetListPreference(hideEmpty = true))
+        val visible = displayedAssets(input, AssetListPreference())
         assertEquals(listOf("positive", "negative", "unknown"), visible.map { it.asset.value })
         assertEquals(4, input.size)
         assertEquals(
             listOf("negative", "positive", "unknown", "zero"),
-            displayedAssets(input, AssetListPreference(AssetSort.NAME)).map {
+            displayedAssets(input, AssetListPreference(AssetSort.NAME, hideEmpty = false)).map {
                 it.asset.value
             },
         )
