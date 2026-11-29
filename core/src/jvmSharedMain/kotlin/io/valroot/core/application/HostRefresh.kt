@@ -223,15 +223,40 @@ class HostRefresh(
         extraNotes: List<String> = emptyList(),
     ): RefreshSummary {
         val states = outcomes.flatMap { it.jobs }
-        val notes = extraNotes + outcomes.flatMap { it.notes }
+        val notes =
+            extraNotes + outcomes.flatMap { it.notes } +
+                listOfNotNull(
+                    "EVM wallets need an Alchemy API key in Settings › API Keys".takeIf {
+                        !recoverHistory &&
+                            EVM_FAMILY in app.sources.trackedNetworks() &&
+                            app.evm.consent() &&
+                            app.evm.alchemyApiKey() == null
+                    },
+                )
         return when {
             states.isEmpty() ->
                 RefreshSummary(
                     RefreshSummary.State.IDLE,
                     if (bitcoinOn) NOTHING_TO_SYNC else notes.joinToString(" ").ifEmpty { NOTHING_TO_SYNC },
                 )
-            states.any { it != JobState.COMPLETED } ->
-                RefreshSummary(RefreshSummary.State.ERROR, app.sources.failureMessage() ?: "History is incomplete; retry.")
+            states.any { it != JobState.COMPLETED } -> {
+                // Each source that did not finish is named with its reason, then what else needs the user.
+                val reasons =
+                    outcomes
+                        .filter { outcome -> outcome.jobs.any { it != JobState.COMPLETED } }
+                        .flatMap { outcome ->
+                            outcome.failures.ifEmpty {
+                                listOf(
+                                    if (outcome.connector == BITCOIN_MANIFEST.id) {
+                                        "Bitcoin: " + (app.sources.failureMessage() ?: "history is incomplete")
+                                    } else {
+                                        "${sourceName(outcome.connector)} did not finish"
+                                    },
+                                )
+                            }
+                        }
+                RefreshSummary(RefreshSummary.State.ERROR, (reasons + notes).distinct().joinToString(" ") { sentence(it) })
+            }
             else ->
                 RefreshSummary(
                     RefreshSummary.State.SUCCESS,
@@ -243,6 +268,19 @@ class HostRefresh(
                 )
         }
     }
+
+    private fun sourceName(connector: String): String =
+        when (connector) {
+            EVM_MANIFEST.id -> "EVM wallets"
+            SOLANA_MANIFEST.id -> "Solana"
+            else ->
+                ExchangeProviders.all
+                    .firstOrNull { it.manifest.id == connector }
+                    ?.kind
+                    ?.label ?: connector
+        }
+
+    private fun sentence(text: String) = if (text.endsWith('.') || text.endsWith('?') || text.endsWith('!')) text else "$text."
 
     companion object {
         const val NO_PROVIDER = "Allow a provider before syncing"

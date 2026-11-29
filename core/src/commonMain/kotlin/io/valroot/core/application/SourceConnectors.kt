@@ -46,6 +46,8 @@ data class SourceRefreshOutcome(
     val jobs: List<JobState>,
     /** Short user-facing notes, such as wallet discovery results. */
     val notes: List<String> = emptyList(),
+    /** Short user-facing reasons jobs failed, without keys or addresses. */
+    val failures: List<String> = emptyList(),
 )
 
 /**

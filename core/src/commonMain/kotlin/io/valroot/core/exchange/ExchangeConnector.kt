@@ -73,6 +73,7 @@ abstract class ExchangeConnector(
     ): SourceRefreshOutcome {
         val jobs = mutableListOf<JobState>()
         val notes = mutableListOf<String>()
+        val failures = mutableListOf<String>()
         app.exchanges.targets(kind).filter { options.accounts == null || it.first in options.accounts }.forEach { (account, uid) ->
             if (!app.exchanges.hasKey(kind, account)) {
                 // An account known only from its export files never had a key; any other account needs it again.
@@ -109,11 +110,13 @@ abstract class ExchangeConnector(
                 } catch (cancelled: io.valroot.core.application.RefreshCancelled) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    app.exchanges.recordError(account, failureMessage(failure))
+                    val message = failureMessage(failure)
+                    app.exchanges.recordError(account, message)
+                    failures += message
                     JobState.FAILED
                 }
         }
-        return SourceRefreshOutcome(manifest.id, jobs, notes)
+        return SourceRefreshOutcome(manifest.id, jobs, notes, failures.distinct())
     }
 
     /** Reads and applies one account's history; true when older history remains for a later refresh. */
