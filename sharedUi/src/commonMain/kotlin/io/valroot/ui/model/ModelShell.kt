@@ -115,6 +115,14 @@ fun ModelTheme(
                     onSecondaryContainer = Color(0xFFC6B06D),
                     error = Color(0xFFFF3558),
                     outlineVariant = Color(0xFF303030),
+                    // Banners, menus and dialogs: the app's greys and greens instead of Material's purple defaults.
+                    primaryContainer = Color(0xFF15261B),
+                    onPrimaryContainer = White,
+                    surfaceContainerLowest = Color.Black,
+                    surfaceContainerLow = Card,
+                    surfaceContainer = Card,
+                    surfaceContainerHigh = Color(0xFF1F1F1F),
+                    surfaceContainerHighest = Pill,
                 )
             } else {
                 lightColorScheme(
@@ -124,6 +132,16 @@ fun ModelTheme(
                     primary = Color(0xFF087B39),
                     surfaceVariant = Color(0xFFE8E8E8),
                     onSurfaceVariant = Color(0xFF666666),
+                    primaryContainer = Color(0xFFE3F3E8),
+                    onPrimaryContainer = Color(0xFF171717),
+                    secondaryContainer = Color(0xFFE3F3E8),
+                    onSecondaryContainer = Color(0xFF171717),
+                    surfaceContainerLowest = Color.White,
+                    surfaceContainerLow = Color(0xFFF7F7F7),
+                    surfaceContainer = Color.White,
+                    surfaceContainerHigh = Color.White,
+                    surfaceContainerHighest = Color(0xFFE8E8E8),
+                    outlineVariant = Color(0xFFE0E0E0),
                 )
             },
         typography = Typography(bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, letterSpacing = 0.sp)),
