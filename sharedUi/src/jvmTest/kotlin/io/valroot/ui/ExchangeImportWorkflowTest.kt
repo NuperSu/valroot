@@ -97,6 +97,7 @@ class ExchangeImportWorkflowTest {
                     waitUntil(timeoutMillis = 10_000) {
                         runCatching { onNodeWithTag("exchange-import-commit").assertIsNotEnabled() }.isSuccess
                     }
+                    onNodeWithText("Preview times use the device time zone", substring = true).assertExists()
                     onNodeWithText("Synthetic exchange (user ID 123456)").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
                         runCatching { onNodeWithTag("exchange-import-commit").assertIsEnabled() }.isSuccess
@@ -107,12 +108,13 @@ class ExchangeImportWorkflowTest {
                         runCatching { onNodeWithText("Undo import").assertExists() }.isSuccess
                     }
                     onNodeWithTag("exchange-import-commit").assertDoesNotExist()
+                    onNodeWithText("Binance · Deposit history · 1 row").assertExists()
                     onNodeWithText("View source rows").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
                         runCatching { onNodeWithTag("exchange-source-row-0").assertExists() }.isSuccess
                     }
                     onNodeWithText("Original rows: 2").assertExists()
-                    onNodeWithText("Report: binance.deposits").assertExists()
+                    onNodeWithText("Report: Binance · Deposit history").assertExists()
                     onNodeWithText("Account: Synthetic exchange").assertExists()
                     onNodeWithText("Outcome: new").assertExists()
                     onNodeWithText("Hide source rows").performScrollTo().performClick()

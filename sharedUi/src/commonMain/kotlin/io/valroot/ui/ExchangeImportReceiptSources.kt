@@ -62,7 +62,7 @@ internal fun ExchangeImportReceiptSources(
                 fontWeight = FontWeight.SemiBold,
             )
             Text("Original rows: ${row.rows.joinToString()}", modifier = Modifier.testTag("exchange-source-row-${start + index}"))
-            Text("Report: ${row.report}")
+            Text("Report: ${importReceiptReportLabel(row.report)}")
             row.account?.let { account ->
                 Text(
                     "Account: ${data.ownership.accounts

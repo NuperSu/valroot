@@ -20,7 +20,7 @@ Exchange export files (Binance ZIP/CSV, Bybit ZIP/CSV, MEXC XLSX) extend the sam
 
 Per column first (`Time(UTC)`, `Date(UTC+8)`, `Creation Time(UTC+04:00)`), then the report's metadata or file name (`…(UTC+4)…`), then a choice in the preview. Exchange times never default to the device's time zone, and one sheet's offset never applies to another sheet.
 
-Enter the preview offset as decimal hours (`-5.5`) or hours and minutes (`+5:45`). It must resolve to a whole minute between UTC−14 and UTC+14.
+Enter the preview offset as decimal hours (`-5.5`) or hours and minutes (`+5:45`). It must resolve to a whole minute between UTC−14 and UTC+14. The preview labels the device time zone it uses to display the converted dates.
 
 ## Evidence roles
 

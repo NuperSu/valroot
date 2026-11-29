@@ -22,6 +22,7 @@ import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.exchange.imports.AccountChoice
+import io.valroot.core.exchange.imports.ExportReports
 import io.valroot.core.exchange.imports.FuturesFlow
 import io.valroot.core.exchange.imports.GroupDecision
 import io.valroot.core.exchange.imports.ImportAssignment
@@ -124,10 +125,17 @@ private fun ExchangeImportContent(
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it) }
         preview?.let { current ->
+            if (current.tables.any { it.fromMillis != null } || current.groups.isNotEmpty()) {
+                Text("Preview times use the device time zone (${localZoneName()}).")
+            }
             current.tables.forEach { table ->
                 Text(table.label, fontWeight = FontWeight.SemiBold)
                 Text("${table.report?.let { "${it.exchange.label} · ${it.label}" } ?: "Not a report Valroot reads"} · ${rows(table.rows)}")
-                if (table.fromMillis != null) Text("${importTimestamp(table.fromMillis)} – ${importTimestamp(table.toMillis)}")
+                table.fromMillis?.let { from ->
+                    val start = importTimestamp(from)
+                    val end = table.toMillis
+                    Text(if (end == null || end == from) start else "$start – ${importTimestamp(end)}")
+                }
                 table.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             if (current.tables.any { it.needsOffset } || choices.offset != null) {
@@ -196,7 +204,7 @@ private fun ExchangeImportContent(
         receipts.forEach { receipt ->
             Text(importTimestamp(receipt.importedAtMillis), fontWeight = FontWeight.SemiBold)
             Text(receipt.files.joinToString { it.name })
-            Text(receipt.reports.entries.joinToString { "${it.key}: ${it.value}" })
+            Text(receipt.reports.entries.joinToString { "${importReceiptReportLabel(it.key)} · ${rows(it.value)}" })
             ImportCounts(receipt.counts)
             ExchangeImportReceiptSources(app, host, receipt, data)
             if (receipt.undoneAtMillis != null) {
@@ -289,6 +297,12 @@ private fun OffsetChoice(
     Text("Some report times do not say their time zone. Enter the zone the exchange used for them; times that state one keep it.")
     Field("Hours from UTC, for example 0, 8, -5.5 or 5:45", value) { value = it }
     val minutes = parseImportOffsetMinutes(value)
+    if (value.isNotBlank() && minutes == null) {
+        Text(
+            "Use decimal hours or H:MM. The offset must resolve to a whole minute between UTC−14:00 and UTC+14:00.",
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
     TextButton(enabled = minutes != null, onClick = { minutes?.let { choose(ImportOffset(it)) } }) { Text("Apply time zone") }
     offset?.let { Text("Selected: ${it.label}") }
 }
@@ -369,3 +383,6 @@ internal fun FuturesSummary(flows: List<FuturesFlow>) {
 }
 
 internal fun importTimestamp(millis: Long?): String = millis?.let(::dateTime) ?: "Unknown time"
+
+internal fun importReceiptReportLabel(id: String): String =
+    ExportReports.all.firstOrNull { it.id == id }?.let { "${it.exchange.label} · ${it.label}" } ?: "Other exchange report"
