@@ -283,16 +283,12 @@ private fun OffsetChoice(
     offset: ImportOffset?,
     choose: (ImportOffset) -> Unit,
 ) {
-    var value by remember { mutableStateOf(offset?.minutes?.let { hoursText(it) }.orEmpty()) }
+    var value by remember(offset?.minutes) {
+        mutableStateOf(offset?.minutes?.let { importOffsetText(it) }.orEmpty())
+    }
     Text("Some report times do not say their time zone. Enter the zone the exchange used for them; times that state one keep it.")
-    Field("Hours from UTC, for example 0, 8 or -5.5", value) { value = it }
-    val minutes =
-        value
-            .trim()
-            .replace(',', '.')
-            .toDoubleOrNull()
-            ?.let { kotlin.math.round(it * 60).toInt() }
-            ?.takeIf { it in -840..840 }
+    Field("Hours from UTC, for example 0, 8, -5.5 or 5:45", value) { value = it }
+    val minutes = parseImportOffsetMinutes(value)
     TextButton(enabled = minutes != null, onClick = { minutes?.let { choose(ImportOffset(it)) } }) { Text("Apply time zone") }
     offset?.let { Text("Selected: ${it.label}") }
 }
@@ -304,7 +300,29 @@ private fun ImportCounts(counts: Map<ImportStatus, Int>) {
 
 private fun rows(count: Int) = if (count == 1) "1 row" else "$count rows"
 
-private fun hoursText(minutes: Int): String = if (minutes % 60 == 0) "${minutes / 60}" else "${minutes / 60.0}"
+internal fun importOffsetText(minutes: Int): String =
+    if (minutes % 60 == 0) {
+        "${minutes / 60}"
+    } else {
+        val sign = if (minutes < 0) "-" else ""
+        val absolute = kotlin.math.abs(minutes)
+        "$sign${absolute / 60}:${(absolute % 60).toString().padStart(2, '0')}"
+    }
+
+private val OFFSET_HOURS = Regex("""([+-]?)([0-9]{0,2})(?:[.,]([0-9]+)|:([0-5][0-9]))?""")
+
+/** Accepts decimal hours or signed hours:minutes, with exact minute precision. */
+internal fun parseImportOffsetMinutes(input: String): Int? {
+    val (sign, hours, fraction, minutes) = OFFSET_HOURS.matchEntire(input.trim())?.destructured ?: return null
+    if (hours.isEmpty() && fraction.isEmpty()) return null
+    // Decimal hours divide into whole minutes only at multiples of 0.05 hours (three minutes).
+    val hundredths = fraction.trimEnd('0').padEnd(2, '0')
+    if (hundredths.length > 2) return null
+    val fractionHours = hundredths.toInt()
+    if (fractionHours % 5 != 0) return null
+    val magnitude = (hours.toIntOrNull() ?: 0) * 60 + (minutes.toIntOrNull() ?: fractionHours / 5 * 3)
+    return magnitude.takeIf { it <= 14 * 60 }?.let { if (sign == "-") -it else it }
+}
 
 /** What happened to an imported row, in words: "3 new", "2 imported before". */
 internal fun importStatusText(status: ImportStatus): String =

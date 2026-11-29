@@ -28,10 +28,26 @@ import io.valroot.core.storage.BundledSqliteDatabase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ExchangeImportWorkflowTest {
+    @Test
+    fun timeZoneOffsetRequiresAnExactMinuteWithinFourteenHoursAndRoundTrips() {
+        assertEquals(0, parseImportOffsetMinutes("0"))
+        assertEquals(480, parseImportOffsetMinutes("8"))
+        assertEquals(-330, parseImportOffsetMinutes("-5,5"))
+        assertEquals(3, parseImportOffsetMinutes("+.050"))
+        assertEquals(345, parseImportOffsetMinutes("5:45"))
+        assertEquals(-210, parseImportOffsetMinutes("-3:30"))
+        assertEquals(840, parseImportOffsetMinutes("14"))
+        assertEquals(-840, parseImportOffsetMinutes("-14:00"))
+        for (minutes in -840..840) assertEquals(minutes, parseImportOffsetMinutes(importOffsetText(minutes)))
+        listOf("", ":30", "NaN", "Infinity", "-Infinity", "14.001", "-14.05", "5.01", "5:60", "5:5", "1:30:00", "1e2")
+            .forEach { assertNull(parseImportOffsetMinutes(it), it) }
+    }
+
     @Test
     fun selectingDepositAssigningAccountCommittingAndUndoingPreservesReceipt() {
         BundledSqliteDatabase(":memory:").use { db ->
