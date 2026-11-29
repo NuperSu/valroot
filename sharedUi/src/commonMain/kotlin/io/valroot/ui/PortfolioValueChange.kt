@@ -6,16 +6,25 @@ import io.valroot.core.market.PriceStatus
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 
+/** History range chips by the period they select: days back, or -1 for an hour, -2 for the year to date, 0 for all. */
+internal val HISTORY_RANGE_LABELS = mapOf(-1 to "1H", 1 to "1D", 7 to "1W", 30 to "1M", 90 to "3M", -2 to "YTD", 365 to "1Y", 0 to "ALL")
+
 internal fun historyBoundariesDiffer(points: List<HistoryPoint>): Boolean =
     points.firstOrNull()?.reportedBalanceDifferences?.isNotEmpty() == true ||
         points.lastOrNull()?.reportedBalanceDifferences?.isNotEmpty() == true
 
-/** The value change across [points], from the first to the last valuation, as the chart draws it. */
+/** The value change across [points], from the first to the last valuation as the chart draws it, and its percentage. */
 internal fun portfolioValueChange(
     points: List<HistoryPoint>,
     currency: AssetId,
     period: String,
-): String = "Value change · $period · " + portfolioValueDelta(points, currency)
+    amountsHidden: Boolean = false,
+): String {
+    val delta = portfolioValueDelta(points, currency)
+    val percent = portfolioValuePercent(points)
+    return "Value change · $period · " +
+        if (delta == "—") "—" else delta.hiddenIf(amountsHidden) + if (percent == "—") "" else " ($percent)"
+}
 
 internal fun portfolioValuePercent(points: List<HistoryPoint>): String {
     val first = points.firstOrNull()?.let(::historyTotal) ?: return "—"

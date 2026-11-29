@@ -48,7 +48,7 @@ class AmountPrivacyTest {
                     onNodeWithText("✧  What's going on?").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Portfolio value").fetchSemanticsNodes().isNotEmpty() }
                     val explanation =
-                        onAllNodesWithText("Value changes include", substring = true)
+                        onAllNodesWithText("not an investment return", substring = true)
                             .fetchSemanticsNodes()
                             .single()
                             .config
@@ -57,7 +57,7 @@ class AmountPrivacyTest {
                             .orEmpty()
                     assertTrue(explanation.contains(HIDDEN_AMOUNT), explanation)
                     assertTrue(!explanation.contains("$"), explanation)
-                    assertTrue(!explanation.contains("Native movements include"), explanation)
+                    assertTrue(explanation.startsWith("Value change · "), explanation)
                     onNodeWithText("Close").performClick()
                     onNodeWithTag("balance-visibility").performClick()
                     waitUntil(timeoutMillis = 10_000) { !app.settings.general().hideAmounts }

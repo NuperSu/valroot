@@ -177,7 +177,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                         }
                     }
                 }
-            val labels = mapOf(-1 to "1H", 1 to "1D", 7 to "1W", 30 to "1M", 90 to "3M", -2 to "YTD", 365 to "1Y", 0 to "ALL")
+            val labels = HISTORY_RANGE_LABELS
             val firstTotal = chart.firstOrNull()?.let(::historyTotal)
             val lastTotal = chart.lastOrNull()?.let(::historyTotal)
             val delta =
@@ -426,7 +426,7 @@ internal fun ColumnScope.ModelPortfolioPages(
             Spacer(Modifier.height(88.dp))
         }
         Page.REPORTS -> {
-            val labels = mapOf(-1 to "1H", 1 to "1D", 7 to "1W", 30 to "1M", 90 to "3M", -2 to "YTD", 365 to "1Y", 0 to "ALL")
+            val labels = HISTORY_RANGE_LABELS
             ModelInsights(
                 insightsState(
                     data,

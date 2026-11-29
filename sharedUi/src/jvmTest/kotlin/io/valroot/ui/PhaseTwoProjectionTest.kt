@@ -79,9 +79,49 @@ class PhaseTwoProjectionTest {
                         ),
                     ),
             )
-        val summary = portfolioMovementSummary(before, after)
-        assertTrue(summary.contains("50 incoming"))
-        assertTrue(!summary.contains("999"))
+        val btc =
+            io.valroot.core.market
+                .AssetMetadata("BTC", "Bitcoin", 8, 0)
+        val summary = portfolioMovementSummary(before, after) { if (it == asset) btc else null }
+        assertEquals("Deposits: +0.0000005 BTC", summary)
+        val nft = AssetId("eip155:10/nft:0x0028:1")
+        val unknown = AssetId("eip155:56/erc20:0x16b3")
+
+        fun deposit(id: AssetId) =
+            io.valroot.core.application.CategoryAnalytics(
+                io.valroot.core.ledger.ActivityKind.DEPOSIT,
+                id,
+                ExactInteger.parse("20801324000000000000000000000000"),
+                ExactInteger.ZERO,
+                1,
+            )
+        val mixed = after.copy(categories = after.categories + deposit(nft) + deposit(unknown))
+        assertEquals(
+            "Deposits: +0.0000005 BTC, 1 NFT, 1 other token",
+            portfolioMovementSummary(before, mixed) {
+                if (it ==
+                    asset
+                ) {
+                    btc
+                } else {
+                    null
+                }
+            },
+        )
+        assertEquals("No deposits or payments in this period.", portfolioMovementSummary(before, before) { btc })
+    }
+
+    @Test
+    fun everydayQuantitiesAreGroupedAndShortened() {
+        assertEquals("20,801.32", quantity(ExactInteger.parse("20801324000"), 6))
+        assertEquals("1,287.57", quantity(ExactInteger.parse("1287568581952836602739"), 18))
+        assertEquals("2.4991", quantity(ExactInteger.parse("2499059809745801615"), 18))
+        assertEquals("0.00842173", quantity(ExactInteger.parse("8421728295594743688"), 21))
+        assertEquals("0.1006627", quantity(ExactInteger.parse("10066270"), 8))
+        assertEquals("24,995", quantity(ExactInteger.parse("24995"), 0))
+        assertEquals("<0.00000001", quantity(ExactInteger.parse("17943"), 18))
+        assertEquals("-1.5", quantity(ExactInteger.parse("-150"), 2))
+        assertEquals("0", quantity(ExactInteger.ZERO, 18))
     }
 
     @Test
@@ -134,7 +174,8 @@ class PhaseTwoProjectionTest {
         val points = listOf(HistoryPoint(0, listOf(valuation("100"), hype("10"))), reported)
         assertEquals("$55.00", portfolioValueDelta(points, AssetId("USD")))
         assertEquals("50.00%", portfolioValuePercent(points))
-        assertEquals("Value change · 1D · $55.00", portfolioValueChange(points, AssetId("USD"), "1D"))
+        assertEquals("Value change · 1D · $55.00 (50.00%)", portfolioValueChange(points, AssetId("USD"), "1D"))
+        assertEquals("Value change · 1D · ***** (50.00%)", portfolioValueChange(points, AssetId("USD"), "1D", amountsHidden = true))
         assertEquals(
             "Includes +$30.00 from HYPE balances that recorded activity does not account for.",
             reportedChangeNote(points, AssetId("USD"), amountsHidden = false),

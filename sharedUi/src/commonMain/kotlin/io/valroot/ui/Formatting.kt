@@ -87,3 +87,34 @@ internal fun money(
 }
 
 internal fun date(millis: Long) = Instant.fromEpochMilliseconds(millis).toString().take(10)
+
+/**
+ * A quantity for everyday lists: thousands grouped, two decimals from 1,000, four from 1 and eight below 1, without
+ * trailing zeros. A nonzero amount too small for eight decimals reads "<0.00000001". Exact amounts stay in details.
+ */
+internal fun quantity(
+    units: ExactInteger,
+    decimals: Int,
+): String {
+    val exact = ExactDecimal(units, decimals)
+    val negative = units.sign < 0
+    val magnitude = if (negative) ExactDecimal(-exact.coefficient, exact.scale) else exact
+    val places =
+        when {
+            magnitude >= ExactDecimal.parse("1000") -> 2
+            magnitude >= ExactDecimal.parse("1") -> 4
+            else -> 8
+        }
+    val rounded = magnitude.rescale(places, Rounding.HALF_EVEN)
+    if (rounded.coefficient.sign == 0 && units.sign != 0) return (if (negative) "-" else "") + "<0.00000001"
+    val parts = rounded.toString().split('.')
+    val whole =
+        parts
+            .first()
+            .reversed()
+            .chunked(3)
+            .joinToString(",")
+            .reversed()
+    val fraction = parts.getOrNull(1)?.trimEnd('0').orEmpty()
+    return (if (negative) "-" else "") + whole + if (fraction.isEmpty()) "" else ".$fraction"
+}

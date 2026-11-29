@@ -345,40 +345,43 @@ internal fun ModelWorkspace(
     val currencyMenuState = remember { mutableStateOf(false) }
     val sortMenuState = remember { mutableStateOf(false) }
     val filterMenuState = remember { mutableStateOf(false) }
-    var movementSummary by remember(app, selectedPortfolio, period) { mutableStateOf("Loading accepted movements…") }
+    var movementSummary by remember(app, selectedPortfolio, period) { mutableStateOf("Loading deposits and payments…") }
     LaunchedEffect(explain, app, selectedPortfolio, period, dataRevision, chart) {
         val start = chart.firstOrNull()?.atMillis
         val end = chart.lastOrNull()?.atMillis
         if (explain && (start == null || end == null)) {
-            movementSummary = "History boundaries are unavailable; contribution details cannot be established."
+            movementSummary = "There is no saved history for this range yet."
         }
         if (explain && start != null && end != null) {
             try {
                 movementSummary =
                     withContext(host.dispatcher) {
-                        portfolioMovementSummary(
-                            app.analytics.report(start, selectedPortfolio),
-                            app.analytics.report(end, selectedPortfolio),
-                        )
+                        val after = app.analytics.report(end, selectedPortfolio)
+                        val known =
+                            (snapshot?.valuations.orEmpty() + after.allocation)
+                                .mapNotNull { valuation -> valuation.metadata?.let { valuation.asset to it } }
+                                .toMap()
+                        portfolioMovementSummary(app.analytics.report(start, selectedPortfolio), after, known::get)
                     }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                movementSummary = "Movement details could not be loaded."
+                movementSummary = "Deposits and payments could not be loaded."
             }
         }
     }
     if (explain && snapshot != null) {
         AlertDialog(onDismissRequest = { explain = false }, title = { Text("Portfolio value") }, text = {
+            val unpriced = pricingSummary(snapshot.valuations).missing
             Text(
-                portfolioValueChange(chart, snapshot.currency, "Selected period").hiddenIf(amountsHidden) +
-                    "\nValue changes include contributions, withdrawals and price movements; they are not investment returns." +
-                    "\n${pricingSummary(
-                        snapshot.valuations,
-                    ).missing} unpriced positions are excluded. Saved history gaps remain unavailable." +
-                    "\n${movementSummary.hiddenIf(
-                        amountsHidden,
-                    )}\nAccepted local records · history coverage ${snapshot.coverage.name.lowercase()}",
+                listOfNotNull(
+                    portfolioValueChange(chart, snapshot.currency, HISTORY_RANGE_LABELS[period] ?: "Selected period", amountsHidden),
+                    reportedChangeNote(chart, snapshot.currency, amountsHidden),
+                    "It includes money moved in and out as well as price changes, so it is not an investment return.",
+                    movementSummary.hiddenIf(amountsHidden),
+                    "$unpriced ${if (unpriced == 1) "holding" else "holdings"} without a price ${if (unpriced == 1) "is" else "are"} not in the total."
+                        .takeIf { unpriced > 0 },
+                ).joinToString("\n\n"),
             )
         }, confirmButton = { TextButton(onClick = { explain = false }) { Text("Close") } })
     }
