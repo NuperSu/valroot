@@ -277,7 +277,11 @@ object BybitExports : ExchangeExportAdapter {
                     }
                     // Bybit writes some rows (old INTEREST entries) without any amount or balance: they move nothing and
                     // are kept as evidence.
-                    if (!derivative && text("Change").isBlank() && text("Wallet Balance").isBlank()) {
+                    if (derivative && text("Change").isBlank()) {
+                        // Derivative rows are decoded from their original cells by the futures importer.
+                        // A blank wallet change is valid evidence and must not be parsed as a wallet amount.
+                        details = mapOf("operation" to operation, "contract" to text("Contract"))
+                    } else if (!derivative && text("Change").isBlank() && text("Wallet Balance").isBlank()) {
                         kind = RecordKind.OTHER
                         role = EvidenceRole.SUPPORTING
                         details = mapOf("operation" to operation, "contract" to text("Contract"), "amountless" to "1")

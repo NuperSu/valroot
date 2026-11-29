@@ -365,6 +365,37 @@ class FuturesImportTest {
     }
 
     @Test
+    fun unifiedDerivativeRowsWithBlankChangeReachFuturesImportWithoutAcceptingBlankWalletChanges() {
+        val unified =
+            table(
+                "Bybit-unified-blank-change.csv",
+                """
+                Uid,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Action,Time(UTC)
+                555,USDT,BTCUSDT,TRADE,BUY,0.1,0.1,100000,0,-1,0,,99,Open,2026-01-04 16:00:00
+                """,
+            )
+        val preview = app.exchangeImports.preview(listOf(unified), ImportChoices(accounts = toBybit))
+        assertEquals(mapOf(ImportStatus.FUTURES to 1), preview.counts)
+        assertTrue(preview.canCommit, preview.blockers.toString())
+
+        app.exchangeImports.commit(preview)
+        val fee = cash(bybit).single()
+        assertEquals(FuturesCashKind.FEE, fee.cashKind)
+        assertEquals(ExactDecimal.parse("-1"), fee.amount)
+
+        val invalidWalletRow =
+            table(
+                "Bybit-unified-invalid-wallet-change.csv",
+                """
+                Uid,Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Action,Time(UTC)
+                555,USDT,,TRADE,BUY,1,0,1,0,0,0,,100,,2026-01-04 17:00:00
+                """,
+            )
+        val invalidPreview = app.exchangeImports.preview(listOf(invalidWalletRow), ImportChoices(accounts = toBybit))
+        assertTrue(!invalidPreview.canCommit, "A wallet row with a blank change and nonblank balance must be rejected")
+    }
+
+    @Test
     fun theOlderDerivativesLogsTypesAndInverseRowsWithoutACurrencyAreRead() {
         import(
             table(
