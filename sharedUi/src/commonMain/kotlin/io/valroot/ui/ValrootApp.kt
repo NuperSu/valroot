@@ -39,7 +39,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.GeneralPreferences
-import io.valroot.core.application.LandingPage
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
@@ -96,6 +95,8 @@ internal fun Product(
     initialWorkflow: SourceWorkflow?,
     onWorkflowOpened: () -> Unit,
     onLocalDataChanged: () -> Unit,
+    openPortfolio: Boolean = false,
+    onPortfolioOpened: () -> Unit = {},
 ) {
     val presenter = rememberProductPresenter(app, host)
     var manualAsset by remember { mutableStateOf<AssetId?>(null) }
@@ -172,22 +173,7 @@ internal fun Product(
         hasOneInchKey = withContext(host.dispatcher) { app.evm.oneInchApiKey() != null }
         hasEtherscanKey = withContext(host.dispatcher) { app.evm.etherscanApiKey() != null }
     }
-    // The saved landing page applies once per launch, and only if nothing has navigated away from Main yet.
-    var landingApplied by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(app) {
-        if (!landingApplied) {
-            val landing = withContext(host.dispatcher) { app.settings.general().landing }
-            landingApplied = true
-            if (page == Page.HOME) {
-                page =
-                    when (landing) {
-                        LandingPage.MAIN -> Page.HOME
-                        LandingPage.PORTFOLIO -> Page.OVERVIEW
-                        LandingPage.INSIGHTS -> Page.REPORTS
-                    }
-            }
-        }
-    }
+    ApplyLandingPage(app, host, page, { page = it }, openPortfolio, onPortfolioOpened)
     LaunchedEffect(revision) {
         if (revision != 0) onLocalDataChanged()
     }

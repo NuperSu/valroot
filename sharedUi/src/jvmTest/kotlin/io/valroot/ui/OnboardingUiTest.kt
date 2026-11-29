@@ -3,6 +3,7 @@ package io.valroot.ui
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
@@ -78,8 +79,9 @@ class OnboardingUiTest {
                         }
                     }
                     onNodeWithTag("onboarding-finish").performScrollTo().performClick()
+                    // "Open my portfolio" opens Portfolio, where the + button adds the first source.
                     waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
+                        onAllNodesWithTag("add-transaction").fetchSemanticsNodes().isNotEmpty()
                     }
                     assertTrue(app.settings.onboarding()!!.completed)
                     assertTrue(

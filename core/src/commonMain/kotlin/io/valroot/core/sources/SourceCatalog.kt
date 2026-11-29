@@ -81,7 +81,7 @@ object SupportedSources {
             SourceChoice(
                 "bitcoin-address",
                 "Bitcoin address",
-                "Track one public Bitcoin mainnet address using your configured Esplora provider.",
+                "Follow one public Bitcoin address.",
                 SourceWorkflow.BITCOIN_ADDRESS,
                 BITCOIN_MAINNET,
                 ConnectorId(BITCOIN_CONNECTOR_ID),
@@ -91,7 +91,7 @@ object SupportedSources {
             SourceChoice(
                 "bitcoin-public-wallet",
                 "Bitcoin public wallet",
-                "Import a supported mainnet descriptor or xpub and discover addresses within configured bounds.",
+                "Follow a whole Bitcoin wallet from its public key (xpub) or descriptor; Valroot finds its addresses.",
                 SourceWorkflow.BITCOIN_PUBLIC_WALLET,
                 BITCOIN_MAINNET,
                 ConnectorId(BITCOIN_CONNECTOR_ID),
@@ -101,7 +101,7 @@ object SupportedSources {
             SourceChoice(
                 "manual-activity",
                 "Manual activity",
-                "Record an activity in an existing account using local data.",
+                "Enter buys, sells and transfers yourself.",
                 SourceWorkflow.MANUAL_ACTIVITY,
                 null,
                 null,

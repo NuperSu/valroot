@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -83,9 +84,12 @@ class OnboardingScreenTest {
             onNodeWithTag("onboarding").performScrollToNode(hasText("Continue with Bitcoin public wallet"))
             onNodeWithText("Continue with Bitcoin public wallet").performScrollTo().performClick()
             assertEquals(SourceWorkflow.BITCOIN_PUBLIC_WALLET, workflow)
-            onNodeWithTag("onboarding").performScrollToNode(hasText("Skip setup for now"))
-            onNodeWithText("Skip setup for now").performScrollTo().performClick()
-            assertEquals(listOf<OnboardingAction>(OnboardingAction.Skip), actions)
+            // The last step finishes with its own buttons: no skip or start-over beside them.
+            assertTrue(onAllNodesWithText("Skip setup for now").fetchSemanticsNodes().isEmpty())
+            assertTrue(onAllNodesWithText("Start over").fetchSemanticsNodes().isEmpty())
+            onNodeWithTag("onboarding").performScrollToNode(hasText("Back"))
+            onNodeWithText("Back").performScrollTo().performClick()
+            assertEquals(listOf<OnboardingAction>(OnboardingAction.Back), actions)
         }
     }
 

@@ -150,11 +150,12 @@ internal fun OnboardingScreen(
                 OnboardingStep.GOALS ->
                     item {
                         Text("Optional preferences for your setup. They do not change balances or accounting.")
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
                             OnboardingGoal.entries.forEach { goal ->
                                 FilterChip(
                                     selected = goal in state.goals,
-                                    enabled = !busy,
+                                    // DeFi positions are planned, so the interest is shown but cannot be chosen yet.
+                                    enabled = !busy && goal != OnboardingGoal.DEFI_USER,
                                     onClick = { onAction(OnboardingAction.ToggleGoal(goal)) },
                                     modifier = Modifier.testTag("onboarding-goal-${goal.name}"),
                                     label = { Text(goal.label()) },
@@ -164,10 +165,7 @@ internal fun OnboardingScreen(
                     }
                 OnboardingStep.SOURCES -> {
                     item {
-                        Text(
-                            "Choose any that interest you. These preferences do not add accounts or contact a provider. EVM and Solana " +
-                                "addresses (including Hyperliquid through an EVM address), exchange accounts, and exchange or CSV files are added after setup with the + button.",
-                        )
+                        Text("Choose what you would like to start with. Nothing is added or contacted until you continue from it.")
                     }
                     SupportedSources.choices.forEach { choice ->
                         item {
@@ -186,12 +184,27 @@ internal fun OnboardingScreen(
                             )
                         }
                     }
+                    item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Also available after setup", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Ethereum and other EVM addresses, Hyperliquid, Solana, Bybit, Binance and MEXC accounts, and export files.",
+                                )
+                                Text("Add them from Portfolio with the + button.", color = Muted)
+                            }
+                        }
+                    }
                 }
                 OnboardingStep.READY -> {
                     item {
-                        Text("Your setup preferences are saved locally. Setup does not add sources or make network requests.")
+                        Text("Your choices are saved on this device.")
                         Text(
-                            "Use + to connect wallets and exchange accounts, import files or record transactions. Saved, synced, priced and accounting coverage are separate facts.",
+                            "On Portfolio, the + button connects wallets and exchange accounts, imports files and records transactions.",
                             modifier = Modifier.padding(top = 12.dp),
                         )
                     }
@@ -222,8 +235,13 @@ internal fun OnboardingScreen(
                     if (state.step != OnboardingStep.READY) {
                         Button(onClick = { onAction(OnboardingAction.Next) }, enabled = !busy) { Text("Continue") }
                     }
-                    TextButton(onClick = { onAction(OnboardingAction.Skip) }, enabled = !busy) { Text("Skip setup for now") }
-                    TextButton(onClick = { onAction(OnboardingAction.Restart) }, enabled = !busy) { Text("Restart setup") }
+                    // The last step finishes with its own buttons; starting over makes sense only once something was chosen.
+                    if (state.step != OnboardingStep.READY) {
+                        TextButton(onClick = { onAction(OnboardingAction.Skip) }, enabled = !busy) { Text("Skip setup for now") }
+                    }
+                    if (state.step == OnboardingStep.GOALS || state.step == OnboardingStep.SOURCES) {
+                        TextButton(onClick = { onAction(OnboardingAction.Restart) }, enabled = !busy) { Text("Start over") }
+                    }
                 }
                 Text("Resume setup from Settings at any time.", style = MaterialTheme.typography.bodySmall, color = Muted)
             }
@@ -235,7 +253,7 @@ private fun OnboardingGoal.label(): String =
     when (this) {
         OnboardingGoal.LONG_TERM_HOLDER -> "Long-term holdings"
         OnboardingGoal.ACTIVE_TRADER -> "Trading activity"
-        OnboardingGoal.DEFI_USER -> "DeFi interests · source support planned"
+        OnboardingGoal.DEFI_USER -> "DeFi positions (coming later)"
         OnboardingGoal.BALANCES -> "Just track balances"
         OnboardingGoal.OTHER -> "Something else"
     }

@@ -42,6 +42,8 @@ internal fun OnboardingProduct(
     var busy by remember(app) { mutableStateOf(false) }
     var error by remember(app) { mutableStateOf<String?>(null) }
     var workflow by remember(app) { mutableStateOf<SourceWorkflow?>(null) }
+    // Finishing setup without choosing a workflow opens Portfolio, where the + button adds the first source.
+    var openPortfolio by remember(app) { mutableStateOf(false) }
     var localRevision by remember(app) { mutableStateOf(0) }
     val revision by host.dataRevision.collectAsState()
     LaunchedEffect(app, revision, localRevision) {
@@ -87,7 +89,10 @@ internal fun OnboardingProduct(
     } else if (current != null && !current.completed && !current.skipped) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             OnboardingScreen(current, busy, error, { update(it) }) { selected ->
-                update(OnboardingAction.Complete) { workflow = selected }
+                update(OnboardingAction.Complete) {
+                    workflow = selected
+                    openPortfolio = selected == null
+                }
             }
         }
     } else {
@@ -100,6 +105,8 @@ internal fun OnboardingProduct(
             setupError = error,
             initialWorkflow = workflow,
             onWorkflowOpened = { workflow = null },
+            openPortfolio = openPortfolio,
+            onPortfolioOpened = { openPortfolio = false },
             onLocalDataChanged = { localRevision++ },
         )
     }
