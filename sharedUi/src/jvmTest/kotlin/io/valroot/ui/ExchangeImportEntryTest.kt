@@ -40,6 +40,8 @@ class ExchangeImportEntryTest {
             }
             onNodeWithTag("connect-kind-evm").assertIsEnabled()
             assertTrue(onAllNodesWithTag("connect-kind-hyperliquid").fetchSemanticsNodes().isEmpty())
+            // Exchange accounts have their own choice, so Connect Wallet does not repeat them.
+            assertTrue(onAllNodesWithTag("connect-kind-bybit").fetchSemanticsNodes().isEmpty())
         }
         runDesktopComposeUiTest(width = 800, height = 1400) {
             setContent {

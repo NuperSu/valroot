@@ -234,7 +234,7 @@ internal fun WalletKindDialog(
     onDismiss: () -> Unit,
     onExchange: ((io.valroot.core.exchange.ExchangeKind) -> Unit)? = null,
     onSolana: (() -> Unit)? = null,
-    /** Lists only the exchange accounts, for Connect Exchange Account. */
+    /** Lists the exchange accounts, for Connect Exchange Account; otherwise only wallets, which Connect Wallet offers. */
     exchangesOnly: Boolean = false,
 ) {
     AlertDialog(
@@ -270,7 +270,7 @@ internal fun WalletKindDialog(
                         }
                     }
                 }
-                onExchange?.let { open ->
+                onExchange?.takeIf { exchangesOnly }?.let { open ->
                     ExchangeKind.entries.filter { it.credentials == ExchangeCredentials.API_KEY }.forEach { kind ->
                         OutlinedButton(onClick = { open(kind) }, modifier = Modifier.fillMaxWidth().testTag("connect-kind-${kind.id}")) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
