@@ -98,6 +98,7 @@ internal fun ColumnScope.ModelPortfolioPages(
     onMarketRefresh: (maxAgeMillis: Long) -> Unit,
     onAccountChanged: () -> Unit,
     onAccountTool: (AccountTool) -> Unit,
+    onAdd: () -> Unit = {},
     onConnectBitcoin: () -> Unit,
     hiddenReviewState: MutableState<Boolean>,
     marketOverviewState: MutableState<MarketOverview?>,
@@ -159,6 +160,7 @@ internal fun ColumnScope.ModelPortfolioPages(
         }
         Page.OVERVIEW -> {
             PortfolioSelector(data, selectedPortfolio, onPortfolio)
+            if (data.ownership.accounts.none { it.kind != io.valroot.core.ownership.AccountKind.GROUP }) EmptyPortfolio(onAdd)
             val summary = pricingSummary(data.valuations)
             // The secondary total is shown only when it covers the same holdings as the main total.
             val secondary =
@@ -576,5 +578,35 @@ private fun FuturesEntry(
             )
         }
         Text("›", fontSize = 22.sp, color = muted)
+    }
+}
+
+/** A portfolio with no account yet: what goes into it, and the way to add the first source. */
+@Composable
+private fun EmptyPortfolio(onAdd: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(
+                androidx.compose.foundation.shape
+                    .RoundedCornerShape(16.dp),
+            ).background(MaterialTheme.colorScheme.surface)
+            .padding(16.dp)
+            .testTag("portfolio-empty"),
+        verticalArrangement =
+            androidx.compose.foundation.layout.Arrangement
+                .spacedBy(8.dp),
+    ) {
+        Text("Nothing here yet", fontWeight = FontWeight.SemiBold)
+        Text(
+            "Follow a wallet address or an exchange account, import an export file, or enter transactions yourself. " +
+                "Values, the chart and gains appear once there is something to count.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+        )
+        androidx.compose.material3.Button(
+            onClick = onAdd,
+            modifier = Modifier.testTag("portfolio-empty-add"),
+        ) { Text("Add your first source") }
     }
 }

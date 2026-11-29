@@ -83,6 +83,8 @@ class OnboardingUiTest {
                     waitUntil(timeoutMillis = 10_000) {
                         onAllNodesWithTag("add-transaction").fetchSemanticsNodes().isNotEmpty()
                     }
+                    // An empty portfolio says what goes into it and offers the first source.
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-empty-add").fetchSemanticsNodes().isNotEmpty() }
                     assertTrue(app.settings.onboarding()!!.completed)
                     assertTrue(
                         app

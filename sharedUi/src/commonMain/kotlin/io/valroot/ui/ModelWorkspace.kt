@@ -673,6 +673,7 @@ internal fun ModelWorkspace(
                     onMarketRefresh = onMarketRefresh,
                     onAccountChanged = onAccountChanged,
                     onAccountTool = onAccountTool,
+                    onAdd = onAdd,
                     onConnectBitcoin = onConnectBitcoin,
                     hiddenReviewState = hiddenReviewState,
                     marketOverviewState = marketOverviewState,
