@@ -3,7 +3,6 @@ package io.valroot.ui.model
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -269,14 +268,7 @@ fun ModelTransactionDialog(
                                 },
                             ) { picking = false }
                         }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.types.forEach { type ->
-                                FormCapsule(
-                                    type.label,
-                                    type == state.type,
-                                ) { actions.onType(type) }
-                            }
-                        }
+                        TypeChips(state.types, state.type, actions.onType)
                         Text("Exchange\n${state.exchange}", fontSize = 14.sp)
                         HorizontalDivider(color = c.surfaceVariant)
                         Text("Trading pair\n${state.pair}", fontSize = 14.sp)
@@ -329,5 +321,22 @@ fun ModelTransactionDialog(
                 }
             }
         }
+    }
+}
+
+/** Every transaction type at once, wrapping onto a second line on a narrow screen instead of running off its edge. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun TypeChips(
+    types: List<ModelTransactionType>,
+    selected: ModelTransactionType,
+    onType: (ModelTransactionType) -> Unit,
+) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        types.forEach { type -> FormCapsule(type.label, type == selected) { onType(type) } }
     }
 }

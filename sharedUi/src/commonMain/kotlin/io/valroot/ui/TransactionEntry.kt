@@ -111,15 +111,19 @@ internal fun TransactionEntry(
     var fee by rememberSaveable { mutableStateOf(initialDraft?.feeQuantity?.toString().orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(initialDraft?.notes.orEmpty()) }
     var quote by rememberSaveable { mutableStateOf(initialDraft?.quote?.value ?: data.currency.value) }
+    // Accounts a source tracks are filled by that source, so a manual entry goes to a local account by default; with none
+    // yet, the form offers to create one.
+    val tracked =
+        remember(data.ownership) {
+            data.ownership.targets
+                .map { it.accountId }
+                .toSet()
+        }
     var account by rememberSaveable {
         mutableStateOf(
             initialDraft?.account?.value
-                ?: data.balances.quantities.keys
-                    .firstOrNull()
-                    ?.account
-                    ?.value
                 ?: data.ownership.accounts
-                    .firstOrNull { it.kind != AccountKind.GROUP && "valroot:archived" !in it.tags }
+                    .firstOrNull { it.kind != AccountKind.GROUP && "valroot:archived" !in it.tags && it.id !in tracked }
                     ?.id
                     ?.value
                     .orEmpty(),
@@ -147,6 +151,7 @@ internal fun TransactionEntry(
             .filter {
                 it.kind != AccountKind.GROUP && "valroot:archived" !in it.tags
             }.distinctBy { it.id }
+            .sortedWith(compareBy({ it.id in tracked }, { it.label.lowercase() }))
 
     fun draft(): TransactionDraft =
         TransactionDraft(
@@ -303,45 +308,48 @@ internal fun TransactionEntry(
             },
         ),
     ) {
-        TransactionChoice("Account", accounts.map { it.id.value to it.label }, account) { account = it }
-        OutlinedTextField(
-            accountName,
-            { accountName = it },
-            label = { Text("New local account name") },
-            singleLine = true,
-            keyboardOptions = enterKeyboard(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(enabled = accountName.isNotBlank() && !saving, onClick = {
-            saving = true
-            scope.launch {
-                try {
-                    val value =
-                        withContext(host.dispatcher) {
-                            val ownerId = owner ?: OwnerId(transactionIdentity()).also { app.accounts.saveOwner(Owner(it, "Local owner")) }
-                            owner = ownerId
-                            Account(
-                                AccountId(transactionIdentity()),
-                                ownerId,
-                                accountName.trim(),
-                                AccountKind.ACCOUNT,
-                            ).also { app.accounts.saveAccount(it) }
-                        }
-                    newAccounts = newAccounts + value
-                    account = value.id.value
-                    accountName = ""
-                    onAccountCreated()
-                } catch (
-                    cancelled: CancellationException,
-                ) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    error = e.message ?: "Could not create account"
-                } finally {
-                    saving = false
+        TransactionChoice("Account", accounts.map { it.id.value to it.label } + ("" to "New local account…"), account) { account = it }
+        if (account.isEmpty()) {
+            OutlinedTextField(
+                accountName,
+                { accountName = it },
+                label = { Text("New local account name") },
+                singleLine = true,
+                keyboardOptions = enterKeyboard(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(enabled = accountName.isNotBlank() && !saving, onClick = {
+                saving = true
+                scope.launch {
+                    try {
+                        val value =
+                            withContext(host.dispatcher) {
+                                val ownerId =
+                                    owner ?: OwnerId(transactionIdentity()).also { app.accounts.saveOwner(Owner(it, "Local owner")) }
+                                owner = ownerId
+                                Account(
+                                    AccountId(transactionIdentity()),
+                                    ownerId,
+                                    accountName.trim(),
+                                    AccountKind.ACCOUNT,
+                                ).also { app.accounts.saveAccount(it) }
+                            }
+                        newAccounts = newAccounts + value
+                        account = value.id.value
+                        accountName = ""
+                        onAccountCreated()
+                    } catch (
+                        cancelled: CancellationException,
+                    ) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        error = e.message ?: "Could not create account"
+                    } finally {
+                        saving = false
+                    }
                 }
-            }
-        }) { Text("Create local account") }
+            }) { Text("Create local account") }
+        }
         TransactionChoice("Quote asset", quoteChoices.map { it.id to it.ticker }, quote) { quote = it }
         if (type == "TRANSFER") {
             TransactionChoice("Destination", listOf("" to "External / unknown") + accounts.map { it.id.value to it.label }, destination) {
