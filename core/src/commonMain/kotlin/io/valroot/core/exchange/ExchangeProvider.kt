@@ -59,6 +59,13 @@ data class ExchangeBalance(
     val amount: ExactDecimal,
 )
 
+/** A period when HyperCore collateral belonged to spot. An inferred start uses the rows through [fromMillis]. */
+data class ExchangePooledPeriod(
+    val fromMillis: Long,
+    val untilMillis: Long? = null,
+    val inferStart: Boolean = false,
+)
+
 /** What a refresh read besides the saved records: balances and what the decoder needs to name coins. */
 data class ExchangeSnapshot(
     val atMillis: Long,
@@ -77,6 +84,8 @@ data class ExchangeSnapshot(
      * perpetuals, or an unknown account mode): gaps are still filled, but nothing is adjusted to the balances.
      */
     val reconcilable: Boolean = true,
+    /** HyperCore mode history. Null means there is no recorded mode history. */
+    val pooledPeriods: List<ExchangePooledPeriod>? = null,
 ) {
     /** Balances that are not zero. */
     val held: List<ExchangeBalance> get() = balances.filter { it.amount.coefficient.sign != 0 }

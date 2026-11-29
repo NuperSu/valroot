@@ -117,6 +117,7 @@ class HyperliquidConnector(
                 .streamEnds(account)
                 .values
                 .any { it.reason == StreamEndReason.GAP && it.stream != HyperliquidPerps.FUNDING }
+        val pooledPeriods = HyperliquidPooled.periods(app.exchanges.latestSnapshot(account), mode, now)
         val snapshot =
             ExchangeSnapshot(
                 now,
@@ -126,7 +127,8 @@ class HyperliquidConnector(
                 // Balances are inferred only from a complete read, without gaps, of a standard-mode account: elsewhere a
                 // missing page, fills Hyperliquid no longer lists, or a collateral movement no record shows would appear
                 // as money entering or leaving.
-                reconcilable = mode == HyperliquidMode.STANDARD && fillsDone && ledgerDone && !gaps,
+                reconcilable = mode == HyperliquidMode.STANDARD && pooledPeriods.isNullOrEmpty() && fillsDone && ledgerDone && !gaps,
+                pooledPeriods = pooledPeriods,
             )
         app.exchanges.applyHistory(ExchangeKind.HYPERLIQUID, account, uid, snapshot)
         // The account's current holdings are what Hyperliquid reports, perps included; history stays as recorded.

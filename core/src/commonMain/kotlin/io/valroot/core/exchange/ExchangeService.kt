@@ -466,12 +466,9 @@ class ExchangeService internal constructor(
     fun status(account: AccountId): io.valroot.core.exchange.ExchangeAccountStatus = exchangeSync.status(account)
 
     /** The balances the account's last refresh read, by wallet; empty before its first refresh. */
-    fun latestBalances(account: AccountId): List<io.valroot.core.exchange.ExchangeBalance> =
-        exchangeSync
-            .snapshot(account)
-            ?.first
-            ?.balances
-            .orEmpty()
+    fun latestBalances(account: AccountId): List<io.valroot.core.exchange.ExchangeBalance> = latestSnapshot(account)?.balances.orEmpty()
+
+    internal fun latestSnapshot(account: AccountId): ExchangeSnapshot? = exchangeSync.snapshot(account)?.first
 
     /**
      * Where the account's history begins and whether it is complete; READING until the first refresh reads it and while

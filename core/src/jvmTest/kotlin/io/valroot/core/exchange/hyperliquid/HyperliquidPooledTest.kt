@@ -1,8 +1,10 @@
 package io.valroot.core.exchange.hyperliquid
 
 import io.valroot.core.exchange.ExchangeBalance
+import io.valroot.core.exchange.ExchangePooledPeriod
 import io.valroot.core.exchange.ExchangeRow
 import io.valroot.core.exchange.ExchangeSnapshot
+import io.valroot.core.exchange.SnapshotCodec
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.AssetId
@@ -102,6 +104,7 @@ class HyperliquidPooledTest {
     private fun usdcHistory(
         rows: List<ExchangeRow>,
         wallet: String,
+        periods: List<ExchangePooledPeriod>? = null,
     ): List<Pair<Long, BigDecimal>> {
         val snapshot =
             ExchangeSnapshot(
@@ -109,6 +112,7 @@ class HyperliquidPooledTest {
                 listOf(ExchangeBalance(wallet, "USDC", ExactDecimal.parse("395"))),
                 mapOf("@107" to ("HYPE" to "USDC")),
                 reconcilable = false,
+                pooledPeriods = periods,
             )
         val decoded =
             HyperliquidDecoder.decode(
@@ -151,6 +155,44 @@ class HyperliquidPooledTest {
     fun aPooledAccountWhosePerpBalanceNeverEmptiedStaysAsRecorded() {
         val history = usdcHistory(standardEra(withdraw = false) + pooledEra, HyperliquidDecoder.WALLET_POOLED)
         assertEquals(0, BigDecimal("-900").compareTo(history.last().second))
+    }
+
+    @Test
+    fun pooledPeriodsSurviveAnEmptySnapshotAndModeChanges() {
+        val first = ExchangeSnapshot(15_000, listOf(ExchangeBalance(HyperliquidDecoder.WALLET_POOLED, "USDC", ExactDecimal.parse("395"))))
+        val closed = HyperliquidPooled.periods(first, HyperliquidMode.STANDARD, 16_000)
+        val standard = SnapshotCodec.decode(SnapshotCodec.encode(ExchangeSnapshot(16_000, emptyList(), pooledPeriods = closed)))
+        assertEquals(listOf(ExchangePooledPeriod(15_000, 16_000, inferStart = true)), standard.pooledPeriods)
+        assertEquals(standard.pooledPeriods, HyperliquidPooled.periods(standard, HyperliquidMode.UNKNOWN, 17_000))
+        val reopened = HyperliquidPooled.periods(standard, HyperliquidMode.UNIFIED, 19_000)
+        assertEquals(standard.pooledPeriods.orEmpty() + ExchangePooledPeriod(19_000), reopened)
+
+        val laterRows =
+            listOf(
+                ledger(17_000, """{"type":"accountClassTransfer","usdc":"10","toPerp":true}"""),
+                funding(18_000, "-1"),
+                funding(19_500, "5"),
+            )
+        val history = usdcHistory(standardEra() + pooledEra + laterRows, HyperliquidDecoder.WALLET_SPOT, reopened).toMap()
+        assertEquals(BigDecimal("395"), history[14_000])
+        assertEquals(null, history[18_000])
+        assertEquals(BigDecimal("3.9E+2"), history[19_500])
+    }
+
+    @Test
+    fun pooledPerpSendsRecordBothFeeCurrencies() {
+        val row =
+            ledger(
+                10_000,
+                """{"type":"send","user":"$address","destination":"$other","sourceDex":"","destinationDex":"spot",""" +
+                    """"token":"USDC","amount":"100","fee":"1","feeToken":"USDC","nativeTokenFee":"0.2"}""",
+            )
+        val event = HyperliquidPooled.pooled(listOf(row), address, listOf(ExchangePooledPeriod(9_000))).single()
+        assertEquals(
+            mapOf("USDC" to "-1", "HYPE" to "-0.2"),
+            event.movements.filter { it.third == io.valroot.core.ledger.MovementRole.FEE }.associate { it.first to it.second.toString() },
+        )
+        assertTrue("HYPE" in HyperliquidDecoder.coins(listOf(row), emptyMap()))
     }
 
     @Test

@@ -348,6 +348,22 @@ internal object SnapshotCodec {
                         ),
                     "keyExpires" to kotlinx.serialization.json.JsonPrimitive(snapshot.keyExpiresAtMillis),
                     "reconcilable" to kotlinx.serialization.json.JsonPrimitive(snapshot.reconcilable),
+                    "pooledPeriods" to
+                        (
+                            snapshot.pooledPeriods?.let { periods ->
+                                kotlinx.serialization.json.JsonArray(
+                                    periods.map { period ->
+                                        kotlinx.serialization.json.JsonArray(
+                                            listOf(
+                                                kotlinx.serialization.json.JsonPrimitive(period.fromMillis),
+                                                kotlinx.serialization.json.JsonPrimitive(period.untilMillis),
+                                                kotlinx.serialization.json.JsonPrimitive(period.inferStart),
+                                            ),
+                                        )
+                                    },
+                                )
+                            } ?: kotlinx.serialization.json.JsonNull
+                        ),
                 ),
             ).toString()
 
@@ -377,6 +393,15 @@ internal object SnapshotCodec {
             coveredFrom = (o["coveredFrom"] as kotlinx.serialization.json.JsonObject).mapValues { primitive(it.value)!!.toLong() },
             keyExpiresAtMillis = primitive(o["keyExpires"])?.takeIf { it != "null" }?.toLong(),
             reconcilable = primitive(o["reconcilable"]) != "false",
+            pooledPeriods =
+                (o["pooledPeriods"] as? kotlinx.serialization.json.JsonArray)?.map { item ->
+                    val cells = item as kotlinx.serialization.json.JsonArray
+                    ExchangePooledPeriod(
+                        primitive(cells[0])!!.toLong(),
+                        primitive(cells[1])?.toLongOrNull(),
+                        primitive(cells[2]) == "true",
+                    )
+                },
         )
     }
 }

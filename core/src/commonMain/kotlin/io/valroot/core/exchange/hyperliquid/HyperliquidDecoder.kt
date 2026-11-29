@@ -86,7 +86,11 @@ object HyperliquidDecoder : ExchangeHistory {
                     LEDGER -> {
                         val entry = entry(row)
                         spotEffect(entry, "").movements.map { it.first } +
-                            listOfNotNull(entry.delta.text("token").takeIf { entry.type == "send" })
+                            if (entry.type == "send") {
+                                listOf(entry.delta.text("token")) + senderFees(entry.delta).map { it.first }
+                            } else {
+                                emptyList()
+                            }
                     }
                     PERP_FILLS -> listOf(USDC, Hyperliquid.row(row.payload).text("feeToken"))
                     HyperliquidPerps.FUNDING -> listOf(USDC)
@@ -162,8 +166,9 @@ object HyperliquidDecoder : ExchangeHistory {
                 }
             }
         }
-        if (snapshot.balances.any { it.wallet == WALLET_POOLED }) {
-            HyperliquidPooled.pooled(apiRows, uid).forEach { event ->
+        val pooledPeriods = HyperliquidPooled.periodsIn(snapshot).orEmpty()
+        if (pooledPeriods.isNotEmpty()) {
+            HyperliquidPooled.pooled(apiRows, uid, pooledPeriods).forEach { event ->
                 ledger.build("pooled:${event.row.stream}:${event.row.key}", event.atMillis, setOf(SourceRecordId(event.row.source))) {
                     event.movements.forEach { (coin, amount, role) -> add(coin, amount, role) }
                     event.kind
@@ -406,7 +411,7 @@ object HyperliquidDecoder : ExchangeHistory {
     }
 
     /** The sender's fees of a transfer: `fee` in `feeToken` (USDC when not named) and `nativeTokenFee` in HYPE. */
-    private fun senderFees(d: kotlinx.serialization.json.JsonObject): List<Triple<String, ExactDecimal, MovementRole>> =
+    internal fun senderFees(d: kotlinx.serialization.json.JsonObject): List<Triple<String, ExactDecimal, MovementRole>> =
         listOfNotNull(
             runCatching {
                 Hyperliquid.decimal(

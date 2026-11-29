@@ -1,6 +1,8 @@
 package io.valroot.core.exchange.hyperliquid
 
+import io.valroot.core.exchange.ExchangePooledPeriod
 import io.valroot.core.exchange.ExchangeRow
+import io.valroot.core.exchange.ExchangeSnapshot
 import io.valroot.core.exchange.hyperliquid.Hyperliquid.text
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.MovementRole
@@ -11,12 +13,9 @@ import io.valroot.core.model.ExactDecimal
  * holds its perp collateral: USDC arriving in or leaving its perp balance, and its perp results and funding, change that
  * spot balance from when the account pooled.
  *
- * Hyperliquid tells only the account's mode now, so the records say when it pooled. Before, a standard account keeps a
- * separate perp balance: bridge deposits and withdrawals, transfers with others, spot↔perp transfers, perp results and
- * funding change it, and only spot↔perp transfers reach spot. Those transfers exist only in standard mode, so the account
- * pooled after the last of them, once its separate perp balance had emptied: from the first perp record after that, every
- * perp record changes spot. An account whose perp balance never emptied after its last spot↔perp transfer stays as
- * recorded.
+ * Refreshes save the observed periods of pooled mode. For the first snapshot of an already pooled account, history
+ * before that observation can locate the start: the first perp record after its last spot↔perp transfer and after its
+ * separate perp balance emptied. Later mode changes use the time of observation.
  */
 internal object HyperliquidPooled {
     /** A separate perp balance of at most this much USDC counts as emptied (funding leaves dust finer than a cent). */
@@ -35,27 +34,72 @@ internal object HyperliquidPooled {
         val standardOnly: Boolean = false,
     )
 
-    /** The perp records of [rows] that change [address]'s spot balance because the account pooled, oldest first. */
+    /** The pooled periods as of [mode]'s observation at [now]. An unknown mode leaves the periods as recorded. */
+    fun periods(
+        previous: ExchangeSnapshot?,
+        mode: HyperliquidMode,
+        now: Long,
+    ): List<ExchangePooledPeriod>? {
+        val saved = previous?.let(::periodsIn)
+        if (mode == HyperliquidMode.UNKNOWN) return saved
+        if (saved == null) return if (mode.pooled) listOf(ExchangePooledPeriod(now, inferStart = true)) else emptyList()
+        val last = saved.lastOrNull()
+        val open = last != null && last.untilMillis == null
+        if (open == mode.pooled) return saved
+        val boundary = maxOf(now, last?.untilMillis ?: last?.fromMillis ?: now)
+        return if (mode.pooled) {
+            saved + ExchangePooledPeriod(boundary)
+        } else {
+            saved.dropLast(1) + requireNotNull(last).copy(untilMillis = boundary)
+        }
+    }
+
+    /** Older snapshots can still identify a first pooled or standard observation by the wallet. */
+    fun periodsIn(snapshot: ExchangeSnapshot): List<ExchangePooledPeriod>? =
+        snapshot.pooledPeriods ?: when {
+            snapshot.balances.any { it.wallet == HyperliquidDecoder.WALLET_POOLED } ->
+                listOf(ExchangePooledPeriod(snapshot.atMillis, inferStart = true))
+            snapshot.balances.any { it.wallet == HyperliquidDecoder.WALLET_SPOT } -> emptyList()
+            else -> null
+        }
+
+    /** The perp records of [rows] that change [address]'s spot balance in [periods], oldest first. */
     fun pooled(
         rows: List<ExchangeRow>,
         address: String,
+        periods: List<ExchangePooledPeriod>,
     ): List<Event> {
         val events =
             rows
                 .mapNotNull { event(it, address) }
                 .sortedWith(compareBy({ it.atMillis }, { it.row.stream }, { it.row.key }))
+        val bounds =
+            periods.map { period ->
+                val start =
+                    if (period.inferStart) {
+                        inferredStart(events.takeWhile { it.atMillis <= period.fromMillis }) ?: period.fromMillis
+                    } else {
+                        period.fromMillis
+                    }
+                start to period.untilMillis
+            }
+        return events.filter { event ->
+            !event.standardOnly &&
+                event.movements.isNotEmpty() &&
+                bounds.any { (from, until) -> event.atMillis >= from && (until == null || event.atMillis < until) }
+        }
+    }
+
+    private fun inferredStart(events: List<Event>): Long? {
         val lastStandard = events.lastOrNull { it.standardOnly }?.atMillis
         var perp = ZERO
-        val start =
-            events.indexOfFirst { event ->
-                val begins =
-                    !event.standardOnly &&
-                        (lastStandard == null || event.atMillis > lastStandard) &&
-                        magnitude(perp) <= EMPTIED
-                if (!begins) perp += event.perp
-                begins
+        for (event in events) {
+            if (!event.standardOnly && (lastStandard == null || event.atMillis > lastStandard) && magnitude(perp) <= EMPTIED) {
+                return event.atMillis
             }
-        return if (start < 0) emptyList() else events.drop(start).filter { !it.standardOnly && it.movements.isNotEmpty() }
+            perp += event.perp
+        }
+        return null
     }
 
     private fun event(
@@ -147,18 +191,19 @@ internal object HyperliquidPooled {
                             negate(usdcOf(token, value)),
                             standardOnly = true,
                         )
-                    // Between two of its perp balances: nothing leaves the account.
-                    fromPerp && toPerp -> null
+                    // The principal stays within the account. Only the sender's fees leave it.
+                    fromPerp && toPerp -> {
+                        val fees = HyperliquidDecoder.senderFees(d)
+                        Event(row, entry.atMillis, ActivityKind.TRANSFER, fees, usdc(fees))
+                    }
                     toPerp -> {
                         val moves = listOf(Triple(token, value, MovementRole.TRANSFER))
                         Event(row, entry.atMillis, ActivityKind.TRANSFER, moves, usdc(moves))
                     }
                     fromPerp -> {
-                        val fee = amount("fee") ?: ZERO
-                        val feeToken = d.text("feeToken").ifBlank { usdc }
                         val moves =
-                            listOf(Triple(token, negate(value), MovementRole.TRANSFER), Triple(feeToken, negate(fee), MovementRole.FEE))
-                                .filter { it.second.coefficient.sign != 0 }
+                            listOf(Triple(token, negate(value), MovementRole.TRANSFER)).filter { value.coefficient.sign != 0 } +
+                                HyperliquidDecoder.senderFees(d)
                         Event(row, entry.atMillis, ActivityKind.TRANSFER, moves, usdc(moves))
                     }
                     else -> null
