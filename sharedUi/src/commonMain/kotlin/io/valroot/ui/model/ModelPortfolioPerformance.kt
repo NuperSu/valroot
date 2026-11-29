@@ -3,6 +3,7 @@ package io.valroot.ui.model
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,9 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -40,7 +41,7 @@ data class ModelAllocationSlice(
     val color: Color,
 )
 
-/** Two cards per row on phones, four on wide screens. */
+/** Performance figures reflow to preserve their full values at narrow widths and larger text sizes. */
 @Composable
 fun ModelPortfolioStats(
     stats: List<ModelStat>,
@@ -48,54 +49,43 @@ fun ModelPortfolioStats(
     note: String? = null,
 ) {
     val c = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("portfolio-stats")) {
-        MarketHeading("Performance", "COST BASIS AND GAINS · FIFO")
-        stats.chunked(if (wide) 4 else 2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { stat ->
-                    val tint =
-                        when (stat.tone) {
-                            ModelChangeTone.POSITIVE -> c.primary
-                            ModelChangeTone.NEGATIVE -> c.error
-                            ModelChangeTone.NEUTRAL -> c.onSurface
-                        }
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(c.surface)
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(stat.label, color = c.onSurfaceVariant, fontSize = 12.sp)
-                        Text(
-                            stat.value,
-                            color = tint,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        stat.detail?.let {
-                            Text(
-                                it,
-                                color =
-                                    if (stat.tone ==
-                                        ModelChangeTone.NEUTRAL
-                                    ) {
-                                        c.onSurfaceVariant
-                                    } else {
-                                        tint
-                                    },
-                                fontSize = 12.sp,
-                            )
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("portfolio-stats")) {
+        val gap = 8.dp
+        val cardWidth = 168.dp * fontScale
+        val columns = ((maxWidth + gap) / (cardWidth + gap)).toInt().coerceIn(1, if (wide) 4 else 2)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            MarketHeading("Performance", "COST BASIS AND GAINS · FIFO")
+            stats.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { stat ->
+                        val tint =
+                            when (stat.tone) {
+                                ModelChangeTone.POSITIVE -> c.primary
+                                ModelChangeTone.NEGATIVE -> c.error
+                                ModelChangeTone.NEUTRAL -> c.onSurface
+                            }
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.surface)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(stat.label, color = c.onSurfaceVariant, fontSize = 12.sp)
+                            Text(stat.value, color = tint, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            stat.detail?.let {
+                                val detailColor = if (stat.tone == ModelChangeTone.NEUTRAL) c.onSurfaceVariant else tint
+                                Text(it, color = detailColor, fontSize = 12.sp)
+                            }
                         }
                     }
+                    repeat(columns - row.size) { Box(Modifier.weight(1f)) }
                 }
-                repeat((if (wide) 4 else 2) - row.size) { Box(Modifier.weight(1f)) }
             }
+            note?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
         }
-        note?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
     }
 }
 

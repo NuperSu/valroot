@@ -65,13 +65,15 @@ fun ValrootApp(
     }
     val dark = appearance == AppearanceTheme.DARK || (appearance == AppearanceTheme.SYSTEM && isSystemInDarkTheme())
     LaunchedEffect(appearance, dark) { platform.appearanceChanged(appearance.key, dark) }
+    // Preserve saveable screen state when the host reopens the database during activity recreation.
+    val workspaceKey = rememberSaveable(application) { uniqueId("workspace") }
     ValrootTheme(appearance) {
         Surface(Modifier.fillMaxSize(), color = Paper) {
             // The product stays composed under the lock, so in-progress forms and selections survive a lock cycle. A
             // replaced application (a restored backup) starts a new tree, so no screen keeps loading from the old one.
             val notices = remember { kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED) }
             androidx.compose.runtime.CompositionLocalProvider(LocalLastingNotices provides notices) {
-                androidx.compose.runtime.key(application) {
+                androidx.compose.runtime.key(workspaceKey) {
                     OnboardingProduct(application, platform, appearance) { selected -> appearance = selected }
                 }
             }

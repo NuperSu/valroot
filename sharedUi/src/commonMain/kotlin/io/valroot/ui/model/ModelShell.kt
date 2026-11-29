@@ -1,10 +1,5 @@
 package io.valroot.ui.model
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,13 +36,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +62,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.valroot.ui.MinimumTouchTarget
 import io.valroot.ui.TouchTarget
 import io.valroot.ui.model.ModelPortfolioSummary
 import io.valroot.ui.model.ModelPortfolioSummaryState
@@ -194,6 +188,7 @@ fun ModelShell(
                             state.menuItems,
                             state.refreshQueued,
                             state.refreshing,
+                            onAdd,
                         )
                         PullToRefreshBox(
                             isRefreshing = state.refreshing,
@@ -201,36 +196,19 @@ fun ModelShell(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         ) {
                             key(state.page, state.title) {
-                                val scroll = rememberScrollState()
-                                // The add button steps aside while the page scrolls down, so it covers no row being read.
-                                var showAdd by remember { mutableStateOf(true) }
-                                LaunchedEffect(scroll) {
-                                    // Measured from where the direction last changed, so slow scrolling counts too.
-                                    var anchor = scroll.value
-                                    snapshotFlow { scroll.value }.collect { value ->
-                                        when {
-                                            value == 0 || value >= scroll.maxValue -> showAdd = true
-                                            value > anchor + 24 -> showAdd = false
-                                            value < anchor - 24 -> showAdd = true
-                                            else -> return@collect
-                                        }
-                                        anchor = value
-                                    }
-                                }
                                 CompositionLocalProvider(LocalShortWindow provides shortWindow) {
                                     Column(
                                         Modifier
                                             .widthIn(max = if (wide) 1120.dp else 680.dp)
                                             .fillMaxWidth()
                                             .align(Alignment.TopCenter)
-                                            .verticalScroll(scroll)
+                                            .verticalScroll(rememberScrollState())
                                             .testTag("model-content")
                                             .padding(horizontal = if (wide) 32.dp else 16.dp)
-                                            .padding(top = 12.dp, bottom = 100.dp),
+                                            .padding(top = 12.dp, bottom = 24.dp),
                                         verticalArrangement = Arrangement.spacedBy(22.dp),
                                     ) { content(wide, short) }
                                 }
-                                if (onAdd != null) AddButton(showAdd, onAdd, Modifier.align(Alignment.BottomEnd))
                             }
                         }
                         statusContent()
@@ -252,6 +230,7 @@ private fun ModelHeader(
     menuItems: List<String>,
     refreshQueued: Boolean,
     refreshing: Boolean,
+    onAdd: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -303,6 +282,7 @@ private fun ModelHeader(
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         }
+        if (onAdd != null) AddButton(onAdd)
         TextButton(
             onClick = refresh,
             enabled = !refreshQueued && !refreshing,
@@ -447,6 +427,10 @@ private fun ModelIcon(
             yy: Float,
         ) = drawLine(tint, Offset(x * w, y * h), Offset(xx * w, yy * h), s, StrokeCap.Round)
         when (name) {
+            "add" -> {
+                line(.5f, .16f, .5f, .84f)
+                line(.16f, .5f, .84f, .5f)
+            }
             "bell" -> {
                 drawPath(
                     Path().apply {
@@ -567,25 +551,23 @@ private fun ModelIcon(
     }
 }
 
-/** The round add button, faded out while [visible] is false. */
 @Composable
-private fun AddButton(
-    visible: Boolean,
-    onAdd: () -> Unit,
-    modifier: Modifier,
-) {
-    AnimatedVisibility(visible, modifier, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+private fun AddButton(onAdd: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .size(MinimumTouchTarget)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onAdd)
+            .semantics { contentDescription = "Add transaction" }
+            .testTag("add-transaction"),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
-            Modifier
-                .padding(20.dp)
-                .size(54.dp)
-                .background(MaterialTheme.colorScheme.onSurface, CircleShape)
-                .clickable(role = Role.Button, onClick = onAdd)
-                .semantics { contentDescription = "Add transaction" }
-                .testTag("add-transaction"),
+            Modifier.size(36.dp).background(colors.onSurface, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text("+", fontSize = 35.sp, color = MaterialTheme.colorScheme.background)
+            ModelIcon("add", Modifier.size(22.dp), colors.surface)
         }
     }
 }

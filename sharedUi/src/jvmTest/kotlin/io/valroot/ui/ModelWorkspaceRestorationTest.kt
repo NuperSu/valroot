@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.model.AssetId
@@ -39,6 +41,44 @@ import kotlin.test.Test
 
 @OptIn(ExperimentalTestApi::class)
 class ModelWorkspaceRestorationTest {
+    @Test
+    fun portfolioRangeAcceptsTouchAndSurvivesReopenedApplication() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            RestorationHost().use { host ->
+                RestorationHost().use { recreatedHost ->
+                    var app = PortfolioApplication(db) { 1_800_000_000_000L }
+                    app.settings.updateOnboarding(OnboardingAction.Skip)
+                    var platform = host
+                    val visible = mutableStateOf(true)
+                    var registry = SaveableStateRegistry(null) { true }
+                    runDesktopComposeUiTest(width = 411, height = 914) {
+                        setContent {
+                            if (visible.value) {
+                                CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { ValrootApp(app, platform) }
+                            }
+                        }
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
+                        onNodeWithTag("model-PORTFOLIO").performClick()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("ALL").fetchSemanticsNodes().isNotEmpty() }
+                        onNodeWithText("ALL").performScrollTo().performTouchInput { click() }
+                        onNodeWithText("ALL").assertIsSelected()
+                        val saved = runOnIdle { registry.performSave().also { visible.value = false } }
+                        waitForIdle()
+                        runOnIdle {
+                            app = PortfolioApplication(db) { 1_800_000_000_000L }
+                            platform = recreatedHost
+                            registry = SaveableStateRegistry(saved) { true }
+                            visible.value = true
+                        }
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("ALL").fetchSemanticsNodes().isNotEmpty() }
+                        onNodeWithTag("model-PORTFOLIO").assertIsSelected()
+                        onNodeWithText("ALL").assertIsSelected()
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun detailTabAndBackSurviveHostRecreation() {
         BundledSqliteDatabase(":memory:").use { db ->
