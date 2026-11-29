@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -111,83 +112,100 @@ internal fun FuturesDialog(
         if (result != null) loaded = result
     }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            Modifier
-                .widthIn(max = 1000.dp)
-                .fillMaxWidth()
-                .padding(12.dp)
-                .heightIn(max = 920.dp)
-                .testTag("futures-dialog"),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            BoxWithConstraints {
-                val wide = maxWidth >= 700.dp
-                Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            title,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f).semantics { heading() },
-                        )
-                        TextButton(onClick = close) { Text("Close") }
-                    }
-                    if (accounts.isEmpty()) {
-                        Text(
-                            "No exchange accounts are in this view. Connect or import an exchange account first.",
-                            color = Muted,
-                        )
-                    }
-                    if (failed) {
-                        Text("Futures could not be loaded.", color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { reload++ }) { Text("Try again") }
-                    }
-                    val current = loaded
-                    if (current == null && !failed) Text("Loading futures…", color = Muted)
-                    Choices(FuturesRange.entries, range, { it.label }, "futures-range") { range = it }
-                    current?.let { PnlCard(it.pnl, range) }
-                    Choices(FuturesTab.entries, tab, { it.label }, "futures-tab", Role.Tab) { tab = it }
-                    if (current != null) {
-                        when (tab) {
-                            FuturesTab.POSITIONS ->
-                                Positions(current, wide) { account, position ->
-                                    detail =
-                                        FuturesDetail.Position(account, position)
-                                }
-                            FuturesTab.ORDERS ->
-                                Orders(current, limit, { limit += PAGE }) { account, record ->
-                                    detail =
-                                        FuturesDetail.Record(account, record)
-                                }
-                            FuturesTab.HISTORY -> {
-                                Choices(FuturesHistoryKind.entries, historyKind, { it.label }, "futures-history") { historyKind = it }
-                                Records(current.history, limit, { limit += PAGE }) { account, record ->
-                                    detail =
-                                        FuturesDetail.Record(account, record)
+        // On a phone the view takes the whole screen, so it never shows as a card over the screen that opened it.
+        BoxWithConstraints {
+            val phone = maxWidth < 700.dp
+            Surface(
+                if (phone) {
+                    Modifier.fillMaxSize().testTag("futures-dialog")
+                } else {
+                    Modifier
+                        .widthIn(max = 1000.dp)
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                        .heightIn(max = 920.dp)
+                        .testTag("futures-dialog")
+                },
+                shape =
+                    if (phone) {
+                        androidx.compose.foundation.shape
+                            .RoundedCornerShape(0.dp)
+                    } else {
+                        MaterialTheme.shapes.large
+                    },
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                BoxWithConstraints {
+                    val wide = maxWidth >= 700.dp
+                    Column(
+                        Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                title,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f).semantics { heading() },
+                            )
+                            TextButton(onClick = close) { Text("Close") }
+                        }
+                        if (accounts.isEmpty()) {
+                            Text(
+                                "No exchange accounts are in this view. Connect or import an exchange account first.",
+                                color = Muted,
+                            )
+                        }
+                        if (failed) {
+                            Text("Futures could not be loaded.", color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = { reload++ }) { Text("Try again") }
+                        }
+                        val current = loaded
+                        if (current == null && !failed) Text("Loading futures…", color = Muted)
+                        Choices(FuturesRange.entries, range, { it.label }, "futures-range") { range = it }
+                        current?.let { PnlCard(it.pnl, range) }
+                        Choices(FuturesTab.entries, tab, { it.label }, "futures-tab", Role.Tab) { tab = it }
+                        if (current != null) {
+                            when (tab) {
+                                FuturesTab.POSITIONS ->
+                                    Positions(current, wide) { account, position ->
+                                        detail =
+                                            FuturesDetail.Position(account, position)
+                                    }
+                                FuturesTab.ORDERS ->
+                                    Orders(current, limit, { limit += PAGE }) { account, record ->
+                                        detail =
+                                            FuturesDetail.Record(account, record)
+                                    }
+                                FuturesTab.HISTORY -> {
+                                    Choices(FuturesHistoryKind.entries, historyKind, { it.label }, "futures-history") { historyKind = it }
+                                    Records(current.history, limit, { limit += PAGE }) { account, record ->
+                                        detail =
+                                            FuturesDetail.Record(account, record)
+                                    }
                                 }
                             }
-                        }
-                        CoverageCard(current, data != null, onImport = { importing = true }) {
-                            scope.launch {
-                                host.loadOrNull { app.exchangeImports.rereadFutures() }
-                                reload++
-                                changed()
+                            CoverageCard(current, data != null, onImport = { importing = true }) {
+                                scope.launch {
+                                    host.loadOrNull { app.exchangeImports.rereadFutures() }
+                                    reload++
+                                    changed()
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
-    detail?.let { FuturesDetailDialog(app, host, it, accounts) { detail = null } }
-    if (importing && data != null) {
-        ExchangeImportDialog(app, host, data, {
-            importing = false
-            reload++
-        }) {
-            reload++
-            changed()
+        detail?.let { FuturesDetailDialog(app, host, it, accounts) { detail = null } }
+        if (importing && data != null) {
+            ExchangeImportDialog(app, host, data, {
+                importing = false
+                reload++
+            }) {
+                reload++
+                changed()
+            }
         }
     }
 }
@@ -297,7 +315,7 @@ private fun Positions(
     val hidden = LocalAmountsHidden.current
     data.accounts.forEach { state ->
         Card {
-            Text("${state.account.label} · ${state.account.venue.label}", fontWeight = FontWeight.SemiBold)
+            Text(accountTitle(state.account.label, state.account.venue.label), fontWeight = FontWeight.SemiBold)
             Text(
                 state.status,
                 fontSize = 12.sp,
@@ -538,7 +556,7 @@ private fun FuturesDetailDialog(
             val account = accounts.find { it.id == detail.account }?.label ?: detail.account.value
             val (title, line) = recordLines(record, hidden)
             FormDialog(title, close) {
-                Text("$account · ${record.venue.label} · ${evmSyncTime(record.atMillis)}")
+                Text("${accountTitle(account, record.venue.label)} · ${evmSyncTime(record.atMillis)}")
                 Text(line)
                 if (fills.isNotEmpty()) {
                     Text("Fills of this order", fontWeight = FontWeight.SemiBold)
@@ -567,3 +585,9 @@ private fun FuturesDetailDialog(
         }
     }
 }
+
+/** An account and its venue, named once when the account carries the venue's name ("Bybit", not "Bybit · Bybit"). */
+internal fun accountTitle(
+    account: String,
+    venue: String,
+): String = if (account.equals(venue, ignoreCase = true)) account else "$account · $venue"

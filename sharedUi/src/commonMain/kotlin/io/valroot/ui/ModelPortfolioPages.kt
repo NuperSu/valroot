@@ -1,8 +1,14 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -15,7 +21,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -23,6 +32,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.core.application.AccountingView
@@ -317,6 +327,17 @@ internal fun ColumnScope.ModelPortfolioPages(
                     ).joinToString(" ").ifEmpty { null },
                 )
             }
+            val futuresAccounts = remember(data.ownership, selectedPortfolio) { futuresAccounts(data.ownership, selectedPortfolio) }
+            var futures by rememberSaveable { mutableStateOf(false) }
+            // Above the holdings, so futures are found without scrolling past every coin; greyed out without an exchange account.
+            FuturesEntry(futuresAccounts.isNotEmpty()) { futures = true }
+            if (futures) {
+                val name =
+                    data.ownership.portfolios
+                        .find { it.id == selectedPortfolio }
+                        ?.label ?: "All portfolios"
+                FuturesDialog(app, host, "Futures · $name", futuresAccounts, data, onAccountChanged) { futures = false }
+            }
             ModelAllocationBar(
                 allocation(data.valuations).let { shares ->
                     val top = shares.take(5)
@@ -425,23 +446,6 @@ internal fun ColumnScope.ModelPortfolioPages(
                     }
                 },
             )
-            val futuresAccounts = remember(data.ownership, selectedPortfolio) { futuresAccounts(data.ownership, selectedPortfolio) }
-            var futures by rememberSaveable { mutableStateOf(false) }
-            // Shown greyed out until an exchange account is in the portfolio.
-            TextButton(
-                enabled = futuresAccounts.isNotEmpty(),
-                onClick = { futures = true },
-                modifier = Modifier.testTag("portfolio-futures"),
-            ) {
-                Text(if (futuresAccounts.isEmpty()) "Futures (connect an exchange account)" else "Futures")
-            }
-            if (futures) {
-                val name =
-                    data.ownership.portfolios
-                        .find { it.id == selectedPortfolio }
-                        ?.label ?: "All portfolios"
-                FuturesDialog(app, host, "Futures · $name", futuresAccounts, data, onAccountChanged) { futures = false }
-            }
             TextButton(onClick = { onAdvanced(Page.OVERVIEW) }) { Text("Portfolio tools and currency") }
             // Room for the floating add button, so it never covers the last holding.
             Spacer(Modifier.height(88.dp))
@@ -541,4 +545,36 @@ private fun CheckedMenuItem(
                 }
             },
     )
+}
+
+/** The way to Futures from Portfolio: a row naming what it holds, greyed out until an exchange account is connected. */
+@Composable
+private fun FuturesEntry(
+    enabled: Boolean,
+    onOpen: () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(
+                androidx.compose.foundation.shape
+                    .RoundedCornerShape(16.dp),
+            ).background(MaterialTheme.colorScheme.surface)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
+            .padding(16.dp)
+            .alpha(if (enabled) 1f else .5f)
+            .testTag("portfolio-futures"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Futures", fontWeight = FontWeight.SemiBold)
+            Text(
+                if (enabled) "Positions, orders and results from your exchange accounts" else "Connect an exchange account to see futures",
+                color = muted,
+                fontSize = 12.sp,
+            )
+        }
+        Text("›", fontSize = 22.sp, color = muted)
+    }
 }
