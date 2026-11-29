@@ -59,10 +59,22 @@ internal fun coinAccountingMetrics(
         )
     val gains = if (unrealized == null || realized == null) null else unrealized + realized
 
-    fun figure(value: Rational?): String = value?.let { "${it.displayAmount()} ${view?.report?.quoteAsset?.value}" } ?: "—"
+    val quote = view?.report?.quoteAsset
+
+    fun figure(
+        value: Rational?,
+        signed: Boolean = true,
+    ): String =
+        if (value == null || quote == null) {
+            "—"
+        } else if (signed) {
+            signedMoney(value, quote)
+        } else {
+            value.asMoney(quote)
+        }
     return listOf(
         ModelMetric("Total Gains", figure(gains)),
-        ModelMetric("Total Cost Basis", figure(basis)),
+        ModelMetric("Total Cost Basis", figure(basis, signed = false)),
         ModelMetric("Unrealized Gain", figure(unrealized)),
         ModelMetric("Realized Gain", figure(realized)),
     )

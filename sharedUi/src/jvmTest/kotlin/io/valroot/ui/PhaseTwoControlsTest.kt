@@ -49,7 +49,7 @@ class PhaseTwoControlsTest {
                     onNodeWithText("BTC").performScrollTo().performClick()
                     onNodeWithText("All portfolios").assertIsDisplayed()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-accounting-ready").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("93250.00 USD", substring = true).performScrollTo().assertIsDisplayed()
+                    onAllNodesWithText("93,250.00", substring = true)[0].performScrollTo().assertIsDisplayed()
                     onNodeWithText("All portfolios").performScrollTo().assertIsDisplayed()
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     onNodeWithText("Second test").assertIsDisplayed()

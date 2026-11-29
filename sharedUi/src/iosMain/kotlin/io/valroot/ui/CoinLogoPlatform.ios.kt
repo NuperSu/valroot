@@ -24,6 +24,14 @@ internal actual fun downloadLogo(
 ): ByteArray? = null
 
 /** A chart axis label in the device's language and time zone: the date over long spans, else the date and time. */
+internal actual fun dateTime(millis: Long): String =
+    NSDateFormatter()
+        .apply {
+            locale = NSLocale.currentLocale
+            timeZone = NSTimeZone.localTimeZone
+            dateFormat = "d MMM yyyy, HH:mm"
+        }.stringFromDate(NSDate.dateWithTimeIntervalSince1970(millis / 1000.0))
+
 internal actual fun chartTime(
     millis: Long,
     spanMillis: Long,

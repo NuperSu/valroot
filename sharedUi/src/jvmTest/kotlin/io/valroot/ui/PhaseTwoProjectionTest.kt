@@ -141,6 +141,15 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun savedStatusTimesReadAsLocalDates() {
+        val at = 1_800_000_000_000L
+        val text = readableTimes("Last refresh succeeded at ${kotlin.time.Instant.fromEpochMilliseconds(at)}")
+        assertEquals("Last refresh succeeded at ${dateTime(at)}", text)
+        assertTrue(!text.contains('T') || !text.contains('Z'), text)
+        assertEquals("CoinGecko", providerName(io.valroot.core.market.CoingeckoPrices.PROVIDER_ID))
+    }
+
+    @Test
     fun aMarketCoinIsHeldThroughItsLinkedAssets() {
         val market = AssetId("coingecko:ethereum")
         val base = AssetId("eip155:8453/native")
@@ -256,8 +265,8 @@ class PhaseTwoProjectionTest {
             AccountingReport(AssetId("USD"), listOf(lot), listOf(sale), listOf(LotValuation(lot, Rational.of("130"), Rational.of("30"))))
         val view = AccountingView(report, emptyList(), emptyList(), emptyList())
         val metrics = coinAccountingMetrics(view, valuation("130")).associate { it.label to it.value }
-        assertEquals("37.00 USD", metrics["Total Gains"])
-        assertEquals("100.00 USD", metrics["Total Cost Basis"])
+        assertEquals("+$37.00", metrics["Total Gains"])
+        assertEquals("$100.00", metrics["Total Cost Basis"])
         val opening = lot.copy(basis = null, opening = true)
         val unknown =
             view.copy(
@@ -290,7 +299,7 @@ class PhaseTwoProjectionTest {
         val held = listOf(valuation("130"), valuation("60").copy(asset = base, amount = AtomicAmount(base, ExactInteger.parse("1"))))
         val report = AccountingReport(AssetId("USD"), listOf(main, other), emptyList(), emptyList())
         val view = AccountingView(report, emptyList(), emptyList(), emptyList())
-        assertEquals("150.00 USD", coinAccountingMetrics(view, held).associate { it.label to it.value }["Total Cost Basis"])
+        assertEquals("$150.00", coinAccountingMetrics(view, held).associate { it.label to it.value }["Total Cost Basis"])
         // A chain held without lots leaves the basis unknown rather than partial.
         val partial = view.copy(report = report.copy(lots = listOf(main)))
         assertEquals("—", coinAccountingMetrics(partial, held).associate { it.label to it.value }["Total Cost Basis"])

@@ -69,6 +69,23 @@ internal expect fun chartTime(
     spanMillis: Long,
 ): String
 
+/** A moment for everyday text, in the device's language and time zone, such as "29 Nov 2026, 04:25". */
+internal expect fun dateTime(millis: Long): String
+
+private val ISO_INSTANT = Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z""")
+
+/** [text] with every ISO-8601 UTC instant in it written as [dateTime], for status messages saved with one. */
+internal fun readableTimes(text: String): String =
+    ISO_INSTANT.replace(text) { match ->
+        runCatching {
+            dateTime(
+                kotlin.time.Instant
+                    .parse(match.value)
+                    .toEpochMilliseconds(),
+            )
+        }.getOrDefault(match.value)
+    }
+
 /** Epoch milliseconds for a date and time in the device's time zone; a time skipped by a clock change moves forward. */
 internal fun localToEpochMillis(stamp: io.valroot.core.application.LocalStamp): Long =
     kotlinx.datetime

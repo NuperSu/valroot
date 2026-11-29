@@ -118,3 +118,12 @@ internal fun quantity(
     val fraction = parts.getOrNull(1)?.trimEnd('0').orEmpty()
     return (if (negative) "-" else "") + whole + if (fraction.isEmpty()) "" else ".$fraction"
 }
+
+/** A price provider by the name people know it, or its ID when it has none here. */
+internal fun providerName(id: String): String =
+    when (id) {
+        io.valroot.core.market.CoingeckoPrices.PROVIDER_ID -> "CoinGecko"
+        io.valroot.core.market.KrakenPrices.PROVIDER_ID -> "Kraken"
+        io.valroot.core.market.DefiLlamaPrices.PROVIDER_ID -> "DefiLlama"
+        else -> id
+    }

@@ -268,7 +268,7 @@ internal fun Product(
         if (pricePhase == PriceRefreshPhase.IDLE && observedPriceWork) {
             observedPriceWork = false
             priceRequested = false
-            val result = withContext(host.dispatcher) { app.prices.automaticStatus() }
+            val result = withContext(host.dispatcher) { app.prices.automaticStatus()?.let(::readableTimes) }
             refreshDetails = result ?: "Price refresh finished. Saved values remain available."
             if (result != notifiedPriceResult || result == null) {
                 presenter.notify(
@@ -287,7 +287,7 @@ internal fun Product(
 
     LaunchedEffect(preferenceRevision) {
         if (priceRequested && pricePhase != PriceRefreshPhase.IDLE) {
-            val result = withContext(host.dispatcher) { app.prices.automaticStatus() }
+            val result = withContext(host.dispatcher) { app.prices.automaticStatus()?.let(::readableTimes) }
             if (result != null &&
                 result != notifiedPriceResult &&
                 (result.startsWith("Some price requests failed") || result.contains("rate limiting"))
@@ -354,7 +354,11 @@ internal fun Product(
 
     fun showPriceRefreshDetails(fallback: String) {
         showRefreshDetails = true
-        priceScope.launch { refreshDetails = withContext(host.dispatcher) { app.prices.automaticStatus() } ?: fallback }
+        priceScope.launch {
+            refreshDetails = withContext(
+                host.dispatcher,
+            ) { app.prices.automaticStatus()?.let(::readableTimes) } ?: fallback
+        }
     }
     val snackbar = remember { SnackbarHostState() }
     var snackbarHeight by remember { mutableIntStateOf(0) }

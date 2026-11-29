@@ -324,12 +324,16 @@ internal fun ColumnScope.ModelCoinBranch(
             change = chartChoice.change,
             priceSource =
                 asset.price?.let {
-                    val observedAt =
-                        kotlin.time.Instant
-                            .fromEpochMilliseconds(it.observedAtMillis)
-                            .toString()
-                    val provider = if (it.manual) "Manual quote" else it.providerId?.value ?: "Provider"
-                    "$provider · ${asset.priceStatus.name.lowercase()} · observed $observedAt"
+                    val provider = if (it.manual) "Manual quote" else it.providerId?.value?.let(::providerName) ?: "Provider"
+                    val status =
+                        if (asset.priceStatus ==
+                            io.valroot.core.market.PriceStatus.FRESH
+                        ) {
+                            ""
+                        } else {
+                            " · ${asset.priceStatus.name.lowercase()}"
+                        }
+                    "$provider · observed ${dateTime(it.observedAtMillis)}$status"
                 } ?: "Price unavailable",
             selectedRange = chartChoice.selectedRange,
             chartPoints = if (showListingFallback) listingPoints else priceCoordinates,
@@ -551,7 +555,7 @@ internal fun ColumnScope.ModelCoinBranch(
         )
     } else if (ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL) {
         Text(
-            "Saved as-of unit prices · ${prices.mapNotNull { it.price?.id }.distinct().size} observations",
+            "Chart from ${prices.mapNotNull { it.price?.id }.distinct().size} saved prices",
             modifier =
                 Modifier.testTag(
                     if (!priceLoading &&
@@ -563,7 +567,7 @@ internal fun ColumnScope.ModelCoinBranch(
                     },
                 ),
         )
-        Text("Missing or stale prices remain gaps.")
+        Text("Times without a saved price are left out of the line.")
         if (observationCount < 2) Text("At least two saved observations are needed to resolve movement in this range.")
         if (priceLoading) Text("Loading saved price history…")
         if (priceError) TextButton(onClick = { priceRetry++ }) { Text("Retry saved price history") }

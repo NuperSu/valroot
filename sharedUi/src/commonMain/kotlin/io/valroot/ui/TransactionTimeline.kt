@@ -15,7 +15,6 @@ import io.valroot.core.model.Rational
 import io.valroot.core.reconcile.EffectiveActivity
 import io.valroot.ui.model.ModelMetric
 import io.valroot.ui.model.ModelTransactionCard
-import kotlin.time.Instant
 
 internal data class TransactionTimeline(
     val entries: List<EffectiveActivity>,
@@ -208,9 +207,9 @@ internal fun transactionTimeline(
             ModelTransactionCard(
                 activity.id.value,
                 activityName(activity) ?: transactionKind(entry, asset, accounts),
-                "${Instant.fromEpochMilliseconds(
-                    activity.occurredAtEpochMillis,
-                )} · ${activity.status.name.lowercase()} · ${if (activity.manual) "Manual" else "Imported"}",
+                dateTime(activity.occurredAtEpochMillis) +
+                    (if (activity.status == ActivityStatus.CONFIRMED) "" else " · ${activity.status.name.lowercase()}") +
+                    if (activity.manual) " · Manual" else "",
                 party(false),
                 party(true),
                 units(quantity, asset),

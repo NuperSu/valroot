@@ -161,7 +161,7 @@ internal fun WorkflowDialog(
         }
     }
     LaunchedEffect(type, priceRevision, automaticPriceConsent) {
-        if (type == "price") automaticPriceStatus = withContext(host.dispatcher) { app.prices.automaticStatus() }
+        if (type == "price") automaticPriceStatus = withContext(host.dispatcher) { app.prices.automaticStatus()?.let(::readableTimes) }
     }
     val title =
         when (type) {
