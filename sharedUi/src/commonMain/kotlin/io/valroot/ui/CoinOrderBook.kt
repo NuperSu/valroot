@@ -99,10 +99,21 @@ internal fun orderBookRows(book: OrderBookSnapshot?): List<ModelOrderRow> {
     }
 }
 
-/** The exact value without trailing zeros in its fraction, keeping one fraction digit: "90000.10" shows as "90000.1", "2.000" as "2.0". */
+/**
+ * The exact value with thousands grouped and without trailing zeros in its fraction, keeping one fraction digit:
+ * "90000.10" shows as "90,000.1", "2.000" as "2.0".
+ */
 internal fun exactText(value: ExactDecimal): String {
     val text = value.toString()
-    if (!text.contains('.')) return text
-    val trimmed = text.trimEnd('0')
-    return if (trimmed.endsWith('.')) trimmed + "0" else trimmed
+    val negative = text.startsWith('-')
+    val parts = text.removePrefix("-").split('.')
+    val whole =
+        parts
+            .first()
+            .reversed()
+            .chunked(3)
+            .joinToString(",")
+            .reversed()
+    val fraction = parts.getOrNull(1)?.trimEnd('0')?.ifEmpty { "0" }
+    return (if (negative) "-" else "") + whole + (fraction?.let { ".$it" } ?: "")
 }

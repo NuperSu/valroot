@@ -59,16 +59,17 @@ class CoinAlertsOrderBookTest {
     )
 
     @Test fun exactValuesDropTrailingZerosButKeepOneDigit() {
-        assertEquals("90000.1", exactText(ExactDecimal.parse("90000.10")))
+        assertEquals("90,000.1", exactText(ExactDecimal.parse("90000.10")))
         assertEquals("2.0", exactText(ExactDecimal.parse("2.00")))
         assertEquals("2", exactText(ExactDecimal.parse("2")))
         assertEquals("0.5", exactText(ExactDecimal.parse("0.5000")))
+        assertEquals("-1,234,567.0", exactText(ExactDecimal.parse("-1234567.00")))
     }
 
     @Test fun orderBookRowsPadTheShorterSide() {
         val rows = orderBookRows(book("89999.90", "90000.10").copy(asks = emptyList()))
         assertEquals(2, rows.size)
-        assertEquals("89999.9", rows[0].bid)
+        assertEquals("89,999.9", rows[0].bid)
         assertEquals("", rows[0].ask)
         assertEquals("", rows[1].ask)
         assertEquals(emptyList(), orderBookRows(null))
@@ -223,9 +224,9 @@ class CoinAlertsOrderBookTest {
                     assertTrue(app.market.orderBookConsent())
                     onNodeWithText("Kraken · XBT/USD · updated", substring = true).assertIsDisplayed()
                     onNodeWithTag("order-row-0").assertExists()
-                    onNodeWithText("89999.9").assertIsDisplayed()
-                    onNodeWithText("90000.1").assertIsDisplayed()
-                    onNodeWithText("90001.0").assertIsDisplayed()
+                    onNodeWithText("89,999.9").assertIsDisplayed()
+                    onNodeWithText("90,000.1").assertIsDisplayed()
+                    onNodeWithText("90,001.0").assertIsDisplayed()
                     onNodeWithText("0.25").assertIsDisplayed()
                     onNodeWithText("Out of date").assertDoesNotExist()
 
@@ -233,7 +234,7 @@ class CoinAlertsOrderBookTest {
                     next = OrderBookResult.Failed("Could not load Kraken's order book.")
                     waitUntil(timeoutMillis = 20_000) { onAllNodesWithText("Out of date").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("Could not load Kraken's order book.").assertIsDisplayed()
-                    onNodeWithText("89999.9").assertIsDisplayed()
+                    onNodeWithText("89,999.9").assertIsDisplayed()
                     val before = requests
                     onNodeWithTag("order-retry").performClick()
                     waitUntil(timeoutMillis = 10_000) { requests > before }

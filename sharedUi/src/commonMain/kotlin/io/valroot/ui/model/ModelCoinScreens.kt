@@ -470,12 +470,15 @@ fun ColumnScope.ModelCoinDetail(
                     }
                 }
                 if (state.orderRows.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Amount", fontSize = 12.sp)
-                        Text(state.bidHeader, color = c.primary, fontSize = 12.sp)
-                        Text(state.askHeader, color = c.error, fontSize = 12.sp)
-                        Text("Amount", fontSize = 12.sp)
-                    }
+                    OrderBookLine(
+                        Modifier.padding(vertical = 4.dp),
+                        "Amount",
+                        state.bidHeader,
+                        state.askHeader,
+                        "Amount",
+                        c.primary,
+                        c.error,
+                    )
                 }
                 state.orderRows.forEachIndexed { index, row ->
                     Row(
@@ -484,12 +487,8 @@ fun ColumnScope.ModelCoinDetail(
                             .background(if (index % 2 == 0) c.surface else Color.Transparent)
                             .padding(vertical = 5.dp)
                             .testTag("order-row-$index"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(row.amountBid, fontSize = 12.sp)
-                        Text(row.bid, color = c.primary, fontSize = 12.sp)
-                        Text(row.ask, color = c.error, fontSize = 12.sp)
-                        Text(row.amountAsk, fontSize = 12.sp)
+                        OrderBookLine(Modifier, row.amountBid, row.bid, row.ask, row.amountAsk, c.primary, c.error)
                     }
                 }
             }
@@ -551,5 +550,27 @@ private fun DetailChart(
         }
         Text(top, color = c.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.align(Alignment.TopEnd))
         Text(bottom, color = c.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd))
+    }
+}
+
+/**
+ * One order book line in four equal columns that line up from row to row: the bid's amount and price against the middle
+ * on the left, the ask's price and amount from the middle on the right.
+ */
+@Composable
+private fun OrderBookLine(
+    modifier: Modifier,
+    bidAmount: String,
+    bid: String,
+    ask: String,
+    askAmount: String,
+    bidColor: Color,
+    askColor: Color,
+) {
+    Row(modifier.fillMaxWidth()) {
+        Text(bidAmount, Modifier.weight(1f), fontSize = 12.sp, maxLines = 1)
+        Text(bid, Modifier.weight(1f).padding(end = 6.dp), color = bidColor, fontSize = 12.sp, textAlign = TextAlign.End, maxLines = 1)
+        Text(ask, Modifier.weight(1f).padding(start = 6.dp), color = askColor, fontSize = 12.sp, maxLines = 1)
+        Text(askAmount, Modifier.weight(1f), fontSize = 12.sp, textAlign = TextAlign.End, maxLines = 1)
     }
 }
