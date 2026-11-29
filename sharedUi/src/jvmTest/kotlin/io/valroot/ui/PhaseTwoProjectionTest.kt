@@ -159,6 +159,15 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun hiddenAssetsHaveMetadataIndependentCompactIdentifiers() {
+        val token = AssetId("eip155:56/erc20:0x0123456789abcdef0123456789abcdef01234567")
+        val nft = AssetId("eip155:10/nft:0x0123456789abcdef0123456789abcdef01234567:987654")
+        assertEquals("Contract …01234567", safeAssetIdentifier(token))
+        assertEquals("Contract …01234567 · token #987654", safeAssetIdentifier(nft))
+        assertEquals(null, safeAssetIdentifier(AssetId("BTC")))
+    }
+
+    @Test
     fun aMarketCoinIsHeldThroughItsLinkedAssets() {
         val market = AssetId("coingecko:ethereum")
         val base = AssetId("eip155:8453/native")

@@ -85,7 +85,7 @@ Tokens without a CoinGecko coin, and all NFTs, start hidden, because unsolicited
 
 With a 1inch key, a token with a CoinGecko coin also starts hidden when 1inch's history leaves it out, since 1inch omits tokens it rates as scams (junk airdrops, for example). The listing of every tracked address on the chain must be at least an hour newer than the token's first movement, so a token newer than the listing is not judged.
 
-Hidden assets stay in the ledger and in accounting but are left out of values and totals, and are listed for review. Showing or hiding an asset is the user's choice and is kept in backups.
+Hidden assets stay in the ledger and in accounting but are left out of values and totals, and are listed for review. The list identifies unnamed tokens and those with scam-like names by a short contract address. NFT rows also include their token ID. Showing or hiding an asset is the user's choice and is kept in backups.
 
 ## Prices
 

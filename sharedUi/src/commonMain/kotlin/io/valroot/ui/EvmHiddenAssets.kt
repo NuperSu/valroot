@@ -111,12 +111,13 @@ private fun HiddenAssetRow(
 ) {
     val rawSymbol = asset.metadata?.symbol ?: if (isEvmNft(asset.asset)) "NFT" else "Unnamed token"
     val rawName = asset.metadata?.name.orEmpty()
-    // A name that advertises a site is the usual sign of an airdropped scam token; its text is not repeated.
+    // Metadata matching scam-like patterns is not repeated; the on-chain identity remains available for review.
     val spam = looksLikeSpam(rawSymbol) || looksLikeSpam(rawName)
+    val unnamed = asset.metadata == null
     val symbol = if (spam) "Likely scam token" else rawSymbol
     val name =
         when {
-            spam -> "Its name advertises a website, so it is not shown"
+            spam -> "Its metadata matches scam-like patterns, so it is not shown"
             rawName.equals(rawSymbol, ignoreCase = true) -> ""
             else -> rawName
         }
@@ -135,6 +136,9 @@ private fun HiddenAssetRow(
         Column(Modifier.weight(1f)) {
             Text(symbol, fontWeight = FontWeight.SemiBold)
             if (name.isNotEmpty()) Text(name, style = MaterialTheme.typography.bodySmall)
+            if (spam || unnamed || isEvmNft(asset.asset)) {
+                safeAssetIdentifier(asset.asset)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
             Text(assetChainName(asset.asset, choices), style = MaterialTheme.typography.bodySmall)
             Text(quantity.hiddenIf(LocalAmountsHidden.current), style = MaterialTheme.typography.bodySmall)
             if (!valued) Text("Not valued", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -145,6 +149,23 @@ private fun HiddenAssetRow(
             modifier = Modifier.testTag("hidden-$action-${asset.asset.value}"),
         ) { Text(action) }
     }
+}
+
+/** Compact, metadata-independent identifier for an EVM token or NFT. */
+internal fun safeAssetIdentifier(asset: AssetId): String? {
+    val value = asset.value
+    val contract =
+        when {
+            "/nft:" in value -> value.substringAfter("/nft:").substringBeforeLast(':')
+            "/erc20:" in value -> value.substringAfter("/erc20:")
+            else -> return null
+        }
+    if (contract.length != 42 || !contract.startsWith("0x") || contract.drop(2).any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+    val shortContract = "Contract …${contract.takeLast(8)}"
+    if ("/nft:" !in value) return shortContract
+    val tokenId = value.substringAfterLast(':')
+    if (tokenId.isEmpty() || tokenId.any { it !in '0'..'9' }) return null
+    return "$shortContract · token #$tokenId"
 }
 
 private val SITE =
