@@ -97,6 +97,10 @@ class BackupWorkflowTest {
         return message
     }
 
+    @Test fun suggestedBackupNamesCarryTheDate() {
+        kotlin.test.assertEquals("valroot-backup-2027-01-15.valroot", backupFileName(1_800_000_000_000L))
+    }
+
     @Test fun aRestoreReplacesTheDataAndReschedules() {
         val archive = backupOfDemoData("backup password")
         assertEquals("Backup restored", restore(archive, "backup password"))

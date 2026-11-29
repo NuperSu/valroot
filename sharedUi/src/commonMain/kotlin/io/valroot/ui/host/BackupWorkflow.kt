@@ -180,3 +180,11 @@ class BackupWorkflow(
         const val STILL_WRITING = "Valroot is still writing; retry the restore"
     }
 }
+
+/** The suggested name of a backup saved at [nowMillis], dated so later backups do not overwrite or renumber it. */
+fun backupFileName(nowMillis: Long): String =
+    "valroot-backup-" +
+        kotlin.time.Instant
+            .fromEpochMilliseconds(nowMillis)
+            .toString()
+            .take(10) + ".valroot"

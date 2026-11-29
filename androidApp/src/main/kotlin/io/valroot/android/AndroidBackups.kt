@@ -59,7 +59,7 @@ internal class AndroidBackups(
         onResult: (String) -> Unit,
     ) {
         state.main.post {
-            state.files.chooseDestination("valroot-backup.valroot") { uri ->
+            state.files.chooseDestination(io.valroot.ui.host.backupFileName(System.currentTimeMillis())) { uri ->
                 if (uri == null) {
                     onResult("Backup was not saved")
                 } else {

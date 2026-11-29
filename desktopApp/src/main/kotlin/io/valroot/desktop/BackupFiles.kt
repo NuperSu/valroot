@@ -18,7 +18,13 @@ class BackupFiles {
         return true
     }
 
-    fun chooseBackupDestination(): Path? = choose(FileDialog.SAVE, "Save encrypted backup", "valroot-backup.valroot")
+    fun chooseBackupDestination(): Path? =
+        choose(
+            FileDialog.SAVE,
+            "Save encrypted backup",
+            io.valroot.ui.host
+                .backupFileName(System.currentTimeMillis()),
+        )
 
     /** Lists only Valroot backups (`.valroot`). */
     fun chooseBackup(): Path? = choose(FileDialog.LOAD, "Restore encrypted backup", extension = ".valroot")
