@@ -82,21 +82,23 @@ fun SettingsMenuRow(
     }
 }
 
-/** Back arrow and centered title for a Settings subsection. */
+/** The title of a Settings subsection, after a back arrow when [onBack] is given. */
 @Composable
 fun SettingsSubHeader(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
 ) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        TouchTarget(
-            target =
-                Modifier
-                    .clickable(role = Role.Button, onClick = onBack)
-                    .semantics { contentDescription = "Back" }
-                    .testTag("settings-back"),
-        ) {
-            Text("←", color = foreground, fontSize = 24.sp, modifier = Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp))
+        if (onBack != null) {
+            TouchTarget(
+                target =
+                    Modifier
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .semantics { contentDescription = "Back" }
+                        .testTag("settings-back"),
+            ) {
+                Text("←", color = foreground, fontSize = 24.sp, modifier = Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp))
+            }
         }
         Text(
             title,

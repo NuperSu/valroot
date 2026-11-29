@@ -537,6 +537,8 @@ internal fun Product(
             page !in setOf(Page.OVERVIEW, Page.REPORTS) || snapshotFilter.portfolio == selectedPortfolio
         }
     val modelMode = !advancedMode && page in setOf(Page.HOME, Page.OVERVIEW, Page.REPORTS, Page.ACCOUNTS, Page.SETTINGS)
+    val settingsSection = rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(page) { if (page != Page.SETTINGS) settingsSection.value = "" }
     val canGoBack = advancedMode || selectedAsset != null || page == Page.ACCOUNTS || page == Page.SETTINGS
     val modalOpen =
         dialog != null ||
@@ -558,6 +560,8 @@ internal fun Product(
         when {
             advancedMode -> returnFromAdvanced()
             selectedAsset != null -> selectedAsset = null
+            // Back from a Settings section returns to the Settings list, like the top bar's back.
+            page == Page.SETTINGS && settingsSection.value.isNotEmpty() -> settingsSection.value = ""
             page == Page.ACCOUNTS || page == Page.SETTINGS -> page = Page.valueOf(modelReturnPage)
         }
     }
@@ -580,6 +584,7 @@ internal fun Product(
                     workspaceState = modelWorkspaceState,
                     page = page,
                     setPage = { page = it },
+                    settingsSection = settingsSection,
                     selectedPortfolio = selectedPortfolio,
                     setSelectedPortfolio = { selectedPortfolio = it },
                     selectedAsset = selectedAsset,

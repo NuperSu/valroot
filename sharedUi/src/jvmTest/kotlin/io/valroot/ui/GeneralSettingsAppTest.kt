@@ -33,7 +33,10 @@ class GeneralSettingsAppTest {
                     openSettingsRow("settings-portfolio")
                     openSettingsRow("settings-show-chart")
                     waitUntil(timeoutMillis = 10_000) { app.settings.general().showPortfolioChart }
-                    onNodeWithTag("settings-back").performClick()
+                    // The top bar's back returns to the Settings list, not out of Settings.
+                    onNodeWithTag("model-back").performClick()
+                    onNodeWithTag("settings-portfolio").assertExists()
+                    onNodeWithTag("settings-back").assertDoesNotExist()
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-chart").fetchSemanticsNodes().isNotEmpty() }
                     assertEquals(LandingPage.PORTFOLIO, app.settings.general().landing)

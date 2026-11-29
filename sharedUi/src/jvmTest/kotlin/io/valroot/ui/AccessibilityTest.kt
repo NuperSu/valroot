@@ -78,7 +78,7 @@ class AccessibilityTest {
                             }
                             assertClickableControlsAreNamed("$label connections")
                             assertDestinationsInWindow(width, height, "$label connections")
-                            assertTouchTarget("settings-back")
+                            assertTouchTarget("model-back")
                             // A switch row is one toggle: its title and description are read with the switch state.
                             val autoSync = onNode(hasText("Auto-sync") and isToggleable()).fetchSemanticsNode()
                             assertTrue(hasClickAction().matches(autoSync), "Auto-sync should be one clickable toggle")

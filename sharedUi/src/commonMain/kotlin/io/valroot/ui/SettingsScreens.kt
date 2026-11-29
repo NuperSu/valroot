@@ -110,10 +110,13 @@ internal fun ColumnScope.ProductSettings(
     device: SettingsDevice = SettingsDevice(),
     notifications: @Composable () -> Unit = {},
     csvImports: @Composable () -> Unit = {},
+    sectionState: androidx.compose.runtime.MutableState<String> = rememberSaveable { mutableStateOf("") },
+    /** Whether sections show their own back arrow; off where the surrounding screen has a back control for them. */
+    sectionBack: Boolean = true,
     connections: @Composable () -> Unit = {},
 ) {
-    var section by rememberSaveable { mutableStateOf("") }
-    val back = { section = "" }
+    var section by sectionState
+    val back = { section = "" }.takeIf { sectionBack }
     when (section) {
         "general" -> {
             SettingsSubHeader("General", back)

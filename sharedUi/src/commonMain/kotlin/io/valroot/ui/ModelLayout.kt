@@ -28,6 +28,7 @@ internal fun ModelLayout(
     workspaceState: SaveableStateHolder,
     page: Page,
     setPage: (Page) -> Unit,
+    settingsSection: androidx.compose.runtime.MutableState<String>,
     selectedPortfolio: PortfolioId?,
     setSelectedPortfolio: (PortfolioId?) -> Unit,
     selectedAsset: AssetValuation?,
@@ -134,7 +135,15 @@ internal fun ModelLayout(
                 if (it == Page.ACCOUNTS || it == Page.SETTINGS) setModelReturnPage(page.name)
                 setPage(it)
             },
-            onBackAux = { setPage(Page.valueOf(modelReturnPage)) },
+            onBackAux = {
+                if (page == Page.SETTINGS &&
+                    settingsSection.value.isNotEmpty()
+                ) {
+                    settingsSection.value = ""
+                } else {
+                    setPage(Page.valueOf(modelReturnPage))
+                }
+            },
             onPortfolio = { setSelectedPortfolio(it) },
             onAsset = { setSelectedAsset(it) },
             onPeriod = { setPeriod(it) },
@@ -316,6 +325,9 @@ internal fun ModelLayout(
                         },
                     ),
                     general = generalPreferences,
+                    // The top bar's back returns to the Settings list, so sections show no second back control.
+                    sectionState = settingsSection,
+                    sectionBack = false,
                     device =
                         SettingsDevice(
                             host.defaultDeviceName,

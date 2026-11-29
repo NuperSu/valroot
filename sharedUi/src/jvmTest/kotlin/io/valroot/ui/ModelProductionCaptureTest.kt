@@ -114,8 +114,9 @@ class ModelProductionCaptureTest {
                         }
                         openConnections()
                         capture("accounts")
+                        // Back from a Settings section returns to the Settings list.
                         onNodeWithTag("model-back").performClick()
-                        openSettings()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("settings-connections").fetchSemanticsNodes().isNotEmpty() }
                         capture("settings")
                     }
                 }
