@@ -172,7 +172,7 @@ internal class HyperEvmSync(
                 .chunked(HyperEvm.BATCH)
                 .flatMap { group -> group.zip(HyperEvm.parseDecimalAnswers(post(rpc, HyperEvm.decimalsBody(group, through)), group.size)) }
                 .toMap()
-        check(TokenDecimals.Unavailable !in answers.values) { "Token decimals not available" }
+        check(TokenDecimals.Unavailable !in answers.values) { DECIMALS_UNREAD }
         val contractDecimals = answers.mapValues { (it.value as? TokenDecimals.Known)?.decimals }
         val withoutPrecision = answers.filterValues { it == TokenDecimals.Absent }.keys
         val transfers =
@@ -529,7 +529,10 @@ internal class HyperEvmSync(
         /** Blocks whose system transactions are read per refresh. */
         const val MAX_CREDIT_BLOCKS = 200
 
-        const val CONTRACT_NOTE = "Contract-made HYPE payments may be missing"
+        const val CONTRACT_NOTE = "HYPE paid to this wallet by contracts, such as swap proceeds, may be missing"
+
+        /** A token's decimals() answer could not be read; nothing is applied until a refresh reads it. */
+        const val DECIMALS_UNREAD = "Some token amounts could not be read yet; history updates once a refresh reads them"
         const val REORGANISED = "HyperEVM changed while it was being read; it is read again next refresh"
         const val STILL_READING = "Older HyperEVM history is still being read; it continues with the next refresh"
     }

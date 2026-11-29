@@ -422,7 +422,7 @@ class HyperEvmSyncTest {
             val fake = Fake().apply { listedDecimals = null }
             val connector = EvmConnector(fake::post, HyperEvmSources(fake::system))
             connector.refresh(app, SourceRefreshOptions())
-            assertTrue(state(app).error?.contains("Token decimals not available") == true)
+            assertTrue(state(app).error?.contains(HyperEvmSync.DECIMALS_UNREAD) == true)
             assertFalse(activityIds(app).any { it.startsWith("eip155:999:${h(2)}") })
             // A reverting decimals() never resolves: the token is left out and the rest of the history is applied.
             fake.revertDecimals = true

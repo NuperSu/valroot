@@ -582,7 +582,7 @@ class EvmConnector(
                 .flatMap { group ->
                     group.zip(HyperEvm.parseDecimalAnswers(post(Alchemy.rpcUrl(chain), HyperEvm.decimalsBody(group, block)), group.size))
                 }.toMap()
-        check(TokenDecimals.Unavailable !in answers.values) { "Token decimals not available" }
+        check(TokenDecimals.Unavailable !in answers.values) { HyperEvmSync.DECIMALS_UNREAD }
         val decimals =
             registered.mapNotNull { (contract, known) -> known?.let { contract to it } }.toMap() +
                 answers.mapNotNull { (contract, answer) -> (answer as? TokenDecimals.Known)?.let { contract to it.decimals } }
