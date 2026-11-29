@@ -85,8 +85,9 @@ class PriceUiTest {
                     setContent { WorkflowDialog("price", data, app, host, {}, { _, operation -> operation() }, {}, { _, _ -> }) }
                     assertEquals(false, app.prices.automaticConsent())
                     onNodeWithTag("automatic-price-consent").performScrollTo().performClick()
-                    waitUntil(timeoutMillis = 10_000) { host.automaticPrices }
-                    assertTrue(app.prices.automaticConsent())
+                    waitUntil(timeoutMillis = 10_000) { app.prices.automaticConsent() }
+                    // Kraken prices are their own choice: wallet refresh keeps its Auto-sync setting.
+                    assertEquals(false, host.automaticPrices)
                     onNodeWithTag("refresh-prices-now").performScrollTo().performClick()
                     onAllNodesWithText("Price refresh queued.").onFirst().assertIsDisplayed()
                     onNodeWithTag("refresh-prices-now").assertIsNotEnabled()
@@ -94,8 +95,7 @@ class PriceUiTest {
                     onNodeWithText("Refreshing prices…").assertIsDisplayed()
                     host.priceRefreshStatus.value = PriceRefreshPhase.IDLE
                     onNodeWithTag("automatic-price-consent").performScrollTo().performClick()
-                    waitUntil(timeoutMillis = 10_000) { !host.automaticPrices }
-                    assertEquals(false, app.prices.automaticConsent())
+                    waitUntil(timeoutMillis = 10_000) { !app.prices.automaticConsent() }
                 }
             }
         }

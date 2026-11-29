@@ -28,7 +28,9 @@ Code: `core/…/market/MarketFeeds.kt` (parsing and cache), `MarketService.refre
 Every price is looked for in this order, and a later source is used only when the earlier ones have nothing fresh enough (two hours for current values, a day for history):
 
 1. **CoinGecko**: current prices of linked coins (`/simple/price`), their history (`/market_chart`, a year of daily prices, then 90 days of hourly ones) and Bitcoin history fetched on request. The free Demo key reaches back 365 days.
-2. **Kraken**: Bitcoin's hourly and daily prices from automatic refresh, and the fallback for candles.
+2. **Kraken**: Bitcoin's hourly and daily prices from automatic refresh, and the fallback for candles. Its switch in Settings › General › Prices and price sources covers Kraken prices only; automatic refresh of prices and wallets follows Auto-sync.
+
+The same dialog fetches a range of past prices for any held coin CoinGecko prices (`PriceService.fetchHistory`), and saves a price entered by hand.
 3. **DefiLlama**: US dollar prices of linked coins (EVM tokens, exchange coins), current and back to each coin's first movement. It fills coins CoinGecko does not price and history older than CoinGecko's year.
 
 A manual price newer than the chosen provider price still replaces it (`PricePolicy.preferSource` in `Market.kt`, `PriceService.policy`).

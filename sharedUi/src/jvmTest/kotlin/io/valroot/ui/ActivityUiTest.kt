@@ -262,8 +262,8 @@ class ActivityUiTest {
                         onAllNodesWithText("Settings").onLast().performClick()
                         onNodeWithTag("page-content").performScrollToNode(hasText("Manage manual prices →"))
                         onNodeWithText("Manage manual prices →").performClick()
-                        onNodeWithText("Price per whole coin in USD").performTextInput("70000")
-                        onNodeWithText("Save price observation").performClick()
+                        onNodeWithText("Price of one coin in USD").performScrollTo().performTextInput("70000")
+                        onNodeWithText("Save this price").performScrollTo().performClick()
                         waitUntil(timeoutMillis = 10_000) {
                             app
                                 .snapshot()

@@ -47,7 +47,7 @@ internal object PriceHistoryWorker {
                                 days,
                                 authorize = { checkGeneration(requestGeneration) },
                             )
-                        "Saved $count Bitcoin price points from CoinGecko."
+                        "Saved $count price points from CoinGecko."
                     }
                 } catch (failure: CoingeckoProviderException) {
                     failure.failure.message

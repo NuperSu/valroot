@@ -261,13 +261,14 @@ class PriceService internal constructor(
         authorize: () -> Unit = {},
     ): Int {
         require(sourceConsent()) { "Price provider consent required" }
-        require(asset == BITCOIN_ASSET && quote.value in setOf("USD", "EUR", "GBP")) { "Unsupported market" }
+        require(quote.value in setOf("USD", "EUR", "GBP")) { "Unsupported market" }
         require(days in setOf(1, 7, 30, 90, 365))
+        val coinId = requireNotNull(app.market.coinId(asset)) { "This coin has no CoinGecko price" }
         app.assets.ensureDefaults()
         val generation = requireNotNull(setting("price_source_generation")) { "Renew price provider consent" }
         return CoingeckoPriceClient(transport, market, now).chart(
             asset,
-            "bitcoin",
+            coinId,
             quote,
             quote.value.lowercase(),
             days,

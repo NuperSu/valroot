@@ -571,7 +571,7 @@ internal fun ColumnScope.ModelCoinBranch(
         if (observationCount < 2) Text("At least two saved observations are needed to resolve movement in this range.")
         if (priceLoading) Text("Loading saved price history…")
         if (priceError) TextButton(onClick = { priceRetry++ }) { Text("Retry saved price history") }
-        TextButton(onClick = { priceDetails = true }) { Text("Price observations") }
+        TextButton(onClick = { priceDetails = true }) { Text("Prices") }
         if (tracked && accountingLoading) Text("Updating cost basis and gains…")
         if (tracked && accountingError) Text("Accounting refresh failed; saved figures are retained.")
         if (tracked) {

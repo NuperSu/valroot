@@ -211,6 +211,53 @@ class HistoricalPriceWorkflowTest {
         }
     }
 
+    @Test fun anyCoinWithACoinGeckoIdFetchesItsHistory() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { now }
+            app.prices.setSourceConsent(true)
+            app.assets.ensureDefaults()
+            val eth =
+                io.valroot.core.model
+                    .AssetId("coingecko:ethereum")
+            io.valroot.core.market.MarketRepository(db).registerAsset(
+                io.valroot.core.market.AssetDefinition(
+                    eth,
+                    io.valroot.core.market.AssetIdentity(
+                        io.valroot.core.market.AssetKind.NATIVE,
+                        io.valroot.core.model
+                            .NetworkId("ethereum"),
+                        "ethereum",
+                    ),
+                ),
+                io.valroot.core.market
+                    .AssetMetadata("ETH", "Ethereum", 18, 0),
+            )
+            var requested = ""
+            val count =
+                app.prices.fetchHistory(
+                    { url ->
+                        requested = url
+                        """{"prices":[[$day,3000.5]]}"""
+                    },
+                    io.valroot.core.model
+                        .AssetId("coingecko:ethereum"),
+                    usd,
+                    30,
+                )
+            assertEquals(1, count)
+            assertEquals("https://api.coingecko.com/api/v3/coins/ethereum/market_chart?vs_currency=usd&days=30", requested)
+            assertFailsWith<IllegalArgumentException> {
+                app.prices.fetchHistory(
+                    { error("no request") },
+                    io.valroot.core.model
+                        .AssetId("eip155:1/erc20:0xunknown"),
+                    usd,
+                    30,
+                )
+            }
+        }
+    }
+
     private val day = 1_709_164_800_000L
     private val now = day + 43_200_000L
     private val btc = AssetId("bitcoin:btc")

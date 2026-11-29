@@ -15,6 +15,8 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -32,7 +34,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 @Composable
 internal fun ColumnScope.PriceWorkflow(
@@ -67,80 +68,40 @@ internal fun ColumnScope.PriceWorkflow(
     var priceMessage by priceMessageState
     val priceRefreshStatus by priceRefreshStatusState
 
+    // Sources first: where every price comes from and what each one is sent.
+    Text("Where prices come from", fontWeight = FontWeight.SemiBold)
     Text(
-        "A manual quote is a saved observation, not a market feed. It is used for valuations from its effective time, and remains traceable in asset details.",
+        "CoinGecko prices every coin. It receives the coin, currency and dates, and your IP address; wallet addresses are " +
+            "never sent. An optional CoinGecko key in Settings › API Keys raises its request limit.",
         fontSize = 13.sp,
     )
-    val assets =
-        (
-            (data.valuations + data.marketCoins.map { it.detailValuation() }).map {
-                it.asset to
-                    (it.metadata?.name ?: it.asset.value)
-            } +
-                (AssetId("bitcoin:btc") to "Bitcoin")
-        ).distinctBy { it.first }.filter { it.first != data.currency }
-    Choice("Asset", assets, asset) { asset = it }
-    Field("Price per whole coin in ${data.currency.value}", amount) { amount = it }
-    Field("Effective date (UTC, YYYY-MM-DD; empty = now)", address) { address = it }
-    Button(onClick = {
-        val price = runCatching { ExactDecimal.parse(amount) }.getOrNull()
-        val at =
-            if (address.isBlank()) {
-                Clock.System.now().toEpochMilliseconds()
-            } else {
-                runCatching {
-                    kotlin.time.Instant
-                        .parse("${address}T00:00:00Z")
-                        .toEpochMilliseconds()
-                }.getOrNull()
-            }
-        if (price == null ||
-            price.coefficient.sign < 0 ||
-            at == null ||
-            at > Clock.System.now().toEpochMilliseconds()
-        ) {
-            error =
-                "Enter a nonnegative price and a valid date in the past or today."
-            return@Button
-        }
-        execute("Manual price saved") {
-            app.prices.recordManual(
-                PriceObservation(
-                    uniqueId("manual-price"),
-                    Price(asset, data.currency, price),
-                    null,
-                    at,
-                    Clock.System.now().toEpochMilliseconds(),
-                    true,
-                ),
-            )
-        }
-        close()
-    }, modifier = Modifier.fillMaxWidth()) { Text("Save price observation") }
-    HorizontalDivider()
-    Text("Automatic Bitcoin prices", fontWeight = FontWeight.SemiBold)
+    Row(
+        Modifier
+            .toggleable(value = priceConsent, enabled = !fetchingPrice, role = Role.Checkbox) { accepted ->
+                priceConsent = accepted
+                scope.launch { withContext(host.dispatcher) { app.prices.setSourceConsent(accepted) } }
+            }.testTag("price-source-consent"),
+    ) {
+        Checkbox(checked = priceConsent, onCheckedChange = null, enabled = !fetchingPrice)
+        Text("Use CoinGecko prices", modifier = Modifier.padding(top = 12.dp))
+    }
     Text(
-        "Kraken's US dollar Bitcoin prices are the fallback when CoinGecko has none. Kraken receives Bitcoin price requests " +
-            "and your IP address; wallet addresses are not sent. This switch also turns on automatic wallet history refresh. " +
-            "Closed hourly and daily prices refresh while scheduling is available. No API key is needed.",
+        "Kraken's Bitcoin prices fill in when CoinGecko has none. Kraken receives the price requests and your IP address. " +
+            "While Auto-sync is on (Settings › General), prices refresh every hour.",
         fontSize = 13.sp,
     )
     Row(
         Modifier
             .toggleable(value = automaticPriceConsent, role = Role.Checkbox) { accepted ->
                 automaticPriceConsent = accepted
-                execute("Refresh settings saved") { applyAutomaticRefresh(app, host, accepted) }
+                execute("Price settings saved") { applyKrakenPrices(app, host, accepted) }
             }.testTag("automatic-price-consent"),
     ) {
         Checkbox(checked = automaticPriceConsent, onCheckedChange = null)
-        Text("Allow automatic Kraken prices and wallet refresh", modifier = Modifier.padding(top = 12.dp))
+        Text("Use Kraken's Bitcoin prices", modifier = Modifier.padding(top = 12.dp))
     }
     if (automaticPriceConsent) {
-        Text(
-            automaticPriceStatus ?: "Waiting for the first price refresh.",
-            color = Muted,
-            fontSize = 12.sp,
-        )
+        Text(automaticPriceStatus ?: "Waiting for the first price refresh.", color = Muted, fontSize = 12.sp)
         when (priceRefreshStatus) {
             PriceRefreshPhase.QUEUED -> Text("Price refresh queued.", color = Muted, fontSize = 12.sp)
             PriceRefreshPhase.RUNNING -> Text("Refreshing prices…", color = Muted, fontSize = 12.sp)
@@ -157,23 +118,26 @@ internal fun ColumnScope.PriceWorkflow(
             modifier = Modifier.testTag("refresh-prices-now"),
         ) { Text("Refresh prices now") }
     }
-    Text("Bitcoin price history", fontWeight = FontWeight.SemiBold)
+    HorizontalDivider()
+    // Coins whose CoinGecko price Valroot knows; Bitcoin first.
+    val coins =
+        (
+            listOf(AssetId("bitcoin:btc") to "Bitcoin") +
+                data.valuations
+                    .filter {
+                        it.amount.atomicUnits.sign != 0 &&
+                            it.price?.providerId?.value == io.valroot.core.market.CoingeckoPrices.PROVIDER_ID
+                    }.map { it.asset to (it.metadata?.name ?: it.asset.value) }
+        ).distinctBy { it.first }
+    var historyCoin by remember { mutableStateOf(coins.first().first) }
+    Text("Price history", fontWeight = FontWeight.SemiBold)
     Text(
-        "CoinGecko receives the coin, currency and time range, plus your IP address. Wallet addresses are not sent. Saved quotes are available offline and do not establish acquisition cost. The 90-day range includes hourly points; the 365-day range uses daily points.",
+        "Valroot fills in past prices of held coins by itself. To fetch a range now, choose a coin. Saved prices stay " +
+            "available offline; they value holdings, not what you paid.",
         fontSize = 13.sp,
     )
-    Row(
-        Modifier
-            .toggleable(value = priceConsent, enabled = !fetchingPrice, role = Role.Checkbox) { accepted ->
-                priceConsent = accepted
-                scope.launch { withContext(host.dispatcher) { app.prices.setSourceConsent(accepted) } }
-            }.testTag("price-source-consent"),
-    ) {
-        Checkbox(checked = priceConsent, onCheckedChange = null, enabled = !fetchingPrice)
-        Text("Allow CoinGecko price requests", modifier = Modifier.padding(top = 12.dp))
-    }
-    Text("An optional CoinGecko API key from Settings › API Keys raises the request limit.", fontSize = 13.sp)
-    Choice("Price history range", listOf(90 to "90 days · hourly", 365 to "365 days · daily"), priceDays) { priceDays = it }
+    Choice("Coin", coins, historyCoin) { historyCoin = it }
+    Choice("Range", listOf(90 to "Last 90 days, hourly", 365 to "Last year, daily"), priceDays) { priceDays = it }
     Button(
         onClick = {
             fetchingPrice = true
@@ -183,7 +147,7 @@ internal fun ColumnScope.PriceWorkflow(
                         app.prices.setSourceConsent(priceConsent)
                         app.market.coingeckoApiKey().orEmpty()
                     }
-                host.fetchPriceHistory(AssetId("bitcoin:btc"), data.currency, priceDays, apiKey) { message ->
+                host.fetchPriceHistory(historyCoin, data.currency, priceDays, apiKey) { message ->
                     fetchingPrice = false
                     priceMessage = message
                     notify(message)
@@ -192,6 +156,73 @@ internal fun ColumnScope.PriceWorkflow(
         },
         enabled = priceConsent && !fetchingPrice,
         modifier = Modifier.fillMaxWidth().testTag("fetch-historical-price"),
-    ) { Text(if (fetchingPrice) "Fetching price history…" else "Fetch Bitcoin price history") }
+    ) { Text(if (fetchingPrice) "Fetching price history…" else "Fetch price history") }
     priceMessage?.let { Text(it, fontSize = 13.sp) }
+    HorizontalDivider()
+    Text("Enter a price yourself", fontWeight = FontWeight.SemiBold)
+    Text(
+        "For a coin no source prices, or a date one misses. Your price is used from its date until a newer one, and coin " +
+            "pages show it as yours.",
+        fontSize = 13.sp,
+    )
+    val assets =
+        (
+            (data.valuations + data.marketCoins.map { it.detailValuation() }).map {
+                it.asset to
+                    (it.metadata?.name ?: it.asset.value)
+            } +
+                (AssetId("bitcoin:btc") to "Bitcoin")
+        ).distinctBy { it.first }.filter { it.first != data.currency }
+    Choice("Coin", assets, asset) { asset = it }
+    Field("Price of one coin in ${data.currency.value}", amount) { amount = it }
+    Field("Date, as YYYY-MM-DD (leave empty for now)", address) { address = it }
+    OutlinedButton(onClick = {
+        val price = runCatching { ExactDecimal.parse(amount) }.getOrNull()
+        val at =
+            if (address.isBlank()) {
+                Clock.System.now().toEpochMilliseconds()
+            } else {
+                runCatching {
+                    kotlin.time.Instant
+                        .parse("${address.trim()}T00:00:00Z")
+                        .toEpochMilliseconds()
+                }.getOrNull()
+            }
+        if (price == null ||
+            price.coefficient.sign < 0 ||
+            at == null ||
+            at > Clock.System.now().toEpochMilliseconds()
+        ) {
+            error = "Enter a price of zero or more and a date up to today."
+            return@OutlinedButton
+        }
+        execute("Price saved") {
+            app.prices.recordManual(
+                PriceObservation(
+                    uniqueId("manual-price"),
+                    Price(asset, data.currency, price),
+                    null,
+                    at,
+                    Clock.System.now().toEpochMilliseconds(),
+                    true,
+                ),
+            )
+        }
+        close()
+    }, modifier = Modifier.fillMaxWidth()) { Text("Save this price") }
+}
+
+/**
+ * Turns Kraken's Bitcoin prices on or off on their own: wallet refresh keeps its Auto-sync choice, which is saved first
+ * so it no longer follows this one.
+ */
+internal fun applyKrakenPrices(
+    app: PortfolioApplication,
+    host: PlatformActions,
+    enabled: Boolean,
+) {
+    val current = host.refreshPreferences()
+    app.settings.setRefreshPreferences(current.automaticRefresh, current.wifiOnly)
+    app.prices.setAutomaticConsent(enabled)
+    host.updateRefreshPreferences(current)
 }

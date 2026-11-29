@@ -193,12 +193,12 @@ internal class DesktopSync(
         onResult: (String) -> Unit,
     ) {
         runSync(
-            SyncStatus(SyncPhase.SYNCING, "Fetching Bitcoin price history…", SyncOperation.PRICES),
+            SyncStatus(SyncPhase.SYNCING, "Fetching price history…", SyncOperation.PRICES),
             onResult,
         ) { application ->
             try {
                 val count = application.prices.fetchHistory({ url -> state.priceTransport.get(url, apiKey) }, asset, quote, days)
-                SyncStatus(SyncPhase.SUCCESS, "Saved $count Bitcoin price points from CoinGecko.")
+                SyncStatus(SyncPhase.SUCCESS, "Saved $count price points from CoinGecko.")
             } catch (failure: io.valroot.core.market.CoingeckoProviderException) {
                 SyncStatus(SyncPhase.ERROR, failure.failure.message)
             } catch (_: Exception) {

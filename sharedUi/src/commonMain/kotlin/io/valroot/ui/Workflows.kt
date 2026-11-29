@@ -170,7 +170,7 @@ internal fun WorkflowDialog(
             "owner" -> "Add an owner"
             "portfolio" -> "Create a portfolio"
             "activity" -> "Record an activity"
-            "price" -> "Price observations"
+            "price" -> "Prices"
             "sync" -> "Sources & sync"
             "backup" -> "Encrypted backup"
             "restore" -> "Restore a backup"
