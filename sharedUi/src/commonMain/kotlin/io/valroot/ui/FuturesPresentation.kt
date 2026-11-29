@@ -62,6 +62,7 @@ internal data class FuturesAccountState(
     val snapshot: FuturesSnapshot?,
     val status: String,
     val failed: Boolean,
+    val hasHistory: Boolean,
     val notes: List<String>,
 )
 
@@ -139,6 +140,7 @@ internal fun loadFutures(
                 api?.snapshot,
                 status,
                 failed,
+                records > 0,
                 coverageNotes(account.venue, coverage.filter { it.first == account.id }.map { it.second }),
             )
         },
@@ -165,7 +167,7 @@ internal fun futuresStatus(
                 (if (now - snapshot.takenAtMillis > DAY_MILLIS) " · not refreshed since" else " · current") to false
         error != null -> "Positions could not be read: $error" to true
         else ->
-            "No current positions: ${unreadReason(venue)}" + (if (hasRecords) " History below comes from imported files." else "") to
+            "No current positions: ${unreadReason(venue)}" + (if (hasRecords) " Saved futures history is available." else "") to
                 false
     }
 }

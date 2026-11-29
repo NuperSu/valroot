@@ -236,6 +236,7 @@ class FuturesScreenTest {
             }
             assertTrue("USDT: net +10" in texts())
             assertTrue("1 possible copy counted once" in texts())
+            assertTrue("Coverage details are unavailable for the saved history." in texts())
         }
     }
 
@@ -250,7 +251,7 @@ class FuturesScreenTest {
             assertTrue("Equity: 1250.5 USDC" in shown, shown)
             assertTrue("unrealized +10.25" in shown, shown)
             assertTrue("Binance futures cannot be read with a read-only key" in shown, shown)
-            assertTrue("History below comes from imported files." in shown, shown)
+            assertTrue("Saved futures history is available." in shown, shown)
             assertTrue("USDT: net +39.75" in shown, shown)
             assertTrue("Fees none recorded" in shown, shown)
             assertTrue("History before" in shown && "import Hyperliquid futures files for that period" in shown, shown)

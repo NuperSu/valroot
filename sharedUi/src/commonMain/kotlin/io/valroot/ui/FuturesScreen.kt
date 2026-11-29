@@ -488,7 +488,13 @@ private fun CoverageCard(
         Text("What this covers", fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("futures-coverage"))
         data.accounts.forEach { state ->
             Text(state.account.label, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-            if (state.notes.isEmpty()) Text("No futures history yet.", fontSize = 12.sp, color = Muted)
+            if (state.notes.isEmpty()) {
+                Text(
+                    if (state.hasHistory) "Coverage details are unavailable for the saved history." else "No futures history yet.",
+                    fontSize = 12.sp,
+                    color = Muted,
+                )
+            }
             state.notes.forEach { Text(it, fontSize = 12.sp, modifier = Modifier.testTag("futures-note")) }
         }
         if (data.deferred.read > 0) {
