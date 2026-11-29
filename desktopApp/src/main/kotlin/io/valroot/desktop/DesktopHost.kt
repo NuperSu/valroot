@@ -225,7 +225,8 @@ internal class DesktopHost(
 
     override fun refreshPreferences(): RefreshPreferences =
         RefreshPreferences(
-            app.value.settings.automaticRefresh() ?: app.value.prices.automaticConsent(),
+            // Auto-sync is its own choice: off until it is turned on, whatever price providers are allowed.
+            app.value.settings.automaticRefresh() ?: false,
             app.value.settings.wifiOnlyRefresh(),
         )
 

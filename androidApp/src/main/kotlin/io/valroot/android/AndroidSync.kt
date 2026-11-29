@@ -59,7 +59,8 @@ internal class AndroidSync(
 
     private fun readRefreshPreferences(application: PortfolioApplication): RefreshPreferences =
         RefreshPreferences(
-            application.settings.automaticRefresh() ?: application.prices.automaticConsent(),
+            // Auto-sync is its own choice: off until it is turned on, whatever price providers are allowed.
+            application.settings.automaticRefresh() ?: false,
             application.settings.wifiOnlyRefresh(),
         )
 

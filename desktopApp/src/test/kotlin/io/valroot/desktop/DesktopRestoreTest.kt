@@ -80,7 +80,7 @@ class DesktopRestoreTest {
     }
 
     @Test
-    fun restoringEnabledPriceConsentStartsAutomaticRefresh() {
+    fun restoringAutoSyncWithPriceConsentStartsAutomaticRefresh() {
         val directory = Files.createTempDirectory("valroot-price-restore-enable-")
         val requested = CountDownLatch(1)
         val host =
@@ -96,6 +96,8 @@ class DesktopRestoreTest {
                 BundledSqliteDatabase(":memory:").use { db ->
                     val source = PortfolioApplication(db) { 1000L }
                     source.prices.setAutomaticConsent(true)
+                    // Auto-sync is its own saved choice; price consent alone does not start scheduled refresh.
+                    source.settings.setRefreshPreferences(automatic = true, wifiOnly = false)
                     source.backup.export("password".toCharArray())
                 }
             assertEquals("Backup restored", restore(host, archive, "password"))
