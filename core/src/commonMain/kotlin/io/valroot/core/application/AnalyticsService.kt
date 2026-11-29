@@ -94,12 +94,12 @@ class AnalyticsService internal constructor(
         val balances =
             holdings.historicalSeries(entries, times, BalanceCoverage.UNKNOWN).map { balance ->
                 val view = if (displayReported) displayBalance(balance, knownAt) else balance
-                view.scoped { it.account in selected && included(it) }
+                view.scoped { it.account in selected && included(it) } to balance
             }
         // Prices and metadata for every instant are read once per asset instead of once per asset and instant. Hidden
         // assets stay out of values, and assets without any saved price have none at any instant, so neither is looked up.
-        val instants = balances.map { it.atMillis }
-        val assets = balances.flatMap { balance -> balance.quantities.keys.map { it.asset } }.toSet()
+        val instants = balances.map { it.first.atMillis }
+        val assets = balances.flatMap { (balance, _) -> balance.quantities.keys.map { it.asset } }.toSet()
         val hidden = app.assets.hiddenAmong(assets)
         val solanaGaps = if (assets.any { it.value.startsWith("solana:mainnet/") }) solanaCoverage.read() else emptyMap()
         val priced = market.basesWithPrices(assets - hidden - quote, quote)
@@ -113,12 +113,12 @@ class AnalyticsService internal constructor(
                     ).toMap()
             }
         val metadata = market.metadataHistories(assets - hidden)
-        return balances.map { balance ->
+        return balances.map { (balance, recorded) ->
             val at = balance.atMillis
-            HistoryPoint(
-                at,
+
+            fun valuations(view: BalanceView) =
                 app.assets.valuations(
-                    balance,
+                    view,
                     quote,
                     knownAt,
                     app.prices.policy(current = isCurrent(at, knownAt)),
@@ -126,8 +126,18 @@ class AnalyticsService internal constructor(
                     metadataAt = { asset -> metadata[asset]?.firstOrNull { it.effectiveAtMillis <= at } },
                     solanaGaps = solanaGaps,
                     hiddenAssets = hidden,
-                ),
-                visibleDifferences(balance),
+                )
+            val differences = visibleDifferences(balance)
+            val differing = differences.map { it.asset }.toSet()
+            HistoryPoint(
+                at,
+                valuations(balance),
+                differences,
+                if (differing.isEmpty()) {
+                    emptyList()
+                } else {
+                    valuations(recorded.scoped { it.account in selected && included(it) && it.asset in differing })
+                },
             )
         }
     }

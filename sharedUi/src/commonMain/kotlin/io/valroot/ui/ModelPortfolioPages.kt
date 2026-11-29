@@ -181,8 +181,7 @@ internal fun ColumnScope.ModelPortfolioPages(
             val firstTotal = chart.firstOrNull()?.let(::historyTotal)
             val lastTotal = chart.lastOrNull()?.let(::historyTotal)
             val delta =
-                if (!historyBoundariesDiffer(chart) &&
-                    chart.size >= 2 &&
+                if (chart.size >= 2 &&
                     firstTotal != null &&
                     lastTotal != null
                 ) {
@@ -212,6 +211,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                             },
                         ),
                     changeLabel = "Value change · ${labels[period] ?: "Selected period"}",
+                    changeNote = reportedChangeNote(chart, data.currency, amountsHidden),
                     percentChange = portfolioValuePercent(chart),
                     selectedRange = labels[period] ?: "",
                     chartPoints = points,

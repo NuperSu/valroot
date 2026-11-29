@@ -9,12 +9,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.evm.EVM_FAMILY
+import io.valroot.core.evm.EvmAssets
 import io.valroot.core.evm.EvmDecoder
 import io.valroot.core.evm.EvmTransaction
 import io.valroot.core.evm.HyperEvm
+import io.valroot.core.market.PriceObservation
 import io.valroot.core.model.AccountId
+import io.valroot.core.model.AssetId
+import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.OwnerId
+import io.valroot.core.model.Price
 import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.ownership.Account
@@ -69,7 +74,7 @@ internal fun stageHyperEvmDifference(
 
 @OptIn(ExperimentalTestApi::class)
 class ReportedBalanceDisplayTest {
-    @Test fun anotherAssetsReportedDifferenceHidesThePortfolioChangeButNotThisRowsChange() {
+    @Test fun aReportedDifferenceKeepsThePortfolioChangeAndSaysWhatItAdds() {
         BundledSqliteDatabase(":memory:").use { db ->
             ModelWorkspaceRestorationTest.RestorationHost().use { host ->
                 val now = 1_800_000_000_000L
@@ -77,17 +82,33 @@ class ReportedBalanceDisplayTest {
                 app.settings.updateOnboarding(OnboardingAction.Skip)
                 app.demo.seed()
                 stageHyperEvmDifference(app, now)
+                val hype = EvmAssets.native(HyperEvm.CHAIN)
+                listOf(now - 86_400_000L, now).forEach { at ->
+                    app.prices.recordManual(
+                        PriceObservation("hype-$at", Price(hype, AssetId("USD"), ExactDecimal.parse("20")), null, at, at, true),
+                    )
+                }
                 runDesktopComposeUiTest(width = 1440, height = 2400) {
                     setContent { ValrootApp(app, host) }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
                     waitForIdle()
-                    // The portfolio's period change is unavailable while HYPE's quantities differ…
-                    assertTrue(onAllNodesWithText("+$73,500.00").fetchSemanticsNodes().isEmpty())
-                    // The chart still draws its values, but its spoken summary gives no change across them…
-                    assertTrue(onAllNodesWithContentDescription("change unavailable", substring = true).fetchSemanticsNodes().isNotEmpty())
-                    // …but BTC's own row still shows its change for the period.
+                    // The period change stays, with what HYPE's reported 12 against its recorded 10 add at $20…
+                    val note =
+                        onNodeWithTag("portfolio-change-note")
+                            .fetchSemanticsNode()
+                            .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+                            .joinToString()
+                    assertTrue(
+                        note.startsWith(
+                            "Includes +$40.00 from ",
+                        ) &&
+                            note.endsWith(" balances that recorded activity does not account for."),
+                        note,
+                    )
+                    assertTrue(onAllNodesWithContentDescription("change +", substring = true).fetchSemanticsNodes().isNotEmpty())
+                    // …and BTC's own row still shows its change for the period.
                     assertTrue(onAllNodesWithText("$73,500.00").fetchSemanticsNodes().isNotEmpty())
                 }
             }

@@ -104,27 +104,42 @@ class PhaseTwoProjectionTest {
     @Test
     fun valueChangesUseEndpointsAndRejectUnpricedOrStaleBoundaries() {
         val points = listOf(HistoryPoint(0, listOf(valuation("100"))), HistoryPoint(1000, listOf(valuation("125"))))
-        val mismatched =
-            points.last().copy(
-                reportedBalanceDifferences =
-                    setOf(
-                        io.valroot.core.holdings
-                            .BalanceKey(
-                                io.valroot.core.model
-                                    .AccountId("account"),
-                                AssetId("HYPE"),
-                            ),
-                    ),
-            )
-        val inconsistent = listOf(points.first(), mismatched)
-        assertEquals("—", portfolioValuePercent(inconsistent))
-        assertEquals("—", portfolioValueDelta(inconsistent, AssetId("USD")))
-        assertTrue(portfolioValueChange(inconsistent, AssetId("USD"), "1D").endsWith("—"))
+        assertEquals(null, reportedChangeNote(points, AssetId("USD"), amountsHidden = false))
         assertEquals("25.00%", portfolioValuePercent(points))
         assertTrue(portfolioValueChange(points, AssetId("USD"), "1D").contains("25.00"))
         assertEquals("—", portfolioValuePercent(listOf(points.first(), HistoryPoint(1000, listOf(valuation(null))))))
         assertEquals("—", portfolioValuePercent(listOf(HistoryPoint(0, listOf(valuation("100", PriceStatus.STALE))), points.last())))
         assertEquals("—", portfolioValuePercent(listOf(HistoryPoint(0, listOf(valuation("0"))), points.last())))
+    }
+
+    @Test
+    fun aReportedBalanceKeepsTheValueChangeAndSaysWhatItAdds() {
+        val hype = AssetId("HYPE")
+        val metadata =
+            io.valroot.core.market
+                .AssetMetadata("HYPE", "Hyperliquid", 8, 0)
+
+        fun hype(value: String) =
+            AssetValuation(hype, AtomicAmount(hype, ExactInteger.parse("1")), metadata, PriceStatus.FRESH, ExactDecimal.parse(value), null)
+        val reported =
+            HistoryPoint(
+                1000,
+                listOf(valuation("125"), hype("40")),
+                setOf(
+                    io.valroot.core.holdings
+                        .BalanceKey(account, hype),
+                ),
+                recordedValuations = listOf(hype("10")),
+            )
+        val points = listOf(HistoryPoint(0, listOf(valuation("100"), hype("10"))), reported)
+        assertEquals("$55.00", portfolioValueDelta(points, AssetId("USD")))
+        assertEquals("50.00%", portfolioValuePercent(points))
+        assertEquals("Value change · 1D · $55.00", portfolioValueChange(points, AssetId("USD"), "1D"))
+        assertEquals(
+            "Includes +$30.00 from HYPE balances that recorded activity does not account for.",
+            reportedChangeNote(points, AssetId("USD"), amountsHidden = false),
+        )
+        assertTrue(reportedChangeNote(points, AssetId("USD"), amountsHidden = true)!!.contains("*"))
     }
 
     @Test

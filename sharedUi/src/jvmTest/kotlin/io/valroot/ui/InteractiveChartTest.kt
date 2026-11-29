@@ -59,24 +59,6 @@ class InteractiveChartTest {
         }
     }
 
-    @Test fun valuesThatMayNotBeComparedGiveNoChangeInTheSummaryOrTooltip() {
-        val incomparable = data.copy(changesComparable = false)
-        assertEquals("Chart from t0 to t7: from $100 to $140, change unavailable, low $90, high $140", chartSummary(incomparable))
-        assertEquals("Chart from t0 to t7: change unavailable", chartSummary(incomparable.copy(hideValues = true)))
-        runDesktopComposeUiTest(width = 400, height = 300) {
-            setContent { ModelInteractiveChart(incomparable, ChartStyle.LINE, Modifier.fillMaxWidth().height(200.dp)) }
-            onNodeWithTag("interactive-chart").performMouseInput {
-                moveTo(
-                    androidx.compose.ui.geometry
-                        .Offset(width - 2f, centerY),
-                )
-            }
-            waitForIdle()
-            assertTrue(onAllNodesWithText("$140", substring = true).fetchSemanticsNodes().isNotEmpty())
-            assertTrue(onAllNodesWithText("%", substring = true).fetchSemanticsNodes().isEmpty())
-        }
-    }
-
     @Test fun aCandleChartSummarySpeaksTheCandlesOpenCloseLowAndHigh() {
         val single =
             data.copy(

@@ -263,13 +263,6 @@ internal fun insightsState(
                     { it.asMoney(currency) },
                     { chartTime(it, span) },
                     hidden,
-                    changesComparable =
-                        listOf(chart.first(), chart.last()).none { point ->
-                            point.reportedBalanceDifferences.any {
-                                it.asset.value ==
-                                    id
-                            }
-                        },
                 )
             }
         }
@@ -279,7 +272,7 @@ internal fun insightsState(
         range = range,
         ranges = ranges,
         history = portfolioChartData(chart, currency, hidden),
-        historyNote = REPORTED_BALANCE_HISTORY_NOTE.takeIf { historyBoundariesDiffer(chart) },
+        historyNote = reportedChangeNote(chart, currency, hidden),
         performance =
             if (historyError) {
                 ModelReturnState(status = "Historical values could not be loaded for this period.")

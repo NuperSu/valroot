@@ -1,29 +1,23 @@
 package io.valroot.ui
 
+import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.HistoryPoint
+import io.valroot.core.market.PriceStatus
 import io.valroot.core.model.AssetId
-
-internal const val REPORTED_BALANCE_HISTORY_NOTE =
-    "Current value uses reported balances; earlier values use recorded activity. Value change is unavailable while these quantities differ."
+import io.valroot.core.model.ExactDecimal
 
 internal fun historyBoundariesDiffer(points: List<HistoryPoint>): Boolean =
     points.firstOrNull()?.reportedBalanceDifferences?.isNotEmpty() == true ||
         points.lastOrNull()?.reportedBalanceDifferences?.isNotEmpty() == true
 
-/** Change compares endpoint valuations with matching reported and recorded quantities. */
+/** The value change across [points], from the first to the last valuation, as the chart draws it. */
 internal fun portfolioValueChange(
     points: List<HistoryPoint>,
     currency: AssetId,
     period: String,
-): String {
-    val first = points.firstOrNull()?.let(::historyTotal)
-    val last = points.lastOrNull()?.let(::historyTotal)
-    return "Value change · $period · " +
-        if (!historyBoundariesDiffer(points) && points.size >= 2 && first != null && last != null) money(last - first, currency) else "—"
-}
+): String = "Value change · $period · " + portfolioValueDelta(points, currency)
 
 internal fun portfolioValuePercent(points: List<HistoryPoint>): String {
-    if (historyBoundariesDiffer(points)) return "—"
     val first = points.firstOrNull()?.let(::historyTotal) ?: return "—"
     val last = points.lastOrNull()?.let(::historyTotal) ?: return "—"
     if (points.size < 2 || first.coefficient.sign <= 0) return "—"
@@ -61,8 +55,58 @@ internal fun portfolioValueDelta(
     points: List<HistoryPoint>,
     currency: AssetId,
 ): String {
-    if (historyBoundariesDiffer(points)) return "—"
     val first = points.firstOrNull()?.let(::historyTotal) ?: return "—"
     val last = points.lastOrNull()?.let(::historyTotal) ?: return "—"
     return if (points.size >= 2) money(last - first, currency) else "—"
 }
+
+/**
+ * What the change across [points] owes to balances a provider reports and recorded activity does not add up to, named
+ * by asset, or null when the first and last points agree with recorded activity or the difference has no price.
+ */
+internal fun reportedChangeNote(
+    points: List<HistoryPoint>,
+    currency: AssetId,
+    amountsHidden: Boolean,
+): String? {
+    if (points.size < 2 || !historyBoundariesDiffer(points)) return null
+    val first = points.first()
+    val last = points.last()
+    val excess = reportedExcess(last) - reportedExcess(first)
+    if (excess.coefficient.sign == 0) return null
+    val names =
+        listOf(first, last)
+            .flatMap { point ->
+                point.reportedBalanceDifferences.map { key ->
+                    point.valuations
+                        .find { it.asset == key.asset }
+                        ?.metadata
+                        ?.symbol ?: key.asset.value
+                }
+            }.distinct()
+    val amount =
+        signedMoney(
+            io.valroot.core.model.Rational
+                .fromDecimal(excess),
+            currency,
+        ).hiddenIf(amountsHidden)
+    return "Includes $amount from ${names.joinedNames()} balances that recorded activity does not account for."
+}
+
+/** The value [point]'s reported balances add beyond the quantities recorded activity adds up to. */
+private fun reportedExcess(point: HistoryPoint): ExactDecimal {
+    val assets = point.reportedBalanceDifferences.map { it.asset }.toSet()
+
+    fun total(valuations: List<AssetValuation>) =
+        valuations
+            .filter { it.asset in assets && it.value != null && it.priceStatus == PriceStatus.FRESH }
+            .fold(ExactDecimal.parse("0")) { sum, it -> sum + requireNotNull(it.value) }
+    return total(point.valuations) - total(point.recordedValuations)
+}
+
+private fun List<String>.joinedNames(): String =
+    when (size) {
+        0 -> ""
+        1 -> single()
+        else -> dropLast(1).joinToString(", ") + " and " + last()
+    }

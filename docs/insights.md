@@ -7,7 +7,7 @@ Code: `core/…/application/MoneyWeightedReturn.kt` (rate solver and result type
 ## Sections
 
 - **History:** the portfolio value series, shared with Portfolio. A time without a fresh price for every holding is a gap; the line never bridges it with a guess. Portfolio values are drawn as a line only (see market-data.md, Candles).
-  - The current point and account breakdown use saved HyperEVM chain balances, as Portfolio does. Earlier points use confirmed activity. When the reported balance differs from that activity, the view explains the difference and leaves the endpoint value change unavailable.
+  - The current point and account breakdown use saved HyperEVM chain balances, as Portfolio does. Earlier points use confirmed activity. When the reported balance differs from that activity, the value change still runs from the first to the last point, and a note names the assets and the value their reported balances add beyond recorded activity.
 - **Portfolio Performance:** the money-weighted return (internal rate of return) over the range.
   - **Flows:** contributions and withdrawals are transfer movements that enter or leave the scope's accounts, valued with a fresh saved price at their time. Transfers between accounts in the scope cancel out, within one activity or as the two sides of a transfer link (reviewed, or found from a shared on-chain transaction) when both fall in the period.
   - **Not flows:** trades (internal to the portfolio), including on-chain swaps whose legs are recorded as transfers of a trade activity; fees and rewards are part of the return.

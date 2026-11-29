@@ -61,6 +61,8 @@ data class ModelPortfolioSummaryState(
     val chartBottomLabel: String,
     val ranges: List<String> = listOf("1H", "1D", "1W", "1M", "YTD", "1Y", "ALL"),
     val changeLabel: String? = null,
+    /** What the change owes to balances recorded activity does not account for, already formatted. */
+    val changeNote: String? = null,
     /** The total in the secondary currency from Settings, already formatted. */
     val secondaryBalance: String? = null,
     val showChart: Boolean = true,
@@ -193,6 +195,14 @@ fun ModelPortfolioSummary(
                             RoundedCornerShape(3.dp),
                         ).background(changeColor.copy(alpha = .17f))
                         .padding(horizontal = 3.dp, vertical = 1.dp),
+            )
+        }
+        state.changeNote?.let {
+            Text(
+                it,
+                color = colors.muted,
+                fontSize = 12.sp,
+                modifier = Modifier.alpha(if (state.loading) .4f else 1f).testTag("portfolio-change-note"),
             )
         }
         Spacer(Modifier.height(12.dp))

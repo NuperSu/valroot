@@ -67,7 +67,10 @@ data class MarketPricePoint(
 data class HistoryPoint(
     val atMillis: Long,
     val valuations: List<AssetValuation>,
+    /** Account holdings whose [valuations] use a balance a provider reports, which recorded activity does not add up to. */
     val reportedBalanceDifferences: Set<BalanceKey> = emptySet(),
+    /** The [reportedBalanceDifferences] assets valued at the quantities recorded activity adds up to, at the same prices. */
+    val recordedValuations: List<AssetValuation> = emptyList(),
 )
 
 data class AccountAnalytics(

@@ -28,7 +28,7 @@ internal fun portfolioMovementSummary(
             lines.joinToString("\n") + "\nNative movements include recorded fees; they are not quote-currency returns."
         }
     return listOfNotNull(
-        REPORTED_BALANCE_HISTORY_NOTE.takeIf {
+        "Current balances of some holdings come from their provider and differ from recorded activity.".takeIf {
             before.reportedBalanceDifferences.isNotEmpty() || after.reportedBalanceDifferences.isNotEmpty()
         },
         movements,

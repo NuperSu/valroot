@@ -71,10 +71,7 @@ internal fun BalanceHero(
         val lastValue = points.lastOrNull()?.let(::historyTotal)
         Text(
             "Value change · " +
-                if (!historyBoundariesDiffer(points) &&
-                    firstValue != null &&
-                    lastValue != null
-                ) {
+                if (points.size >= 2 && firstValue != null && lastValue != null) {
                     money(lastValue - firstValue, data.currency).hiddenIf(LocalAmountsHidden.current)
                 } else {
                     "—"
@@ -82,6 +79,7 @@ internal fun BalanceHero(
             color = Muted,
             fontSize = 12.sp,
         )
+        reportedChangeNote(points, data.currency, LocalAmountsHidden.current)?.let { Text(it, color = Muted, fontSize = 12.sp) }
         ValueChart(
             points,
             Modifier.fillMaxWidth().height(if (compact) 112.dp else 150.dp),
@@ -123,7 +121,6 @@ internal fun BalanceHero(
         var chartDetails by rememberSaveable { mutableStateOf(false) }
         TextButton(onClick = { chartDetails = !chartDetails }) { Text(if (chartDetails) "Hide chart details" else "Chart details") }
         if (chartDetails && !chartLoading && !chartError) {
-            if (historyBoundariesDiffer(points)) Text(REPORTED_BALANCE_HISTORY_NOTE, color = Muted, fontSize = 12.sp)
             HistoryInspector(points, data.currency)
         }
         val missing = pricing.missing

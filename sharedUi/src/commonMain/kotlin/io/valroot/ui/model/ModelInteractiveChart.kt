@@ -62,11 +62,6 @@ data class ChartData(
     val hideValues: Boolean = false,
     /** Market candles for the same range, as a venue reported them; without them the chart draws its line. */
     val candles: List<Candle>? = null,
-    /**
-     * Whether values in this range may be compared. False when the range's ends measure different quantities (reported
-     * balances against recorded history): values are still drawn, but no change between them is given.
-     */
-    val changesComparable: Boolean = true,
 ) {
     init {
         require(values.size == times.size)
@@ -140,7 +135,7 @@ internal fun chartSummary(
         to = data.formatTime(data.times[points.last()])
     }
     val range = "Chart from ${data.formatTime(from)} to $to"
-    val change = if (data.changesComparable) "change ${chartPercent(first, last)}" else "change unavailable"
+    val change = "change ${chartPercent(first, last)}"
     if (data.hideValues) return "$range: $change"
     return "$range: from ${data.formatValue(first)} to ${data.formatValue(last)}, $change, " +
         "low ${data.formatValue(low)}, high ${data.formatValue(high)}"
@@ -180,7 +175,7 @@ fun ModelInteractiveChart(
     fun label(value: Double?) = value?.let { if (data.hideValues) HIDDEN else data.formatValue(it) } ?: "—"
 
     // The change since the range's first value; none when the values may not be compared.
-    fun percent(value: Double): String? = chartPercent(first, value).takeIf { data.changesComparable }
+    fun percent(value: Double): String? = chartPercent(first, value)
     val summary = chartSummary(data, candles)
     BoxWithConstraints(modifier.testTag("interactive-chart").semantics { contentDescription = summary }) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
