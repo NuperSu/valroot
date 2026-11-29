@@ -149,8 +149,10 @@ class PriceUiTest {
                 val app = PortfolioApplication(db) { now }
                 app.settings.updateOnboarding(OnboardingAction.Skip)
                 app.market.setConsent(true)
-                val eth = AssetId("eip155:1/slip44:60")
+                val eth = AssetId("eip155:1/native")
+                val base = AssetId("eip155:8453/native")
                 AssetLinkRepository(db).link(eth, "ethereum")
+                AssetLinkRepository(db).link(base, "ethereum")
                 val manual = PriceObservation("manual-eth", Price(eth, AssetId("USD"), ExactDecimal.parse("3000")), null, now, now, true)
                 val held =
                     AssetValuation(
@@ -161,7 +163,8 @@ class PriceUiTest {
                         manual.price.value,
                         manual,
                     )
-                val data = app.snapshot().copy(valuations = listOf(held))
+                val baseHolding = held.copy(asset = base, amount = held.amount.copy(assetId = base))
+                val data = app.snapshot().copy(valuations = listOf(held, baseHolding))
                 runDesktopComposeUiTest(width = 800, height = 900) {
                     setContent {
                         WorkflowDialog("price", data, app, host, {}, { _, operation -> operation() }, {}, { _, _ -> })
@@ -176,7 +179,8 @@ class PriceUiTest {
                         onNode(hasText("Fetch price history") and isEnabled()).isDisplayed()
                     }
                     onAllNodesWithText("Bitcoin").onFirst().performScrollTo().performClick()
-                    onNodeWithText("Ethereum").performClick()
+                    onNodeWithText("Ethereum · Mainnet").assertIsDisplayed()
+                    onNodeWithText("Ethereum · Base").performClick()
                     onNodeWithTag("fetch-historical-price").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { host.priceRequests == 1 }
                     onNodeWithText("Saved price history.").performScrollTo().assertIsDisplayed()
@@ -184,7 +188,7 @@ class PriceUiTest {
                 assertTrue(app.prices.sourceConsent())
                 assertFalse(app.market.consent())
                 assertEquals(1, host.priceRequests)
-                assertEquals(eth, host.historyAsset)
+                assertEquals(base, host.historyAsset)
             }
         }
     }

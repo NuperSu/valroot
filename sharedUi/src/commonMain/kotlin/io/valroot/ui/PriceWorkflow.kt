@@ -91,7 +91,7 @@ internal fun ColumnScope.PriceWorkflow(
     }
     Text(
         "Kraken's Bitcoin prices fill in when CoinGecko has none. Kraken receives the price requests and your IP address. " +
-            "While Auto-sync is on (Settings › General), prices refresh every hour.",
+            "While Auto-sync is on (Settings › Connections), prices refresh every hour.",
         fontSize = 13.sp,
     )
     Row(
@@ -129,12 +129,19 @@ internal fun ColumnScope.PriceWorkflow(
                 .filter { it.asset != BITCOIN_ASSET && it.amount.atomicUnits.sign != 0 }
                 .associate { it.asset to (it.metadata?.name ?: it.asset.value) }
         }
+
+    fun coinLabel(
+        asset: AssetId,
+        name: String,
+    ): String =
+        assetPlace(asset)?.let { chain -> if (name.equals(chain, ignoreCase = true)) "$name · Mainnet" else "$name · $chain" } ?: name
     val priceRevision by host.dataRevision.collectAsState()
     var mappedAssets by remember(app) { mutableStateOf(emptySet<AssetId>()) }
     LaunchedEffect(app, host, heldCoins.keys, priceRevision) {
         mappedAssets = host.loadOrNull { heldCoins.keys.filter { app.market.coinId(it) != null }.toSet() }.orEmpty()
     }
-    val coins = listOf(BITCOIN_ASSET to "Bitcoin") + heldCoins.filterKeys { it in mappedAssets }.toList()
+    val coins =
+        listOf(BITCOIN_ASSET to "Bitcoin") + heldCoins.filterKeys { it in mappedAssets }.map { (id, name) -> id to coinLabel(id, name) }
     var historyCoin by remember { mutableStateOf(BITCOIN_ASSET) }
     val selectedCoin = historyCoin.takeIf { it == BITCOIN_ASSET || it in heldCoins && it in mappedAssets } ?: BITCOIN_ASSET
     var savingHistoryConsent by remember { mutableStateOf(false) }
@@ -193,8 +200,7 @@ internal fun ColumnScope.PriceWorkflow(
     val assets =
         (
             (data.valuations + data.marketCoins.map { it.detailValuation() }).map {
-                it.asset to
-                    (it.metadata?.name ?: it.asset.value)
+                it.asset to coinLabel(it.asset, it.metadata?.name ?: it.asset.value)
             } +
                 (AssetId("bitcoin:btc") to "Bitcoin")
         ).distinctBy { it.first }.filter { it.first != data.currency }

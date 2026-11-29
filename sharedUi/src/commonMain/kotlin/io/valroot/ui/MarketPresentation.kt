@@ -129,6 +129,7 @@ internal fun marketMainState(
                 "${quotePrice(coin.price.price.value, coin.price.price.quoteAssetId)} · ${coin.priceStatus.name.lowercase()}",
                 "—",
                 favorite = coin.asset in favorites,
+                chain = assetPlace(coin.asset),
             )
         }
     val consent = overview?.consent == true

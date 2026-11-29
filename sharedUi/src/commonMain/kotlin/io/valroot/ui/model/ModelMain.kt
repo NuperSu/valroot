@@ -40,6 +40,7 @@ data class ModelMarketCoin(
     val sparkline: List<Float?> = emptyList(),
     val smoothChart: Boolean = false,
     val favorite: Boolean = false,
+    val chain: String? = null,
 )
 
 data class ModelMainState(
@@ -116,6 +117,7 @@ fun ModelMain(
                         ) {
                             ModelCoinLogo(coin.identity)
                             Text(coin.identity.ticker, fontWeight = FontWeight.Bold)
+                            coin.chain?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             Text(coin.price, fontWeight = FontWeight.Bold)
                             MarketChange(coin.change)
                             MarketChart(
@@ -323,7 +325,7 @@ private fun MarketCoinList(
                 Column(Modifier.weight(1f)) {
                     Text(coin.identity.ticker, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        coin.identity.name,
+                        coin.chain?.let { "${coin.identity.name} · $it" } ?: coin.identity.name,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
