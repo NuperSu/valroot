@@ -217,7 +217,7 @@ internal fun AccountingPanel(
                     }
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        item.label ?: item.activity.kind.name.lowercase().replaceFirstChar {
+                        item.label ?: activityName(item.activity) ?: item.activity.kind.name.lowercase().replaceFirstChar {
                             it.uppercase()
                         },
                         fontWeight = FontWeight.Medium,

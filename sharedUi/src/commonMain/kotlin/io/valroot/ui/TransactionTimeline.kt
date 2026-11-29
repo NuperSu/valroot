@@ -207,7 +207,7 @@ internal fun transactionTimeline(
                 }
             ModelTransactionCard(
                 activity.id.value,
-                transactionKind(entry, asset, accounts),
+                activityName(activity) ?: transactionKind(entry, asset, accounts),
                 "${Instant.fromEpochMilliseconds(
                     activity.occurredAtEpochMillis,
                 )} · ${activity.status.name.lowercase()} · ${if (activity.manual) "Manual" else "Imported"}",
@@ -232,6 +232,17 @@ internal fun transactionTimeline(
         all.size,
     )
 }
+
+/** A name for activities whose kind says too little: a pooled HyperCore account's perp results and funding. */
+internal fun activityName(activity: io.valroot.core.ledger.Activity): String? =
+    when (
+        io.valroot.core.exchange.hyperliquid.HyperliquidPerpActivity
+            .of(activity.id)
+    ) {
+        io.valroot.core.exchange.hyperliquid.HyperliquidPerpActivity.RESULT -> "Perp result"
+        io.valroot.core.exchange.hyperliquid.HyperliquidPerpActivity.FUNDING -> "Perp funding"
+        null -> null
+    }
 
 internal fun transactionKind(
     entry: EffectiveActivity,

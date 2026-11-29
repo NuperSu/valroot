@@ -168,10 +168,28 @@ object HyperliquidDecoder : ExchangeHistory {
         }
         val pooledPeriods = HyperliquidPooled.periodsIn(snapshot).orEmpty()
         if (pooledPeriods.isNotEmpty()) {
-            HyperliquidPooled.pooled(apiRows, uid, pooledPeriods).forEach { event ->
+            val (funding, others) =
+                HyperliquidPooled.pooled(apiRows, uid, pooledPeriods).partition {
+                    it.row.stream ==
+                        HyperliquidPerps.FUNDING
+                }
+            others.forEach { event ->
                 ledger.build("pooled:${event.row.stream}:${event.row.key}", event.atMillis, setOf(SourceRecordId(event.row.source))) {
                     event.movements.forEach { (coin, amount, role) -> add(coin, amount, role) }
                     event.kind
+                }
+            }
+            // Funding settles hourly: one activity per UTC day and pooled period, at its last payment, keeps them together.
+            funding.groupBy { it.period to it.atMillis.floorDiv(HyperliquidPooled.DAY_MILLIS) }.forEach { (group, events) ->
+                val sources = events.map { SourceRecordId(it.row.source) }.toSet()
+                ledger.build(HyperliquidPooled.fundingKey(group.second, group.first), events.maxOf { it.atMillis }, sources) {
+                    events
+                        .flatMap { it.movements }
+                        .groupBy { (coin, _, role) -> coin to role }
+                        .forEach { (key, moves) ->
+                            add(key.first, moves.fold(ExactDecimal.parse("0")) { sum, it -> sum + it.second }, key.second)
+                        }
+                    ActivityKind.OTHER
                 }
             }
         }

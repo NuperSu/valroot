@@ -219,10 +219,67 @@ class HyperliquidPooledTest {
             mapOf(
                 "ledger:ledger-10000" to ActivityKind.TRANSFER,
                 "perp-fills:BTC:12000:A" to ActivityKind.OTHER,
-                "perp-funding:funding:BTC:13000" to ActivityKind.OTHER,
+                "perp-funding:1970-01-01" to ActivityKind.OTHER,
                 "ledger:ledger-14000" to ActivityKind.TRANSFER,
             ),
             kinds,
+        )
+        assertEquals(
+            listOf(HyperliquidPerpActivity.RESULT, HyperliquidPerpActivity.FUNDING),
+            decoded.activities.mapNotNull { HyperliquidPerpActivity.of(it.id) },
+        )
+    }
+
+    @Test
+    fun aDaysFundingIsOneActivityAddingUpItsPayments() {
+        val day = HyperliquidPooled.DAY_MILLIS
+        val rows =
+            standardEra() + pooledEra +
+                listOf(funding(day + 1_000, "-1"), funding(day + 3_601_000, "0.25"), funding(2 * day + 5_000, "2"))
+        val snapshot =
+            ExchangeSnapshot(
+                3 * day,
+                listOf(ExchangeBalance(HyperliquidDecoder.WALLET_POOLED, "USDC", ExactDecimal.parse("395"))),
+                mapOf("@107" to ("HYPE" to "USDC")),
+                reconcilable = false,
+            )
+        val decoded =
+            HyperliquidDecoder.decode(
+                AccountId("hl"),
+                address,
+                rows,
+                mapOf("USDC" to usdc, "HYPE" to hype),
+                snapshot,
+                SourceRecordId("b"),
+                null,
+            ) {
+                decimals
+            }
+        val funding =
+            decoded.activities
+                .filter { HyperliquidPerpActivity.of(it.id) == HyperliquidPerpActivity.FUNDING }
+                .associate { activity ->
+                    activity.id.value.substringAfterLast(':') to
+                        (
+                            activity.occurredAtEpochMillis to
+                                BigDecimal(
+                                    activity.movements
+                                        .single()
+                                        .amount.atomicUnits
+                                        .toString(),
+                                ).movePointLeft(decimals)
+                        )
+                }
+        assertEquals(setOf("1970-01-01", "1970-01-02", "1970-01-03"), funding.keys)
+        assertEquals(day + 3_601_000, funding.getValue("1970-01-02").first)
+        assertEquals(0, BigDecimal("-0.75").compareTo(funding.getValue("1970-01-02").second))
+        assertEquals(0, BigDecimal("2").compareTo(funding.getValue("1970-01-03").second))
+        assertEquals(
+            null,
+            HyperliquidPerpActivity.of(
+                io.valroot.core.model
+                    .ActivityId("bybit:x:pooled:perp-funding:1970-01-02"),
+            ),
         )
     }
 }

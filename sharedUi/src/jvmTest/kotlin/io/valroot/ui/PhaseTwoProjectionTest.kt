@@ -112,6 +112,35 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun pooledHyperCorePerpActivitiesAreNamed() {
+        fun activity(key: String) =
+            io.valroot.core.ledger.Activity(
+                ActivityId("hyperliquid:0xabc:$key"),
+                0,
+                "0",
+                io.valroot.core.ledger.ActivityKind.OTHER,
+                io.valroot.core.ledger.ActivityStatus.CONFIRMED,
+                listOf(
+                    io.valroot.core.ledger.Movement(
+                        io.valroot.core.model
+                            .EventId("e"),
+                        account,
+                        AtomicAmount(asset, ExactInteger.parse("1")),
+                        io.valroot.core.ledger.MovementRole.TRANSFER,
+                    ),
+                ),
+                setOf(
+                    io.valroot.core.model
+                        .SourceRecordId("s"),
+                ),
+                "1",
+            )
+        assertEquals("Perp funding", activityName(activity("pooled:perp-funding:2026-11-29")))
+        assertEquals("Perp result", activityName(activity("pooled:perp-fills:BTC:1:A")))
+        assertEquals(null, activityName(activity("ledger:1")))
+    }
+
+    @Test
     fun everydayQuantitiesAreGroupedAndShortened() {
         assertEquals("20,801.32", quantity(ExactInteger.parse("20801324000"), 6))
         assertEquals("1,287.57", quantity(ExactInteger.parse("1287568581952836602739"), 18))

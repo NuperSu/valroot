@@ -74,7 +74,7 @@ internal fun ActivityRow(
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                item.label ?: a.kind.name.lowercase().replaceFirstChar {
+                item.label ?: activityName(a) ?: a.kind.name.lowercase().replaceFirstChar {
                     it.uppercase()
                 },
                 fontSize = 13.sp,

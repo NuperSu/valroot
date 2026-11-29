@@ -6,6 +6,7 @@ import io.valroot.core.exchange.ExchangeSnapshot
 import io.valroot.core.exchange.hyperliquid.Hyperliquid.text
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.MovementRole
+import io.valroot.core.model.ActivityId
 import io.valroot.core.model.ExactDecimal
 
 /**
@@ -18,12 +19,31 @@ import io.valroot.core.model.ExactDecimal
  * separate perp balance emptied. Later mode changes use the time of observation.
  */
 internal object HyperliquidPooled {
+    const val DAY_MILLIS = 86_400_000L
+
+    /** Key prefix of a pooled account's activity holding one UTC day's funding in one period; [fundingKey] completes it. */
+    const val FUNDING_DAY = "pooled:${HyperliquidPerps.FUNDING}:"
+
+    /** Key prefix of a pooled account's perp fill result. */
+    const val FILL = "pooled:${HyperliquidDecoder.PERP_FILLS}:"
+
+    /** The date of [day] (days since 1970), and the period after a tilde from the second recorded period on. */
+    fun fundingKey(
+        day: Long,
+        period: Int,
+    ): String =
+        FUNDING_DAY +
+            kotlin.time.Instant
+                .fromEpochMilliseconds(day * DAY_MILLIS)
+                .toString()
+                .take(10) + if (period == 0) "" else "~$period"
+
     /** A separate perp balance of at most this much USDC counts as emptied (funding leaves dust finer than a cent). */
     private val EMPTIED = ExactDecimal.parse("0.01")
     private val ZERO = ExactDecimal.parse("0")
 
     /** A perp-side record: what it does to spot once pooled, and to the separate perp balance before. */
-    internal class Event(
+    internal data class Event(
         val row: ExchangeRow,
         val atMillis: Long,
         val kind: ActivityKind,
@@ -32,6 +52,8 @@ internal object HyperliquidPooled {
         val perp: ExactDecimal,
         /** A spot↔perp transfer, which only a standard account makes. */
         val standardOnly: Boolean = false,
+        /** Index of the pooled period the record falls in. */
+        val period: Int = 0,
     )
 
     /** The pooled periods as of [mode]'s observation at [now]. An unknown mode leaves the periods as recorded. */
@@ -83,10 +105,9 @@ internal object HyperliquidPooled {
                     }
                 start to period.untilMillis
             }
-        return events.filter { event ->
-            !event.standardOnly &&
-                event.movements.isNotEmpty() &&
-                bounds.any { (from, until) -> event.atMillis >= from && (until == null || event.atMillis < until) }
+        return events.mapNotNull { event ->
+            val period = bounds.indexOfFirst { (from, until) -> event.atMillis >= from && (until == null || event.atMillis < until) }
+            event.copy(period = period).takeIf { !event.standardOnly && event.movements.isNotEmpty() && period >= 0 }
         }
     }
 
@@ -226,4 +247,29 @@ internal object HyperliquidPooled {
     private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
 
     private fun magnitude(value: ExactDecimal) = if (value.coefficient.sign < 0) negate(value) else value
+}
+
+/** What a pooled HyperCore account's perp-side activity records in spot USDC. */
+enum class HyperliquidPerpActivity {
+    /** A perp fill's closed result and fee. */
+    RESULT,
+
+    /** One UTC day's funding payments. */
+    FUNDING,
+    ;
+
+    companion object {
+        /** The perp-side record an activity ID names, or null for any other activity. */
+        fun of(id: ActivityId): HyperliquidPerpActivity? {
+            val prefix = "${io.valroot.core.exchange.ExchangeKind.HYPERLIQUID.id}:"
+            if (!id.value.startsWith(prefix)) return null
+            // Hyperliquid activity IDs are hyperliquid:<address>:<key>.
+            val key = id.value.removePrefix(prefix).substringAfter(':', "")
+            return when {
+                key.startsWith(HyperliquidPooled.FUNDING_DAY) -> FUNDING
+                key.startsWith(HyperliquidPooled.FILL) -> RESULT
+                else -> null
+            }
+        }
+    }
 }
