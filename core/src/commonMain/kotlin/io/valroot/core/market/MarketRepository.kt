@@ -418,7 +418,7 @@ class MarketRepository(
         val observations =
             listOfNotNull(latest(base, quote, atMillis, knownAtMillis, null)) +
                 policy.providerPriority.mapNotNull { latest(base, quote, atMillis, knownAtMillis, it) }
-        return select(observations, atMillis, policy)
+        return select(observations, atMillis, knownAtMillis, policy)
     }
 
     /** The newest manual ([provider] null) or provider observation valid and known at the instant, if not withdrawn. */
@@ -468,10 +468,16 @@ class MarketRepository(
         )
     }
 
-    /** Chooses among the latest manual and per-provider observations exactly as [lookup] documents. */
+    /**
+     * Chooses among the latest manual and per-provider observations exactly as [lookup] documents. With
+     * [PricePolicy.preferSource], a source counts as fresh as the newest one when its price falls in the same saved period
+     * or the one before it: hours for instants in the last [PRICE_DETAIL_HOURLY_MILLIS] before [knownAtMillis], days
+     * before that. Thinning keeps a price in every period that had one, so it never changes the chosen source.
+     */
     private fun select(
         observations: List<PriceObservation>,
         atMillis: Long,
+        knownAtMillis: Long,
         policy: PricePolicy,
     ): PriceResult {
         fun isStale(observation: PriceObservation): Boolean =
@@ -482,9 +488,14 @@ class MarketRepository(
             if (policy.preferSource) {
                 val automatic = observations.filter { !it.manual }
                 val freshest = automatic.minOfOrNull(::staleRank)
+                val fresh = automatic.filter { staleRank(it) == freshest }
+                val hourly =
+                    knownAtMillis < Long.MIN_VALUE + PRICE_DETAIL_HOURLY_MILLIS || atMillis >= knownAtMillis - PRICE_DETAIL_HOURLY_MILLIS
+                val period = if (hourly) HOUR_MILLIS else DAY_MILLIS
+                val newest = fresh.maxOfOrNull { it.validAtMillis.floorDiv(period) }
                 val source =
-                    automatic
-                        .filter { staleRank(it) == freshest }
+                    fresh
+                        .filter { newest != null && it.validAtMillis.floorDiv(period) >= newest - if (hourly) 1 else 0 }
                         .minByOrNull {
                             policy.providerPriority.indexOf(it.providerId).let { rank ->
                                 if (rank <
@@ -553,7 +564,7 @@ class MarketRepository(
             }
         return times.mapIndexed { index, at ->
             val policy = policies[index]
-            select((listOf<ProviderId?>(null) + policy.providerPriority).mapNotNull { found[it]?.get(at) }, at, policy)
+            select((listOf<ProviderId?>(null) + policy.providerPriority).mapNotNull { found[it]?.get(at) }, at, knownAtMillis, policy)
         }
     }
 
@@ -766,6 +777,10 @@ private const val PRICE_DETAIL_RECENT_MILLIS = 2 * 86_400_000L
 
 /** Older saved prices keep one point per hour back this far (CoinGecko and DefiLlama hourly history), then one per day. */
 private const val PRICE_DETAIL_HOURLY_MILLIS = 90 * 86_400_000L
+
+/** The periods thinning keeps a price in: hours, then UTC days. */
+private const val HOUR_MILLIS = 3_600_000L
+private const val DAY_MILLIS = 86_400_000L
 
 /** Assets per bulk query, well under SQLite's bound-parameter limit. */
 private const val BULK_CHUNK = 500

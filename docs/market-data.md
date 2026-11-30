@@ -25,7 +25,7 @@ Code: `core/…/market/MarketFeeds.kt` (parsing and cache), `MarketService.refre
 
 ## Price sources
 
-Every price is looked for in this order, and a later source is used only when the earlier ones have nothing fresh enough (two hours for current values, a day for history):
+Every price is looked for in this order, and a later source is used only when the earlier ones have nothing fresh enough (two hours for current values, a day for history) or nothing as recent: no price in the hour of the later source's price or the hour before (the same UTC day, for instants more than 90 days back). CoinGecko's history is downloaded once per coin, so the hours the app was closed are filled from Kraken or DefiLlama rather than drawn flat from CoinGecko's last price:
 
 1. **CoinGecko**: current prices of linked coins (`/simple/price`) and their history (`/market_chart`, a year of daily prices, then 90 days of hourly ones). The free Demo key reaches back 365 days.
 2. **Kraken**: Bitcoin's hourly and daily prices and the fallback for candles. Candle requests use the order-book permission.

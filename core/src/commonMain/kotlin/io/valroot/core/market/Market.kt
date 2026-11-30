@@ -71,7 +71,8 @@ data class PricePolicy(
     val preferLatest: Boolean = false,
     /**
      * Among provider prices, only the first provider in [providerPriority] with a price as fresh as any counts, so a
-     * fallback source is used only when the preferred one has nothing fresh; manual prices still compete by time.
+     * fallback source is used only when the preferred one has nothing as recent: no price that hour or the one before
+     * (that day, for instants older than the hourly saved history). Manual prices still compete by time.
      */
     val preferSource: Boolean = false,
 ) {
