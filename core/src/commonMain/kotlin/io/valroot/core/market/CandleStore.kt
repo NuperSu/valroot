@@ -37,6 +37,15 @@ internal class CandleStore(
         )
     }
 
+    /** Clears CoinGecko series that can contain rolled-up candles, including their recorded coverage. */
+    fun clearCoingeckoRollups() {
+        val arguments = listOf(CoingeckoCandleHistory.SOURCE, CoingeckoTier.HALF_HOUR.intervalMillis.toString())
+        val rollups = "source=? AND interval_millis > CAST(? AS INTEGER)"
+        val seriesIds = "SELECT id FROM $SERIES_TABLE WHERE $rollups"
+        db.execute("DELETE FROM $ROWS_TABLE WHERE id >> ${ProviderPriceStore.TIME_BITS} IN ($seriesIds)", arguments)
+        db.execute("UPDATE $SERIES_TABLE SET fetched_at=0, covered_from=NULL WHERE $rollups", arguments)
+    }
+
     fun series(
         source: String,
         coin: String,

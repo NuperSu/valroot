@@ -28,6 +28,7 @@ import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.market.EvmPlatform
+import io.valroot.core.market.MarketListing
 import io.valroot.core.market.PriceStatus
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
@@ -96,7 +97,9 @@ internal fun ColumnScope.ModelCoinBranch(
     accountingErrorState: MutableState<Boolean>,
     tabState: MutableState<String>,
     expandedState: MutableState<Boolean>,
-    coinRangeState: MutableState<String>,
+    coinRange: String,
+    onCoinRange: (String) -> Unit,
+    listing: MarketListing?,
     accountingState: MutableState<AccountingView?>,
     pricesState: MutableState<List<MarketPricePoint>>,
 ) {
@@ -125,7 +128,6 @@ internal fun ColumnScope.ModelCoinBranch(
     val accountingError by accountingErrorState
     var tab by tabState
     var expanded by expandedState
-    var coinRange by coinRangeState
     val accounting by accountingState
     val prices by pricesState
 
@@ -174,8 +176,6 @@ internal fun ColumnScope.ModelCoinBranch(
             null
         }
 
-    val listing =
-        marketOverview?.let { overview -> overview.markets?.items?.find { overview.assetKeys[it.coinId] == asset.asset } }
     // Without two saved observations, the CoinGecko 7-day sparkline draws the chart.
     val useListing =
         listing != null && marketOverview?.currency == data.currency && observationCount < 2 && listing.sparkline.size >= 2
@@ -422,7 +422,7 @@ internal fun ColumnScope.ModelCoinBranch(
         ModelCoinDetailActions(
             onBreakdown = { expanded = it },
             onTab = { tab = it.name },
-            onRange = { coinRange = it },
+            onRange = onCoinRange,
             onChartStyle = onChartStyle,
             onAddTransaction = { onManual(asset) },
             onTransaction = { id -> timeline?.entries?.find { it.activity.id.value == id }?.let(onTransaction) },

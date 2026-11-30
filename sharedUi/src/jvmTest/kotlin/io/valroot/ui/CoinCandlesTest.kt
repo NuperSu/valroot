@@ -41,8 +41,25 @@ class CoinCandlesTest {
         val chart = candleChartData(series, AssetId("USD"))
         assertEquals(listOf(1.5, 2.5), chart.values)
         assertEquals(listOf(1_800_000L, 3_600_000L), chart.times)
-        assertEquals(3.0, chart.candles!![1].high)
-        assertEquals(0L, chart.candles!![0].start)
+        val candles = requireNotNull(chart.candles)
+        assertEquals(3.0, candles[1]?.high)
+        assertEquals(0L, candles[0]?.start)
+    }
+
+    @Test fun missingIntervalsLeaveAGapInBothChartStyles() {
+        val interval = 1_800_000L
+        val series =
+            CandleSeries(
+                "CoinGecko",
+                interval,
+                listOf(candle(interval, "1", "2", "0.5", "1.5"), candle(3 * interval, "1.5", "3", "1.2", "2.5")),
+            )
+        val candles = candleChartData(series, AssetId("USD"))
+        val line = candleLineData(series, AssetId("USD"))
+        assertEquals(listOf(1.5, null, 2.5), candles.values)
+        assertEquals(null, candles.candles!![1])
+        assertEquals(listOf(1.0, 1.5, null, 2.5), line.values)
+        assertEquals(listOf(0L, interval, 2 * interval, 3 * interval), line.times)
     }
 
     @Test fun aShortRangesLineStartsAtTheFirstOpenAndFollowsEachClose() {

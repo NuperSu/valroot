@@ -60,8 +60,8 @@ data class ChartData(
     val formatTime: (Long) -> String,
     /** Amounts are hidden: the tooltip and axis keep percentages and times only. */
     val hideValues: Boolean = false,
-    /** Market candles for the same range, as a venue reported them; without them the chart draws its line. */
-    val candles: List<Candle>? = null,
+    /** Market candles for the same range, with a null slot at a gap. Without candles the chart draws its line. */
+    val candles: List<Candle?>? = null,
 ) {
     init {
         require(values.size == times.size)
@@ -109,7 +109,7 @@ private const val HIDDEN = "*****"
  */
 internal fun chartSummary(
     data: ChartData,
-    candles: List<Candle> = emptyList(),
+    candles: List<Candle?> = emptyList(),
 ): String {
     val first: Double
     val last: Double
@@ -117,13 +117,14 @@ internal fun chartSummary(
     val high: Double
     val from: Long
     val to: String
-    if (candles.isNotEmpty()) {
-        first = candles.first().open
-        last = candles.last().close
-        low = candles.minOf { it.low }
-        high = candles.maxOf { it.high }
-        from = candles.first().start
-        to = candles.last().let { if (it.forming) "now" else data.formatTime(it.end) }
+    val knownCandles = candles.filterNotNull()
+    if (knownCandles.isNotEmpty()) {
+        first = knownCandles.first().open
+        last = knownCandles.last().close
+        low = knownCandles.minOf { it.low }
+        high = knownCandles.maxOf { it.high }
+        from = knownCandles.first().start
+        to = knownCandles.last().let { if (it.forming) "now" else data.formatTime(it.end) }
     } else {
         val points = data.values.indices.filter { data.values[it] != null }
         if (points.isEmpty()) return "Chart: no values in this range"
@@ -158,11 +159,12 @@ fun ModelInteractiveChart(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val known = data.known
     val candles = if (style == ChartStyle.CANDLES) data.candles.orEmpty() else emptyList()
-    val candleMode = candles.isNotEmpty()
+    val knownCandles = candles.filterNotNull()
+    val candleMode = knownCandles.isNotEmpty()
     // Changes are measured from the range's first price: the first candle's open, or the line's first value.
-    val first = if (candleMode) candles.first().open else data.values.firstOrNull { it != null }
-    val low = if (candleMode) candles.minOf { it.low } else known.minOrNull()
-    val high = if (candleMode) candles.maxOf { it.high } else known.maxOrNull()
+    val first = if (candleMode) knownCandles.first().open else data.values.firstOrNull { it != null }
+    val low = if (candleMode) knownCandles.minOf { it.low } else known.minOrNull()
+    val high = if (candleMode) knownCandles.maxOf { it.high } else known.maxOrNull()
     // Keyed on the numbers, not on the formatting lambdas, which callers may recreate on every recomposition.
     var selected by remember(data.values, data.times, candleMode) { mutableStateOf<Int?>(null) }
     val slots = if (candleMode) candles.size else data.values.size
@@ -255,6 +257,7 @@ fun ModelInteractiveChart(
             if (candleMode) {
                 val slot = size.width / candles.size
                 candles.forEachIndexed { index, candle ->
+                    if (candle == null) return@forEachIndexed
                     val color = if (candle.close >= candle.open) tint else falling
                     val center = slot * index + slot / 2
                     drawLine(color, Offset(center, y(candle.high, size.height)), Offset(center, y(candle.low, size.height)), 1.2.dp.toPx())

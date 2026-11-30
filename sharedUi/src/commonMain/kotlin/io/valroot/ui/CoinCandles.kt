@@ -97,22 +97,25 @@ internal fun candleChartData(
     series: CandleSeries,
     currency: AssetId,
 ): ChartData {
+    val slots = series.withGaps()
     val candles =
-        series.candles.map {
-            Candle(
-                it.open.toString().toDouble(),
-                it.high.toString().toDouble(),
-                it.low.toString().toDouble(),
-                it.close.toString().toDouble(),
-                it.openMillis,
-                it.closeMillis,
-                it.forming,
-            )
+        slots.map { (_, candle) ->
+            candle?.let {
+                Candle(
+                    it.open.toString().toDouble(),
+                    it.high.toString().toDouble(),
+                    it.low.toString().toDouble(),
+                    it.close.toString().toDouble(),
+                    it.openMillis,
+                    it.closeMillis,
+                    it.forming,
+                )
+            }
         }
     val span = series.candles.last().closeMillis - series.candles.first().openMillis
     return ChartData(
-        candles.map { it.close },
-        candles.map { it.end },
+        candles.map { it?.close },
+        slots.map { it.first },
         { sparklinePrice(it, currency) },
         { chartTime(it, span) },
         candles = candles,
@@ -128,11 +131,24 @@ internal fun candleLineData(
     currency: AssetId,
 ): ChartData {
     val first = series.candles.first()
-    val values = listOf(first.open) + series.candles.map { it.close }
-    val times = listOf(first.openMillis) + series.candles.map { it.closeMillis }
+    val slots = series.withGaps()
+    val values = listOf(first.open) + slots.map { it.second?.close }
+    val times = listOf(first.openMillis) + slots.map { it.first }
     val span = times.last() - times.first()
-    return ChartData(values.map { it.toString().toDouble() }, times, { sparklinePrice(it, currency) }, { chartTime(it, span) })
+    return ChartData(values.map { it?.toString()?.toDouble() }, times, { sparklinePrice(it, currency) }, { chartTime(it, span) })
 }
+
+/** Leaves an empty chart slot between candles when at least one interval is missing. */
+private fun CandleSeries.withGaps(): List<Pair<Long, io.valroot.core.market.MarketCandle?>> =
+    buildList {
+        candles.forEachIndexed { index, candle ->
+            if (index > 0) {
+                val previousClose = candles[index - 1].closeMillis
+                if (candle.openMillis - previousClose > intervalMillis / 2) add(candle.openMillis to null)
+            }
+            add(candle.closeMillis to candle)
+        }
+    }
 
 /** The line under a candle chart: where the candles come from and how long each is, or why there are none. */
 internal fun candleNote(state: CoinCandlesState): String? =

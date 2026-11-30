@@ -326,8 +326,10 @@ class MarketService internal constructor(
         if (consent()) {
             try {
                 val tier = CoingeckoTier.of(days)
+                val store = CandleStore(db)
+                prepareCandleRollups(store)
                 val history =
-                    CoingeckoCandleHistory(CandleStore(db), coinId, currency, at) { requested ->
+                    CoingeckoCandleHistory(store, coinId, currency, at) { requested ->
                         coingeckoCandles(coinId, currency, requested, coingecko, baseUrl)
                     }
                 val candles = history.candles(tier, from).filter { it.closeMillis > from }
@@ -362,7 +364,21 @@ class MarketService internal constructor(
         failure?.let { throw it }
         return null
     }
+
+    /** The device-only cache format for complete CoinGecko rollups. */
+    private fun prepareCandleRollups(store: CandleStore) {
+        if (marketFeeds.deviceSetting(CANDLE_ROLLUP_FORMAT) == COMPLETE_CANDLE_ROLLUPS) return
+        db.transaction {
+            if (marketFeeds.deviceSetting(CANDLE_ROLLUP_FORMAT) != COMPLETE_CANDLE_ROLLUPS) {
+                store.clearCoingeckoRollups()
+                marketFeeds.putDeviceSetting(CANDLE_ROLLUP_FORMAT, COMPLETE_CANDLE_ROLLUPS)
+            }
+        }
+    }
 }
+
+private const val CANDLE_ROLLUP_FORMAT = "coingecko_candle_rollup_format"
+private const val COMPLETE_CANDLE_ROLLUPS = "1"
 
 /** A CoinGecko coin: its ID, upper-case symbol and name. */
 data class CoinChoice(

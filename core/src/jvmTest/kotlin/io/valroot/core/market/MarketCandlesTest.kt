@@ -217,6 +217,63 @@ class MarketCandlesTest {
         }
     }
 
+    @Test fun aPastBucketWithNoLaterPiecesStillRequestsTheNativeCandle() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val hour = 3_600_000L
+            val start = now - 5 * hour
+            var at = now
+            val app = PortfolioApplication(db) { at }
+            app.market.setConsent(true)
+            var native = "[[$start,100,101,99,100]]"
+            val requests = mutableListOf<String>()
+            val transport = { url: String, _: String? ->
+                val days = url.substringAfter("days=")
+                requests += days
+                if (days == "7") native else "[[${start + halfHour},100,150,99,100]]"
+            }
+
+            fun view() = app.market.candles("bitcoin", CandleRange.WEEK, transport, { error("Kraken is not needed") })!!
+
+            assertEquals(listOf(start), view().candles.map { it.closeMillis })
+            requests.clear()
+            at += 4 * 60_000L
+            native = "[[$start,100,101,99,100],[${start + 4 * hour},100,120,95,110]]"
+            assertEquals(listOf(start, start + 4 * hour), view().candles.map { it.closeMillis })
+            assertTrue("7" in requests)
+        }
+    }
+
+    @Test fun coarseCoinGeckoCacheIsRebuiltOnceAndOtherCandleSeriesStay() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { now }
+            app.market.setConsent(true)
+            val store = CandleStore(db)
+            val coarse = CoingeckoTier.FOUR_HOURS.intervalMillis
+            val latest = now - now % coarse
+            val from = now - 7 * 86_400_000L
+            val legacy = store.series("coingecko", "bitcoin", "USD", coarse)
+            val fine = store.series("coingecko", "bitcoin", "USD", halfHour)
+            val kraken = store.series("kraken:XBT/USD", "bitcoin", "USD", coarse)
+            val old = CoingeckoCandles.parse("[[$latest,8,9,7,8]]", coarse)
+            store.save(legacy, old, now, from)
+            store.save(fine, CoingeckoCandles.parse("[[$latest,8,9,7,8]]", halfHour), now, from)
+            store.save(kraken, old, now, from)
+            val requests = mutableListOf<String>()
+            val transport = { url: String, _: String? ->
+                requests += url.substringAfter("days=")
+                "[[$latest,100,110,90,105]]"
+            }
+
+            fun view() = app.market.candles("bitcoin", CandleRange.WEEK, transport, { error("Kraken is not needed") })!!
+
+            assertEquals(ExactDecimal.parse("105"), view().candles.single().close)
+            assertEquals(ExactDecimal.parse("105"), view().candles.single().close)
+            assertEquals(listOf("7"), requests)
+            assertEquals(ExactDecimal.parse("8"), store.candles(fine, from).single().close)
+            assertEquals(old, store.candles(kraken, from))
+        }
+    }
+
     /** A 4-hour bucket with a hole in its 30-minute candles is not saved as closed; the provider's own candle fills it. */
     @Test fun aBucketWithAHoleIsNotSavedAsClosed() {
         BundledSqliteDatabase(":memory:").use { db ->
@@ -241,7 +298,9 @@ class MarketCandlesTest {
 
             fun view() = app.market.candles("bitcoin", CandleRange.WEEK, transport, { error("Kraken is not needed") })!!
 
-            view()
+            val initial = view()
+            assertTrue(initial.candles.none { it.openMillis in start until start + 4 * hour })
+            assertTrue(initial.candles.last().forming)
             val saved =
                 db.query(
                     "SELECT COUNT(*) FROM market_candles c JOIN market_candle_series s ON (c.id >> 43) = s.id WHERE s.interval_millis = ${4 * hour}",
@@ -289,6 +348,7 @@ class MarketCandlesTest {
             val failed = view()
             assertEquals(1, failed.candles.count { !it.forming })
             assertTrue(failed.stale)
+            assertTrue(failed.candles.none { it.forming }, "the five-minute candle has ended")
         }
     }
 

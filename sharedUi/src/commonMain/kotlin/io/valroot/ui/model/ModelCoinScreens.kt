@@ -325,7 +325,7 @@ fun ColumnScope.ModelCoinDetail(
                 )
             } else if (state.chartLoading) {
                 Box(Modifier.fillMaxWidth().height(220.dp).testTag("coin-chart-loading"))
-            } else {
+            } else if (state.chartPoints.isNotEmpty() || state.chartNote == null) {
                 DetailChart(state.chartPoints, state.chartTopLabel, state.chartBottomLabel, state.smoothChart)
             }
             state.chartNote?.let {

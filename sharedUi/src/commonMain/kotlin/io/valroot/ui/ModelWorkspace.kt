@@ -391,8 +391,20 @@ internal fun ModelWorkspace(
     val tabState = rememberSaveable { mutableStateOf(ModelCoinTab.GENERAL.name) }
     var tab by tabState
     val expandedState = rememberSaveable { mutableStateOf(true) }
-    val coinRangeState = rememberSaveable { mutableStateOf("1D") }
-    var coinRange by coinRangeState
+    var chosenCoinRange by rememberSaveable(selectedAsset?.asset?.value) { mutableStateOf<String?>(null) }
+    val coinListing =
+        selectedAsset?.let { asset ->
+            marketOverview?.let { overview ->
+                overview.markets?.items?.firstOrNull { overview.assetKeys[it.coinId] == asset.asset }
+            }
+        }
+    val marketOnlyWithWeek =
+        selectedAsset != null &&
+            coinListing != null &&
+            coinListing.sparkline.size >= 2 &&
+            marketOverview?.currency == snapshot?.currency &&
+            coinHoldings(snapshot?.valuations.orEmpty(), selectedAsset.asset, coinAssets).isEmpty()
+    val coinRange = chosenCoinRange ?: if (marketOnlyWithWeek) "1W" else "1D"
     val accountingState = remember(app, selectedPortfolio, snapshot?.currency) { mutableStateOf<AccountingView?>(null) }
     var accounting by accountingState
     // The revision and time the report on screen was calculated at; moving between pages that show it reuses it.
@@ -631,7 +643,9 @@ internal fun ModelWorkspace(
                     accountingErrorState = accountingErrorState,
                     tabState = tabState,
                     expandedState = expandedState,
-                    coinRangeState = coinRangeState,
+                    coinRange = coinRange,
+                    onCoinRange = { chosenCoinRange = it },
+                    listing = coinListing,
                     accountingState = accountingState,
                     pricesState = pricesState,
                 )

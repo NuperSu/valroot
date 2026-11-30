@@ -1,15 +1,24 @@
 package io.valroot.ui
 
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.market.CandleRange
 import io.valroot.core.market.CoingeckoProviderException
 import io.valroot.core.market.CoingeckoProviderFailure
 import io.valroot.core.model.AssetId
@@ -17,6 +26,8 @@ import io.valroot.core.model.ExactDecimal
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.storage.BundledSqliteDatabase
 import kotlinx.coroutines.flow.update
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -183,6 +194,49 @@ class MarketDiscoveryTest {
                         onAllNodesWithText("Offline", substring = true).fetchSemanticsNodes().isNotEmpty()
                     }
                     onNodeWithTag("market-top-coingecko:ethereum").assertExists()
+                }
+            }
+        }
+    }
+
+    @Test fun aMarketCoinOpensOnItsCachedWeekAndKeepsAnExplicitShortRangeOnFailure() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { delegate ->
+                val app = PortfolioApplication(db) { System.currentTimeMillis() }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.market.setConsent(true)
+                app.market.refreshFeeds(::feeds)
+                val requests = mutableListOf<CandleRange>()
+                val failure = "CoinGecko's request limit was reached. Try again in a minute."
+                val host =
+                    object : PlatformActions by delegate {
+                        override fun fetchCandles(
+                            coinId: String,
+                            range: CandleRange,
+                            onResult: (CandleResult) -> Unit,
+                        ) {
+                            requests += range
+                            onResult(CandleResult.Unavailable(failure))
+                        }
+                    }
+                runDesktopComposeUiTest(width = 360, height = 850) {
+                    setContent { ValrootApp(app, host) }
+                    val tile = "market-top-coingecko:ethereum"
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(tile).fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag(tile).performScrollTo().performClick()
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodes(hasText("1D") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    onNodeWithText("1W").performScrollTo().assertIsSelected()
+                    onNodeWithTag("coin-chart").assertExists()
+                    runOnIdle { assertTrue(requests.isEmpty()) }
+                    val captures = System.getenv("VALROOT_RELEASE_CAPTURES")?.let(::File)
+                    captures?.let { ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(it, "market-coin-week.png")) }
+                    onNodeWithText("1D").performScrollTo().performClick().assertIsSelected()
+                    onNodeWithText(failure).assertIsDisplayed()
+                    onNodeWithTag("coin-chart").assertDoesNotExist()
+                    runOnIdle { assertEquals(listOf(CandleRange.DAY), requests) }
+                    captures?.let { ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(it, "market-coin-limit.png")) }
                 }
             }
         }
