@@ -34,7 +34,7 @@ internal fun securityChecks(context: Context): List<ReliabilityCheck> =
                 )
                 check(runCatching { store.read() }.isFailure)
             } finally {
-                preferences.edit().clear().commit()
+                context.deleteSharedPreferences(alias)
                 java.security.KeyStore.getInstance("AndroidKeyStore").apply {
                     load(null)
                     deleteEntry(alias)
