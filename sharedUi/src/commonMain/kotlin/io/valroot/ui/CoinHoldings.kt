@@ -53,12 +53,17 @@ internal fun assetPlace(asset: AssetId): String? =
 internal fun assetChainName(
     asset: AssetId,
     choices: List<EvmPlatform>,
-): String =
-    EvmAssets.chainOf(asset)?.let { evmChainName(choices, it) } ?: when {
+): String = EvmAssets.chainOf(asset)?.let { evmChainName(choices, it) } ?: otherPlace(asset) ?: "Other"
+
+/** Where a holding is, for rows that share a symbol: its EVM network, the Bitcoin or Solana network, or exchanges. */
+internal fun holdingPlace(asset: AssetId): String? = assetPlace(asset) ?: otherPlace(asset)
+
+private fun otherPlace(asset: AssetId): String? =
+    when {
         asset.value.startsWith("bitcoin:") -> "Bitcoin network"
         asset.value.startsWith("solana:") -> "Solana"
         asset.value.startsWith("coin:") -> "Exchanges"
-        else -> "Other"
+        else -> null
     }
 
 /** Sums the held assets of one coin. [holdings] are the held assets that are the same coin, in the snapshot currency. */
@@ -72,8 +77,9 @@ internal fun coinTotals(
     return CoinTotals(
         quantity = sumOrNull(quantities),
         value = sumOrNull(values),
+        // Places holding none of the coin are left out, unless none holds any.
         chains =
-            holdings.map { holding ->
+            holdings.filter { it.amount.atomicUnits.sign != 0 }.ifEmpty { holdings }.map { holding ->
                 CoinChainLine(
                     chain = assetChainName(holding.asset, choices),
                     quantity = holdingQuantity(holding),
@@ -83,9 +89,9 @@ internal fun coinTotals(
     )
 }
 
-/** A held asset's quantity with its symbol, or the raw atomic units when its metadata is missing. */
+/** A held asset's quantity rounded as in lists ([quantity]) with its symbol, or the raw atomic units when its metadata is missing. */
 internal fun holdingQuantity(holding: AssetValuation): String =
-    holding.metadata?.let { "${formatUnits(holding.amount.atomicUnits, it.decimals)} ${it.symbol}" }
+    holding.metadata?.let { "${quantity(holding.amount.atomicUnits, it.decimals)} ${it.symbol}" }
         ?: "${holding.amount.atomicUnits} atomic units"
 
 private fun sumOrNull(values: List<ExactDecimal?>): ExactDecimal? =

@@ -253,14 +253,13 @@ internal fun ColumnScope.ModelCoinBranch(
             active = orderConsent && ModelCoinTab.valueOf(tab) == ModelCoinTab.ORDER_BOOK,
         )
     val orderBookData = orderBook.book
-    val quantity =
+    val owned =
         if (!tracked) {
             "—"
         } else if (coinSummary != null) {
-            coinSummary.quantity?.let { "${formatUnits(it.coefficient, it.scale)} $symbol" } ?: "—"
+            coinSummary.quantity?.let { "${quantity(it.coefficient, it.scale)} $symbol" } ?: "—"
         } else {
-            asset.metadata?.let { "${formatUnits(asset.amount.atomicUnits, it.decimals)} ${it.symbol}" }
-                ?: "${asset.amount.atomicUnits} atomic units"
+            holdingQuantity(asset)
         }
     ModelCoinDetail(
         ModelCoinDetailState(
@@ -274,7 +273,7 @@ internal fun ColumnScope.ModelCoinBranch(
                     ?.label ?: "All portfolios",
             metrics =
                 listOf(
-                    ModelMetric("Owned", quantity.hiddenIf(amountsHidden)),
+                    ModelMetric("Owned", owned.hiddenIf(amountsHidden)),
                     ModelMetric(
                         "Market Value",
                         (

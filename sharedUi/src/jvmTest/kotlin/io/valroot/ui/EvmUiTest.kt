@@ -356,6 +356,28 @@ class EvmUiTest {
         val partial = coinTotals(listOf(holding(mainnet, "1000000000000000000", "2000"), holding(base, "1", null)), currency, emptyList())
         assertEquals(null, partial.value)
         assertEquals("—", partial.chains.last().value)
+
+        // Quantities read as in lists, and a place holding none of the coin is left out.
+        val exchange = AssetId("coin:ethereum")
+        val rounded =
+            coinTotals(
+                listOf(holding(mainnet, "11534759866769358", "18"), holding(exchange, "0", "0")),
+                currency,
+                emptyList(),
+            )
+        assertEquals(listOf("0.01153476 ETH"), rounded.chains.map { it.quantity })
+        assertEquals("Exchanges", coinTotals(listOf(holding(exchange, "0", "0")), currency, emptyList()).chains.single().chain)
+        assertEquals(
+            listOf(
+                "Bitcoin network",
+                "Exchanges",
+                "Solana",
+                null,
+            ),
+            listOf("bitcoin:btc", "coin:bitcoin", "solana:mainnet/native", "x:y").map {
+                holdingPlace(AssetId(it))
+            },
+        )
     }
 
     private fun mistyped(checksummed: String): String {

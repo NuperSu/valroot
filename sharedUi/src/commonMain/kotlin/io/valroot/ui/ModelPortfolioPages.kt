@@ -361,17 +361,15 @@ internal fun ColumnScope.ModelPortfolioPages(
                 ModelPortfolioHoldingsState(
                     displayedAssets(data.valuations, assetPreference)
                         .let { shown ->
-                            // Rows sharing a symbol (USDC on several chains) also name where each one is.
+                            // Rows sharing a symbol in any case (USDC on several chains, NVDAx and NVDAX) also name where each one is.
+                            fun symbolOf(asset: AssetValuation) = (asset.metadata?.symbol ?: asset.asset.value).uppercase()
                             val repeated =
                                 shown
-                                    .groupingBy { it.metadata?.symbol ?: it.asset.value }
+                                    .groupingBy(::symbolOf)
                                     .eachCount()
                                     .filterValues { it > 1 }
                                     .keys
-                            shown.map { asset ->
-                                asset to
-                                    (asset.metadata?.symbol ?: asset.asset.value).takeIf { it in repeated }?.let { assetPlace(asset.asset) }
-                            }
+                            shown.map { asset -> asset to symbolOf(asset).takeIf { it in repeated }?.let { holdingPlace(asset.asset) } }
                         }.map { (asset, place) ->
                             val symbol = asset.metadata?.symbol ?: asset.asset.value
                             val amount =
