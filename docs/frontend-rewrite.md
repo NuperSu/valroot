@@ -29,7 +29,7 @@ Pulling down or pressing the header refresh action requests **prices only**, usi
 
 The UI observes `priceRefreshStatus` to distinguish queued and running work. A queued callback is not completion. Saved projections remain visible while host-owned workers run. Results are summarized once when work reaches idle, with persisted status available from Menu → Refresh details. Repeated requests are suppressed while queued or running.
 
-Automatic refresh, price permissions and the unmetered-network preference are portable application settings. When a backup has no saved Auto-sync preference, startup initializes it from the saved Kraken permission. Auto-sync schedules history for enabled sources and price updates for each permitted provider. It preserves the provider permissions and cancels periodic jobs when turned off. Cadences are 30 minutes for wallet history and hourly for prices, subject to host scheduling. Android background jobs use `UNMETERED` when requested and manual price work uses `CONNECTED`. Desktop stores the network preference for portability.
+Automatic refresh, price permissions and the unmetered-network preference are portable application settings. Auto-sync is its own choice: without a saved preference it is off, whatever price providers are allowed. Auto-sync schedules history for enabled sources and price updates for each permitted provider. It preserves the provider permissions and cancels periodic jobs when turned off. Cadences are 30 minutes for wallet history and hourly for prices, subject to host scheduling. Android background jobs use `UNMETERED` when requested and manual price work uses `CONNECTED`. Desktop stores the network preference for portability.
 
 ## Validation
 
