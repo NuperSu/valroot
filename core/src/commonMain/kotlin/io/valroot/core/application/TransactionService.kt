@@ -97,7 +97,7 @@ class TransactionService internal constructor(
             .activities
             .filter { entry ->
                 val a = entry.activity
-                a.movements.any { it.accountId in accounts && (filter.asset == null || it.amount.assetId == filter.asset) } &&
+                a.movements.any { it.accountId in accounts && filter.matchesAsset(it.amount.assetId) } &&
                     (filter.kind == null || a.kind == filter.kind) &&
                     (filter.status == null || a.status == filter.status) &&
                     (

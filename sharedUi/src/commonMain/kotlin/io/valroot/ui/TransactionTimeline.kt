@@ -23,16 +23,20 @@ internal data class TransactionTimeline(
     val total: Int,
 )
 
-/** Quantity-weighted gross execution prices exclude fees and unconfirmed/reversed records. */
+/**
+ * The transactions of a coin: the filter's asset and its [ActivityFilter.sameCoin] assets, such as Bitcoin held on-chain
+ * and on exchanges. Each card shows the coin asset its transaction moved. Quantity-weighted gross execution prices
+ * exclude fees and unconfirmed/reversed records.
+ */
 internal fun transactionTimeline(
     app: PortfolioApplication,
     data: PortfolioSnapshot,
     filter: ActivityFilter,
     type: String,
 ): TransactionTimeline {
-    val asset = requireNotNull(filter.asset)
+    val coin = setOf(requireNotNull(filter.asset)) + filter.sameCoin
     val accounts = app.transactions.accounts(filter.portfolio)
-    val all = app.transactions.entries(filter).filter { entry -> type == "All" || transactionKind(entry, asset, accounts) == type }
+    val all = app.transactions.entries(filter).filter { entry -> type == "All" || transactionKind(entry, coin, accounts) == type }
     val page = all.drop(filter.offset).take(filter.limit)
     val catalog = (data.valuations + data.marketCoins.map { it.detailValuation() }).associateBy { it.asset }
 
@@ -52,7 +56,7 @@ internal fun transactionTimeline(
         for (entry in all.filter { it.activity.kind == ActivityKind.TRADE && it.activity.status == ActivityStatus.CONFIRMED }) {
             val movements =
                 entry.activity.movements.filter {
-                    it.amount.assetId == asset &&
+                    it.amount.assetId in coin &&
                         it.accountId in accounts &&
                         it.role == MovementRole.TRADE_LEG &&
                         (it.amount.atomicUnits.sign > 0) == buy
@@ -71,7 +75,7 @@ internal fun transactionTimeline(
                                     m.id
                             }?.proceeds
                     }
-                val precision = decimals(asset)
+                val precision = decimals(m.amount.assetId)
                 if (total?.asset == data.currency && precision != null && entry.unresolvedMovementIds.isEmpty()) {
                     sum += total.amount
                     quantity +=
@@ -103,6 +107,7 @@ internal fun transactionTimeline(
     val cards =
         page.map { entry ->
             val activity = entry.activity
+            val asset = movedCoinAsset(entry, coin, accounts) ?: requireNotNull(filter.asset)
             val relevant =
                 activity.movements.filter {
                     it.amount.assetId == asset && it.accountId in accounts && it.role != MovementRole.FEE
@@ -206,7 +211,7 @@ internal fun transactionTimeline(
                 }
             ModelTransactionCard(
                 activity.id.value,
-                activityName(activity) ?: transactionKind(entry, asset, accounts),
+                activityName(activity) ?: transactionKind(entry, coin, accounts),
                 dateTime(activity.occurredAtEpochMillis) +
                     (if (activity.status == ActivityStatus.CONFIRMED) "" else " · ${activity.status.name.lowercase()}") +
                     if (activity.manual) " · Manual" else "",
@@ -243,13 +248,24 @@ internal fun activityName(activity: io.valroot.core.ledger.Activity): String? =
         null -> null
     }
 
+/** The asset of [coin] a transaction moved in [accounts], preferring a leg that is not a fee; null if none. */
+private fun movedCoinAsset(
+    entry: EffectiveActivity,
+    coin: Set<AssetId>,
+    accounts: Set<io.valroot.core.model.AccountId>,
+): AssetId? {
+    val moved = entry.activity.movements.filter { it.amount.assetId in coin && it.accountId in accounts }
+    return (moved.firstOrNull { it.role != MovementRole.FEE } ?: moved.firstOrNull())?.amount?.assetId
+}
+
+/** What a transaction was for the assets of one coin ([coin]): buy, sell, deposit and so on, or a fee. */
 internal fun transactionKind(
     entry: EffectiveActivity,
-    asset: AssetId,
+    coin: Set<AssetId>,
     accounts: Set<io.valroot.core.model.AccountId>,
 ): String {
     val a = entry.activity
-    val legs = a.movements.filter { it.accountId in accounts && it.amount.assetId == asset && it.role != MovementRole.FEE }
+    val legs = a.movements.filter { it.accountId in accounts && it.amount.assetId in coin && it.role != MovementRole.FEE }
     if (legs.isEmpty()) return "Fee"
     // Balance corrections derived from the provider's balance, not transactions it listed.
     if (a.id.value.startsWith("evm-adjust:") || (a.id.value.startsWith("evm-rebase:") && a.kind != ActivityKind.REWARD)) return "Adjustment"

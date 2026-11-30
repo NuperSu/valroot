@@ -92,7 +92,7 @@ class PortfolioApplication(
                         (
                             filter.asset == null ||
                                 activity.movements.any {
-                                    it.amount.assetId == filter.asset && it.accountId in selected
+                                    filter.matchesAsset(it.amount.assetId) && it.accountId in selected
                                 }
                         ) &&
                         (filter.kind == null || activity.kind == filter.kind) &&

@@ -34,11 +34,17 @@ data class ActivityFilter(
     val status: io.valroot.core.ledger.ActivityStatus? = null,
     val network: String? = null,
     val includeNetworkChoices: Boolean = false,
+    /** More assets of the same coin as [asset], such as Bitcoin held on-chain and on exchanges; any of them matches. */
+    val sameCoin: Set<AssetId> = emptySet(),
 ) {
     init {
         require(offset >= 0 && limit in 1..500)
         require(network == null || network.isNotBlank())
+        require(sameCoin.isEmpty() || asset != null)
     }
+
+    /** Whether a movement of [id] matches the asset filter: no asset chosen, the chosen one, or one of [sameCoin]. */
+    fun matchesAsset(id: AssetId): Boolean = asset == null || id == asset || id in sameCoin
 }
 
 data class AssetValuation(

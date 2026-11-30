@@ -60,6 +60,32 @@ class PhaseThreeTransactionsTest {
         time: Long = 1000L,
     ) = TransactionDraft(ActivityId(id), type, btc, account, ExactDecimal.parse(amount), time, usd, ExactDecimal.parse(price))
 
+    /** A coin's transactions cover all its assets: Bitcoin on-chain and the shared exchange asset. */
+    @Test fun aCoinsTimelineCoversEachOfItsAssets() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 10000L }
+            setup(app)
+            // Any second asset of the coin; the shared exchange asset of a coin is one.
+            val exchangeBtc =
+                app.market.coinAsset(
+                    io.valroot.core.market
+                        .CoinChoice("wrapped-bitcoin", "WBTC", "Wrapped Bitcoin"),
+                )
+            app.transactions.saveTransaction(trade("onchain", "1", "100"))
+            app.transactions.saveTransaction(trade("exchange", "3", "200", time = 2000).copy(asset = exchangeBtc))
+            val onlyOnChain = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc), "All")
+            assertEquals("1", onlyOnChain.metrics[2].value)
+            val coin = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc, sameCoin = setOf(exchangeBtc)), "All")
+            assertEquals("2", coin.metrics[2].value)
+            assertEquals("175.00 USD", coin.metrics[0].value, "weighted across both assets")
+            assertEquals(listOf("Buy", "Buy"), coin.cards.map { it.kind })
+            assertEquals(
+                2,
+                transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc, sameCoin = setOf(exchangeBtc)), "Buy").total,
+            )
+        }
+    }
+
     @Test fun timelineUsesWeightedGrossExecutionsAndExportsAllMatchingPages() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { 10000L }

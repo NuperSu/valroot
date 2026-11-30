@@ -272,6 +272,8 @@ internal fun ModelWorkspace(
             search = transactionSearch,
             portfolio = selectedPortfolio,
             asset = selectedAsset?.asset,
+            // A coin's page lists the transactions of all its assets, such as Bitcoin on-chain and on exchanges.
+            sameCoin = if (selectedAsset == null) emptySet() else coinAssets - selectedAsset.asset,
             offset = transactionOffset,
             limit = 20,
             status =

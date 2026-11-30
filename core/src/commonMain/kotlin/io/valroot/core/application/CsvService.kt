@@ -247,7 +247,7 @@ class CsvService internal constructor(
                 .filter { movement ->
                     movement.accountId in selected &&
                         (filter.account == null || movement.accountId == filter.account) &&
-                        (filter.asset == null || movement.amount.assetId == filter.asset)
+                        filter.matchesAsset(movement.amount.assetId)
                 }.forEach { movement ->
                     lines +=
                         listOf(
