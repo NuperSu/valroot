@@ -45,6 +45,20 @@ class CoinCandlesTest {
         assertEquals(0L, chart.candles!![0].start)
     }
 
+    @Test fun aShortRangesLineStartsAtTheFirstOpenAndFollowsEachClose() {
+        val series =
+            CandleSeries(
+                "CoinGecko",
+                1_800_000L,
+                listOf(candle(1_800_000L, "1", "2", "0.5", "1.5"), candle(3_600_000L, "1.5", "3", "1.2", "2.5")),
+            )
+        val line = candleLineData(series, AssetId("USD"))
+        assertEquals(listOf(1.0, 1.5, 2.5), line.values)
+        assertEquals(listOf(0L, 1_800_000L, 3_600_000L), line.times)
+        assertEquals(null, line.candles)
+        assertEquals(setOf("4H", "12H", "1D"), CANDLE_LINE_RANGES)
+    }
+
     @Test fun theNoteNamesTheSourceAndCandleLength() {
         val one = listOf(candle(1_800_000L, "1", "2", "0.5", "1.5"))
         assertEquals("CoinGecko · 30-minute candles", candleNote(CoinCandlesState(CandleSeries("CoinGecko", 1_800_000L, one), null, false)))

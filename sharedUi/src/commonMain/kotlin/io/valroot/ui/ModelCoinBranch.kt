@@ -213,6 +213,8 @@ internal fun ColumnScope.ModelCoinBranch(
             ?.let { id -> marketOverview?.markets?.items?.find { it.coinId == id } }
             ?.takeIf { marketOverview?.currency == data.currency }
     // Candles are the market's own, loaded for the chosen range; without them the chart keeps its line.
+    // Short ranges draw their line from candles too: saved prices are hourly at best.
+    val candleLineWanted = chartStyle != ChartStyle.CANDLES && coinRange in CANDLE_LINE_RANGES
     val candleState =
         rememberCoinCandles(
             host,
@@ -220,20 +222,24 @@ internal fun ColumnScope.ModelCoinBranch(
             io.valroot.core.market.CandleRange
                 .of(coinRange),
             data.currency,
-            active = chartStyle == ChartStyle.CANDLES && ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL,
+            active = (chartStyle == ChartStyle.CANDLES || candleLineWanted) && ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL,
         )
     val candleChart = remember(candleState.series, data.currency) { candleState.series?.let { candleChartData(it, data.currency) } }
     val candleMode = chartStyle == ChartStyle.CANDLES && coinId != null
+    val lineSeries =
+        candleState.series?.takeIf { candleLineWanted && candleState.range?.label == coinRange && it.candles.isNotEmpty() }
+    val candleLine = remember(lineSeries, data.currency) { lineSeries?.let { candleLineData(it, data.currency) } }
     val chartChoice =
         coinChartChoice(
             coinRange,
             candleMode,
             candleState,
             candleChart,
-            coinChart,
-            useListing,
+            candleLine ?: coinChart,
+            useListing && candleLine == null,
             listing?.let { percentChange(it.change7d) }.orEmpty(),
-            if (observationCount >= 2) unitPriceChange(observed.firstOrNull(), observed.lastOrNull(), coinRange) else null,
+            lineSeries?.let { unitPriceChange(it.candles.first().open, it.candles.last().close, coinRange) }
+                ?: if (observationCount >= 2) unitPriceChange(observed.firstOrNull(), observed.lastOrNull(), coinRange) else null,
         )
     // DetailChart is the plain-line fallback when there is no interactive chart. Keep its labels and data aligned with
     // the selected range just like the interactive chart selection above.
@@ -387,7 +393,7 @@ internal fun ColumnScope.ModelCoinBranch(
             canAddTransaction = !asset.asset.value.startsWith("coingecko:"),
             chart = chartChoice.chart,
             chartStyle = chartStyle,
-            chartNote = if (candleMode) candleNote(candleState) else null,
+            chartNote = if (candleMode || candleLine != null) candleNote(candleState) else null,
             chartLoading = candleMode && candleState.loading,
             transactionEmpty = if (timelineLoading) "Loading saved transactions…" else "No matching transactions",
             alertsUnavailable = alertBlock,

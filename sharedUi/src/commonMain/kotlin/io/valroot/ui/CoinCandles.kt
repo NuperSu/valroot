@@ -119,6 +119,21 @@ internal fun candleChartData(
     )
 }
 
+/** Ranges whose line is drawn from candles: saved prices are hourly at best, too coarse for them. */
+internal val CANDLE_LINE_RANGES = setOf("4H", "12H", "1D")
+
+/** Chart data drawing [series] as a line: the first candle's open, then each candle's close. */
+internal fun candleLineData(
+    series: CandleSeries,
+    currency: AssetId,
+): ChartData {
+    val first = series.candles.first()
+    val values = listOf(first.open) + series.candles.map { it.close }
+    val times = listOf(first.openMillis) + series.candles.map { it.closeMillis }
+    val span = times.last() - times.first()
+    return ChartData(values.map { it.toString().toDouble() }, times, { sparklinePrice(it, currency) }, { chartTime(it, span) })
+}
+
 /** The line under a candle chart: where the candles come from and how long each is, or why there are none. */
 internal fun candleNote(state: CoinCandlesState): String? =
     if (state.loading) {
