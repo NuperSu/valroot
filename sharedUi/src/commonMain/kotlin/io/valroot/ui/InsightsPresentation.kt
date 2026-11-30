@@ -143,6 +143,8 @@ internal fun insightsState(
 
     fun total(values: List<Rational?>): Rational? =
         if (uncertain || values.any { it == null }) null else values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
+    // Hidden tokens are not in the snapshot, so their disposals stay out as they do everywhere else.
+    val shown = data.valuations.map { it.asset }.toSet()
     val gainAssets =
         (
             data.valuations.filter { it.amount.atomicUnits.sign != 0 }.map { it.asset } +
@@ -151,9 +153,10 @@ internal fun insightsState(
                     ?.disposals
                     .orEmpty()
                     .map { it.asset }
+                    .filter { it in shown }
         ).distinct()
     val gains =
-        gainAssets.map { asset ->
+        gainAssets.mapNotNull { asset ->
             val valuation = data.valuations.find { it.asset == asset }
             val symbol = valuation?.metadata?.symbol ?: asset.value
             val unrealized =
@@ -178,6 +181,8 @@ internal fun insightsState(
                         .filter { it.asset == asset }
                         .map { it.gain },
                 )
+            // A holding sold off without a gain or loss has nothing to report.
+            if (valuation?.amount?.atomicUnits?.sign == 0 && (realized == null || realized.numerator.sign == 0)) return@mapNotNull null
             ModelGainRow(
                 asset.value,
                 symbol,
@@ -278,7 +283,12 @@ internal fun insightsState(
                 returnState(insights?.performance, hidden, failed = insights != null)
             },
         diversity = diversity,
-        diversityNote = if (summary.missing > 0) "${summary.missing} unpriced asset(s) are not in the total." else null,
+        diversityNote =
+            when (summary.missing) {
+                0 -> null
+                1 -> "1 holding without a price is not in the total."
+                else -> "${summary.missing} holdings without a price are not in the total."
+            },
         gains = gains,
         gainsNote =
             when {
@@ -294,7 +304,8 @@ internal fun insightsState(
         locationNote =
             when {
                 insights != null && insights.analytics == null -> "Account values $UNAVAILABLE_LOWER"
-                unpricedHoldings > 0 -> "$unpricedHoldings unpriced holding(s) are not in these account values."
+                unpricedHoldings == 1 -> "1 holding without a price is not in these account values."
+                unpricedHoldings > 1 -> "$unpricedHoldings holdings without a price are not in these account values."
                 else -> null
             },
         accountUse =
