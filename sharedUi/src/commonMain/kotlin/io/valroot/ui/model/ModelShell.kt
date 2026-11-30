@@ -233,82 +233,131 @@ private fun ModelHeader(
     onAdd: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    // The title is centred on the whole bar, so it stays in place whether or not a page adds controls at either end.
-    Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp)) {
-        Text(
-            title,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 112.dp).semantics { heading() },
-        )
-        Box(Modifier.align(Alignment.CenterStart)) {
-            TouchTarget(
-                target =
-                    Modifier
-                        .clickable(role = Role.Button) {
-                            // A single destination opens directly instead of through a one-item menu.
+    // The title is centred on the whole bar when it fits, so it stays in place whether or not a page adds controls; a
+    // long title on a narrow screen uses all the room between the controls actually present.
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    androidx.compose.ui.layout.Layout(
+        modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+        content = {
+            ModelHeaderStart(back, onBack, menu, menuItems, expanded) { expanded = it }
+            Text(
+                title,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            ModelHeaderEnd(refresh, refreshQueued, refreshing, onAdd)
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val start = measurables[0].measure(loose)
+        val end = measurables[2].measure(loose)
+        val width = constraints.maxWidth
+        val room = (width - start.width - end.width - 2 * gap).coerceAtLeast(0)
+        val text = measurables[1].measure(loose.copy(maxWidth = room))
+        val x =
+            ((width - text.width) / 2).coerceIn(
+                start.width + gap,
+                (width - end.width - gap - text.width).coerceAtLeast(
+                    start.width + gap,
+                ),
+            )
+        val height = constraints.maxHeight
+        layout(width, height) {
+            start.placeRelative(0, (height - start.height) / 2)
+            text.placeRelative(x, (height - text.height) / 2)
+            end.placeRelative(width - end.width, (height - end.height) / 2)
+        }
+    }
+}
+
+/** The header's start control: back, or the settings menu. */
+@Composable
+private fun ModelHeaderStart(
+    back: Boolean,
+    onBack: () -> Unit,
+    menu: (String) -> Unit,
+    menuItems: List<String>,
+    expanded: Boolean,
+    setExpanded: (Boolean) -> Unit,
+) {
+    Box {
+        TouchTarget(
+            target =
+                Modifier
+                    .clickable(role = Role.Button) {
+                        // A single destination opens directly instead of through a one-item menu.
+                        if (back) {
+                            onBack()
+                        } else if (menuItems.size == 1) {
+                            menu(menuItems.single())
+                        } else {
+                            setExpanded(true)
+                        }
+                    }.semantics {
+                        contentDescription =
                             if (back) {
-                                onBack()
+                                "Back"
                             } else if (menuItems.size == 1) {
-                                menu(menuItems.single())
+                                menuItems.single()
                             } else {
-                                expanded = true
+                                "Settings and tools"
                             }
-                        }.semantics {
-                            contentDescription =
-                                if (back) {
-                                    "Back"
-                                } else if (menuItems.size == 1) {
-                                    menuItems.single()
-                                } else {
-                                    "Settings and tools"
-                                }
-                        }.testTag(if (back) "model-back" else "model-menu"),
-            ) {
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    if (back) {
-                        // An icon, not text: it keeps its size when the system text size is enlarged.
-                        Text(
-                            "‹",
-                            fontSize = (32 / LocalDensity.current.fontScale).sp,
-                        )
-                    } else {
-                        ModelIcon("settings", Modifier.size(24.dp), MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-            DropdownMenu(expanded, { expanded = false }) {
-                menuItems.forEach { name ->
-                    DropdownMenuItem(text = { Text(name) }, onClick = {
-                        expanded = false
-                        menu(name)
-                    })
+                    }.testTag(if (back) "model-back" else "model-menu"),
+        ) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                if (back) {
+                    // An icon, not text: it keeps its size when the system text size is enlarged.
+                    Text(
+                        "‹",
+                        fontSize = (32 / LocalDensity.current.fontScale).sp,
+                    )
+                } else {
+                    ModelIcon("settings", Modifier.size(24.dp), MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
-        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-            if (onAdd != null) AddButton(onAdd)
-            TextButton(
-                onClick = refresh,
-                enabled = !refreshQueued && !refreshing,
-                modifier =
-                    Modifier
-                        .semantics {
-                            contentDescription =
-                                when {
-                                    refreshQueued -> "Price refresh queued"
-                                    refreshing -> "Refreshing prices"
-                                    else -> "Refresh prices"
-                                }
-                        }.testTag("model-refresh"),
-            ) {
-                when {
-                    refreshQueued -> Text("Queued", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                    refreshing -> Text("Refreshing", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                    else -> Text("↻", color = MaterialTheme.colorScheme.onSurface, fontSize = 25.sp)
-                }
+        DropdownMenu(expanded, { setExpanded(false) }) {
+            menuItems.forEach { name ->
+                DropdownMenuItem(text = { Text(name) }, onClick = {
+                    setExpanded(false)
+                    menu(name)
+                })
+            }
+        }
+    }
+}
+
+/** The header's end controls: add, when the page has it, and refresh. */
+@Composable
+private fun ModelHeaderEnd(
+    refresh: () -> Unit,
+    refreshQueued: Boolean,
+    refreshing: Boolean,
+    onAdd: (() -> Unit)?,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onAdd != null) AddButton(onAdd)
+        TextButton(
+            onClick = refresh,
+            enabled = !refreshQueued && !refreshing,
+            modifier =
+                Modifier
+                    .semantics {
+                        contentDescription =
+                            when {
+                                refreshQueued -> "Price refresh queued"
+                                refreshing -> "Refreshing prices"
+                                else -> "Refresh prices"
+                            }
+                    }.testTag("model-refresh"),
+        ) {
+            when {
+                refreshQueued -> Text("Queued", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                refreshing -> Text("Refreshing", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                else -> Text("↻", color = MaterialTheme.colorScheme.onSurface, fontSize = 25.sp)
             }
         }
     }

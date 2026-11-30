@@ -296,40 +296,17 @@ fun ColumnScope.ModelCoinDetail(
                 )
                 Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
             }
-            Row(Modifier.fillMaxWidth()) {
-                COIN_RANGES.forEach { range ->
-                    Text(
-                        range,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        color =
-                            if (range in state.enabledRanges && range == state.selectedRange) {
-                                c.onSurface
-                            } else {
-                                c.onSurfaceVariant
-                            },
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(
-                                    if (range ==
-                                        state.selectedRange
-                                    ) {
-                                        c.surfaceVariant
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                ).selectable(
-                                    selected = range == state.selectedRange,
-                                    enabled =
-                                        range in state.enabledRanges,
-                                    role = Role.RadioButton,
-                                ) { actions.onRange(range) }
-                                .padding(vertical = 9.dp),
-                    )
+            // Every range shares one row while each gets room for its label; on a narrow screen the row scrolls instead.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val fits = maxWidth / COIN_RANGES.size >= 40.dp
+                Row(if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())) {
+                    COIN_RANGES.forEach { range ->
+                        if (fits) {
+                            CoinRangeChip(range, state, actions, Modifier.weight(1f), 0.dp)
+                        } else {
+                            CoinRangeChip(range, state, actions, Modifier, 12.dp)
+                        }
+                    }
                 }
             }
             actions.onChartStyle?.let { onStyle ->
@@ -582,3 +559,46 @@ private fun OrderBookLine(
 internal val COIN_RANGES =
     io.valroot.core.market.CandleRange.entries
         .map { it.label }
+
+/** One coin chart range chip. */
+@Composable
+private fun CoinRangeChip(
+    range: String,
+    state: ModelCoinDetailState,
+    actions: ModelCoinDetailActions,
+    modifier: Modifier,
+    labelPadding: androidx.compose.ui.unit.Dp,
+) {
+    val c = MaterialTheme.colorScheme
+    Text(
+        range,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        color =
+            if (range in state.enabledRanges && range == state.selectedRange) {
+                c.onSurface
+            } else {
+                c.onSurfaceVariant
+            },
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier =
+            modifier
+                .clip(CircleShape)
+                .background(
+                    if (range ==
+                        state.selectedRange
+                    ) {
+                        c.surfaceVariant
+                    } else {
+                        Color.Transparent
+                    },
+                ).selectable(
+                    selected = range == state.selectedRange,
+                    enabled =
+                        range in state.enabledRanges,
+                    role = Role.RadioButton,
+                ) { actions.onRange(range) }
+                .padding(horizontal = labelPadding, vertical = 9.dp),
+    )
+}
