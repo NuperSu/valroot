@@ -561,8 +561,14 @@ internal fun ColumnScope.ModelCoinBranch(
             modifier = Modifier.testTag("coin-market-source"),
         )
     } else if (ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL) {
+        // A chart drawn from candles names them in its note; saved prices describe only a chart drawn from them.
+        val fromCandles = candleLine != null || (candleMode && chartChoice.chart?.candles != null)
         Text(
-            "Chart from ${prices.mapNotNull { it.price?.id }.distinct().size} saved prices",
+            if (fromCandles) {
+                "Chart from market candles"
+            } else {
+                "Chart from ${prices.mapNotNull { it.price?.id }.distinct().size} saved prices"
+            },
             modifier =
                 Modifier.testTag(
                     if (!priceLoading &&
@@ -574,8 +580,10 @@ internal fun ColumnScope.ModelCoinBranch(
                     },
                 ),
         )
-        Text("Times without a saved price are left out of the line.")
-        if (observationCount < 2) Text("At least two saved observations are needed to resolve movement in this range.")
+        if (!fromCandles) {
+            Text("Times without a saved price are left out of the line.")
+            if (observationCount < 2) Text("At least two saved observations are needed to resolve movement in this range.")
+        }
         if (priceLoading) Text("Loading saved price history…")
         if (priceError) TextButton(onClick = { priceRetry++ }) { Text("Retry saved price history") }
         TextButton(onClick = { priceDetails = true }) { Text("Prices") }
