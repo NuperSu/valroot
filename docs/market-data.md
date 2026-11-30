@@ -37,6 +37,13 @@ A manual price newer than the chosen provider price still replaces it (`PricePol
 
 Provider corrections and reversions are saved as separate immutable observations. For an equal market time and observation time, the latest recorded correction wins; unchanged repeated responses add no row. Single-price and series queries use the same ordering. Portable backups preserve this revision order; observations restored from backups without revision data receive revision zero.
 
+Saved provider prices are thinned once a day before the background history downloads (`MarketService.compactPriceHistory`, `MarketRepository.compactProviderPrices`):
+- Every price from the last two days stays.
+- Older prices keep one price per pair and provider: the earliest in each hour back to 90 days, then the earliest in each UTC day. For an equal time, the latest correction stays.
+- An hour or day that holds a manual price keeps all its provider prices, so the next provider price still ends the override when it did before.
+
+A lookup accepts a price up to a day old, so every instant still resolves to the same source and the same hour or day. Overlapping downloads otherwise pile up, because each history request returns points at its own minutes past the hour and coin chart requests save their points under new IDs. After a removal of 20,000 prices or more, the database file is rebuilt (`VACUUM`) and its write-ahead log truncated, so the space returns to the device.
+
 ## Currencies
 
 Values are shown in US dollars only for now (`DISPLAY_CURRENCIES` in `ApplicationTypes.kt`). The currency selectors on Portfolio and in Settings list euros and pounds as planned and do not select them. A display, secondary or portfolio currency saved earlier reads as US dollars and stays saved. Euros and pounds remain assets: a trade paid in euros is recorded in euros, and its cost basis in dollars is unknown until it is classified with a dollar value.

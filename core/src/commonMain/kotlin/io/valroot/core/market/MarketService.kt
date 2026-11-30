@@ -125,6 +125,25 @@ class MarketService internal constructor(
 
     fun setConsent(accepted: Boolean) = putSetting("market_data_consent", accepted.toString())
 
+    /**
+     * Thins saved provider prices ([io.valroot.core.market.MarketRepository.compactProviderPrices]) at most once a day,
+     * since price history downloads overlap. After a large removal the file is rebuilt so the space returns to the device.
+     * Returns how many prices were removed.
+     */
+    fun compactPriceHistory(): Int {
+        val at = now()
+        val last = marketFeeds.deviceSetting(PRICES_COMPACTED_AT)?.toLongOrNull()
+        if (last != null && at - last in 0 until 86_400_000L) return 0
+        val removed = market.compactProviderPrices(at)
+        marketFeeds.putDeviceSetting(PRICES_COMPACTED_AT, at.toString())
+        if (removed >= REBUILD_AFTER_REMOVED) {
+            // Best effort: another connection's open transaction makes either step busy, and the next large removal retries.
+            runCatching { db.execute("VACUUM") }
+            runCatching { db.query("PRAGMA wal_checkpoint(TRUNCATE)") }
+        }
+        return removed
+    }
+
     /** The optional CoinGecko Demo key raises request limits. It stays on this device and is not part of backups. */
     fun coingeckoApiKey(): String? = secrets.get("coingecko_api_key")
 
@@ -377,3 +396,9 @@ data class CoinChoice(
     val symbol: String,
     val name: String,
 )
+
+/** Device setting: when saved provider prices were last thinned. */
+private const val PRICES_COMPACTED_AT = "prices_compacted_at"
+
+/** Removing at least this many prices rebuilds the database file. */
+private const val REBUILD_AFTER_REMOVED = 20_000

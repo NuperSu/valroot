@@ -128,7 +128,8 @@ internal class DesktopPrices(
     }
 
     /**
-     * Fills missing linked-coin price history in the background: DefiLlama's US dollar history back to each coin's
+     * Thins saved price history once a day, then fills missing linked-coin price history in the background: DefiLlama's
+     * US dollar history back to each coin's
      * first movement, then CoinGecko's year, which is preferred where both exist. Later calls while one is queued do nothing.
      */
     private fun backfillLinkedCoinHistory(periodic: Boolean) {
@@ -137,6 +138,12 @@ internal class DesktopPrices(
             state.historyExecutor.execute {
                 historyBackfillQueued.set(false)
                 // An interrupted pause (the app closing) ends the run.
+                runCatching {
+                    backfillSteps(1, 0L, periodic) { application ->
+                        application.market.compactPriceHistory()
+                        0
+                    }
+                }
                 val usd =
                     runCatching {
                         backfillSteps(LINKED_USD_HISTORY_REQUESTS_PER_RUN, LINKED_USD_HISTORY_INTERVAL_MILLIS, periodic) { application ->

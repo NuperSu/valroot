@@ -340,6 +340,36 @@ class MarketRepository(
         )
     }
 
+    /**
+     * Thins automatic prices to the detail charts and valuations use and returns how many were removed. Prices from the
+     * last [PRICE_DETAIL_RECENT_MILLIS] stay. Older ones keep the earliest price per pair and provider in each hour back to
+     * [PRICE_DETAIL_HOURLY_MILLIS], and in each UTC day before that; of equal times, the latest observation stays. A lookup
+     * accepts a price up to a day old, so every instant still finds one from its own hour or day. Manual prices stay, and
+     * so does every price in an hour or day that holds one, where the provider price after it ends the override.
+     */
+    fun compactProviderPrices(nowMillis: Long): Int =
+        db.transaction {
+            db.execute(
+                "DELETE FROM market_prices WHERE rowid IN (" +
+                    "WITH spans AS (SELECT rowid AS r, base_asset, quote_asset, provider, valid_at, observed_at, revision, id, " +
+                    "CASE WHEN valid_at >= CAST(? AS INTEGER) THEN 3600000 ELSE 86400000 END AS span " +
+                    "FROM market_prices WHERE manual=0 AND valid_at < CAST(? AS INTEGER)), " +
+                    "buckets AS (SELECT *, valid_at - valid_at % span AS bucket FROM spans), " +
+                    "ranked AS (SELECT r, base_asset, quote_asset, bucket, span, ROW_NUMBER() OVER (" +
+                    "PARTITION BY base_asset, quote_asset, provider, bucket " +
+                    "ORDER BY valid_at ASC, observed_at DESC, revision DESC, id ASC) AS n FROM buckets) " +
+                    "SELECT r FROM ranked p WHERE n > 1 AND NOT EXISTS (SELECT 1 FROM market_prices m " +
+                    "WHERE m.base_asset=p.base_asset AND m.quote_asset=p.quote_asset AND m.manual=1 " +
+                    "AND m.valid_at >= p.bucket AND m.valid_at < p.bucket + p.span))",
+                listOf((nowMillis - PRICE_DETAIL_HOURLY_MILLIS).toString(), (nowMillis - PRICE_DETAIL_RECENT_MILLIS).toString()),
+            )
+            db
+                .query("SELECT changes()")
+                .single()
+                .single()!!
+                .toInt()
+        }
+
     /** Withdraw an override from its effective time without rewriting earlier history. */
     fun withdrawManualPrice(
         id: String,
@@ -702,6 +732,12 @@ class MarketRepository(
         require(db.query("SELECT id FROM market_assets WHERE id=?", listOf(id.value)).isNotEmpty()) { "Unknown asset" }
     }
 }
+
+/** Saved prices keep every point for this long, which covers current prices and the one-day chart. */
+private const val PRICE_DETAIL_RECENT_MILLIS = 2 * 86_400_000L
+
+/** Older saved prices keep one point per hour back this far (CoinGecko and DefiLlama hourly history), then one per day. */
+private const val PRICE_DETAIL_HOURLY_MILLIS = 90 * 86_400_000L
 
 /** Assets per bulk query, well under SQLite's bound-parameter limit. */
 private const val BULK_CHUNK = 500

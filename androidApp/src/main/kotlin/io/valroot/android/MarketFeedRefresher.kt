@@ -65,7 +65,8 @@ internal object MarketFeedRefresher {
     private val historyQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
-     * Fills missing linked-coin price history in the background: DefiLlama's US dollar history, then CoinGecko's. One
+     * Thins saved price history once a day, then fills missing linked-coin price history in the background: DefiLlama's
+     * US dollar history, then CoinGecko's. One
      * request at a time takes the price gate on a fresh connection, so a restore never meets an open connection; the
      * waits the providers' rate limits need run outside the gate, so price checks, order books and restores are not held
      * up. A call while one is queued does nothing.
@@ -78,6 +79,11 @@ internal object MarketFeedRefresher {
         val path = context.applicationContext.getDatabasePath("portfolio.sqlite").path
         historyExecutor.execute {
             historyQueued.set(false)
+            // One step that reports no work, so the downloads below start without a wait.
+            historySteps(path, 1, periodic) { app ->
+                app.market.compactPriceHistory()
+                0 to 0L
+            }
             val usd =
                 historySteps(path, USD_HISTORY_REQUESTS_PER_RUN, periodic) { app ->
                     app.linkedCoins.backfillUsdHistory(defiLlama::get, maxRequests = 1) to USD_HISTORY_INTERVAL_MILLIS
