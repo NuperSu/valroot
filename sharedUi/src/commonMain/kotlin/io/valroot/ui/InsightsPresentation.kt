@@ -56,9 +56,9 @@ internal fun returnState(
     val leftOut =
         result.leftOutAssets.takeIf { it > 0 }?.let { count ->
             if (count == 1) {
-                "1 asset lacks a saved price so it is left out of the report."
+                "1 asset lacks a saved price at some point in this period, so it is left out of the report."
             } else {
-                "$count assets lack a saved price so they are left out of the report."
+                "$count assets lack a saved price at some point in this period, so they are left out of the report."
             }
         }
     val incomplete =
@@ -143,8 +143,8 @@ internal fun insightsState(
 
     fun total(values: List<Rational?>): Rational? =
         if (uncertain || values.any { it == null }) null else values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
-    // Hidden tokens are not in the snapshot, so their disposals stay out as they do everywhere else.
-    val shown = data.valuations.map { it.asset }.toSet()
+    // Hidden tokens stay out, as they do everywhere else.
+    val hiddenTokens = data.hiddenAssets.map { it.asset }.toSet()
     val gainAssets =
         (
             data.valuations.filter { it.amount.atomicUnits.sign != 0 }.map { it.asset } +
@@ -153,7 +153,7 @@ internal fun insightsState(
                     ?.disposals
                     .orEmpty()
                     .map { it.asset }
-                    .filter { it in shown }
+                    .filterNot { it in hiddenTokens }
         ).distinct()
     val gains =
         gainAssets.mapNotNull { asset ->
@@ -181,8 +181,8 @@ internal fun insightsState(
                         .filter { it.asset == asset }
                         .map { it.gain },
                 )
-            // A holding sold off without a gain or loss has nothing to report.
-            if (valuation?.amount?.atomicUnits?.sign == 0 && (realized == null || realized.numerator.sign == 0)) return@mapNotNull null
+            // A holding sold off at no gain or loss has nothing to report; an unknown gain still shows as —.
+            if (valuation?.amount?.atomicUnits?.sign == 0 && realized?.numerator?.sign == 0) return@mapNotNull null
             ModelGainRow(
                 asset.value,
                 symbol,

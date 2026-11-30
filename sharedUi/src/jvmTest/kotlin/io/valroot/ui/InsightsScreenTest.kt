@@ -77,8 +77,75 @@ class InsightsScreenTest {
         val state = returnState(result, hidden = false)
 
         assertEquals("+5.00%", state.periodReturn)
-        assertEquals("2 assets lack a saved price so they are left out of the report.", state.status)
+        assertEquals("2 assets lack a saved price at some point in this period, so they are left out of the report.", state.status)
         assertEquals("+$5.00", state.rows.single { it.label == "Investment gain" }.value)
+    }
+
+    /** A sold-out holding stays in Gains Reporting with its gain, or — when the gain is unknown; only a known zero leaves. */
+    @Test fun soldOutHoldingsLeaveGainsReportingOnlyAtAKnownZero() {
+        val btc = io.valroot.core.bitcoin.BITCOIN_ASSET
+        val usd = AssetId("USD")
+        val account =
+            io.valroot.core.model
+                .AccountId("manual")
+
+        fun realized(
+            buyPrice: String?,
+            sellPrice: String,
+        ): String? =
+            BundledSqliteDatabase(":memory:").use { db ->
+                val app = PortfolioApplication(db) { 10_000L }
+                app.snapshot()
+                app.accounts.saveOwner(
+                    io.valroot.core.ownership
+                        .Owner(
+                            io.valroot.core.model
+                                .OwnerId("owner"),
+                            "Owner",
+                        ),
+                )
+                app.accounts.saveAccount(
+                    io.valroot.core.ownership.Account(
+                        account,
+                        io.valroot.core.model
+                            .OwnerId("owner"),
+                        "Local account",
+                        io.valroot.core.ownership.AccountKind.ACCOUNT,
+                    ),
+                )
+
+                fun draft(
+                    id: String,
+                    type: io.valroot.core.application.TransactionType,
+                    time: Long,
+                    price: String?,
+                ) = io.valroot.core.application.TransactionDraft(
+                    io.valroot.core.model
+                        .ActivityId(id),
+                    type,
+                    btc,
+                    account,
+                    ExactDecimal.parse("1"),
+                    time,
+                    usd,
+                    price?.let(ExactDecimal::parse),
+                )
+                app.transactions.saveTransaction(
+                    if (buyPrice == null) {
+                        draft("in", io.valroot.core.application.TransactionType.DEPOSIT, 1000, null)
+                    } else {
+                        draft("in", io.valroot.core.application.TransactionType.BUY, 1000, buyPrice)
+                    },
+                )
+                app.transactions.saveTransaction(draft("out", io.valroot.core.application.TransactionType.SELL, 2000, sellPrice))
+                insightsState(app.snapshot(), emptyList(), "1M", emptyList(), "All", null, app.accounting.report(), false, null, false)
+                    .gains
+                    .singleOrNull { it.id == btc.value }
+                    ?.realized
+            }
+        assertEquals("+$50.00", realized("100", "150"))
+        assertEquals("—", realized(null, "150"))
+        assertEquals(null, realized("100", "100"))
     }
 
     @Test fun sharesRoundToTheNearestTenthOfAPercent() {
