@@ -327,7 +327,7 @@ internal fun ModelWorkspace(
     if (transactionExplanation) {
         AlertDialog(onDismissRequest = { transactionExplanation = false }, title = { Text("Transaction values") }, text = {
             Text(
-                "Buy and sell averages divide explicit total consideration by executed base quantity. They exclude separate fees and unconfirmed/reversed records. Only trades with valid evidence in the selected quote qualify; partial coverage is labeled. Worth Now uses fresh current quotes; Worth Then uses retained execution evidence or fresh saved historical quotes. Both value the displayed gross transaction quantity, not investment return. Missing counterparties, acquisition costs or quotes remain unknown.",
+                "Average buy and sell prices are what each coin cost or brought, without fees. A trade paid in another asset, such as USDT, counts at that asset's price at the time of the trade. Pending and reversed transactions are left out; when some trades have no price, the average says how many it covers. Worth Now values the amount at today's price, Worth Then at the price recorded with the trade or the saved market price of that time. Neither is an investment return. A missing party, cost or price shows as —.",
             )
         }, confirmButton = { TextButton(onClick = { transactionExplanation = false }) { Text("Close") } })
     }

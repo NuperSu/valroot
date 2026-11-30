@@ -48,6 +48,56 @@ internal fun transactionTimeline(
     ): String =
         decimals(id)?.let { "${formatUnits(value, it)} ${catalog[id]?.metadata?.symbol ?: id.value}" } ?: "$value atomic ${id.value}"
 
+    fun historicPrice(
+        id: AssetId,
+        atMillis: Long,
+    ): Rational? =
+        if (id == data.currency) {
+            Rational.fromDecimal(ExactDecimal.parse("1"))
+        } else {
+            app.analytics
+                .priceSeries(id, data.currency, listOf(atMillis))
+                .single()
+                .takeIf { it.priceStatus == PriceStatus.FRESH }
+                ?.price
+                ?.price
+                ?.value
+                ?.let(Rational::fromDecimal)
+        }
+
+    fun magnitude(
+        units: ExactInteger,
+        id: AssetId,
+    ): Rational? = decimals(id)?.let { Rational.fromDecimal(ExactDecimal(if (units.sign < 0) -units else units, it)) }
+
+    /**
+     * What a trade leg [leg] of the coin cost ([buy]) or brought, in the display currency: its accounting treatment's
+     * total, or else the trade's other legs valued at the trade's time, as an exchange trade paid in USDT has.
+     */
+    fun consideration(
+        entry: EffectiveActivity,
+        leg: io.valroot.core.ledger.Movement,
+        buy: Boolean,
+    ): Rational? {
+        val treatments = app.accounting.treatments(entry.activity.id)
+        val total =
+            if (buy) {
+                treatments.filterIsInstance<Treatment.Acquire>().find { it.movement == leg.id }?.cost
+            } else {
+                treatments.filterIsInstance<Treatment.Dispose>().find { it.movement == leg.id }?.proceeds
+            }
+        if (total != null) return total.amount.takeIf { total.asset == data.currency }
+        val legs = entry.activity.movements.filter { it.role == MovementRole.TRADE_LEG && it.accountId == leg.accountId }
+        val (same, other) = legs.partition { it.amount.assetId in coin }
+        val paid = other.filter { (it.amount.atomicUnits.sign > 0) != buy }
+        if (paid.isEmpty() || same.count { (it.amount.atomicUnits.sign > 0) == buy } != 1) return null
+        return paid.fold(Rational.ZERO as Rational?) { sum, m ->
+            val quantity = magnitude(m.amount.atomicUnits, m.amount.assetId)
+            val price = historicPrice(m.amount.assetId, entry.activity.occurredAtEpochMillis)
+            if (sum == null || quantity == null || price == null) null else sum + quantity * price
+        }
+    }
+
     fun average(buy: Boolean): String {
         var sum = Rational.ZERO
         var quantity = Rational.ZERO
@@ -63,34 +113,11 @@ internal fun transactionTimeline(
                 }
             for (m in movements) {
                 count++
-                val treatments = app.accounting.treatments(entry.activity.id)
-                val total =
-                    if (buy) {
-                        treatments.filterIsInstance<Treatment.Acquire>().find { it.movement == m.id }?.cost
-                    } else {
-                        treatments
-                            .filterIsInstance<Treatment.Dispose>()
-                            .find {
-                                it.movement ==
-                                    m.id
-                            }?.proceeds
-                    }
-                val precision = decimals(m.amount.assetId)
-                if (total?.asset == data.currency && precision != null && entry.unresolvedMovementIds.isEmpty()) {
-                    sum += total.amount
-                    quantity +=
-                        Rational.fromDecimal(
-                            ExactDecimal(
-                                if (m.amount.atomicUnits.sign <
-                                    0
-                                ) {
-                                    -m.amount.atomicUnits
-                                } else {
-                                    m.amount.atomicUnits
-                                },
-                                precision,
-                            ),
-                        )
+                val value = if (entry.unresolvedMovementIds.isEmpty()) consideration(entry, m, buy) else null
+                val amount = magnitude(m.amount.atomicUnits, m.amount.assetId)
+                if (value != null && amount != null) {
+                    sum += value
+                    quantity += amount
                     eligible++
                 }
             }

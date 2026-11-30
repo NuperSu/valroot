@@ -86,6 +86,93 @@ class PhaseThreeTransactionsTest {
         }
     }
 
+    /** An imported trade has no accounting treatment: its other leg, valued at the trade's time, is what it cost. */
+    @Test fun importedTradesPaidInAnotherAssetCountInTheAverages() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 10_000_000L }
+            setup(app)
+            val usdt = AssetId("fixture:usdt")
+            app.assets.register(
+                io.valroot.core.market
+                    .AssetDefinition(
+                        usdt,
+                        io.valroot.core.market
+                            .AssetIdentity(io.valroot.core.market.AssetKind.CUSTOM, null, "USDT"),
+                    ),
+                io.valroot.core.market
+                    .AssetMetadata("USDT", "Tether", 6, 0),
+            )
+            app.prices.recordManual(
+                io.valroot.core.market.PriceObservation(
+                    "usdt",
+                    io.valroot.core.model
+                        .Price(usdt, usd, ExactDecimal.parse("0.5")),
+                    null,
+                    1000,
+                    1000,
+                    true,
+                ),
+            )
+
+            fun imported(
+                id: String,
+                btcUnits: String,
+                usdtUnits: String,
+            ) {
+                io.valroot.core.storage.Store(db).ingest(
+                    io.valroot.core.storage.RawObservation(
+                        id,
+                        "fixture",
+                        id,
+                        "fixture",
+                        "exchange",
+                        "2024-01-01T00:00:00Z",
+                        id,
+                        "1",
+                        io.valroot.core.storage
+                            .sha256(id),
+                        "fixture",
+                    ),
+                )
+                io.valroot.core.ledger.ActivityRepository(db).save(
+                    io.valroot.core.ledger.Activity(
+                        ActivityId(id),
+                        2000,
+                        id,
+                        io.valroot.core.ledger.ActivityKind.TRADE,
+                        io.valroot.core.ledger.ActivityStatus.CONFIRMED,
+                        listOf(btcUnits to btc, usdtUnits to usdt).map { (units, asset) ->
+                            io.valroot.core.ledger.Movement(
+                                io.valroot.core.model
+                                    .EventId("$id-${asset.value}"),
+                                account,
+                                io.valroot.core.model
+                                    .AtomicAmount(
+                                        asset,
+                                        io.valroot.core.model.ExactInteger
+                                            .parse(units),
+                                    ),
+                                io.valroot.core.ledger.MovementRole.TRADE_LEG,
+                            )
+                        },
+                        setOf(
+                            io.valroot.core.model
+                                .SourceRecordId(id),
+                        ),
+                        "fixture",
+                    ),
+                )
+            }
+            // 1 BTC bought for 200 USDT ($100); 0.5 BTC sold for 150 USDT ($75).
+            imported("buy", "100000000", "-200000000")
+            imported("sell", "-50000000", "150000000")
+            app.reload()
+            val timeline = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc), "All")
+            assertEquals("100.00 USD", timeline.metrics[0].value)
+            assertEquals("150.00 USD", timeline.metrics[1].value)
+        }
+    }
+
     @Test fun timelineUsesWeightedGrossExecutionsAndExportsAllMatchingPages() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { 10000L }
