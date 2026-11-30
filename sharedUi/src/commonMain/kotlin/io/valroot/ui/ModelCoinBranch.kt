@@ -1,6 +1,9 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -10,8 +13,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import io.valroot.core.alerts.AlertCondition
 import io.valroot.core.application.AccountingView
 import io.valroot.core.application.ActivityFilter
@@ -169,12 +174,6 @@ internal fun ColumnScope.ModelCoinBranch(
             null
         }
 
-    fun transactionHoldingLabel(holding: AssetValuation): String {
-        val name = holding.metadata?.name ?: holding.asset.value
-        val chain = assetChainName(holding.asset, chainChoices)
-        return if (chain == "Other") name else "$name on $chain"
-    }
-    val transactionHolding = transactionHoldingLabel(asset)
     val listing =
         marketOverview?.let { overview -> overview.markets?.items?.find { overview.assetKeys[it.coinId] == asset.asset } }
     // Without two saved observations, the CoinGecko 7-day sparkline draws the chart.
@@ -459,15 +458,6 @@ internal fun ColumnScope.ModelCoinBranch(
             onOrderRetry = orderBook.retry,
         ),
         transactionControls = {
-            Text("Transactions and CSV export here cover $transactionHolding only.", modifier = Modifier.testTag("coin-transaction-scope"))
-            if (coinHoldings.size > 1) {
-                Text("Choose a holding to view its transactions:")
-                coinHoldings.forEach { holding ->
-                    TextButton(onClick = { onAsset(holding) }, enabled = holding.asset != asset.asset) {
-                        Text("${transactionHoldingLabel(holding)}")
-                    }
-                }
-            }
             OutlinedTextField(
                 transactionSearch,
                 {
@@ -480,60 +470,78 @@ internal fun ColumnScope.ModelCoinBranch(
                 modifier =
                     Modifier.fillMaxWidth().testTag("coin-transaction-search"),
             )
-            TransactionChoice(
-                "Transaction type",
-                listOf("All", "Buy", "Sell", "Transfer", "Deposit", "Withdrawal", "Reward", "Fee", "Adjustment", "Other").map {
-                    it to
-                        it
-                },
-                transactionType,
-            ) {
-                transactionType = it
-                transactionOffset = 0
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterPill(
+                    "Type",
+                    listOf(
+                        "All",
+                        "Buy",
+                        "Sell",
+                        "Transfer",
+                        "Deposit",
+                        "Withdrawal",
+                        "Reward",
+                        "Fee",
+                        "Adjustment",
+                        "Other",
+                    ).map { it to it },
+                    transactionType,
+                ) {
+                    transactionType = it
+                    transactionOffset = 0
+                }
+                FilterPill(
+                    "Status",
+                    listOf(
+                        "All" to "All",
+                    ) + ActivityStatus.entries.map { it.name to it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                    transactionStatus,
+                ) {
+                    transactionStatus = it
+                    transactionOffset = 0
+                }
+                Spacer(Modifier.weight(1f))
+                MoreActionsPill(
+                    "More transaction actions",
+                    listOf(
+                        "How values are calculated" to { transactionExplanation = true },
+                        "Export as CSV" to {
+                            val exportFilter = timelineFilter
+                            val exportType = transactionType
+                            transactionScope.launch {
+                                try {
+                                    withContext(host.dispatcher) {
+                                        val accounts = app.transactions.accounts(exportFilter.portfolio)
+                                        val ids =
+                                            app
+                                                .transactions
+                                                .entries(exportFilter)
+                                                .filter {
+                                                    exportType == "All" ||
+                                                        transactionKind(it, setOf(asset.asset) + exportFilter.sameCoin, accounts) ==
+                                                        exportType
+                                                }.map { it.activity.id }
+                                                .toSet()
+                                        val csv = app.csv.export(exportFilter, ids)
+                                        host.saveFile("valroot-${asset.asset.value}-transactions.csv", csv.encodeToByteArray()) {
+                                            exportMessage =
+                                                it
+                                        }
+                                    }
+                                } catch (
+                                    cancelled: CancellationException,
+                                ) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    exportMessage = "Could not export transactions. Try again."
+                                }
+                            }
+                        },
+                    ),
+                )
             }
-            TransactionChoice(
-                "Status",
-                listOf("All" to "All") + ActivityStatus.entries.map { it.name to it.name.lowercase() },
-                transactionStatus,
-            ) {
-                transactionStatus =
-                    it
-                ; transactionOffset = 0
-            }
-            TextButton(onClick = { transactionExplanation = true }) { Text("How transaction values are calculated") }
             if (timelineLoading) Text("Updating saved transactions…")
             if (timelineError) TextButton(onClick = { timelineRetry++ }) { Text("Retry transactions") }
-            TextButton(onClick = {
-                val exportFilter = timelineFilter
-                val exportType = transactionType
-                transactionScope.launch {
-                    try {
-                        withContext(host.dispatcher) {
-                            val accounts = app.transactions.accounts(exportFilter.portfolio)
-                            val ids =
-                                app
-                                    .transactions
-                                    .entries(exportFilter)
-                                    .filter {
-                                        exportType == "All" ||
-                                            transactionKind(it, asset.asset, accounts) == exportType
-                                    }.map { it.activity.id }
-                                    .toSet()
-                            val csv = app.csv.export(exportFilter, ids)
-                            host.saveFile("valroot-${asset.asset.value}-transactions.csv", csv.encodeToByteArray()) {
-                                exportMessage =
-                                    it
-                            }
-                        }
-                    } catch (
-                        cancelled: CancellationException,
-                    ) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        exportMessage = "Could not export transactions. Try again."
-                    }
-                }
-            }) { Text("Export matching transactions for $transactionHolding") }
             exportMessage?.let { Text(it) }
         },
         transactionFooter = {

@@ -46,11 +46,20 @@ internal fun assetPlace(asset: AssetId): String? =
             ?.name ?: "Chain $chain"
     }
 
-/** The chain name for an EVM asset, or "Other" for an asset that is not on an EVM chain. */
+/**
+ * Where an asset is held, for a coin page's breakdown: an EVM asset's chain, Bitcoin or Solana on their own networks,
+ * and exchange balances as "Exchanges"; "Other" for anything else.
+ */
 internal fun assetChainName(
     asset: AssetId,
     choices: List<EvmPlatform>,
-): String = EvmAssets.chainOf(asset)?.let { evmChainName(choices, it) } ?: "Other"
+): String =
+    EvmAssets.chainOf(asset)?.let { evmChainName(choices, it) } ?: when {
+        asset.value.startsWith("bitcoin:") -> "Bitcoin network"
+        asset.value.startsWith("solana:") -> "Solana"
+        asset.value.startsWith("coin:") -> "Exchanges"
+        else -> "Other"
+    }
 
 /** Sums the held assets of one coin. [holdings] are the held assets that are the same coin, in the snapshot currency. */
 internal fun coinTotals(

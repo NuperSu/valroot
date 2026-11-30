@@ -233,7 +233,7 @@ fun ColumnScope.ModelCoinDetail(
     Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
     if (state.chainRows.isNotEmpty()) {
         Column(Modifier.fillMaxWidth().testTag("coin-chains"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("On each chain", color = c.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("Where it's held", color = c.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             state.chainRows.forEach { row ->
                 Row(Modifier.fillMaxWidth().testTag("coin-chain-${row.chain}"), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
