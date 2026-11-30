@@ -51,7 +51,7 @@ class PriceCompactionTest {
                 where: String,
                 vararg arguments: Long,
             ) = db
-                .query("SELECT COUNT(*) FROM market_prices WHERE $where", arguments.map { it.toString() })
+                .query("SELECT COUNT(*) FROM $SAVED_PRICES WHERE $where", arguments.map { it.toString() })
                 .single()
                 .single()!!
                 .toInt()
@@ -65,7 +65,7 @@ class PriceCompactionTest {
                 db.query(
                     "SELECT COUNT(*) FROM (SELECT provider, " +
                         "valid_at - valid_at % CASE WHEN valid_at >= CAST(? AS INTEGER) THEN 3600000 ELSE 86400000 END AS b " +
-                        "FROM market_prices WHERE manual=0 AND valid_at < CAST(? AS INTEGER) AND valid_at / 86400000 <> 3 " +
+                        "FROM $SAVED_PRICES WHERE manual=0 AND valid_at < CAST(? AS INTEGER) AND valid_at / 86400000 <> 3 " +
                         "GROUP BY provider, b HAVING COUNT(*) > 1)",
                     listOf((now - 90 * DAY).toString(), (now - 2 * DAY).toString()),
                 )
@@ -109,7 +109,7 @@ class PriceCompactionTest {
 
     private fun count(db: BundledSqliteDatabase) =
         db
-            .query("SELECT COUNT(*) FROM market_prices")
+            .query("SELECT COUNT(*) FROM $SAVED_PRICES")
             .single()
             .single()!!
             .toInt()

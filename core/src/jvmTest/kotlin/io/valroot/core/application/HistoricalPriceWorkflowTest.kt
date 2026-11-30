@@ -12,6 +12,7 @@ import io.valroot.core.market.CoingeckoProviderFailure
 import io.valroot.core.market.CoingeckoTransport
 import io.valroot.core.market.PriceObservation
 import io.valroot.core.market.PriceStatus
+import io.valroot.core.market.SAVED_PRICES
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
@@ -64,7 +65,7 @@ class HistoricalPriceWorkflowTest {
                 ),
             )
             assertEquals(
-                "gecko-new",
+                "coingecko:bitcoin:btc:USD:${clock - 1_800_000}",
                 app
                     .snapshot()
                     .valuations
@@ -73,7 +74,7 @@ class HistoricalPriceWorkflowTest {
                     ?.id,
             )
             assertEquals(
-                "gecko-new",
+                "coingecko:bitcoin:btc:USD:${clock - 1_800_000}",
                 app
                     .analytics
                     .historySeries(listOf(clock))
@@ -173,7 +174,7 @@ class HistoricalPriceWorkflowTest {
                     payload
                 }, btc, usd, 90)
             assertEquals(2, count)
-            val stored = db.query("SELECT valid_at,value FROM market_prices ORDER BY valid_at")
+            val stored = db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at")
             assertEquals(listOf(day.toString(), "42000.125"), stored[0])
             assertEquals(listOf((day + 3_600_000).toString(), "42500"), stored[1])
             val owner = OwnerId("owner")
@@ -207,7 +208,7 @@ class HistoricalPriceWorkflowTest {
                     if (++checks == 3) throw CoingeckoProviderException(CoingeckoProviderFailure.CANCELLED)
                 }
             }
-            assertEquals(stored, db.query("SELECT valid_at,value FROM market_prices ORDER BY valid_at"))
+            assertEquals(stored, db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at"))
         }
     }
 
@@ -389,7 +390,7 @@ class HistoricalPriceWorkflowTest {
                         }, btc, usd, day)
                     }
                 assertEquals(CoingeckoProviderFailure.CANCELLED, failure.failure)
-                assertEquals("0", db.query("SELECT COUNT(*) FROM market_prices").single().single())
+                assertEquals("0", db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single())
                 if (wipe) assertEquals("0", db.query("SELECT COUNT(*) FROM market_assets").single().single())
             }
         }
@@ -410,7 +411,7 @@ class HistoricalPriceWorkflowTest {
                     if (generation != captured) throw CoingeckoProviderException(CoingeckoProviderFailure.CANCELLED)
                 })
             }
-            assertEquals("0", db.query("SELECT COUNT(*) FROM market_prices").single().single())
+            assertEquals("0", db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single())
             val first =
                 app.prices.fetchHistorical({
                     clock += 1000
@@ -418,8 +419,9 @@ class HistoricalPriceWorkflowTest {
                 }, btc, usd, day)
             assertEquals(now + 1000, first.observation!!.observedAtMillis)
             val second = app.prices.fetchHistorical({ response }, btc, usd, day)
-            assertTrue(first.observation.id != second.observation!!.id)
-            assertEquals("2", db.query("SELECT COUNT(*) FROM market_prices").single().single())
+            // The same day's price again is the same saved point, observed at the first fetch.
+            assertEquals(first.observation.price, second.observation!!.price)
+            assertEquals(listOf(listOf("1", (now + 1000).toString())), db.query("SELECT COUNT(*), MAX(observed_at) FROM $SAVED_PRICES"))
         }
     }
 
@@ -440,7 +442,7 @@ class HistoricalPriceWorkflowTest {
                     app.prices.fetchHistorical({ throw CoingeckoProviderException(CoingeckoProviderFailure.RATE_LIMITED) }, btc, usd, day)
                 }.failure,
             )
-            assertEquals("0", db.query("SELECT COUNT(*) FROM market_prices").single().single())
+            assertEquals("0", db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single())
         }
     }
 }

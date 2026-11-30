@@ -95,7 +95,7 @@ internal fun applicationChecks(context: Context): List<ReliabilityCheck> =
                             """[${current / 1000},"1","2","1","99999","1","1",1]],"last":0}}"""
                     app.prices.setAutomaticConsent(true)
                     check(app.prices.refreshAutomatic({ payload }) == 2)
-                    val prices = db.query("SELECT valid_at,value FROM market_prices ORDER BY valid_at")
+                    val prices = db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at")
                     check(prices == listOf(listOf((current - hour).toString(), "40000.12"), listOf(current.toString(), "41000.34")))
                     var calls = 0
                     check(
@@ -109,7 +109,7 @@ internal fun applicationChecks(context: Context): List<ReliabilityCheck> =
                             }
                         }.isFailure,
                     )
-                    check(db.query("SELECT valid_at,value FROM market_prices ORDER BY valid_at") == prices)
+                    check(db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at") == prices)
                     app.prices.setAutomaticConsent(false)
                     check(runCatching { app.prices.refreshAutomatic({ error("must not fetch") }) }.isFailure)
                 }
@@ -137,9 +137,9 @@ internal fun applicationChecks(context: Context): List<ReliabilityCheck> =
                             ?.value
                             ?.toString() == "42000.123456789",
                     )
-                    check(db.query("SELECT COUNT(*) FROM market_prices").single().single() == "1")
+                    check(db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single() == "1")
                     app.prices.setSourceConsent(false)
-                    check(db.query("SELECT COUNT(*) FROM market_prices").single().single() == "1")
+                    check(db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single() == "1")
                     val btc =
                         io.valroot.core.model
                             .AssetId("bitcoin:btc")
@@ -211,7 +211,7 @@ internal fun livePriceChecks(context: Context): List<ReliabilityCheck> =
                     check(app.prices.refreshAutomaticDailyIfDue({ error("Daily fetch should be skipped") }) == 0)
                     val rows =
                         db.query(
-                            "SELECT valid_at, value FROM market_prices WHERE provider='kraken' ORDER BY valid_at",
+                            "SELECT valid_at, value FROM $SAVED_PRICES WHERE provider='kraken' ORDER BY valid_at",
                         )
                     check(rows.size in count..(count + dailyCount))
                     check(rows.last()[0]!!.toLong() <= System.currentTimeMillis())
@@ -219,3 +219,10 @@ internal fun livePriceChecks(context: Context): List<ReliabilityCheck> =
             }
         },
     )
+
+/** Every saved price as one row per asset: provider points of each asset's series, then manual prices. */
+private const val SAVED_PRICES =
+    "(SELECT m.asset AS base_asset, m.quote AS quote_asset, m.provider AS provider, p.id & 8796093022207 AS valid_at, " +
+        "p.observed_at AS observed_at, p.value AS value, 0 AS manual FROM price_series_assets m JOIN price_points p " +
+        "ON (p.id >> 43) = m.series UNION ALL SELECT base_asset, quote_asset, provider, valid_at, observed_at, value, manual " +
+        "FROM market_prices)"

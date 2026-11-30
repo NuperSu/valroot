@@ -120,6 +120,7 @@ class LinkedCoinService internal constructor(
                 }
             }
         }
+        shareSeries(links, CoingeckoPrices.PROVIDER_ID, currencies)
         market.recordChangedProviderPrices(prices)
         return prices.size
     }
@@ -143,8 +144,21 @@ class LinkedCoinService internal constructor(
                     usdPrices(links, coin, listOf(point.first.coerceAtMost(observed) to point.second), observed)
                 }
             }
+        shareSeries(links, DefiLlamaPrices.PROVIDER_ID, listOf(USD))
         market.recordChangedProviderPrices(prices)
         return prices.size
+    }
+
+    /**
+     * Makes the assets linked to each coin share that coin's price history for [provider] in each of [quotes], so a
+     * coin's prices are saved once however many assets it prices.
+     */
+    private fun shareSeries(
+        links: Map<AssetId, String>,
+        provider: String,
+        quotes: Collection<AssetId>,
+    ) = links.entries.groupBy({ it.value }, { it.key }).forEach { (coin, assets) ->
+        quotes.forEach { quote -> market.shareProviderSeries(ProviderId(provider), quote, "coingecko:$coin", assets) }
     }
 
     /** One DefiLlama observation per asset linked to [coin] and point. */
@@ -199,6 +213,7 @@ class LinkedCoinService internal constructor(
         val hidden = app.assets.hiddenAmong(firstMoved.keys)
         val links = pricedLinks().filterKeys { it in firstMoved && it !in hidden }
         resetCoverageForNewAssets(links)
+        shareSeries(links, DefiLlamaPrices.PROVIDER_ID, listOf(USD))
         val held = app.assets.held()
         val coins =
             links.values
@@ -291,6 +306,7 @@ class LinkedCoinService internal constructor(
         val links = pricedLinks().filterKeys { it in moved && it !in hidden }
         resetCoverageForNewAssets(links)
         val currencies = linkedCurrencies()
+        shareSeries(links, CoingeckoPrices.PROVIDER_ID, currencies)
         // Coins held now come first: they carry today's value, and the free API allows only a few requests a minute.
         val held = app.assets.held()
         val coins =

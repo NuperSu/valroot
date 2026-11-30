@@ -35,14 +35,19 @@ Auto-sync schedules wallet history and refreshes enabled price sources hourly. M
 
 A manual price newer than the chosen provider price still replaces it (`PricePolicy.preferSource` in `Market.kt`, `PriceService.policy`).
 
-Provider corrections and reversions are saved as separate immutable observations. For an equal market time and observation time, the latest recorded correction wins; unchanged repeated responses add no row. Single-price and series queries use the same ordering. Portable backups preserve this revision order; observations restored from backups without revision data receive revision zero.
+Provider prices are stored compactly (`ProviderPriceStore`):
+- Each series is one provider's prices of one coin in one quote currency. Assets linked to the same coin (USDC on several chains, for example) share its series, so a coin's prices are saved once (`MarketRepository.shareProviderSeries`).
+- A point's row ID packs its series and market time, so points stay in time order without a second index and a lookup is one range seek. A point costs about 40 bytes.
+- Each series keeps one price per market time. A different price at a saved time replaces it unless it was observed earlier; an unchanged repeated response changes nothing. Single-price and series queries read the same points.
+
+Manual prices stay in `market_prices`, with their withdrawals. Provider rows found there, from older databases and portable backups, are moved to the compact store when the database opens; of several corrections at one time, the latest recorded is kept.
 
 Saved provider prices are thinned once a day before the background history downloads (`MarketService.compactPriceHistory`, `MarketRepository.compactProviderPrices`):
 - Every price from the last two days stays.
-- Older prices keep one price per pair and provider: the earliest in each hour back to 90 days, then the earliest in each UTC day. For an equal time, the latest correction stays.
-- An hour or day that holds a manual price keeps all its provider prices, so the next provider price still ends the override when it did before.
+- Older prices keep one price per series: the earliest in each hour back to 90 days, then the earliest in each UTC day.
+- An hour or day in which an asset of the series has a manual price keeps all its provider prices, so the next provider price still ends the override when it did before.
 
-A lookup accepts a price up to a day old, so every instant still resolves to the same source and the same hour or day. Overlapping downloads otherwise pile up, because each history request returns points at its own minutes past the hour and coin chart requests save their points under new IDs. After a removal of 20,000 prices or more, the database file is rebuilt (`VACUUM`) and its write-ahead log truncated, so the space returns to the device.
+A lookup accepts a price up to a day old, so every instant still resolves to the same source and the same hour or day. Overlapping downloads otherwise pile up, because each history request returns points at its own minutes past the hour. After a removal of 20,000 prices or more, the database file is rebuilt (`VACUUM`) and its write-ahead log truncated, so the space returns to the device.
 
 ## Currencies
 

@@ -7,61 +7,70 @@ import io.valroot.core.model.Price
 import io.valroot.core.model.ProviderId
 import io.valroot.core.storage.SqliteDatabase
 
-/** Durable asset identities, time-versioned metadata and immutable price observations. */
+/**
+ * Durable asset identities, time-versioned metadata and price observations: manual prices here in `market_prices`,
+ * provider prices in the compact [ProviderPriceStore].
+ */
 class MarketRepository(
     private val db: SqliteDatabase,
 ) {
+    private val providerPrices = ProviderPriceStore(db)
+
     init {
         db.execute("PRAGMA foreign_keys = ON")
-        db.transaction {
-            db.execute("CREATE TABLE IF NOT EXISTS market_schema (version INTEGER NOT NULL)")
-            val rows = db.query("SELECT version FROM market_schema")
-            if (rows.isEmpty()) {
-                db.execute("INSERT INTO market_schema VALUES (2)")
-                db.execute(
-                    "CREATE TABLE market_assets (id TEXT PRIMARY KEY, kind TEXT NOT NULL, network TEXT NOT NULL, reference TEXT NOT NULL, token_id TEXT NOT NULL, UNIQUE(kind, network, reference, token_id))",
-                )
-                db.execute(
-                    "CREATE TABLE market_metadata (asset_id TEXT NOT NULL REFERENCES market_assets(id), effective_at INTEGER NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL, decimals INTEGER NOT NULL, PRIMARY KEY(asset_id, effective_at))",
-                )
-                db.execute(
-                    "CREATE TABLE market_provider_mappings (provider TEXT NOT NULL, external_id TEXT NOT NULL, asset_id TEXT NOT NULL REFERENCES market_assets(id), PRIMARY KEY(provider, external_id))",
-                )
-                db.execute(
-                    "CREATE TABLE market_prices (id TEXT PRIMARY KEY, base_asset TEXT NOT NULL REFERENCES market_assets(id), quote_asset TEXT NOT NULL REFERENCES market_assets(id), value TEXT NOT NULL, provider TEXT, valid_at INTEGER NOT NULL, observed_at INTEGER NOT NULL, manual INTEGER NOT NULL)",
-                )
-                db.execute("CREATE INDEX market_prices_pair_time ON market_prices(base_asset, quote_asset, valid_at, observed_at)")
-                db.execute(
-                    "CREATE TABLE market_override_withdrawals (price_id TEXT NOT NULL REFERENCES market_prices(id), effective_at INTEGER NOT NULL, observed_at INTEGER NOT NULL, PRIMARY KEY(price_id, effective_at, observed_at))",
-                )
-            } else {
-                require(rows.size == 1 && rows.single().single() == "2") { "Unsupported market schema" }
-                val tables = db.query("SELECT name FROM sqlite_master WHERE type='table'").mapNotNull { it.single() }.toSet()
-                check(
-                    tables.containsAll(
-                        setOf(
-                            "market_assets",
-                            "market_metadata",
-                            "market_provider_mappings",
-                            "market_prices",
-                            "market_override_withdrawals",
+        val moved =
+            db.transaction {
+                db.execute("CREATE TABLE IF NOT EXISTS market_schema (version INTEGER NOT NULL)")
+                val rows = db.query("SELECT version FROM market_schema")
+                if (rows.isEmpty()) {
+                    db.execute("INSERT INTO market_schema VALUES (2)")
+                    db.execute(
+                        "CREATE TABLE market_assets (id TEXT PRIMARY KEY, kind TEXT NOT NULL, network TEXT NOT NULL, reference TEXT NOT NULL, token_id TEXT NOT NULL, UNIQUE(kind, network, reference, token_id))",
+                    )
+                    db.execute(
+                        "CREATE TABLE market_metadata (asset_id TEXT NOT NULL REFERENCES market_assets(id), effective_at INTEGER NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL, decimals INTEGER NOT NULL, PRIMARY KEY(asset_id, effective_at))",
+                    )
+                    db.execute(
+                        "CREATE TABLE market_provider_mappings (provider TEXT NOT NULL, external_id TEXT NOT NULL, asset_id TEXT NOT NULL REFERENCES market_assets(id), PRIMARY KEY(provider, external_id))",
+                    )
+                    db.execute(
+                        "CREATE TABLE market_prices (id TEXT PRIMARY KEY, base_asset TEXT NOT NULL REFERENCES market_assets(id), quote_asset TEXT NOT NULL REFERENCES market_assets(id), value TEXT NOT NULL, provider TEXT, valid_at INTEGER NOT NULL, observed_at INTEGER NOT NULL, manual INTEGER NOT NULL)",
+                    )
+                    db.execute("CREATE INDEX market_prices_pair_time ON market_prices(base_asset, quote_asset, valid_at, observed_at)")
+                    db.execute(
+                        "CREATE TABLE market_override_withdrawals (price_id TEXT NOT NULL REFERENCES market_prices(id), effective_at INTEGER NOT NULL, observed_at INTEGER NOT NULL, PRIMARY KEY(price_id, effective_at, observed_at))",
+                    )
+                } else {
+                    require(rows.size == 1 && rows.single().single() == "2") { "Unsupported market schema" }
+                    val tables = db.query("SELECT name FROM sqlite_master WHERE type='table'").mapNotNull { it.single() }.toSet()
+                    check(
+                        tables.containsAll(
+                            setOf(
+                                "market_assets",
+                                "market_metadata",
+                                "market_provider_mappings",
+                                "market_prices",
+                                "market_override_withdrawals",
+                            ),
                         ),
-                    ),
-                ) {
-                    "Market schema is incomplete"
+                    ) {
+                        "Market schema is incomplete"
+                    }
                 }
+                // A default preserves restoration of portable backups containing the original price columns.
+                if (db.query("PRAGMA table_info(market_prices)").none { it[1] == "revision" }) {
+                    db.execute("ALTER TABLE market_prices ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+                }
+                db.execute("CREATE INDEX IF NOT EXISTS market_prices_revision ON market_prices(revision)")
+                // Each lookup asks for one source (manual or a provider); this index finds its newest row directly.
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS market_prices_source_time ON market_prices(base_asset, quote_asset, manual, provider, valid_at, observed_at)",
+                )
+                db.execute("CREATE INDEX IF NOT EXISTS market_withdrawals_price ON market_override_withdrawals(price_id, effective_at)")
+                providerPrices.open()
             }
-            // A default preserves restoration of portable backups containing the original price columns.
-            if (db.query("PRAGMA table_info(market_prices)").none { it[1] == "revision" }) {
-                db.execute("ALTER TABLE market_prices ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
-            }
-            db.execute("CREATE INDEX IF NOT EXISTS market_prices_revision ON market_prices(revision)")
-            // Each lookup asks for one source (manual or a provider); this index finds its newest row directly.
-            db.execute(
-                "CREATE INDEX IF NOT EXISTS market_prices_source_time ON market_prices(base_asset, quote_asset, manual, provider, valid_at, observed_at)",
-            )
-            db.execute("CREATE INDEX IF NOT EXISTS market_withdrawals_price ON market_override_withdrawals(price_id, effective_at)")
-        }
+        // Moving many rows grows the write-ahead log; truncating it returns the space. Busy is fine: a later checkpoint does it.
+        if (moved) runCatching { db.query("PRAGMA wal_checkpoint(TRUNCATE)") }
     }
 
     fun registerAsset(
@@ -163,9 +172,11 @@ class MarketRepository(
     ): List<AssetId> =
         db
             .query(
-                "SELECT a.id FROM market_assets a WHERE a.kind<>? AND EXISTS (SELECT 1 FROM market_prices p " +
-                    "WHERE p.base_asset=a.id AND p.quote_asset=? AND p.valid_at<=? AND p.observed_at<=?) ORDER BY a.id",
-                listOf(AssetKind.FIAT.name, quote.value, atMillis.toString(), knownAtMillis.toString()),
+                "SELECT a.id FROM market_assets a WHERE a.kind<>? AND (EXISTS (SELECT 1 FROM market_prices p " +
+                    "WHERE p.base_asset=a.id AND p.quote_asset=? AND p.valid_at<=? AND p.observed_at<=?) OR " +
+                    "${providerPrices.pricedAssetsSql()}) ORDER BY a.id",
+                listOf(AssetKind.FIAT.name, quote.value, atMillis.toString(), knownAtMillis.toString()) +
+                    listOf(atMillis.toString(), quote.value, knownAtMillis.toString()),
             ).map { AssetId(requireNotNull(it.single())) }
 
     fun metadataAt(
@@ -208,8 +219,9 @@ class MarketRepository(
             .flatMap { chunk ->
                 db.query(
                     "SELECT a.id FROM market_assets a WHERE a.id IN (${chunk.joinToString(",") { "?" }}) " +
-                        "AND EXISTS (SELECT 1 FROM market_prices p WHERE p.base_asset=a.id AND p.quote_asset=?)",
-                    chunk.map { it.value } + quote.value,
+                        "AND (EXISTS (SELECT 1 FROM market_prices p WHERE p.base_asset=a.id AND p.quote_asset=?) OR " +
+                        "${providerPrices.anyPriceSql()})",
+                    chunk.map { it.value } + quote.value + quote.value,
                 )
             }.map { AssetId(it.single()!!) }
             .toSet()
@@ -269,7 +281,10 @@ class MarketRepository(
         authorize()
     }
 
-    /** Avoid repeated unchanged provider points while preserving later revisions and reversions. */
+    /**
+     * Saves provider prices; an unchanged price at a saved market time adds nothing, and a changed one replaces it
+     * ([ProviderPriceStore.record]).
+     */
     fun recordChangedProviderPrices(
         observations: List<PriceObservation>,
         authorize: () -> Unit = {},
@@ -277,54 +292,46 @@ class MarketRepository(
         authorize()
         observations.forEach { observation ->
             authorize()
-            val provider = requireNotNull(observation.providerId) { "Provider observation required" }
-            val latest =
-                db
-                    .query(
-                        "SELECT value FROM market_prices WHERE base_asset=? AND quote_asset=? AND provider=? AND valid_at=? " +
-                            "ORDER BY ${priceOrder()} LIMIT 1",
-                        listOf(
-                            observation.price.baseAssetId.value,
-                            observation.price.quoteAssetId.value,
-                            provider.value,
-                            observation.validAtMillis.toString(),
-                        ),
-                    ).singleOrNull()
-                    ?.single()
-            if (latest != observation.price.value.toString()) {
-                val revision =
-                    db
-                        .query("SELECT COALESCE(MAX(revision), 0) + 1 FROM market_prices")
-                        .single()
-                        .single()!!
-                        .toLong()
-                var id = observation.id
-                var collision = 0L
-                while (db.query("SELECT 1 FROM market_prices WHERE id=?", listOf(id)).isNotEmpty()) {
-                    id = "${observation.id}@${observation.observedAtMillis}:$revision:${collision++}"
-                }
-                recordPriceInTransaction(observation.copy(id = id), revision)
-            }
+            requireNotNull(observation.providerId) { "Provider observation required" }
+            recordPriceInTransaction(observation)
         }
         authorize()
     }
 
-    private fun recordPriceInTransaction(
-        observation: PriceObservation,
-        revision: Long = 0,
-    ) {
+    /**
+     * Makes the assets linked to one coin share its price history for [provider] and [quote], so the prices are saved
+     * once per coin ([ProviderPriceStore.share]); [coinKey] names the coin, such as `coingecko:usd-coin`.
+     */
+    fun shareProviderSeries(
+        provider: ProviderId,
+        quote: AssetId,
+        coinKey: String,
+        assets: Collection<AssetId>,
+    ) = db.transaction {
+        require(coinKey.isNotBlank())
+        // A quote currency never priced has nothing to share yet; its first price creates the series.
+        if (db.query("SELECT 1 FROM market_assets WHERE id=?", listOf(quote.value)).isEmpty()) return@transaction
+        assets.forEach(::requireAsset)
+        providerPrices.share(provider, quote, coinKey, assets)
+    }
+
+    private fun recordPriceInTransaction(observation: PriceObservation) {
         requireAsset(observation.price.baseAssetId)
         requireAsset(observation.price.quoteAssetId)
+        if (!observation.manual) {
+            providerPrices.record(observation)
+            return
+        }
         val values =
             listOf(
                 observation.id,
                 observation.price.baseAssetId.value,
                 observation.price.quoteAssetId.value,
                 observation.price.value.toString(),
-                observation.providerId?.value,
+                null,
                 observation.validAtMillis.toString(),
                 observation.observedAtMillis.toString(),
-                if (observation.manual) "1" else "0",
+                "1",
             )
         val existing =
             db
@@ -335,40 +342,20 @@ class MarketRepository(
         require(existing == null || existing == values) { "Price observation ID already exists with different data" }
         db.execute(
             "INSERT OR IGNORE INTO market_prices (id, base_asset, quote_asset, value, provider, valid_at, observed_at, manual, revision) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            values + revision.toString(),
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            values,
         )
     }
 
     /**
      * Thins automatic prices to the detail charts and valuations use and returns how many were removed. Prices from the
      * last [PRICE_DETAIL_RECENT_MILLIS] stay. Older ones keep the earliest price per pair and provider in each hour back to
-     * [PRICE_DETAIL_HOURLY_MILLIS], and in each UTC day before that; of equal times, the latest observation stays. A lookup
+     * [PRICE_DETAIL_HOURLY_MILLIS], and in each UTC day before that. A lookup
      * accepts a price up to a day old, so every instant still finds one from its own hour or day. Manual prices stay, and
-     * so does every price in an hour or day that holds one, where the provider price after it ends the override.
+     * so does every provider price in an hour or day that holds one, where the provider price after it ends the override.
      */
     fun compactProviderPrices(nowMillis: Long): Int =
-        db.transaction {
-            db.execute(
-                "DELETE FROM market_prices WHERE rowid IN (" +
-                    "WITH spans AS (SELECT rowid AS r, base_asset, quote_asset, provider, valid_at, observed_at, revision, id, " +
-                    "CASE WHEN valid_at >= CAST(? AS INTEGER) THEN 3600000 ELSE 86400000 END AS span " +
-                    "FROM market_prices WHERE manual=0 AND valid_at < CAST(? AS INTEGER)), " +
-                    "buckets AS (SELECT *, valid_at - valid_at % span AS bucket FROM spans), " +
-                    "ranked AS (SELECT r, base_asset, quote_asset, bucket, span, ROW_NUMBER() OVER (" +
-                    "PARTITION BY base_asset, quote_asset, provider, bucket " +
-                    "ORDER BY valid_at ASC, observed_at DESC, revision DESC, id ASC) AS n FROM buckets) " +
-                    "SELECT r FROM ranked p WHERE n > 1 AND NOT EXISTS (SELECT 1 FROM market_prices m " +
-                    "WHERE m.base_asset=p.base_asset AND m.quote_asset=p.quote_asset AND m.manual=1 " +
-                    "AND m.valid_at >= p.bucket AND m.valid_at < p.bucket + p.span))",
-                listOf((nowMillis - PRICE_DETAIL_HOURLY_MILLIS).toString(), (nowMillis - PRICE_DETAIL_RECENT_MILLIS).toString()),
-            )
-            db
-                .query("SELECT changes()")
-                .single()
-                .single()!!
-                .toInt()
-        }
+        db.transaction { providerPrices.compact(nowMillis - PRICE_DETAIL_HOURLY_MILLIS, nowMillis - PRICE_DETAIL_RECENT_MILLIS) }
 
     /** Withdraw an override from its effective time without rewriting earlier history. */
     fun withdrawManualPrice(
@@ -435,8 +422,15 @@ class MarketRepository(
         knownAtMillis: Long,
         provider: ProviderId?,
     ): PriceObservation? {
-        // Manual rows never have a provider ([PriceObservation]); saying so lets SQLite seek the source index.
-        val filter = if (provider == null) "p.manual=1 AND p.provider IS NULL" else "p.manual=0 AND p.provider=?"
+        if (provider != null) {
+            val series = providerPrices.series(base, quote, provider) ?: return null
+            return providerPrices
+                .latest(
+                    series,
+                    atMillis,
+                    knownAtMillis,
+                )?.let { providerPrices.observation(series, provider, base, quote, it) }
+        }
         val args =
             listOf(
                 base.value,
@@ -445,8 +439,7 @@ class MarketRepository(
                 knownAtMillis.toString(),
                 atMillis.toString(),
                 knownAtMillis.toString(),
-            ) +
-                listOfNotNull(provider?.value)
+            )
         val row =
             db
                 .query(
@@ -454,8 +447,8 @@ class MarketRepository(
                         "WHERE p.base_asset=? AND p.quote_asset=? AND p.valid_at<=CAST(? AS INTEGER) " +
                         "AND p.observed_at<=CAST(? AS INTEGER) " +
                         "AND NOT EXISTS (SELECT 1 FROM market_override_withdrawals w WHERE w.price_id=p.id " +
-                        "AND w.effective_at<=CAST(? AS INTEGER) AND w.observed_at<=CAST(? AS INTEGER)) AND $filter " +
-                        "ORDER BY ${priceOrder("p.")} LIMIT 1",
+                        "AND w.effective_at<=CAST(? AS INTEGER) AND w.observed_at<=CAST(? AS INTEGER)) AND p.manual=1 " +
+                        "AND p.provider IS NULL ORDER BY ${priceOrder("p.")} LIMIT 1",
                     args,
                 ).singleOrNull() ?: return null
         return PriceObservation(
@@ -535,6 +528,7 @@ class MarketRepository(
         val sources = listOf<ProviderId?>(null) + policies.flatMap { it.providerPriority }.distinct()
         val low = times.min().let { if (it >= Long.MIN_VALUE + windowMillis) it - windowMillis else Long.MIN_VALUE }
         val high = times.max()
+        val series = sources.filterNotNull().associateWith { providerPrices.series(base, quote, it) }
         val rowsInRange =
             db
                 .query(
@@ -543,12 +537,12 @@ class MarketRepository(
                     listOf(base.value, quote.value, low.toString(), high.toString()),
                 ).single()
                 .single()!!
-                .toLong()
+                .toLong() + series.values.filterNotNull().sumOf { providerPrices.count(it, low, high) }
         val found =
             if (rowsInRange <= times.size.toLong() * sources.size * rowsPerInstant) {
-                latestInWindow(base, quote, times, knownAtMillis, sources, low, high)
+                latestInWindow(base, quote, times, knownAtMillis, sources, series, low, high)
             } else {
-                latestPerInstant(base, quote, times, knownAtMillis, sources)
+                latestPerInstant(base, quote, times, knownAtMillis, sources, series)
             }
         return times.mapIndexed { index, at ->
             val policy = policies[index]
@@ -563,10 +557,16 @@ class MarketRepository(
         times: List<Long>,
         knownAtMillis: Long,
         sources: List<ProviderId?>,
+        series: Map<ProviderId, ProviderPriceStore.Series?>,
     ): Map<ProviderId?, Map<Long, PriceObservation>> {
         val distinct = times.distinct()
         return sources.associateWith { source ->
-            val filter = if (source == null) "q.manual=1 AND q.provider IS NULL" else "q.manual=0 AND q.provider=?"
+            if (source != null) {
+                val saved = series[source] ?: return@associateWith emptyMap()
+                return@associateWith providerPrices
+                    .latestPerInstant(saved, distinct, knownAtMillis)
+                    .mapValues { (_, point) -> providerPrices.observation(saved, source, base, quote, point) }
+            }
             val found = mutableMapOf<Long, PriceObservation>()
             // SQLite limits bound parameters, so long series are asked for in chunks.
             distinct.chunked(400).forEach { chunk ->
@@ -577,11 +577,10 @@ class MarketRepository(
                             "FROM t JOIN market_prices p ON p.id = (SELECT q.id FROM market_prices q " +
                             "WHERE q.base_asset=? AND q.quote_asset=? AND q.valid_at<=t.at AND q.observed_at<=CAST(? AS INTEGER) " +
                             "AND NOT EXISTS (SELECT 1 FROM market_override_withdrawals w WHERE w.price_id=q.id " +
-                            "AND w.effective_at<=t.at AND w.observed_at<=CAST(? AS INTEGER)) AND $filter " +
+                            "AND w.effective_at<=t.at AND w.observed_at<=CAST(? AS INTEGER)) AND q.manual=1 AND q.provider IS NULL " +
                             "ORDER BY ${priceOrder("q.")} LIMIT 1)",
                         chunk.map { it.toString() } +
-                            listOf(base.value, quote.value, knownAtMillis.toString(), knownAtMillis.toString()) +
-                            listOfNotNull(source?.value),
+                            listOf(base.value, quote.value, knownAtMillis.toString(), knownAtMillis.toString()),
                     ).forEach { row ->
                         found[row[0]!!.toLong()] =
                             PriceObservation(
@@ -608,27 +607,46 @@ class MarketRepository(
         times: List<Long>,
         knownAtMillis: Long,
         sources: List<ProviderId?>,
+        series: Map<ProviderId, ProviderPriceStore.Series?>,
         low: Long,
         high: Long,
     ): Map<ProviderId?, Map<Long, PriceObservation>> {
+        val providerRows =
+            series.flatMap { (provider, saved) ->
+                saved
+                    ?.let { found ->
+                        providerPrices.window(found, low, high, knownAtMillis).map {
+                            WindowRow(
+                                "${provider.value}:${found.key}:${quote.value}:${it.validAt}",
+                                it.value,
+                                provider,
+                                it.validAt,
+                                it.observedAt,
+                                false,
+                                0,
+                            )
+                        }
+                    }.orEmpty()
+            }
         val rows =
-            db
-                .query(
-                    "SELECT id, value, provider, valid_at, observed_at, manual, revision FROM market_prices " +
-                        "WHERE base_asset=? AND quote_asset=? " +
-                        "AND valid_at>=CAST(? AS INTEGER) AND valid_at<=CAST(? AS INTEGER) AND observed_at<=CAST(? AS INTEGER)",
-                    listOf(base.value, quote.value, low.toString(), high.toString(), knownAtMillis.toString()),
-                ).map {
-                    WindowRow(
-                        it[0]!!,
-                        it[1]!!,
-                        it[2]?.let(::ProviderId),
-                        it[3]!!.toLong(),
-                        it[4]!!.toLong(),
-                        it[5] == "1",
-                        it[6]!!.toLong(),
-                    )
-                }
+            providerRows +
+                db
+                    .query(
+                        "SELECT id, value, provider, valid_at, observed_at, manual, revision FROM market_prices " +
+                            "WHERE manual=1 AND base_asset=? AND quote_asset=? " +
+                            "AND valid_at>=CAST(? AS INTEGER) AND valid_at<=CAST(? AS INTEGER) AND observed_at<=CAST(? AS INTEGER)",
+                        listOf(base.value, quote.value, low.toString(), high.toString(), knownAtMillis.toString()),
+                    ).map {
+                        WindowRow(
+                            it[0]!!,
+                            it[1]!!,
+                            it[2]?.let(::ProviderId),
+                            it[3]!!.toLong(),
+                            it[4]!!.toLong(),
+                            it[5] == "1",
+                            it[6]!!.toLong(),
+                        )
+                    }
         // Withdrawals are few, so SQLite reads them first (CROSS JOIN keeps that order) instead of every price of the pair.
         val withdrawals =
             db
@@ -668,13 +686,16 @@ class MarketRepository(
         // A source with no observation before the window can never match there, so it needs no per-instant fallback.
         fun hasOlder(source: ProviderId?): Boolean =
             olderData.getOrPut(source) {
-                val filter = if (source == null) "manual=1 AND provider IS NULL" else "manual=0 AND provider=?"
-                db
-                    .query(
-                        "SELECT 1 FROM market_prices WHERE base_asset=? AND quote_asset=? AND valid_at<CAST(? AS INTEGER) " +
-                            "AND observed_at<=CAST(? AS INTEGER) AND $filter LIMIT 1",
-                        listOf(base.value, quote.value, low.toString(), knownAtMillis.toString()) + listOfNotNull(source?.value),
-                    ).isNotEmpty()
+                if (source != null) {
+                    series[source]?.let { providerPrices.hasBefore(it, low, knownAtMillis) } ?: false
+                } else {
+                    db
+                        .query(
+                            "SELECT 1 FROM market_prices WHERE base_asset=? AND quote_asset=? AND valid_at<CAST(? AS INTEGER) " +
+                                "AND observed_at<=CAST(? AS INTEGER) AND manual=1 AND provider IS NULL LIMIT 1",
+                            listOf(base.value, quote.value, low.toString(), knownAtMillis.toString()),
+                        ).isNotEmpty()
+                }
             }
 
         fun inWindow(

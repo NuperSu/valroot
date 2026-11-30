@@ -16,7 +16,7 @@ class ProviderPriceRevisionTest {
     private val provider = ProviderId("provider")
     private val policy = PricePolicy(listOf(provider), 100)
 
-    @Test fun sameTimestampRevisionsAndReversionsAreResolvedByEveryLookupAndSurviveBackup() {
+    @Test fun aChangedPriceAtASavedTimeReplacesItInEveryLookupAndSurvivesBackup() {
         BundledSqliteDatabase(":memory:").use { db ->
             Store(db)
             val market = MarketRepository(db)
@@ -27,7 +27,7 @@ class ProviderPriceRevisionTest {
                 market.recordChangedProviderPrices(listOf(point(value)))
                 assertLookups(market, value)
             }
-            assertEquals("4", db.query("SELECT COUNT(*) FROM market_prices").single().single())
+            assertEquals("1", db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single())
             val body = PortableBackup.discover(db).export(db)
             BundledSqliteDatabase(":memory:").use { restored ->
                 Store(restored)
@@ -41,12 +41,20 @@ class ProviderPriceRevisionTest {
         }
     }
 
-    @Test fun olderBackupWithoutRevisionColumnRestoresAndAcceptsCorrections() {
+    /** Older databases and backups keep provider prices in `market_prices`; opening moves them to the compact store. */
+    @Test fun olderBackupWithProviderRowsAndNoRevisionColumnRestoresAndAcceptsCorrections() {
         BundledSqliteDatabase(":memory:").use { db ->
             Store(db)
             val market = MarketRepository(db)
             register(market)
-            market.recordPrice(point("10"))
+            // Two corrections at one time, as older versions saved them: the later observation is kept.
+            for ((id, value, observed) in listOf(Triple("old", "5", "15"), Triple("point", "10", "20"))) {
+                db.execute(
+                    "INSERT INTO market_prices (id, base_asset, quote_asset, value, provider, valid_at, observed_at, manual) " +
+                        "VALUES (?, 'btc', 'usd', ?, 'provider', 10, ?, 0)",
+                    listOf(id, value, observed),
+                )
+            }
             db.execute("DROP INDEX market_prices_revision")
             db.execute("ALTER TABLE market_prices DROP COLUMN revision")
             val body = PortableBackup.discover(db).export(db)
@@ -58,9 +66,11 @@ class ProviderPriceRevisionTest {
                 assertLookups(repository, "10")
                 repository.recordChangedProviderPrices(listOf(point("20")))
                 assertLookups(repository, "20")
+                assertEquals("0", restored.query("SELECT COUNT(*) FROM market_prices").single().single())
             }
-            // Opening an existing database also supplies the default to its saved observations.
+            // Opening an existing database also supplies the default and moves its provider rows.
             assertLookups(MarketRepository(db), "10")
+            assertEquals("0", db.query("SELECT COUNT(*) FROM market_prices").single().single())
         }
     }
 
@@ -71,6 +81,7 @@ class ProviderPriceRevisionTest {
         assertEquals(null, market.lookup(btc, usd, 10, 19, policy).observation)
         val expected = market.lookup(btc, usd, 10, 20, policy)
         val actual = requireNotNull(expected.observation).price
+        assertEquals(20, expected.observation!!.observedAtMillis)
         assertEquals(value, actual.value.toString())
         for (rows in listOf(0L, 1_000_000L)) {
             assertEquals(listOf(expected), market.lookupSeries(btc, usd, listOf(10), 20, { policy }, rowsPerInstant = rows))

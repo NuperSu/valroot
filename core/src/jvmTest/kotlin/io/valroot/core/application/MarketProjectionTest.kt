@@ -75,11 +75,14 @@ class MarketProjectionTest {
             )
             assertEquals("manual", points[2].price?.id)
             // A newer automatic observation replaces the older manual override.
-            assertEquals("latest", points[3].price?.id)
+            assertEquals("kraken:saved-coin:USD:300", points[3].price?.id)
             now = 400
             assertEquals(1, app.prices.useProvider(coin, usd))
             // The withdrawal takes effect at 400, so history before it still uses the manual observation.
-            assertEquals(listOf("manual", "latest"), app.analytics.priceSeries(coin, usd, listOf(250, 300)).map { it.price?.id })
+            assertEquals(
+                listOf("manual", "kraken:saved-coin:USD:300"),
+                app.analytics.priceSeries(coin, usd, listOf(250, 300)).map { it.price?.id },
+            )
             assertTrue(app.snapshot().valuations.isEmpty())
             assertTrue(app.snapshot().activities.isEmpty())
         }

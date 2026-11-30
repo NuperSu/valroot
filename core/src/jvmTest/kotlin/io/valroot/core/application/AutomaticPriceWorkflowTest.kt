@@ -3,6 +3,7 @@ package io.valroot.core.application
 import io.valroot.core.market.CoingeckoProviderException
 import io.valroot.core.market.CoingeckoProviderFailure
 import io.valroot.core.market.KrakenRateLimitedException
+import io.valroot.core.market.SAVED_PRICES
 import io.valroot.core.model.PortfolioId
 import io.valroot.core.ownership.Portfolio
 import io.valroot.core.storage.BundledSqliteDatabase
@@ -51,7 +52,7 @@ class AutomaticPriceWorkflowTest {
             app.prices.refreshAutomatic({
                 """{"error":[],"result":{"XXBTZUSD":[${candle(current - hour, "40000")},${candle(current, "41000")}],"last":0}}"""
             })
-            val saved = db.query("SELECT id,value,valid_at FROM market_prices ORDER BY id")
+            val saved = db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at")
             var requests = 0
             assertFailsWith<KrakenRateLimitedException> {
                 app.prices.refreshAutomaticSet(transport = {
@@ -60,7 +61,7 @@ class AutomaticPriceWorkflowTest {
                 })
             }
             assertEquals(1, requests)
-            assertEquals(saved, db.query("SELECT id,value,valid_at FROM market_prices ORDER BY id"))
+            assertEquals(saved, db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at"))
             app.prices.recordAutomaticStatus(false, rateLimited = true)
             assertEquals(
                 "Kraken is rate limiting requests; retry after ${kotlin.time.Instant.fromEpochMilliseconds(
@@ -100,7 +101,7 @@ class AutomaticPriceWorkflowTest {
             }
             assertEquals(true, app.prices.automaticConsent())
             assertEquals(true, app.prices.automaticPortfolioConsent())
-            assertEquals("0", db.query("SELECT COUNT(*) FROM market_prices").single().single())
+            assertEquals("0", db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single())
         }
     }
 
@@ -119,7 +120,7 @@ class AutomaticPriceWorkflowTest {
                 })
             }
             assertEquals(1, requests)
-            assertEquals("0", db.query("SELECT COUNT(*) FROM market_prices").single().single())
+            assertEquals("0", db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single())
         }
     }
 
@@ -147,8 +148,8 @@ class AutomaticPriceWorkflowTest {
             }
             assertFailsWith<IllegalStateException> { app.prices.refreshAutomaticSet(transport) }
             assertEquals(2, urls.size)
-            assertEquals(listOf("USD"), db.query("SELECT DISTINCT quote_asset FROM market_prices").map { it.single() })
-            assertEquals("1", db.query("SELECT COUNT(*) FROM market_prices WHERE quote_asset='USD'").single().single())
+            assertEquals(listOf("USD"), db.query("SELECT DISTINCT quote_asset FROM $SAVED_PRICES").map { it.single() })
+            assertEquals("1", db.query("SELECT COUNT(*) FROM $SAVED_PRICES WHERE quote_asset='USD'").single().single())
         }
     }
 
@@ -199,7 +200,7 @@ class AutomaticPriceWorkflowTest {
         price: String,
     ) = "[${start / 1000},\"1\",\"2\",\"1\",\"$price\",\"1\",\"1\",1]"
 
-    @Test fun repeatedHourlyFetchDoesNotDuplicateButPreservesRevisionsAndReversions() {
+    @Test fun repeatedHourlyFetchDoesNotDuplicateAndKeepsTheLatestRevision() {
         BundledSqliteDatabase(":memory:").use { db ->
             var clock = now
             var price = "40000"
@@ -212,17 +213,15 @@ class AutomaticPriceWorkflowTest {
             app.prices.refreshAutomatic(transport)
             clock++
             app.prices.refreshAutomatic(transport)
-            assertEquals("1", db.query("SELECT COUNT(*) FROM market_prices").single().single())
+            assertEquals("1", db.query("SELECT COUNT(*) FROM $SAVED_PRICES").single().single())
             price = "41000"
             clock++
             app.prices.refreshAutomatic(transport)
+            assertEquals(listOf(listOf("41000")), db.query("SELECT value FROM $SAVED_PRICES"))
             price = "40000"
             clock++
             app.prices.refreshAutomatic(transport)
-            assertEquals(
-                listOf(listOf("40000"), listOf("41000"), listOf("40000")),
-                db.query("SELECT value FROM market_prices ORDER BY observed_at"),
-            )
+            assertEquals(listOf(listOf("40000", clock.toString())), db.query("SELECT value, observed_at FROM $SAVED_PRICES"))
         }
     }
 
@@ -245,7 +244,7 @@ class AutomaticPriceWorkflowTest {
             assertEquals(2, app.prices.refreshAutomaticDailyIfDue(transport))
             assertEquals(0, app.prices.refreshAutomaticDailyIfDue(transport))
             assertEquals(1, requests)
-            val values = db.query("SELECT value FROM market_prices ORDER BY valid_at")
+            val values = db.query("SELECT value FROM $SAVED_PRICES ORDER BY valid_at")
             assertEquals(listOf(listOf("39000"), listOf("40000")), values)
             clock += day
             assertEquals(2, app.prices.refreshAutomaticDailyIfDue(transport))
@@ -271,7 +270,7 @@ class AutomaticPriceWorkflowTest {
             assertEquals(0, requests)
             app.prices.setAutomaticConsent(true)
             assertEquals(2, app.prices.refreshAutomatic(transport))
-            val stored = db.query("SELECT valid_at,value FROM market_prices ORDER BY valid_at")
+            val stored = db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at")
             assertEquals(listOf((current - hour).toString(), "40000.10"), stored[0])
             assertEquals(listOf(current.toString(), "41000.20"), stored[1])
             var calls = 0
@@ -284,11 +283,11 @@ class AutomaticPriceWorkflowTest {
                     }
                 }
             }
-            assertEquals(stored, db.query("SELECT valid_at,value FROM market_prices ORDER BY valid_at"))
+            assertEquals(stored, db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at"))
             assertFailsWith<IllegalArgumentException> {
                 app.prices.refreshAutomatic(transport = { """{"error":["EGeneral:Invalid arguments"],"result":{}}""" })
             }
-            assertEquals(stored, db.query("SELECT valid_at,value FROM market_prices ORDER BY valid_at"))
+            assertEquals(stored, db.query("SELECT valid_at,value FROM $SAVED_PRICES ORDER BY valid_at"))
         }
     }
 }

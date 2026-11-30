@@ -42,6 +42,14 @@ class MarketRepositoryTest {
                     )
                 }
             observations.forEach(repository::recordPrice)
+            // A provider keeps one price per market time: a later recording replaces it unless observed earlier.
+            val saved =
+                observations.filter { it.manual } +
+                    observations
+                        .filter { !it.manual }
+                        .groupBy { it.providerId to it.validAtMillis }
+                        .values
+                        .map { group -> group.reduce { kept, next -> if (next.observedAtMillis >= kept.observedAtMillis) next else kept } }
             val withdrawn = observations.first { it.manual }
             repository.withdrawManualPrice(withdrawn.id, 40, 50)
             for (at in listOf(0L, 25L, 50L, 80L, 120L)) {
@@ -53,7 +61,7 @@ class MarketRepositoryTest {
 
                                 fun stale(o: PriceObservation) = o.validAtMillis < at - policy.maxAgeMillis
                                 val expected =
-                                    observations
+                                    saved
                                         .filter {
                                             it.validAtMillis <= at &&
                                                 it.observedAtMillis <= known &&
@@ -78,7 +86,11 @@ class MarketRepositoryTest {
                                     } else {
                                         PriceStatus.FRESH
                                     }
-                                assertEquals(PriceResult(status, expected), repository.lookup(token1, usd, at, known, policy))
+                                val found = repository.lookup(token1, usd, at, known, policy)
+                                assertEquals(
+                                    PriceResult(status, expected.withoutId()),
+                                    found.copy(observation = found.observation.withoutId()),
+                                )
                             }
                         }
                     }
@@ -98,12 +110,12 @@ class MarketRepositoryTest {
             val second = PriceObservation("manual-second", Price(token1, usd, ExactDecimal.parse("9")), null, 30, 30, true)
             val other = PriceObservation("manual-other", Price(token2, usd, ExactDecimal.parse("3")), null, 20, 20, true)
             listOf(provider, first, second, other).forEach { repository.recordPrice(it) }
-            assertEquals(second, repository.lookup(token1, usd, 40, 40, policy).observation)
+            assertEquals(second.withoutId(), repository.lookup(token1, usd, 40, 40, policy).observation.withoutId())
             assertEquals(2, repository.withdrawActiveManualPrices(token1, usd, 50))
             assertEquals(0, repository.withdrawActiveManualPrices(token1, usd, 50))
-            assertEquals(second, repository.lookup(token1, usd, 49, 50, policy).observation)
-            assertEquals(provider, repository.lookup(token1, usd, 50, 50, policy).observation)
-            assertEquals(other, repository.lookup(token2, usd, 50, 50, policy).observation)
+            assertEquals(second.withoutId(), repository.lookup(token1, usd, 49, 50, policy).observation.withoutId())
+            assertEquals(provider.withoutId(), repository.lookup(token1, usd, 50, 50, policy).observation.withoutId())
+            assertEquals(other.withoutId(), repository.lookup(token2, usd, 50, 50, policy).observation.withoutId())
         }
     }
 
@@ -117,10 +129,10 @@ class MarketRepositoryTest {
             val automatic = PriceObservation("automatic", Price(token1, usd, ExactDecimal.parse("83700")), provider1, 20, 20)
             repository.recordPrice(manual)
             repository.recordPrice(automatic)
-            assertEquals(automatic, repository.lookup(token1, usd, 30, 30, policy).observation)
+            assertEquals(automatic.withoutId(), repository.lookup(token1, usd, 30, 30, policy).observation.withoutId())
             val newerManual = PriceObservation("new-manual", Price(token1, usd, ExactDecimal.parse("84000")), null, 40, 40, true)
             repository.recordPrice(newerManual)
-            assertEquals(newerManual, repository.lookup(token1, usd, 50, 50, policy).observation)
+            assertEquals(newerManual.withoutId(), repository.lookup(token1, usd, 50, 50, policy).observation.withoutId())
         }
     }
 
@@ -135,14 +147,17 @@ class MarketRepositoryTest {
             repository.recordPrice(preferred)
             repository.recordPrice(fallback)
             // Both fresh: the preferred source, though the fallback's price is newer.
-            assertEquals(preferred, repository.lookup(token1, usd, 30, 30, policy).observation)
-            assertEquals(fallback, repository.lookup(token1, usd, 30, 30, policy.copy(preferSource = false)).observation)
+            assertEquals(preferred.withoutId(), repository.lookup(token1, usd, 30, 30, policy).observation.withoutId())
+            assertEquals(
+                fallback.withoutId(),
+                repository.lookup(token1, usd, 30, 30, policy.copy(preferSource = false)).observation.withoutId(),
+            )
             // The preferred price has gone stale: the fresh fallback.
-            assertEquals(fallback, repository.lookup(token1, usd, 1015, 1015, policy).observation)
+            assertEquals(fallback.withoutId(), repository.lookup(token1, usd, 1015, 1015, policy).observation.withoutId())
             // A newer manual price still wins over the preferred source.
             val manual = PriceObservation("manual", Price(token1, usd, ExactDecimal.parse("99")), null, 25, 25, true)
             repository.recordPrice(manual)
-            assertEquals(manual, repository.lookup(token1, usd, 30, 30, policy).observation)
+            assertEquals(manual.withoutId(), repository.lookup(token1, usd, 30, 30, policy).observation.withoutId())
             assertEquals(
                 listOf(manual),
                 repository.lookupSeries(token1, usd, listOf(30), 30, { policy }).map { it.observation },
@@ -237,38 +252,52 @@ class MarketRepositoryTest {
                 repository.recordPrice(low)
                 repository.recordPrice(high)
                 repository.recordPrice(high)
-                assertEquals(low, repository.lookup(token1, usd, 100, 94, policy).observation)
+                assertEquals(low.withoutId(), repository.lookup(token1, usd, 100, 94, policy).observation.withoutId())
                 val selected = repository.lookup(token1, usd, 100, 100, policy)
-                assertEquals(high, selected.observation)
-                assertEquals(low, repository.lookup(token1, usd, 100, 100, policy.copy(preferLatest = true)).observation)
+                assertEquals(high.withoutId(), selected.observation.withoutId())
+                assertEquals(
+                    low.withoutId(),
+                    repository.lookup(token1, usd, 100, 100, policy.copy(preferLatest = true)).observation.withoutId(),
+                )
                 assertEquals(PriceStatus.FRESH, selected.status)
                 assertEquals(
                     "8.246913578024691357802468000000000000000000",
                     selected.value(AtomicAmount(token1, ExactInteger.parse("2000000000000000000")), 18).toString(),
                 )
-                assertEquals(low, repository.lookup(token1, usd, 111, 111, policy).observation)
+                assertEquals(low.withoutId(), repository.lookup(token1, usd, 111, 111, policy).observation.withoutId())
                 assertEquals(PriceStatus.FRESH, repository.lookup(token1, usd, 111, 111, policy).status)
-                assertEquals(high, repository.lookup(token1, usd, 111, 111, policy.copy(preferFresh = false)).observation)
+                assertEquals(
+                    high.withoutId(),
+                    repository.lookup(token1, usd, 111, 111, policy.copy(preferFresh = false)).observation.withoutId(),
+                )
                 assertEquals(PriceStatus.STALE, repository.lookup(token1, usd, 121, 121, policy).status)
                 assertEquals(PriceStatus.MISSING, repository.lookup(token2, usd, 100, 100, policy).status)
                 val manual = PriceObservation("manual", Price(token1, usd, ExactDecimal.parse("9")), null, 96, 101, true)
                 repository.recordPrice(manual)
-                assertEquals(high, repository.lookup(token1, usd, 100, 100, policy).observation)
-                assertEquals(manual, repository.lookup(token1, usd, 100, 101, policy).observation)
-                assertEquals(manual, repository.lookup(token1, usd, 100, 101, policy.copy(preferLatest = true)).observation)
+                assertEquals(high.withoutId(), repository.lookup(token1, usd, 100, 100, policy).observation.withoutId())
+                assertEquals(manual.withoutId(), repository.lookup(token1, usd, 100, 101, policy).observation.withoutId())
+                assertEquals(
+                    manual.withoutId(),
+                    repository.lookup(token1, usd, 100, 101, policy.copy(preferLatest = true)).observation.withoutId(),
+                )
                 repository.withdrawManualPrice("manual", 125, 130)
                 repository.withdrawManualPrice("manual", 125, 130)
-                assertEquals(manual, repository.lookup(token1, usd, 127, 129, policy).observation)
-                assertEquals(manual, repository.lookup(token1, usd, 124, 130, policy).observation)
-                assertEquals(high, repository.lookup(token1, usd, 125, 130, policy).observation)
+                assertEquals(manual.withoutId(), repository.lookup(token1, usd, 127, 129, policy).observation.withoutId())
+                assertEquals(manual.withoutId(), repository.lookup(token1, usd, 124, 130, policy).observation.withoutId())
+                assertEquals(high.withoutId(), repository.lookup(token1, usd, 125, 130, policy).observation.withoutId())
                 assertEquals(PriceStatus.STALE, repository.lookup(token1, usd, 127, 127, policy).status)
                 assertFailsWith<IllegalArgumentException> { repository.withdrawManualPrice("low", 130, 130) }
                 assertFailsWith<IllegalArgumentException> { repository.withdrawManualPrice("manual", 95, 130) }
-                assertFailsWith<IllegalArgumentException> {
-                    repository.recordPrice(
-                        high.copy(price = Price(token1, usd, ExactDecimal.parse("5"))),
-                    )
-                }
+                // A provider price recorded again with a new value replaces the saved one at its time.
+                repository.recordPrice(high.copy(price = Price(token1, usd, ExactDecimal.parse("5"))))
+                assertEquals(
+                    "5",
+                    repository
+                        .lookup(token1, usd, 125, 130, policy)
+                        .observation!!
+                        .price.value
+                        .toString(),
+                )
                 assertFailsWith<IllegalArgumentException> {
                     repository.recordPrice(low.copy(id = "missing-asset", price = Price(AssetId("unknown"), usd, ExactDecimal.parse("1"))))
                 }
