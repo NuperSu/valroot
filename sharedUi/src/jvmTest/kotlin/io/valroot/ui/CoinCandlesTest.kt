@@ -162,6 +162,16 @@ class CoinCandlesTest {
         assertSame(dayChart, choice.chart)
     }
 
+    @Test fun aSparklineCoinKeepsAShortLineRangeChosenWhileItsCandlesLoad() {
+        val loading = CoinCandlesState(null, null, true)
+        val choice = coinChartChoice("1D", false, loading, null, line, true, "-8.30%", null, candleLineRange = true)
+        assertEquals("1D", choice.selectedRange)
+        assertEquals(null, choice.chart, "the 7-day sparkline would mislabel the day")
+        assertEquals("Price change · 1D · —", choice.change)
+        // Without a candle line the line mode stays on the sparkline's week.
+        assertEquals("1W", coinChartChoice("1D", false, loading, null, line, true, "-8.30%", null).selectedRange)
+    }
+
     @Test fun withoutCandlesTheWeekSparklineIsNotShownUnderAnotherRange() {
         val unavailable = CoinCandlesState(null, "No candles", false)
         val day = coinChartChoice("1D", true, unavailable, null, line, true, "-8.30%", null)

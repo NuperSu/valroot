@@ -240,6 +240,7 @@ internal fun ColumnScope.ModelCoinBranch(
             listing?.let { percentChange(it.change7d) }.orEmpty(),
             lineSeries?.let { unitPriceChange(it.candles.first().open, it.candles.last().close, coinRange) }
                 ?: if (observationCount >= 2) unitPriceChange(observed.firstOrNull(), observed.lastOrNull(), coinRange) else null,
+            candleLineRange = candleLineWanted && coinId != null,
         )
     // DetailChart is the plain-line fallback when there is no interactive chart. Keep its labels and data aligned with
     // the selected range just like the interactive chart selection above.
@@ -389,11 +390,19 @@ internal fun ColumnScope.ModelCoinBranch(
                     else -> ""
                 },
             orderRows = orderBookRows(orderBookData),
-            enabledRanges = if (useListing && !candleMode) setOf("1W") else COIN_RANGES.toSet(),
+            // A coin charted by its 7-day sparkline still has candles for the short ranges' line.
+            enabledRanges =
+                if (useListing &&
+                    !candleMode
+                ) {
+                    setOf("1W") + (if (coinId != null) CANDLE_LINE_RANGES else emptySet())
+                } else {
+                    COIN_RANGES.toSet()
+                },
             canAddTransaction = !asset.asset.value.startsWith("coingecko:"),
             chart = chartChoice.chart,
             chartStyle = chartStyle,
-            chartNote = if (candleMode || candleLine != null) candleNote(candleState) else null,
+            chartNote = if (candleMode || (candleLineWanted && coinId != null)) candleNote(candleState) else null,
             chartLoading = candleMode && candleState.loading,
             transactionEmpty = if (timelineLoading) "Loading saved transactions…" else "No matching transactions",
             alertsUnavailable = alertBlock,

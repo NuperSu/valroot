@@ -139,7 +139,9 @@ internal fun candleNote(state: CoinCandlesState): String? =
     if (state.loading) {
         "Loading candles…"
     } else {
-        state.series?.let { "${it.source} · ${candleLength(it.intervalMillis)} candles" } ?: state.message
+        state.series?.let {
+            "${it.source} · ${candleLength(it.intervalMillis)} candles" + if (it.stale) " · could not update, showing saved candles" else ""
+        } ?: state.message
     }
 
 private fun candleLength(millis: Long): String {
@@ -164,7 +166,8 @@ internal class CoinChartChoice(
  * The coin chart for [range]. In candle mode the chip and price change follow the candles of [range] once they arrive;
  * until then, and when none can be loaded, a [line] drawn for that range is shown. [weekListing] says the line is
  * CoinGecko's 7-day sparkline ([listingChange] its change), which covers only 1W: under another range it would mislabel
- * the chart, so none is drawn. [savedChange] is the change across saved prices, when there are enough.
+ * the chart, so none is drawn. [savedChange] is the change across saved prices, when there are enough. A
+ * [candleLineRange] draws its line from candles, so it stays chosen while they load or when they fail.
  */
 internal fun coinChartChoice(
     range: String,
@@ -175,9 +178,10 @@ internal fun coinChartChoice(
     weekListing: Boolean,
     listingChange: String,
     savedChange: String?,
+    candleLineRange: Boolean = false,
 ): CoinChartChoice {
     val current = candles.series?.takeIf { candleMode && candles.range?.label == range && it.candles.isNotEmpty() }
-    val listingFits = weekListing && (!candleMode || range == "1W")
+    val listingFits = weekListing && (range == "1W" || (!candleMode && !candleLineRange))
     val change =
         when {
             current != null -> unitPriceChange(current.candles.first().open, current.candles.last().close, range)
@@ -187,7 +191,7 @@ internal fun coinChartChoice(
         }
     val rangeLine = line.takeIf { !weekListing || listingFits }
     val chart = if (candleMode) candleChart ?: rangeLine.takeUnless { candles.loading } else rangeLine
-    return CoinChartChoice(if (weekListing && !candleMode) "1W" else range, change, chart)
+    return CoinChartChoice(if (weekListing && !candleMode && !candleLineRange) "1W" else range, change, chart)
 }
 
 /** The plain detail-chart fallback may use listing values only when the selected chart is that listing line. */
