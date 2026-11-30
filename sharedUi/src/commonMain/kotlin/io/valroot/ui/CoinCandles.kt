@@ -201,7 +201,7 @@ internal fun coinChartChoice(
     val change =
         when {
             current != null -> unitPriceChange(current.candles.first().open, current.candles.last().close, range)
-            listingFits -> "Price change · 7D · $listingChange"
+            listingFits -> "Price change · 1W · $listingChange"
             savedChange != null -> savedChange
             else -> "Price change · $range · —"
         }

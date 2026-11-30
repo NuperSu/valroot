@@ -1,6 +1,7 @@
 package io.valroot.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -52,6 +53,19 @@ class NarrowModelLayoutTest {
                 onNodeWithText(range).performScrollTo().assertIsDisplayed().performClick()
             }
             assertEquals(COIN_RANGES, chosen)
+        }
+
+    /** On a common 411 dp phone every range shows at once, the last one included. */
+    @Test fun everyRangeShowsWithoutScrollingAt411Dp() =
+        runDesktopComposeUiTest(width = 411, height = 900) {
+            setContent {
+                Column(Modifier.size(411.dp, 900.dp).padding(horizontal = 16.dp)) {
+                    ModelCoinDetail(state(), ModelCoinDetailActions({}, {}, {}, {}))
+                }
+            }
+            val last = onNodeWithText(COIN_RANGES.last()).getBoundsInRoot()
+            val first = onNodeWithText(COIN_RANGES.first()).getBoundsInRoot()
+            assertTrue(first.left >= 16.dp && last.right <= 395.dp, "ranges span ${first.left}..${last.right}")
         }
 
     private fun state() =

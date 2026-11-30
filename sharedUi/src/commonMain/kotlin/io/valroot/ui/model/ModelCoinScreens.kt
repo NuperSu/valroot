@@ -296,9 +296,10 @@ fun ColumnScope.ModelCoinDetail(
                 )
                 Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
             }
-            // Every range shares one row while each gets room for its label; on a narrow screen the row scrolls instead.
+            // Every range shares one row while each gets room for its label (about 36 dp at normal text size, as on a 411 dp
+            // phone); on a narrower screen or with larger text the row scrolls instead.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val fits = maxWidth / COIN_RANGES.size >= 40.dp
+                val fits = maxWidth / COIN_RANGES.size >= 36.dp * LocalDensity.current.fontScale
                 Row(if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())) {
                     COIN_RANGES.forEach { range ->
                         if (fits) {
