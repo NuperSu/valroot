@@ -3,7 +3,6 @@ package io.valroot.core.market
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.storage.BundledSqliteDatabase
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,8 +10,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MarketCandlesTest {
-    @BeforeTest fun forgetCachedCandles() = CoingeckoCandleCache.clear()
-
     private val now = 1_800_000_000_000L
     private val halfHour = 30 * 60_000L
 
@@ -98,15 +95,16 @@ class MarketCandlesTest {
             assertTrue(requests.single().startsWith("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=5&since="))
             app.market.setConsent(true)
 
-            // A failed CoinGecko request falls back to Kraken (the earlier response is no longer kept).
-            CoingeckoCandleCache.clear()
-            requests.clear()
+            // A saved range survives a failed CoinGecko request.
             val failing = { _: String, _: String? -> throw CoingeckoProviderException(CoingeckoProviderFailure.OFFLINE) }
-            assertEquals("Kraken XBT/USD", app.market.candles("bitcoin", CandleRange.DAY, failing, fromKraken)!!.source)
+            assertEquals(CoingeckoCandles.SOURCE, app.market.candles("bitcoin", CandleRange.DAY, failing, fromKraken)!!.source)
+            // A range not saved yet falls back to Kraken.
+            requests.clear()
+            assertEquals("Kraken XBT/USD", app.market.candles("bitcoin", CandleRange.WEEK, failing, fromKraken)!!.source)
 
             // Without Kraken, the CoinGecko failure is reported.
             app.market.setOrderBookConsent(false)
-            assertFailsWith<CoingeckoProviderException> { app.market.candles("bitcoin", CandleRange.DAY, failing, fromKraken) }
+            assertFailsWith<CoingeckoProviderException> { app.market.candles("bitcoin", CandleRange.MONTH, failing, fromKraken) }
         }
     }
 
@@ -116,12 +114,12 @@ class MarketCandlesTest {
             app.market.setConsent(true)
             val hour = 3_600_000L
             val fourDays = 96 * hour
-            val lastClose = now - 95 * hour
+            val lastClose = now - 9 * hour
             val requests = mutableListOf<String>()
             val transport = { url: String, _: String? ->
                 requests += url
                 when (url.substringAfter("days=")) {
-                    // Closed 4-day candles only; the last closed 95 hours ago.
+                    // Closed 4-day candles only; the last closed 9 hours ago.
                     "90" -> """[[${lastClose - fourDays},90,100,80,95],[$lastClose,95,99,90,96]]"""
                     // 4-hour candles: one before the last close, then two after it.
                     "7" -> """[[$lastClose,95,96,94,95],[${lastClose + 4 * hour},96,120,93,97],[${lastClose + 8 * hour},97,98,70,72]]"""
@@ -140,9 +138,15 @@ class MarketCandlesTest {
             assertEquals(ExactDecimal.parse("120"), forming.high)
             assertEquals(ExactDecimal.parse("70"), forming.low)
             assertEquals(ExactDecimal.parse("74"), forming.close)
-
-            // A failed shorter request leaves the closed candles.
-            CoingeckoCandleCache.clear()
+        }
+        // A failed shorter request leaves the closed candles.
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { now }
+            app.market.setConsent(true)
+            val hour = 3_600_000L
+            val fourDays = 96 * hour
+            val lastClose = now - 9 * hour
+            val transport = { _: String, _: String? -> """[[${lastClose - fourDays},90,100,80,95],[$lastClose,95,99,90,96]]""" }
             val failing = { url: String, key: String? ->
                 if (url.endsWith(
                         "days=90",
@@ -156,6 +160,60 @@ class MarketCandlesTest {
             val closed = app.market.candles("bitcoin", CandleRange.QUARTER, failing, { error("Kraken is not needed") })!!
             assertEquals(2, closed.candles.size)
             assertTrue(closed.candles.none { it.forming })
+        }
+    }
+
+    /**
+     * The first view asks for the whole range; later views ask only for the shortest window that covers the gap since
+     * the newest saved candle, and longer candles are built from shorter ones.
+     */
+    @Test fun laterViewsAskOnlyForTheGapSinceTheNewestSavedCandle() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            var at = now
+            val app = PortfolioApplication(db) { at }
+            app.market.setConsent(true)
+            val requests = mutableListOf<String>()
+            // Closed candles at CoinGecko's length for the days asked, ending at the last whole interval.
+            val transport = { url: String, _: String? ->
+                val days = url.substringAfter("days=").toInt()
+                requests += days.toString()
+                val interval = CoingeckoCandles.intervalMillis(days)
+                val first = (at - days * 86_400_000L) / interval + 1
+                ((first..at / interval).joinToString(",", "[", "]") { "[${it * interval},100,101,99,100]" })
+            }
+
+            fun view() = app.market.candles("bitcoin", CandleRange.YEAR, transport, { error("Kraken is not needed") })!!
+
+            val first = view()
+            assertEquals(listOf("365", "7", "1"), requests)
+            assertTrue(first.candles.last().forming)
+            // Within three minutes nothing is asked again.
+            requests.clear()
+            at += 60_000L
+            view()
+            assertEquals(emptyList(), requests)
+            // Two hours later only the last day's half-hour candles; the 4-hour and 4-day ones are built from them.
+            at += 2 * 3_600_000L
+            view()
+            assertEquals(listOf("1"), requests)
+            // Three days later, the 4-hour candles of the last week, then the half-hour ones.
+            requests.clear()
+            at += 3 * 86_400_000L
+            view()
+            assertEquals(listOf("7", "1"), requests)
+            // Twenty days later, the last month.
+            requests.clear()
+            at += 20 * 86_400_000L
+            view()
+            assertEquals(listOf("30", "1"), requests)
+            // After more than a month, the 4-day candles too.
+            requests.clear()
+            at += 40 * 86_400_000L
+            val late = view()
+            assertEquals(listOf("90", "30", "1"), requests)
+            val closed = late.candles.filter { !it.forming }
+            assertEquals(closed.map { it.closeMillis }.distinct(), closed.map { it.closeMillis })
+            assertTrue(closed.zipWithNext().all { (a, b) -> b.closeMillis > a.closeMillis })
         }
     }
 

@@ -192,7 +192,7 @@ class MarketFeedRepository(
         const val DEVICE_TABLE = "device_settings"
         const val LOGO_TABLE = "market_logo_cache"
         const val MAX_LOGO_BYTES = 256 * 1024
-        val LOCAL_TABLES = listOf(FEED_TABLE, DEVICE_TABLE, LOGO_TABLE)
+        val LOCAL_TABLES = listOf(FEED_TABLE, DEVICE_TABLE, LOGO_TABLE, CandleStore.SERIES_TABLE, CandleStore.ROWS_TABLE)
     }
 
     init {
@@ -202,6 +202,7 @@ class MarketFeedRepository(
         )
         db.execute("CREATE TABLE IF NOT EXISTS $DEVICE_TABLE (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS $LOGO_TABLE (url TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, data TEXT NOT NULL)")
+        CandleStore(db).create()
     }
 
     /** Cached logo bytes; logos older than [maxAgeMillis] count as missing so they are fetched again. */

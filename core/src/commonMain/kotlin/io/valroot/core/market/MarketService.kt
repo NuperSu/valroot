@@ -279,8 +279,8 @@ class MarketService internal constructor(
     }
 
     /**
-     * CoinGecko's candles of [coinId] for [days], from [CoingeckoCandleCache] when fetched recently. A rate limit starts
-     * the same one-minute pause as the market lists, and no candle request is made during it.
+     * CoinGecko's candles of [coinId] for [days]. A rate limit starts the same one-minute pause as the market lists, and
+     * no candle request is made during it.
      */
     private fun coingeckoCandles(
         coinId: String,
@@ -289,8 +289,6 @@ class MarketService internal constructor(
         coingecko: (url: String, apiKey: String?) -> String,
         baseUrl: String,
     ): List<MarketCandle> {
-        val key = "$coinId:${currency.lowercase()}:$days"
-        CoingeckoCandleCache.get(key, now())?.let { return it }
         marketFeeds.deviceSetting("coingecko_retry_after")?.toLongOrNull()?.takeIf { it > now() }?.let {
             throw CoingeckoProviderException(CoingeckoProviderFailure.RATE_LIMITED)
         }
@@ -303,45 +301,15 @@ class MarketService internal constructor(
                 }
                 throw failure
             }
-        return CoingeckoCandles.parse(payload, CoingeckoCandles.intervalMillis(days)).also { CoingeckoCandleCache.put(key, now(), it) }
-    }
-
-    /**
-     * CoinGecko's candle forming after [lastClose], from its shorter candles ([CoingeckoCandles.finerDays]): 4-hour candles
-     * up to their last close, then 30-minute ones. Null when none started yet or a shorter request fails, so the closed
-     * candles still show.
-     */
-    private fun formingCoingeckoCandle(
-        coinId: String,
-        currency: String,
-        days: Int,
-        lastClose: Long,
-        coingecko: (url: String, apiKey: String?) -> String,
-        baseUrl: String,
-    ): MarketCandle? {
-        val pieces = mutableListOf<MarketCandle>()
-        var covered = lastClose
-        for (shorter in CoingeckoCandles.finerDays(days)) {
-            val rows =
-                try {
-                    coingeckoCandles(coinId, currency, shorter, coingecko, baseUrl)
-                } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    break
-                }
-            val newer = rows.filter { it.openMillis >= covered }
-            pieces += newer
-            newer.lastOrNull()?.let { covered = it.closeMillis }
-        }
-        return CoingeckoCandles.forming(lastClose, pieces)
+        return CoingeckoCandles.parse(payload, CoingeckoCandles.intervalMillis(days))
     }
 
     /**
      * Candles of [coinId] in the display currency for [range], as traded: CoinGecko's first; Kraken's when CoinGecko
-     * cannot give them (a range shorter than its shortest candle, no market data consent, or a failed request) and
-     * Kraken requests are allowed (the order book consent). Null when neither has candles; a failure is rethrown when
-     * no source answered.
+     * cannot give them (no market data consent, or a failed request with nothing saved for the range) and Kraken
+     * requests are allowed (the order book consent). Candles are saved on this device and each request asks only for
+     * what is missing ([CoingeckoCandleHistory], [KrakenCandleHistory]). Null when neither has candles; a failure is
+     * rethrown when no source answered.
      */
     fun candles(
         coinId: String,
@@ -357,12 +325,12 @@ class MarketService internal constructor(
         val days = CoingeckoCandles.days(range, at)
         if (consent()) {
             try {
-                val interval = CoingeckoCandles.intervalMillis(days)
-                val candles = coingeckoCandles(coinId, currency, days, coingecko, baseUrl).filter { it.closeMillis > from }
-                if (candles.isNotEmpty()) {
-                    val forming = formingCoingeckoCandle(coinId, currency, days, candles.last().closeMillis, coingecko, baseUrl)
-                    return CandleSeries(CoingeckoCandles.SOURCE, interval, candles + listOfNotNull(forming))
-                }
+                val tier = CoingeckoTier.of(days)
+                val candles =
+                    CoingeckoCandleHistory(CandleStore(db), coinId, currency, at) { requested ->
+                        coingeckoCandles(coinId, currency, requested, coingecko, baseUrl)
+                    }.candles(tier, from).filter { it.closeMillis > from }
+                if (candles.isNotEmpty()) return CandleSeries(CoingeckoCandles.SOURCE, tier.intervalMillis, candles)
             } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
                 throw cancelled
             } catch (failed: Exception) {
@@ -380,7 +348,10 @@ class MarketService internal constructor(
                 }
             if (pair != null) {
                 val minutes = KrakenCandles.intervalMinutes(range, at)
-                val candles = KrakenCandles.parse(kraken(KrakenCandles.url(pair, minutes, from)), minutes).filter { it.closeMillis > from }
+                val candles =
+                    KrakenCandleHistory(CandleStore(db), pair, coinId, minutes, at) { since ->
+                        KrakenCandles.parse(kraken(KrakenCandles.url(pair, minutes, since)), minutes)
+                    }.candles(from).filter { it.closeMillis > from }
                 if (candles.isNotEmpty()) {
                     return CandleSeries("${KrakenCandles.SOURCE} ${pair.display}", minutes * 60_000L, candles)
                 }

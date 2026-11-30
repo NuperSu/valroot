@@ -83,17 +83,6 @@ object CoingeckoCandles {
     }
 
     /**
-     * Shorter candle ranges that cover the candle still forming after the last closed one, longest first: CoinGecko
-     * lists closed candles only, so a 4-day candle can be up to four days behind.
-     */
-    fun finerDays(days: Int): List<Int> =
-        when {
-            days <= 2 -> emptyList()
-            days <= 30 -> listOf(1)
-            else -> listOf(7, 1)
-        }
-
-    /**
      * The candle forming after [lastClose], combined from shorter closed candles that started at or after it: the first
      * open, the highest high, the lowest low and the latest close. Null when none started yet.
      */
@@ -151,36 +140,6 @@ object CoingeckoCandles {
 
     private val COIN_ID = Regex("[a-z0-9-]{1,100}")
     private val CURRENCY = Regex("[A-Za-z]{2,10}")
-}
-
-/**
- * CoinGecko candle responses kept for [MAX_AGE_MILLIS] in this process, by coin, currency and days. Ranges share them:
- * the 7-day response is both the 1W candles and the 4-hour pieces of a forming 4-day candle, so switching ranges rarely
- * needs a request, which matters with CoinGecko's few keyless requests a minute.
- */
-internal object CoingeckoCandleCache {
-    const val MAX_AGE_MILLIS = 3 * 60_000L
-    private const val MAX_ENTRIES = 64
-    private val entries = LinkedHashMap<String, Pair<Long, List<MarketCandle>>>()
-    private val lock = kotlinx.atomicfu.locks.SynchronizedObject()
-
-    fun get(
-        key: String,
-        now: Long,
-    ): List<MarketCandle>? =
-        kotlinx.atomicfu.locks.synchronized(lock) { entries[key]?.takeIf { now - it.first in 0 until MAX_AGE_MILLIS }?.second }
-
-    fun put(
-        key: String,
-        now: Long,
-        candles: List<MarketCandle>,
-    ) = kotlinx.atomicfu.locks.synchronized(lock) {
-        entries.remove(key)
-        entries[key] = now to candles
-        while (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
-    }
-
-    fun clear() = kotlinx.atomicfu.locks.synchronized(lock) { entries.clear() }
 }
 
 /**
