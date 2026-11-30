@@ -217,6 +217,81 @@ class MarketCandlesTest {
         }
     }
 
+    /** A 4-hour bucket with a hole in its 30-minute candles is not saved as closed; the provider's own candle fills it. */
+    @Test fun aBucketWithAHoleIsNotSavedAsClosed() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val hour = 3_600_000L
+            val start = (now / (4 * hour)) * (4 * hour) - 8 * hour
+            var at = start + 6 * hour
+            val app = PortfolioApplication(db) { at }
+            app.market.setConsent(true)
+            val requests = mutableListOf<String>()
+            var fourHourRows = "[[$start,100,101,99,100]]"
+            val transport = { url: String, _: String? ->
+                val days = url.substringAfter("days=")
+                requests += days
+                when (days) {
+                    "7" -> fourHourRows
+                    // One 30-minute candle at the start of the next bucket, a hole, then candles in the bucket after it.
+                    else ->
+                        "[[${start + halfHour},100,150,99,100],[${start + 4 * hour + halfHour},100,101,99,100]," +
+                            "[${start + 5 * hour},100,101,99,100]]"
+                }
+            }
+
+            fun view() = app.market.candles("bitcoin", CandleRange.WEEK, transport, { error("Kraken is not needed") })!!
+
+            view()
+            val saved =
+                db.query(
+                    "SELECT COUNT(*) FROM market_candles c JOIN market_candle_series s ON (c.id >> 43) = s.id WHERE s.interval_millis = ${4 * hour}",
+                )
+            assertEquals(listOf(listOf("1")), saved, "only the provider's 4-hour candle is saved")
+            // Once the last fetch is not fresh, the gap is asked for again and the provider's candle replaces the built one.
+            requests.clear()
+            fourHourRows = "[[$start,100,101,99,100],[${start + 4 * hour},100,120,90,110]]"
+            at += 4 * 60_000L
+            val later = view()
+            assertTrue("7" in requests)
+            val filled = later.candles.single { it.closeMillis == start + 4 * hour }
+            assertEquals(ExactDecimal.parse("120"), filled.high)
+        }
+    }
+
+    /** Kraken's forming candle stays on screen between requests, and a failed refresh leaves the saved candles. */
+    @Test fun krakenKeepsItsFormingCandleAndSavedCandlesWhenARefreshFails() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            var at = now
+            val app = PortfolioApplication(db) { at }
+            app.market.setOrderBookConsent(true)
+            val noCoingecko = { _: String, _: String? -> error("no CoinGecko") }
+            var fail = false
+            // One closed 5-minute candle, then the one forming.
+            val fiveMinutes = 300_000L
+            val open = now / fiveMinutes * fiveMinutes - fiveMinutes
+            val kraken = { _: String ->
+                if (fail) throw KrakenRateLimitedException(60_000)
+                """{"error":[],"result":{"XXBTZUSD":[[${open / 1000},"100","101","99","100.5","100","1",3],""" +
+                    """[${(open + fiveMinutes) / 1000},"100.5","102","100","101","101","1",2]],"last":0}}"""
+            }
+
+            fun view() = app.market.candles("bitcoin", CandleRange.FOUR_HOURS, noCoingecko, kraken)!!
+
+            assertTrue(view().candles.last().forming)
+            // Within three minutes no request is made, and the forming candle still shows.
+            fail = true
+            at += 60_000L
+            val again = view()
+            assertTrue(again.candles.last().forming)
+            assertTrue(!again.stale)
+            // Later, a failed refresh shows the saved candles, marked as not updated.
+            at += 4 * 60_000L
+            val failed = view()
+            assertEquals(1, failed.candles.count { !it.forming })
+            assertTrue(failed.stale)
+        }
+    }
+
     @Test fun krakensLastRowIsTheCandleStillForming() {
         val candles = KrakenCandles.parse(kraken("XXBTZUSD"), 1)
         assertEquals(listOf(false, true), candles.map { it.forming })

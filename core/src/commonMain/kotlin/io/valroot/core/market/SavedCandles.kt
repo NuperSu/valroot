@@ -44,14 +44,16 @@ internal class CoingeckoCandleHistory(
     private fun series(tier: CoingeckoTier) = store.series(SOURCE, coin, currency, tier.intervalMillis)
 
     /**
-     * Candles of [tier] closing after [fromMillis], with the one still forming last. A failed request leaves what is
-     * saved when earlier requests reached back to [fromMillis]; otherwise the failure is thrown.
+     * Candles of [tier] closing after [fromMillis]: the saved ones, then those built from shorter candles, the one still
+     * forming last. A failed request leaves what is saved when earlier requests reached back to [fromMillis], marked
+     * [CandleSeries.stale] by the caller through [failed]; otherwise the failure is thrown.
      */
     fun candles(
         tier: CoingeckoTier,
         fromMillis: Long,
     ): List<MarketCandle> {
-        val forming =
+        failed = false
+        val built =
             try {
                 refresh(tier, fromMillis)
             } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
@@ -59,16 +61,21 @@ internal class CoingeckoCandleHistory(
             } catch (failure: Exception) {
                 val covered = series(tier).coveredFrom
                 if (covered == null || covered > fromMillis) throw failure
-                null
+                failed = true
+                emptyList()
             }
-        return store.candles(series(tier), fromMillis) + listOfNotNull(forming)
+        return store.candles(series(tier), fromMillis) + built
     }
 
-    /** Brings [tier] up to date back to [fromMillis] and returns its candle still forming, built from shorter ones. */
+    /** Whether the last [candles] call showed saved candles because a request failed. */
+    var failed = false
+        private set
+
+    /** Brings [tier] up to date back to [fromMillis] and returns its candles built from shorter ones, not yet saved. */
     private fun refresh(
         tier: CoingeckoTier,
         fromMillis: Long,
-    ): MarketCandle? {
+    ): List<MarketCandle> {
         val series = series(tier)
         val span = store.span(series)
         val wanted = tier.daysCovering(now - fromMillis)
@@ -83,47 +90,80 @@ internal class CoingeckoCandleHistory(
                 now - span.second > tier.fillableMillis && now - span.second > tier.intervalMillis -> tier.daysCovering(now - span.second)
                 else -> null
             }
-        if (days != null) {
-            val fetched = fetch(days)
-            store.save(series, fetched, now, now - days * DAY_MILLIS)
-            store.prune(series, now - tier.keepMillis)
-        }
-        val newest = (if (days == null) span else store.span(series))?.second ?: return null
-        val finer = tier.finer ?: return null
+        if (days != null) fetchInto(tier, days)
+        val finer = tier.finer ?: return emptyList()
+        val newest = store.span(series)?.second ?: return emptyList()
         try {
             refresh(finer, newest)
         } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // Without shorter candles the closed ones still show.
-            return null
+            return emptyList()
         }
-        return rollUp(tier, series, newest)
+        val built = rollUp(tier, newest)
+        // Shorter candles with a hole cannot make this length's candle; the provider's own fills it once not fresh.
+        if (built.gap && days == null && now - series(tier).fetchedAt >= FRESH_MILLIS) {
+            fetchInto(tier, tier.daysCovering(now - newest))
+            return rollUp(tier, store.span(series)?.second ?: newest).candles
+        }
+        return built.candles
     }
 
+    private fun fetchInto(
+        tier: CoingeckoTier,
+        days: Int,
+    ) {
+        val series = series(tier)
+        store.save(series, fetch(days), now, now - days * DAY_MILLIS)
+        store.prune(series, now - tier.keepMillis)
+    }
+
+    /** Candles built from shorter ones, and whether a bucket before the last had a hole. */
+    private class Built(
+        val candles: List<MarketCandle>,
+        val gap: Boolean,
+    )
+
     /**
-     * Builds [tier]'s candles after [lastClose] from shorter saved candles: each length's whole buckets are saved as
-     * closed candles, and the last partial one is returned as the candle forming.
+     * Builds [tier]'s candles after [lastClose] from shorter saved candles. A bucket whose pieces cover it without a hole
+     * is complete: the unbroken run of complete buckets after [lastClose] is saved as closed candles. The rest are shown
+     * but not saved, the last as the candle forming.
      */
     private fun rollUp(
         tier: CoingeckoTier,
-        series: CandleStore.Series,
         lastClose: Long,
-    ): MarketCandle? {
+    ): Built {
         val pieces = pieces(tier, lastClose)
-        if (pieces.isEmpty()) return null
-        val buckets = pieces.groupBy { (it.openMillis - lastClose) / tier.intervalMillis }
-        val covered = pieces.last().closeMillis
-        val closed = mutableListOf<MarketCandle>()
-        var forming: MarketCandle? = null
-        buckets.toSortedMap().forEach { (index, group) ->
+        if (pieces.isEmpty()) return Built(emptyList(), false)
+        val buckets = pieces.groupBy { (it.openMillis - lastClose) / tier.intervalMillis }.toSortedMap()
+        val saved = mutableListOf<MarketCandle>()
+        val shown = mutableListOf<MarketCandle>()
+        var unbroken = true
+        var gap = false
+        var expected = 0L
+        buckets.forEach { (index, group) ->
             val start = lastClose + index * tier.intervalMillis
             val end = start + tier.intervalMillis
             val candle = CoingeckoCandles.forming(start, group) ?: return@forEach
-            if (covered >= end) closed += candle.copy(closeMillis = end, forming = false) else forming = candle
+            val skipped = index != expected
+            val complete =
+                !skipped &&
+                    group.first().openMillis - start <= TOLERANCE_MILLIS &&
+                    end - group.last().closeMillis <= TOLERANCE_MILLIS &&
+                    group.zipWithNext().all { (a, b) -> b.openMillis - a.closeMillis <= TOLERANCE_MILLIS }
+            expected = index + 1
+            val last = index == buckets.lastKey()
+            if (complete && unbroken) {
+                saved += candle.copy(closeMillis = end, forming = false)
+            } else {
+                unbroken = false
+                if (skipped || (!last && !complete)) gap = true
+                shown += if (last) candle else candle.copy(forming = false)
+            }
         }
-        if (closed.isNotEmpty()) store.save(series, closed, null)
-        return forming
+        if (saved.isNotEmpty()) store.save(series(tier), saved)
+        return Built(shown, gap)
     }
 
     /** Shorter saved candles opening at or after [after], each length taking over where the longer one ends. */
@@ -139,6 +179,9 @@ internal class CoingeckoCandleHistory(
     companion object {
         const val SOURCE = "coingecko"
 
+        /** Shorter candles this close together, or to a bucket's edge, leave no hole. */
+        const val TOLERANCE_MILLIS = MINUTE_MILLIS
+
         /** A length fetched this recently is not asked for again. */
         const val FRESH_MILLIS = 3 * MINUTE_MILLIS
     }
@@ -146,8 +189,10 @@ internal class CoingeckoCandleHistory(
 
 /**
  * Kraken candles of one pair at one length, saved in [store]: each request asks only from the newest saved candle
- * (`since`), or from the range start when the saved ones do not reach it, and none within
- * [CoingeckoCandleHistory.FRESH_MILLIS] of the last. Kraken's last row is the candle still forming; it is not saved.
+ * (`since`), or from the range start when earlier requests did not reach it, and none within
+ * [CoingeckoCandleHistory.FRESH_MILLIS] of the last. Kraken's last row is the candle still forming: it is kept in this
+ * process ([KrakenFormingCandles]) rather than saved, so it shows between requests. A failed refresh leaves the saved
+ * candles when earlier requests reached the range start ([failed]); otherwise the failure is thrown.
  */
 internal class KrakenCandleHistory(
     private val store: CandleStore,
@@ -157,25 +202,57 @@ internal class KrakenCandleHistory(
     private val now: Long,
     private val fetch: (sinceMillis: Long) -> List<MarketCandle>,
 ) {
+    /** Whether the last [candles] call showed saved candles because a request failed. */
+    var failed = false
+        private set
+
     fun candles(fromMillis: Long): List<MarketCandle> {
         val interval = minutes * MINUTE_MILLIS
         val series = store.series("kraken:${pair.display}", coin, pair.quote, interval)
         val span = store.span(series)
         val reaches = (series.coveredFrom ?: Long.MAX_VALUE) <= fromMillis
-        var forming: MarketCandle? = null
+        failed = false
         if (!reaches || now - series.fetchedAt >= CoingeckoCandleHistory.FRESH_MILLIS) {
             val since = if (reaches && span != null) span.second - interval else fromMillis
-            val rows = fetch(since)
-            store.save(series, rows, now, since)
-            store.prune(series, now - KRAKEN_ROWS * interval)
-            forming = rows.lastOrNull()?.takeIf { it.forming }
+            try {
+                val rows = fetch(since)
+                store.save(series, rows, now, since)
+                store.prune(series, now - KRAKEN_ROWS * interval)
+                KrakenFormingCandles.put(series.id, rows.lastOrNull()?.takeIf { it.forming })
+            } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (!reaches) throw failure
+                failed = true
+            }
         }
-        return store.candles(series, fromMillis) + listOfNotNull(forming)
+        val saved = store.candles(series, fromMillis)
+        val forming =
+            KrakenFormingCandles.get(series.id)?.takeIf { candle ->
+                saved.lastOrNull()?.let { candle.openMillis >= it.closeMillis }
+                    ?: true
+            }
+        return saved + listOfNotNull(forming)
     }
 
     private companion object {
         /** Kraken returns at most this many candles per request. */
         const val KRAKEN_ROWS = 720
+    }
+}
+
+/** Kraken's latest forming candle per saved candle series, in this process. */
+internal object KrakenFormingCandles {
+    private val candles = mutableMapOf<Long, MarketCandle>()
+    private val lock = kotlinx.atomicfu.locks.SynchronizedObject()
+
+    fun get(series: Long): MarketCandle? = kotlinx.atomicfu.locks.synchronized(lock) { candles[series] }
+
+    fun put(
+        series: Long,
+        candle: MarketCandle?,
+    ) = kotlinx.atomicfu.locks.synchronized(lock) {
+        if (candle == null) candles.remove(series) else candles[series] = candle
     }
 }
 

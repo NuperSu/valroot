@@ -22,11 +22,15 @@ data class MarketCandle(
     val forming: Boolean = false,
 )
 
-/** Candles of one coin for a chart range, with where they come from and the length of each candle. */
+/**
+ * Candles of one coin for a chart range, with where they come from and the length of each candle. [stale] says a
+ * refresh failed and these are the candles saved earlier.
+ */
 data class CandleSeries(
     val source: String,
     val intervalMillis: Long,
     val candles: List<MarketCandle>,
+    val stale: Boolean = false,
 )
 
 /**

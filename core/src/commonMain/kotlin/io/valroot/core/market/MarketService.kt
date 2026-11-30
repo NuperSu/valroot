@@ -326,11 +326,12 @@ class MarketService internal constructor(
         if (consent()) {
             try {
                 val tier = CoingeckoTier.of(days)
-                val candles =
+                val history =
                     CoingeckoCandleHistory(CandleStore(db), coinId, currency, at) { requested ->
                         coingeckoCandles(coinId, currency, requested, coingecko, baseUrl)
-                    }.candles(tier, from).filter { it.closeMillis > from }
-                if (candles.isNotEmpty()) return CandleSeries(CoingeckoCandles.SOURCE, tier.intervalMillis, candles)
+                    }
+                val candles = history.candles(tier, from).filter { it.closeMillis > from }
+                if (candles.isNotEmpty()) return CandleSeries(CoingeckoCandles.SOURCE, tier.intervalMillis, candles, history.failed)
             } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
                 throw cancelled
             } catch (failed: Exception) {
@@ -348,12 +349,13 @@ class MarketService internal constructor(
                 }
             if (pair != null) {
                 val minutes = KrakenCandles.intervalMinutes(range, at)
-                val candles =
+                val history =
                     KrakenCandleHistory(CandleStore(db), pair, coinId, minutes, at) { since ->
                         KrakenCandles.parse(kraken(KrakenCandles.url(pair, minutes, since)), minutes)
-                    }.candles(from).filter { it.closeMillis > from }
+                    }
+                val candles = history.candles(from).filter { it.closeMillis > from }
                 if (candles.isNotEmpty()) {
-                    return CandleSeries("${KrakenCandles.SOURCE} ${pair.display}", minutes * 60_000L, candles)
+                    return CandleSeries("${KrakenCandles.SOURCE} ${pair.display}", minutes * 60_000L, candles, history.failed)
                 }
             }
         }
