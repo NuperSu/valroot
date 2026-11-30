@@ -459,17 +459,12 @@ internal fun ModelWorkspace(
         val quote = snapshot?.currency
         // Market-only coins have no saved prices; their page uses the CoinGecko listing instead.
         if (asset != null && quote != null && !asset.value.startsWith("coingecko:")) {
-            val duration =
-                when (coinRange) {
-                    "1H" -> 3_600_000L
-                    "1D" -> 86_400_000L
-                    "1W" -> 7 * 86_400_000L
-                    "3M" -> 90 * 86_400_000L
-                    "1Y" -> 365 * 86_400_000L
-                    else -> 30 * 86_400_000L
-                }
             val end = app.analytics.evaluationTimeMillis()
-            val start = (end - duration).coerceAtLeast(0)
+            val start =
+                (
+                    io.valroot.core.market.CandleRange
+                        .of(coinRange) ?: io.valroot.core.market.CandleRange.DAY
+                ).startMillis(end)
             val span = end - start
             priceLoading = true
             priceError = false

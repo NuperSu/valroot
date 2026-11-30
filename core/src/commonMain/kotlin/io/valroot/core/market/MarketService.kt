@@ -351,10 +351,11 @@ class MarketService internal constructor(
         baseUrl: String = "https://api.coingecko.com/api/v3",
     ): CandleSeries? {
         val currency = app.assets.currency().value
-        val from = now() - range.spanMillis
+        val at = now()
+        val from = range.startMillis(at)
         var failure: Exception? = null
-        val days = CoingeckoCandles.days(range)
-        if (days != null && consent()) {
+        val days = CoingeckoCandles.days(range, at)
+        if (consent()) {
             try {
                 val interval = CoingeckoCandles.intervalMillis(days)
                 val candles = coingeckoCandles(coinId, currency, days, coingecko, baseUrl).filter { it.closeMillis > from }
@@ -378,7 +379,7 @@ class MarketService internal constructor(
                     null
                 }
             if (pair != null) {
-                val minutes = KrakenCandles.intervalMinutes(range)
+                val minutes = KrakenCandles.intervalMinutes(range, at)
                 val candles = KrakenCandles.parse(kraken(KrakenCandles.url(pair, minutes, from)), minutes).filter { it.closeMillis > from }
                 if (candles.isNotEmpty()) {
                     return CandleSeries("${KrakenCandles.SOURCE} ${pair.display}", minutes * 60_000L, candles)

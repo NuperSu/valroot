@@ -110,7 +110,7 @@ class HttpCoingeckoTransportTest {
     }
 
     @Test fun everyCandleRequestTheAppMakesIsAllowed() {
-        CandleRange.entries.mapNotNull(CoingeckoCandles::days).forEach { days ->
+        CandleRange.entries.map { CoingeckoCandles.days(it, 1_800_000_000_000L) }.forEach { days ->
             val response = Response(200)
             val url = CoingeckoCandles.url(base, "shiba-inu", "USD", days)
             assertEquals("{}", HttpCoingeckoTransport(openConnection = { response }).feed(url, "key"))

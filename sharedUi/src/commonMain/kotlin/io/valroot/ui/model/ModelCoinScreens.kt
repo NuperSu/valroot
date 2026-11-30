@@ -112,7 +112,7 @@ data class ModelCoinDetailState(
     val alerts: List<ModelAlertRule>,
     val orderSource: String,
     val orderRows: List<ModelOrderRow>,
-    val enabledRanges: Set<String> = setOf("1H", "1D", "1W", "1M", "3M", "1Y"),
+    val enabledRanges: Set<String> = COIN_RANGES.toSet(),
     val transactionEmpty: String = "No transactions",
     /** Why new alerts cannot be added; shown in the Alerts tab. */
     val alertsUnavailable: String? = null,
@@ -296,10 +296,12 @@ fun ColumnScope.ModelCoinDetail(
                 )
                 Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("1H", "1D", "1W", "1M", "3M", "1Y").forEach { range ->
+            Row(Modifier.fillMaxWidth()) {
+                COIN_RANGES.forEach { range ->
                     Text(
                         range,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
                         color =
                             if (range in state.enabledRanges && range == state.selectedRange) {
                                 c.onSurface
@@ -310,6 +312,7 @@ fun ColumnScope.ModelCoinDetail(
                         fontWeight = FontWeight.SemiBold,
                         modifier =
                             Modifier
+                                .weight(1f)
                                 .clip(CircleShape)
                                 .background(
                                     if (range ==
@@ -325,7 +328,7 @@ fun ColumnScope.ModelCoinDetail(
                                         range in state.enabledRanges,
                                     role = Role.RadioButton,
                                 ) { actions.onRange(range) }
-                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                                .padding(vertical = 9.dp),
                     )
                 }
             }
@@ -574,3 +577,8 @@ private fun OrderBookLine(
         Text(askAmount, Modifier.weight(1f), fontSize = 12.sp, textAlign = TextAlign.End, maxLines = 1)
     }
 }
+
+/** Coin chart ranges, shortest first. */
+internal val COIN_RANGES =
+    io.valroot.core.market.CandleRange.entries
+        .map { it.label }

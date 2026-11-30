@@ -41,7 +41,7 @@ class KrakenPriceTransport(
 
         /** Coin chart candles ([KrakenCandles.url]). */
         private val CANDLES_URL =
-            Regex("https://api\\.kraken\\.com/0/public/OHLC\\?pair=[A-Z0-9]{4,20}&interval=(1|30|240|1440|10080)&since=[0-9]{1,12}")
+            Regex("https://api\\.kraken\\.com/0/public/OHLC\\?pair=[A-Z0-9]{4,20}&interval=(5|15|30|60|240|1440|10080)&since=[0-9]{1,12}")
         private val DEPTH_URL = Regex("https://api\\.kraken\\.com/0/public/Depth\\?pair=[A-Z0-9]{4,20}&count=([1-9]|1[0-9]|2[0-5])")
     }
 

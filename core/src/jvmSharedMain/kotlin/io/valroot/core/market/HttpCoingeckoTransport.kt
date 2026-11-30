@@ -22,7 +22,7 @@ class HttpCoingeckoTransport(
 
     private companion object {
         val HISTORY_PATH = Regex("[a-z0-9][a-z0-9-]*/history\\?date=[0-9]{2}-[0-9]{2}-[0-9]{4}&localization=false")
-        val CHART_PATH = Regex("[a-z0-9][a-z0-9-]*/market_chart\\?vs_currency=[a-z]{3,4}&days=(1|7|30|90|365)")
+        val CHART_PATH = Regex("[a-z0-9][a-z0-9-]*/market_chart\\?vs_currency=[a-z]{3,4}&days=(1|7|30|90|180|365)")
         val MARKETS_PATH =
             Regex(
                 "coins/markets\\?vs_currency=[a-z]{3,4}&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h,7d",
@@ -31,7 +31,7 @@ class HttpCoingeckoTransport(
         val KRAKEN_TICKERS_PATH = Regex("coins/[a-z0-9][a-z0-9-]{0,99}/tickers\\?exchange_ids=kraken")
 
         /** Coin chart candles ([CoingeckoCandles.url]). */
-        val CANDLES_PATH = Regex("coins/[a-z0-9][a-z0-9-]{0,99}/ohlc\\?vs_currency=[a-z]{2,10}&days=(1|7|30|90|365)")
+        val CANDLES_PATH = Regex("coins/[a-z0-9][a-z0-9-]{0,99}/ohlc\\?vs_currency=[a-z]{2,10}&days=(1|7|30|90|180|365)")
         const val ASSET_PLATFORMS_PATH = "asset_platforms"
         const val COINS_LIST_PATH = "coins/list?include_platform=true"
         val LINKED_MARKETS_PATH =

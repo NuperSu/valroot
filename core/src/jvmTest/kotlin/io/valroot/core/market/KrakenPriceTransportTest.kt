@@ -190,14 +190,14 @@ class KrakenPriceTransportTest {
             val url =
                 KrakenCandles.url(
                     KrakenPair("ETH", "USD"),
-                    KrakenCandles.intervalMinutes(range),
-                    1_800_000_000_000L - range.spanMillis,
+                    KrakenCandles.intervalMinutes(range, 1_800_000_000_000L),
+                    range.startMillis(1_800_000_000_000L),
                 )
             assertEquals("{}", transport.get(url))
         }
         assertEquals(CandleRange.entries.size, requests)
         assertFailsWith<IllegalArgumentException> {
-            transport.get("https://api.kraken.com/0/public/OHLC?pair=ETHUSD&interval=5&since=1")
+            transport.get("https://api.kraken.com/0/public/OHLC?pair=ETHUSD&interval=2&since=1")
         }
     }
 

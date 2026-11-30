@@ -29,23 +29,39 @@ data class CandleSeries(
     val candles: List<MarketCandle>,
 )
 
-/** The coin chart ranges candles are loaded for, with how far back each reaches. */
+/**
+ * The coin chart ranges, with how far back each reaches: a fixed span, or for [YEAR_TO_DATE] the start of the UTC year.
+ */
 enum class CandleRange(
     val label: String,
-    val spanMillis: Long,
+    private val spanMillis: Long?,
 ) {
-    HOUR("1H", 3_600_000L),
-    DAY("1D", 86_400_000L),
-    WEEK("1W", 7 * 86_400_000L),
-    MONTH("1M", 30 * 86_400_000L),
-    QUARTER("3M", 90 * 86_400_000L),
-    YEAR("1Y", 365 * 86_400_000L),
+    FOUR_HOURS("4H", 4 * HOUR_MILLIS),
+    TWELVE_HOURS("12H", 12 * HOUR_MILLIS),
+    DAY("1D", DAY_MILLIS),
+    THREE_DAYS("3D", 3 * DAY_MILLIS),
+    WEEK("1W", 7 * DAY_MILLIS),
+    MONTH("1M", 30 * DAY_MILLIS),
+    QUARTER("3M", 90 * DAY_MILLIS),
+    HALF_YEAR("6M", 180 * DAY_MILLIS),
+    YEAR_TO_DATE("YTD", null),
+    YEAR("1Y", 365 * DAY_MILLIS),
     ;
+
+    /** Where this range starts when it ends at [nowMillis]. */
+    fun startMillis(nowMillis: Long): Long =
+        spanMillis?.let { (nowMillis - it).coerceAtLeast(0) }
+            ?: kotlin.time.Instant
+                .parse("${kotlin.time.Instant.fromEpochMilliseconds(nowMillis).toString().take(4)}-01-01T00:00:00Z")
+                .toEpochMilliseconds()
 
     companion object {
         fun of(label: String): CandleRange? = entries.firstOrNull { it.label == label }
     }
 }
+
+private const val HOUR_MILLIS = 3_600_000L
+private const val DAY_MILLIS = 24 * HOUR_MILLIS
 
 /**
  * CoinGecko's OHLC candles. It picks the candle length from the days requested: 30 minutes for 1–2 days, 4 hours for
@@ -54,16 +70,17 @@ enum class CandleRange(
 object CoingeckoCandles {
     const val SOURCE = "CoinGecko"
 
-    /** Days requested per range; null for ranges shorter than CoinGecko's shortest candle. */
-    fun days(range: CandleRange): Int? =
-        when (range) {
-            CandleRange.HOUR -> null
-            CandleRange.DAY -> 1
-            CandleRange.WEEK -> 7
-            CandleRange.MONTH -> 30
-            CandleRange.QUARTER -> 90
-            CandleRange.YEAR -> 365
-        }
+    /** The `days` values CoinGecko's free API accepts for candles. */
+    val DAYS = listOf(1, 7, 30, 90, 180, 365)
+
+    /** The shortest accepted [DAYS] that covers [range] when it ends at [nowMillis]; the candles are then cut to the range. */
+    fun days(
+        range: CandleRange,
+        nowMillis: Long,
+    ): Int {
+        val span = nowMillis - range.startMillis(nowMillis)
+        return DAYS.firstOrNull { it * DAY_MILLIS >= span } ?: DAYS.last()
+    }
 
     /**
      * Shorter candle ranges that cover the candle still forming after the last closed one, longest first: CoinGecko
@@ -173,16 +190,22 @@ internal object CoingeckoCandleCache {
 object KrakenCandles {
     const val SOURCE = "Kraken"
 
-    /** Candle length in minutes per range, so each range shows a few dozen candles. */
-    fun intervalMinutes(range: CandleRange): Int =
-        when (range) {
-            CandleRange.HOUR -> 1
-            CandleRange.DAY -> 30
-            CandleRange.WEEK -> 240
-            CandleRange.MONTH -> 1440
-            CandleRange.QUARTER -> 1440
-            CandleRange.YEAR -> 10080
+    /** Candle length in minutes for [range] ending at [nowMillis], so each range shows a few dozen candles. */
+    fun intervalMinutes(
+        range: CandleRange,
+        nowMillis: Long,
+    ): Int {
+        val span = nowMillis - range.startMillis(nowMillis)
+        return when {
+            span <= 4 * HOUR_MILLIS -> 5
+            span <= 12 * HOUR_MILLIS -> 15
+            span <= DAY_MILLIS -> 30
+            span <= 3 * DAY_MILLIS -> 60
+            span <= 7 * DAY_MILLIS -> 240
+            span <= 90 * DAY_MILLIS -> 1440
+            else -> 10080
         }
+    }
 
     fun url(
         pair: KrakenPair,

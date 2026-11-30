@@ -27,6 +27,7 @@ import io.valroot.core.market.PriceStatus
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
 import io.valroot.core.reconcile.EffectiveActivity
+import io.valroot.ui.model.COIN_RANGES
 import io.valroot.ui.model.ChartData
 import io.valroot.ui.model.ChartStyle
 import io.valroot.ui.model.ModelAlertEditor
@@ -382,7 +383,7 @@ internal fun ColumnScope.ModelCoinBranch(
                     else -> ""
                 },
             orderRows = orderBookRows(orderBookData),
-            enabledRanges = if (useListing && !candleMode) setOf("1W") else setOf("1H", "1D", "1W", "1M", "3M", "1Y"),
+            enabledRanges = if (useListing && !candleMode) setOf("1W") else COIN_RANGES.toSet(),
             canAddTransaction = !asset.asset.value.startsWith("coingecko:"),
             chart = chartChoice.chart,
             chartStyle = chartStyle,

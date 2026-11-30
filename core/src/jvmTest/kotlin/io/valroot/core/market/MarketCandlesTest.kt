@@ -45,6 +45,26 @@ class MarketCandlesTest {
         assertFailsWith<IllegalArgumentException> { CoingeckoCandles.parse("""[[$now,0,110,0,105]]""", halfHour) }
     }
 
+    @Test fun eachRangeAsksForTheShortestCoveringRequest() {
+        // 2026-11-30T12:00:00Z and 2026-02-10T12:00:00Z.
+        val november = 1_796_040_000_000L
+        val february = 1_770_724_800_000L
+        assertEquals(listOf("4H", "12H", "1D", "3D", "1W", "1M", "3M", "6M", "YTD", "1Y"), CandleRange.entries.map { it.label })
+        assertEquals(1_767_225_600_000L, CandleRange.YEAR_TO_DATE.startMillis(november))
+        assertEquals(1_767_225_600_000L, CandleRange.YEAR_TO_DATE.startMillis(february))
+        assertEquals(november - 4 * 3_600_000L, CandleRange.FOUR_HOURS.startMillis(november))
+        assertEquals(
+            listOf(1, 1, 1, 7, 7, 30, 90, 180, 365, 365),
+            CandleRange.entries.map { CoingeckoCandles.days(it, november) },
+        )
+        assertEquals(90, CoingeckoCandles.days(CandleRange.YEAR_TO_DATE, february))
+        assertEquals(
+            listOf(5, 15, 30, 60, 240, 1440, 1440, 10080, 10080, 10080),
+            CandleRange.entries.map { KrakenCandles.intervalMinutes(it, november) },
+        )
+        assertEquals(1440, KrakenCandles.intervalMinutes(CandleRange.YEAR_TO_DATE, february))
+    }
+
     @Test fun krakenRowsStartAtTheirTimestamp() {
         val candles = KrakenCandles.parse(kraken("XXBTZUSD"), 1)
         assertEquals(2, candles.size)
@@ -66,15 +86,17 @@ class MarketCandlesTest {
             assertEquals(halfHour, day.intervalMillis)
             assertEquals(listOf("https://api.coingecko.com/api/v3/coins/bitcoin/ohlc?vs_currency=usd&days=1"), requests)
 
-            // CoinGecko has no candles shorter than 30 minutes; Kraken needs its own consent.
+            // Without market data consent, Kraken answers only with its own consent, with candles sized to the range.
+            app.market.setConsent(false)
             requests.clear()
-            assertNull(app.market.candles("bitcoin", CandleRange.HOUR, fromCoingecko, fromKraken))
+            assertNull(app.market.candles("bitcoin", CandleRange.FOUR_HOURS, fromCoingecko, fromKraken))
             assertTrue(requests.isEmpty())
             app.market.setOrderBookConsent(true)
-            val hour = app.market.candles("bitcoin", CandleRange.HOUR, fromCoingecko, fromKraken)!!
-            assertEquals("Kraken XBT/USD", hour.source)
-            assertEquals(60_000L, hour.intervalMillis)
-            assertTrue(requests.single().startsWith("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1&since="))
+            val short = app.market.candles("bitcoin", CandleRange.FOUR_HOURS, fromCoingecko, fromKraken)!!
+            assertEquals("Kraken XBT/USD", short.source)
+            assertEquals(5 * 60_000L, short.intervalMillis)
+            assertTrue(requests.single().startsWith("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=5&since="))
+            app.market.setConsent(true)
 
             // A failed CoinGecko request falls back to Kraken (the earlier response is no longer kept).
             CoingeckoCandleCache.clear()

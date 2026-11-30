@@ -383,13 +383,7 @@ fun loadCandles(
 ): CandleResult =
     try {
         app.market.candles(coinId, range, coingecko, kraken)?.let { CandleResult.Loaded(it) }
-            ?: CandleResult.Unavailable(
-                if (range == io.valroot.core.market.CandleRange.HOUR) {
-                    "CoinGecko's shortest candles are 30 minutes. Allow Kraken data on the Order book tab for hourly candles."
-                } else {
-                    "No candles for this coin yet. Allow market data, or Kraken data on the Order book tab."
-                },
-            )
+            ?: CandleResult.Unavailable("No candles for this coin yet. Allow market data, or Kraken data on the Order book tab.")
     } catch (failure: io.valroot.core.market.CoingeckoProviderException) {
         CandleResult.Unavailable(
             if (failure.failure == io.valroot.core.market.CoingeckoProviderFailure.RATE_LIMITED) {
