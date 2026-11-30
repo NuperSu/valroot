@@ -77,7 +77,7 @@ class PhaseThreeTransactionsTest {
             assertEquals("1", onlyOnChain.metrics[2].value)
             val coin = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc, sameCoin = setOf(exchangeBtc)), "All")
             assertEquals("2", coin.metrics[2].value)
-            assertEquals("175.00 USD", coin.metrics[0].value, "weighted across both assets")
+            assertEquals("$175.00", coin.metrics[0].value, "weighted across both assets")
             assertEquals(listOf("Buy", "Buy"), coin.cards.map { it.kind })
             assertEquals(
                 2,
@@ -168,8 +168,8 @@ class PhaseThreeTransactionsTest {
             imported("sell", "-50000000", "150000000")
             app.reload()
             val timeline = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc), "All")
-            assertEquals("100.00 USD", timeline.metrics[0].value)
-            assertEquals("150.00 USD", timeline.metrics[1].value)
+            assertEquals("$100.00", timeline.metrics[0].value)
+            assertEquals("$150.00", timeline.metrics[1].value)
         }
     }
 
@@ -184,8 +184,8 @@ class PhaseThreeTransactionsTest {
             app.transactions.saveTransaction(trade("sell", "0.5", "300", TransactionType.SELL, 3000))
             val filter = ActivityFilter(asset = btc, limit = 1)
             val timeline = transactionTimeline(app, app.snapshot(), filter, "All")
-            assertEquals("175.00 USD", timeline.metrics[0].value)
-            assertEquals("300.00 USD", timeline.metrics[1].value)
+            assertEquals("$175.00", timeline.metrics[0].value)
+            assertEquals("$300.00", timeline.metrics[1].value)
             assertEquals(3, timeline.total)
             assertEquals(1, timeline.cards.size)
             assertEquals("$150.00", timeline.cards.single().worthThen)

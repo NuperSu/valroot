@@ -127,7 +127,7 @@ internal fun transactionTimeline(
         ) {
             "—"
         } else {
-            "${(sum / quantity).displayAmount()} ${data.currency.value}" +
+            (sum / quantity).asMoney(data.currency) +
                 if (eligible < count) " · $eligible/$count priced" else ""
         }
     }
