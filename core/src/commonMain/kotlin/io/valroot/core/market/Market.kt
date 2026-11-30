@@ -61,6 +61,9 @@ data class PriceObservation(
     }
 }
 
+/** The oldest price, in milliseconds, a historical valuation accepts ([io.valroot.core.application.PriceService.policy]). */
+const val HISTORY_PRICE_MAX_AGE_MILLIS = 86_400_000L
+
 data class PricePolicy(
     val providerPriority: List<ProviderId>,
     val maxAgeMillis: Long,

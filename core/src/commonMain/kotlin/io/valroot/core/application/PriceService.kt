@@ -312,7 +312,7 @@ class PriceService internal constructor(
                 ProviderId(KrakenPrices.PROVIDER_ID),
                 ProviderId(DefiLlamaPrices.PROVIDER_ID),
             ),
-            if (current) CURRENT_PRICE_MAX_AGE_MILLIS else 86_400_000L,
+            if (current) CURRENT_PRICE_MAX_AGE_MILLIS else io.valroot.core.market.HISTORY_PRICE_MAX_AGE_MILLIS,
             preferLatest = true,
             preferSource = true,
         )

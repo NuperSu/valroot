@@ -46,7 +46,7 @@ class PriceCompactionTest {
                 assertEquals(was.validAtMillis / bucket, got.validAtMillis / bucket, "period at ${instants[i]}")
             }
 
-            // Recent prices stay as saved, the manual one and its whole day stay, and no other older hour or day keeps two.
+            // Recent prices stay as saved, the manual one and its whole day stay, and no other older hour or day keeps more than its first price and a bridging last one.
             fun rows(
                 where: String,
                 vararg arguments: Long,
@@ -66,11 +66,67 @@ class PriceCompactionTest {
                     "SELECT COUNT(*) FROM (SELECT provider, " +
                         "valid_at - valid_at % CASE WHEN valid_at >= CAST(? AS INTEGER) THEN 3600000 ELSE 86400000 END AS b " +
                         "FROM $SAVED_PRICES WHERE manual=0 AND valid_at < CAST(? AS INTEGER) AND valid_at / 86400000 <> 3 " +
-                        "GROUP BY provider, b HAVING COUNT(*) > 1)",
+                        "GROUP BY provider, b HAVING COUNT(*) > 2)",
                     listOf((now - 90 * DAY).toString(), (now - 2 * DAY).toString()),
                 )
             assertEquals("0", shared.single().single())
             assertEquals(0, market.compactProviderPrices(now))
+        }
+    }
+
+    /** A day's last price bridges to the next day's first: an instant between them must not lose its fresh price. */
+    @Test fun aDaysLastPriceStaysWhenTheNextDayStartsLate() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            PortfolioApplication(db) { now }
+            val market = MarketRepository(db)
+            register(market)
+            val day = 10 * DAY
+            market.recordChangedProviderPrices(
+                listOf(
+                    observation(primary, day + 10 * MINUTE, "100"),
+                    observation(primary, day + 23 * HOUR + 50 * MINUTE, "101"),
+                    observation(primary, day + DAY + HOUR, "102"),
+                ),
+            )
+            val at = day + DAY + 30 * MINUTE
+            val dailyPolicy = PricePolicy(listOf(primary), HISTORY_PRICE_MAX_AGE_MILLIS)
+            assertEquals(PriceStatus.FRESH, market.lookup(btc, usd, at, now, dailyPolicy).status)
+            market.compactProviderPrices(now)
+            val after = market.lookup(btc, usd, at, now, dailyPolicy)
+            assertEquals(PriceStatus.FRESH, after.status)
+            assertEquals(
+                "101",
+                after.observation!!
+                    .price.value
+                    .toString(),
+            )
+        }
+    }
+
+    /** Irregular times: every instant keeps its status and source after thinning. */
+    @Test fun irregularPricesKeepEveryInstantsStatus() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            PortfolioApplication(db) { now }
+            val market = MarketRepository(db)
+            register(market)
+            val random = kotlin.random.Random(7)
+            var at = 0L
+            val points = mutableListOf<PriceObservation>()
+            while (at < now - 3 * DAY) {
+                // Gaps from a minute to 30 hours, so some days have no price and others end late.
+                at += MINUTE + random.nextLong(30 * HOUR)
+                points += observation(if (random.nextInt(4) == 0) fallback else primary, at, "${1000 + points.size}")
+            }
+            market.recordChangedProviderPrices(points)
+            val instants = (0 until 4000).map { random.nextLong(now - 3 * DAY) }
+            val policy = PricePolicy(listOf(primary, fallback), HISTORY_PRICE_MAX_AGE_MILLIS, preferLatest = true, preferSource = true)
+            val before = market.lookupSeries(btc, usd, instants, now, { policy })
+            assertTrue(market.compactProviderPrices(now) > 0)
+            val after = market.lookupSeries(btc, usd, instants, now, { policy })
+            instants.indices.forEach { i ->
+                assertEquals(before[i].status, after[i].status, "status at ${instants[i]}")
+                assertEquals(before[i].observation?.providerId, after[i].observation?.providerId, "source at ${instants[i]}")
+            }
         }
     }
 
