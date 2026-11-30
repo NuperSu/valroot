@@ -116,8 +116,7 @@ class PhaseThreeTransactionsTest {
 
             fun imported(
                 id: String,
-                btcUnits: String,
-                usdtUnits: String,
+                legs: List<Pair<AssetId, String>>,
             ) {
                 io.valroot.core.storage.Store(db).ingest(
                     io.valroot.core.storage.RawObservation(
@@ -141,7 +140,7 @@ class PhaseThreeTransactionsTest {
                         id,
                         io.valroot.core.ledger.ActivityKind.TRADE,
                         io.valroot.core.ledger.ActivityStatus.CONFIRMED,
-                        listOf(btcUnits to btc, usdtUnits to usdt).map { (units, asset) ->
+                        legs.map { (asset, units) ->
                             io.valroot.core.ledger.Movement(
                                 io.valroot.core.model
                                     .EventId("$id-${asset.value}"),
@@ -164,12 +163,55 @@ class PhaseThreeTransactionsTest {
                 )
             }
             // 1 BTC bought for 200 USDT ($100); 0.5 BTC sold for 150 USDT ($75).
-            imported("buy", "100000000", "-200000000")
-            imported("sell", "-50000000", "150000000")
+            imported("buy", listOf(btc to "100000000", usdt to "-200000000"))
+            imported("sell", listOf(btc to "-50000000", usdt to "150000000"))
             app.reload()
             val timeline = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc), "All")
             assertEquals("$100.00", timeline.metrics[0].value)
             assertEquals("$150.00", timeline.metrics[1].value)
+
+            // Exchange dollars (fiat:USD) are worth one dollar each without a saved price.
+            val exchangeUsd =
+                io.valroot.core.exchange.ExchangeAssets
+                    .currency("USD")
+            app.assets.register(
+                io.valroot.core.exchange.ExchangeAssets
+                    .currencyDefinition("USD"),
+                io.valroot.core.market
+                    .AssetMetadata("USD", "US dollar", 8, 0),
+            )
+            imported("dollars", listOf(btc to "100000000", exchangeUsd to "-30000000000"))
+            app.reload()
+            val withDollars = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc), "All")
+            assertEquals("$200.00", withDollars.metrics[0].value, "(100 + 300) / 2")
+
+            // One conversion of BTC and USDT into a third asset does not say which part each brought.
+            val third = AssetId("fixture:bnb")
+            app.assets.register(
+                io.valroot.core.market
+                    .AssetDefinition(
+                        third,
+                        io.valroot.core.market
+                            .AssetIdentity(io.valroot.core.market.AssetKind.CUSTOM, null, "BNB"),
+                    ),
+                io.valroot.core.market
+                    .AssetMetadata("BNB", "BNB", 8, 0),
+            )
+            app.prices.recordManual(
+                io.valroot.core.market.PriceObservation(
+                    "bnb",
+                    io.valroot.core.model
+                        .Price(third, usd, ExactDecimal.parse("10")),
+                    null,
+                    1000,
+                    1000,
+                    true,
+                ),
+            )
+            imported("dust", listOf(btc to "-10000000", usdt to "-1000000", third to "30000000"))
+            app.reload()
+            val withDust = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc), "All")
+            assertEquals("$150.00 · 1/2 priced", withDust.metrics[1].value)
         }
     }
 

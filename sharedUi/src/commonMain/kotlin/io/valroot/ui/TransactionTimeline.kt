@@ -52,7 +52,11 @@ internal fun transactionTimeline(
         id: AssetId,
         atMillis: Long,
     ): Rational? =
-        if (id == data.currency) {
+        // A currency held on an exchange (fiat:USD) is worth one of the same currency, as in valuations.
+        if (id == data.currency ||
+            io.valroot.core.exchange.ExchangeAssets
+                .currencyOf(id) == data.currency
+        ) {
             Rational.fromDecimal(ExactDecimal.parse("1"))
         } else {
             app.analytics
@@ -72,7 +76,9 @@ internal fun transactionTimeline(
 
     /**
      * What a trade leg [leg] of the coin cost ([buy]) or brought, in the display currency: its accounting treatment's
-     * total, or else the trade's other legs valued at the trade's time, as an exchange trade paid in USDT has.
+     * total, or else the trade's other legs valued at the trade's time, as an exchange trade paid in USDT has. That needs
+     * [leg] to be the only leg going its way: a conversion of several assets into one (Binance dust) does not say which
+     * part each brought, so it has no price here.
      */
     fun consideration(
         entry: EffectiveActivity,
@@ -88,9 +94,8 @@ internal fun transactionTimeline(
             }
         if (total != null) return total.amount.takeIf { total.asset == data.currency }
         val legs = entry.activity.movements.filter { it.role == MovementRole.TRADE_LEG && it.accountId == leg.accountId }
-        val (same, other) = legs.partition { it.amount.assetId in coin }
-        val paid = other.filter { (it.amount.atomicUnits.sign > 0) != buy }
-        if (paid.isEmpty() || same.count { (it.amount.atomicUnits.sign > 0) == buy } != 1) return null
+        val (side, paid) = legs.partition { (it.amount.atomicUnits.sign > 0) == buy }
+        if (paid.isEmpty() || side != listOf(leg) || paid.any { it.amount.assetId in coin }) return null
         return paid.fold(Rational.ZERO as Rational?) { sum, m ->
             val quantity = magnitude(m.amount.atomicUnits, m.amount.assetId)
             val price = historicPrice(m.amount.assetId, entry.activity.occurredAtEpochMillis)
