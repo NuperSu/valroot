@@ -216,14 +216,14 @@ internal fun AccountsWorkspace(
                     )
                 }
                 Text(if (archived) "Saved holdings (archived)" else "Holdings in this account")
-                if (detail.holdings.isEmpty()) Text("No recorded holdings")
+                // Balances of zero are left out; amounts are rounded as in lists and named by where they are.
+                val held = detail.holdings.filter { it.amount.atomicUnits.sign != 0 }
+                if (held.isEmpty()) Text("No recorded holdings")
                 val hidden = LocalAmountsHidden.current
-                detail.holdings.forEach { asset ->
+                held.forEach { asset ->
+                    val place = holdingPlace(asset.asset)?.let { " · $it" }.orEmpty()
                     Text(
-                        "${(
-                            asset.metadata?.let { formatUnits(asset.amount.atomicUnits, it.decimals) }
-                                ?: asset.amount.atomicUnits.toString()
-                        ).hiddenIf(hidden)} ${asset.metadata?.symbol ?: asset.asset.value} · ${(
+                        "${holdingQuantity(asset).hiddenIf(hidden)}$place · ${(
                             asset.value?.let { money(it, data.currency) } ?: "—"
                         ).hiddenIf(hidden)}",
                     )
@@ -265,14 +265,17 @@ internal fun AccountsWorkspace(
                     selected = null
                     onTool(AccountTool.RECONCILIATION)
                 }) { Text("Reconciliation") }
-                TextButton(onClick = {
-                    selected = null
-                    onTool(AccountTool.UTXO)
-                }) { Text("Review UTXOs") }
-                TextButton(onClick = {
-                    selected = null
-                    onAdvanced(Page.REPORTS)
-                }) { Text("Order verification and accounting") }
+                // Unspent outputs and on-chain order belong to Bitcoin.
+                if (detail.sources.any { it.identity.networkId == BITCOIN_MAINNET }) {
+                    TextButton(onClick = {
+                        selected = null
+                        onTool(AccountTool.UTXO)
+                    }) { Text("Review UTXOs") }
+                    TextButton(onClick = {
+                        selected = null
+                        onAdvanced(Page.REPORTS)
+                    }) { Text("Order verification and accounting") }
+                }
                 TextButton(
                     enabled = !busy && sync.phase != SyncPhase.SYNCING,
                     modifier =

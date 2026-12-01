@@ -137,11 +137,12 @@ internal fun FuturesDialog(
             ) {
                 BoxWithConstraints {
                     val wide = maxWidth >= 700.dp
-                    Column(
-                        Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    // The title and Close stay in place while the rest scrolls under them.
+                    Column {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
                             Text(
                                 title,
                                 fontSize = 23.sp,
@@ -150,46 +151,59 @@ internal fun FuturesDialog(
                             )
                             TextButton(onClick = close) { Text("Close") }
                         }
-                        if (accounts.isEmpty()) {
-                            Text(
-                                "No exchange accounts are in this view. Connect or import an exchange account first.",
-                                color = Muted,
-                            )
-                        }
-                        if (failed) {
-                            Text("Futures could not be loaded.", color = MaterialTheme.colorScheme.error)
-                            TextButton(onClick = { reload++ }) { Text("Try again") }
-                        }
-                        val current = loaded
-                        if (current == null && !failed) Text("Loading futures…", color = Muted)
-                        Choices(FuturesRange.entries, range, { it.label }, "futures-range") { range = it }
-                        current?.let { PnlCard(it.pnl, range) }
-                        Choices(FuturesTab.entries, tab, { it.label }, "futures-tab", Role.Tab) { tab = it }
-                        if (current != null) {
-                            when (tab) {
-                                FuturesTab.POSITIONS ->
-                                    Positions(current, wide) { account, position ->
-                                        detail =
-                                            FuturesDetail.Position(account, position)
-                                    }
-                                FuturesTab.ORDERS ->
-                                    Orders(current, limit, { limit += PAGE }) { account, record ->
-                                        detail =
-                                            FuturesDetail.Record(account, record)
-                                    }
-                                FuturesTab.HISTORY -> {
-                                    Choices(FuturesHistoryKind.entries, historyKind, { it.label }, "futures-history") { historyKind = it }
-                                    Records(current.history, limit, { limit += PAGE }) { account, record ->
-                                        detail =
-                                            FuturesDetail.Record(account, record)
+                        Column(
+                            Modifier
+                                .weight(1f, fill = false)
+                                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = 12.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (accounts.isEmpty()) {
+                                Text(
+                                    "No exchange accounts are in this view. Connect or import an exchange account first.",
+                                    color = Muted,
+                                )
+                            }
+                            if (failed) {
+                                Text("Futures could not be loaded.", color = MaterialTheme.colorScheme.error)
+                                TextButton(onClick = { reload++ }) { Text("Try again") }
+                            }
+                            val current = loaded
+                            if (current == null && !failed) Text("Loading futures…", color = Muted)
+                            Choices(FuturesRange.entries, range, { it.label }, "futures-range") { range = it }
+                            current?.let { PnlCard(it.pnl, range) }
+                            Choices(FuturesTab.entries, tab, { it.label }, "futures-tab", Role.Tab) { tab = it }
+                            if (current != null) {
+                                when (tab) {
+                                    FuturesTab.POSITIONS ->
+                                        Positions(current, wide) { account, position ->
+                                            detail =
+                                                FuturesDetail.Position(account, position)
+                                        }
+                                    FuturesTab.ORDERS ->
+                                        Orders(current, limit, { limit += PAGE }) { account, record ->
+                                            detail =
+                                                FuturesDetail.Record(account, record)
+                                        }
+                                    FuturesTab.HISTORY -> {
+                                        Choices(
+                                            FuturesHistoryKind.entries,
+                                            historyKind,
+                                            { it.label },
+                                            "futures-history",
+                                        ) { historyKind = it }
+                                        Records(current.history, limit, { limit += PAGE }) { account, record ->
+                                            detail =
+                                                FuturesDetail.Record(account, record)
+                                        }
                                     }
                                 }
-                            }
-                            CoverageCard(current, data != null, onImport = { importing = true }) {
-                                scope.launch {
-                                    host.loadOrNull { app.exchangeImports.rereadFutures() }
-                                    reload++
-                                    changed()
+                                CoverageCard(current, data != null, onImport = { importing = true }) {
+                                    scope.launch {
+                                        host.loadOrNull { app.exchangeImports.rereadFutures() }
+                                        reload++
+                                        changed()
+                                    }
                                 }
                             }
                         }

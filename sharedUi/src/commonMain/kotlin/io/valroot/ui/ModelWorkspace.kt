@@ -83,6 +83,8 @@ internal fun ModelWorkspace(
     onSyncDetails: () -> Unit,
     /** Opens what the sync banner reports on: the connections, each with what it needs. */
     onSyncAttention: () -> Unit = onSyncDetails,
+    /** The main page Settings or Accounts was opened from, whose tab stays selected there. */
+    returnPage: Page? = null,
     onAutomatic: (Boolean) -> Unit,
     onWifi: (Boolean) -> Unit,
     onManual: (AssetValuation?) -> Unit,
@@ -513,8 +515,9 @@ internal fun ModelWorkspace(
             }
         }, confirmButton = { TextButton(onClick = { priceDetails = false }) { Text("Close") } })
     }
+    // Settings and Accounts keep the tab of the page they were opened from.
     val modelPage =
-        when (page) {
+        when (if (page == Page.SETTINGS || page == Page.ACCOUNTS) returnPage ?: page else page) {
             Page.HOME -> ModelPage.MAIN
             Page.REPORTS -> ModelPage.INSIGHTS
             else -> ModelPage.PORTFOLIO
@@ -565,6 +568,7 @@ internal fun ModelWorkspace(
                 menuItems = listOf("Settings"),
                 dark = dark,
                 showRefresh = !host.pullToRefresh,
+                pullToRefresh = page != Page.SETTINGS && page != Page.ACCOUNTS,
             ),
             onPage = {
                 onAsset(null)

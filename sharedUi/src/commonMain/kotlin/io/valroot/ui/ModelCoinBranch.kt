@@ -39,7 +39,6 @@ import io.valroot.ui.model.ChartStyle
 import io.valroot.ui.model.ModelAlertEditor
 import io.valroot.ui.model.ModelAlertEditorState
 import io.valroot.ui.model.ModelChainRow
-import io.valroot.ui.model.ModelChangeTone
 import io.valroot.ui.model.ModelCoinDetail
 import io.valroot.ui.model.ModelCoinDetailActions
 import io.valroot.ui.model.ModelCoinDetailState
@@ -416,7 +415,7 @@ internal fun ColumnScope.ModelCoinBranch(
             orderIssue = orderBook.issue,
             orderOutOfDate = orderBook.outOfDate,
             orderNotice = orderNotice,
-            changeTone = ModelChangeTone.NEUTRAL,
+            changeTone = changeToneOf(chartChoice.change),
         ),
         ModelCoinDetailActions(
             onBreakdown = { expanded = it },

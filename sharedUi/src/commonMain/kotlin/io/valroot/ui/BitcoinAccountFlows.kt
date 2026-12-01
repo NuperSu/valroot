@@ -64,12 +64,15 @@ internal fun AccountFlowDialog(
         if (!busy) close()
     }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !busy, dismissOnClickOutside = false)) {
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The title and Close stay in place while the content scrolls under them.
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth()) {
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     TextButton(enabled = !busy, onClick = close) { Text("Close") }
                 }
-                content()
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    content()
+                }
             }
         }
     }

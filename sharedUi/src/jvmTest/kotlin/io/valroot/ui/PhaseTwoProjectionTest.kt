@@ -258,7 +258,7 @@ class PhaseTwoProjectionTest {
     @Test
     fun unitPricePercentPreservesTinyExactPricesAndMissingEvidence() {
         assertEquals(
-            "Price change · 1H · 100.00%",
+            "Price change · 1H · +100.00%",
             unitPriceChange(ExactDecimal.parse("0.000000000000000001"), ExactDecimal.parse("0.000000000000000002"), "1H"),
         )
         assertEquals("Price change · 1H · —", unitPriceChange(null, ExactDecimal.parse("1"), "1H"))

@@ -95,6 +95,8 @@ data class ModelShellState(
     val refreshQueued: Boolean = false,
     /** A refresh button in the header; off where pulling the page down refreshes. */
     val showRefresh: Boolean = true,
+    /** Pulling the page down refreshes prices: on the market and portfolio pages, not in Settings or Accounts. */
+    val pullToRefresh: Boolean = true,
 )
 
 /** True in a window too short for more than a few lines, such as a phone in landscape: pages keep their notices brief. */
@@ -196,10 +198,11 @@ fun ModelShell(
                             onSearch,
                             state.showRefresh,
                         )
-                        PullToRefreshBox(
-                            isRefreshing = state.refreshing,
-                            onRefresh = { if (!state.refreshQueued && !state.refreshing) onRefresh() },
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        RefreshablePage(
+                            state.pullToRefresh,
+                            state.refreshing,
+                            { if (!state.refreshQueued && !state.refreshing) onRefresh() },
+                            Modifier.weight(1f).fillMaxWidth(),
                         ) {
                             key(state.page, state.title) {
                                 CompositionLocalProvider(LocalShortWindow provides shortWindow) {
@@ -223,6 +226,23 @@ fun ModelShell(
                 }
             }
         }
+    }
+}
+
+/** The page body: pulled down to refresh when [enabled], otherwise a plain box. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RefreshablePage(
+    enabled: Boolean,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    if (enabled) {
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier, content = content)
+    } else {
+        Box(modifier, content = content)
     }
 }
 

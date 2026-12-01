@@ -104,6 +104,9 @@ internal fun ProductDialogs(
     execute: (String, () -> Unit) -> Unit,
     refreshPrices: (Boolean) -> Unit,
 ) {
+    // Whether the open CSV import was chosen from Add, so closing it returns there.
+    var csvFromAdd by androidx.compose.runtime.saveable
+        .rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if ((connectChooser || exchangeChooser) && snapshot != null) {
         WalletKindDialog(
             onBitcoin = {
@@ -236,6 +239,7 @@ internal fun ProductDialogs(
                 },
                 onImport = {
                     setModelAdd(false)
+                    csvFromAdd = true
                     setCsvImport(true)
                 },
                 onSaved = {
@@ -262,7 +266,12 @@ internal fun ProductDialogs(
         UtxoReviewDialog(app, host) { setDialog(null) }
     }
     if (csvImport) {
-        CsvImportFlow(app, host, onClose = { setCsvImport(false) }, onChanged = { onRevision() })
+        // Closing an import opened from Add returns to Add's choices, as Back does from its other steps.
+        CsvImportFlow(app, host, onClose = {
+            setCsvImport(false)
+            if (csvFromAdd) setModelAdd(true)
+            csvFromAdd = false
+        }, onChanged = { onRevision() })
     }
     if (dialog == "wallet" && snapshot != null) {
         WalletDialog(

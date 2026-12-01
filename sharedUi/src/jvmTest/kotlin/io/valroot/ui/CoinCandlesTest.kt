@@ -175,7 +175,11 @@ class CoinCandlesTest {
         val choice =
             coinChartChoice("1D", true, CoinCandlesState(day, null, false, CandleRange.DAY), dayChart, line, true, "-8.30%", null)
         assertEquals("1D", choice.selectedRange, "the chip shows the range the candles are for")
-        assertEquals("Price change · 1D · 10.00%", choice.change)
+        assertEquals("Price change · 1D · +10.00%", choice.change)
+        assertEquals(io.valroot.ui.model.ModelChangeTone.POSITIVE, changeToneOf(choice.change))
+        assertEquals(io.valroot.ui.model.ModelChangeTone.NEGATIVE, changeToneOf("Price change · 1D · -3.10%"))
+        assertEquals(io.valroot.ui.model.ModelChangeTone.NEUTRAL, changeToneOf("Price change · 1D · 0.00%"))
+        assertEquals(io.valroot.ui.model.ModelChangeTone.NEUTRAL, changeToneOf("Price change · 1D · —"))
         assertSame(dayChart, choice.chart)
     }
 

@@ -57,7 +57,20 @@ internal fun unitPriceChange(
         ) *
             io.valroot.core.model.Rational
                 .of("100")
-    return "Price change · $period · ${ratio.displayAmount()}%"
+    val text = ratio.displayAmount()
+    // A rise is signed like the changes on Main; one that rounds to zero is not.
+    val signed = if (ratio > io.valroot.core.model.Rational.ZERO && text.trimStart('0', '.').isNotEmpty()) "+$text" else text
+    return "Price change · $period · $signed%"
+}
+
+/** The colour of a "Price change · … · X%" label: green for a rise, red for a fall, neutral when flat or unknown. */
+internal fun changeToneOf(label: String): io.valroot.ui.model.ModelChangeTone {
+    val value = label.substringAfterLast(" · ").removeSuffix("%").toDoubleOrNull()
+    return when {
+        value == null || value == 0.0 -> io.valroot.ui.model.ModelChangeTone.NEUTRAL
+        value > 0 -> io.valroot.ui.model.ModelChangeTone.POSITIVE
+        else -> io.valroot.ui.model.ModelChangeTone.NEGATIVE
+    }
 }
 
 internal fun portfolioValueDelta(

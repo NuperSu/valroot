@@ -210,6 +210,7 @@ internal fun ModelLayout(
             },
             onRefreshDetails = { showPriceRefreshDetails("Price refresh has not run.") },
             onSyncDetails = { setModelHistory(true) },
+            returnPage = Page.entries.firstOrNull { it.name == modelReturnPage },
             onSyncAttention = {
                 setModelReturnPage(page.name)
                 settingsSection.value = "connections"

@@ -38,11 +38,17 @@ internal fun portfolioChartData(
 internal fun signedMoney(
     value: Rational,
     currency: AssetId,
-): String = (if (value > Rational.ZERO) "+" else "") + value.asMoney(currency)
+): String = (if (value > Rational.ZERO && !roundsToZero(value)) "+" else "") + value.asMoney(currency)
+
+/** An amount shown as $0.00: under half a cent either way, so it reads as neither a gain nor a loss. */
+private fun roundsToZero(value: Rational): Boolean {
+    val halfCent = Rational.of("1") / Rational.of("200")
+    return value < halfCent && value > Rational.ZERO - halfCent
+}
 
 internal fun tone(value: Rational?): ModelChangeTone =
     when {
-        value == null || value == Rational.ZERO -> ModelChangeTone.NEUTRAL
+        value == null || roundsToZero(value) -> ModelChangeTone.NEUTRAL
         value > Rational.ZERO -> ModelChangeTone.POSITIVE
         else -> ModelChangeTone.NEGATIVE
     }
