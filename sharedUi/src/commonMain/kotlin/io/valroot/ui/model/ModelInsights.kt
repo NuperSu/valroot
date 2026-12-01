@@ -3,6 +3,7 @@ package io.valroot.ui.model
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +18,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -48,6 +55,8 @@ data class ModelSlice(
     val share: Float,
     val value: String,
     val color: Color,
+    /** The full name the donut shows when the slice is chosen ("Bitcoin"); [label] when null. */
+    val name: String? = null,
 )
 
 /** The money-weighted return card, already formatted; [status] explains a missing rate. */
@@ -169,8 +178,14 @@ fun ModelInsights(
         }
         MarketSection("Portfolio Diversity", "SHARE OF PRICED VALUE") {
             MarketCard(Modifier.testTag("insights-diversity")) {
-                SliceDonut(state.diversity, Modifier.align(Alignment.CenterHorizontally).size(if (wide) 240.dp else 200.dp))
-                SliceLegend(state.diversity) { onAction(ModelInsightsAction.OpenAsset(it)) }
+                var chosen by remember(state.diversity.map { it.id }) { mutableStateOf<String?>(null) }
+                SliceDonut(
+                    state.diversity,
+                    chosen,
+                    { chosen = it },
+                    Modifier.align(Alignment.CenterHorizontally).size(if (wide) 240.dp else 200.dp).testTag("diversity-donut"),
+                )
+                SliceLegend(state.diversity, chosen) { onAction(ModelInsightsAction.OpenAsset(it)) }
                 state.diversityNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
             }
         }
@@ -230,8 +245,14 @@ fun ModelInsights(
         }
         MarketSection("Asset Location", "VALUE BY ACCOUNT") {
             MarketCard(Modifier.testTag("insights-location")) {
-                SliceDonut(state.location, Modifier.align(Alignment.CenterHorizontally).size(if (wide) 220.dp else 180.dp))
-                SliceLegend(state.location) {}
+                var chosen by remember(state.location.map { it.id }) { mutableStateOf<String?>(null) }
+                SliceDonut(
+                    state.location,
+                    chosen,
+                    { chosen = it },
+                    Modifier.align(Alignment.CenterHorizontally).size(if (wide) 220.dp else 180.dp).testTag("location-donut"),
+                )
+                SliceLegend(state.location, chosen) {}
                 state.locationNote?.let {
                     Text(
                         it,
@@ -328,45 +349,103 @@ private fun MetricRows(rows: List<ModelMetric>) {
     }
 }
 
-/** A donut with one arc per slice; an empty list draws nothing. */
+/**
+ * A donut with one arc per slice; an empty list draws nothing. Tapping a slice chooses it: it is drawn thicker, the
+ * others fade, and the centre names it with its share. Tapping it again, the centre or outside the ring goes back to
+ * the largest slice, which the centre names while none is chosen.
+ */
 @Composable
 private fun SliceDonut(
     slices: List<ModelSlice>,
+    chosen: String?,
+    onChoose: (String?) -> Unit,
     modifier: Modifier,
 ) {
     val track = MaterialTheme.colorScheme.surfaceVariant
+    val shown = slices.find { it.id == chosen } ?: slices.firstOrNull()
     Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().padding(12.dp)) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .padding(12.dp)
+                .pointerInput(slices, chosen) {
+                    detectTapGestures { tap ->
+                        val diameter = minOf(size.width, size.height) * .8f
+                        val ring = diameter * .22f
+                        val dx = tap.x - size.width / 2f
+                        val dy = tap.y - size.height / 2f
+                        val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                        val hit =
+                            if (distance < diameter / 2 - ring * .75f || distance > diameter / 2 + ring * .75f) {
+                                null
+                            } else {
+                                sliceAt(slices, Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat())
+                            }
+                        onChoose(hit?.id?.takeIf { it != chosen })
+                    }
+                },
+        ) {
             val diameter = minOf(size.width, size.height) * .8f
             val topLeft = Offset((size.width - diameter) / 2, (size.height - diameter) / 2)
             val stroke = Stroke(diameter * .22f)
+            val wide = Stroke(diameter * .3f)
             drawArc(track, 0f, 360f, false, topLeft, Size(diameter, diameter), style = stroke)
             var start = -90f
             slices.forEach { slice ->
                 val sweep = 360f * slice.share.coerceIn(0f, 1f)
-                // A hairline gap separates neighbouring slices.
-                drawArc(slice.color, start, (sweep - 1f).coerceAtLeast(0.5f), false, topLeft, Size(diameter, diameter), style = stroke)
+                val picked = slice.id == chosen
+                // A hairline gap separates neighbouring slices; the chosen one is thicker and the rest fade.
+                drawArc(
+                    if (chosen == null || picked) slice.color else slice.color.copy(alpha = .35f),
+                    start,
+                    (sweep - 1f).coerceAtLeast(0.5f),
+                    false,
+                    topLeft,
+                    Size(diameter, diameter),
+                    style = if (picked) wide else stroke,
+                )
                 start += sweep
             }
         }
-        slices.firstOrNull()?.let { top ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(top.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                Text(sharePercent(top.share), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        shown?.let { slice ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.testTag("slice-donut-centre")) {
+                Text(slice.name ?: slice.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+                Text(sharePercent(slice.share), fontWeight = FontWeight.Bold, fontSize = 20.sp)
             }
         }
     }
 }
 
+/** The slice at [degrees] from the positive x axis, clockwise on screen, with slices running clockwise from the top. */
+internal fun sliceAt(
+    slices: List<ModelSlice>,
+    degrees: Float,
+): ModelSlice? {
+    val fromTop = ((degrees + 90f) % 360f + 360f) % 360f
+    var start = 0f
+    slices.forEach { slice ->
+        val sweep = 360f * slice.share.coerceIn(0f, 1f)
+        if (fromTop >= start && fromTop < start + sweep) return slice
+        start += sweep
+    }
+    return null
+}
+
 @Composable
 private fun SliceLegend(
     slices: List<ModelSlice>,
+    chosen: String?,
     onSlice: (String) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     slices.forEach { slice ->
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { onSlice(slice.id) }.padding(vertical = 4.dp),
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (slice.id == chosen) c.surfaceVariant else Color.Transparent)
+                .clickable(role = Role.Button) { onSlice(slice.id) }
+                .padding(vertical = 4.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

@@ -128,7 +128,7 @@ internal fun insightsState(
                 top.zip(sliceColors(top.map { (coin, _) -> coin.symbol }))
             }.map { (entry, color) ->
                 val (coin, share) = entry
-                ModelSlice(coin.id, coin.symbol, share.toFloat(), moneyOrHidden(coin.value), color)
+                ModelSlice(coin.id, coin.symbol, share.toFloat(), moneyOrHidden(coin.value), color, coin.primary.metadata?.name)
             } +
             listOfNotNull(
                 shares.drop(SLICES).takeIf { it.isNotEmpty() }?.let { rest ->

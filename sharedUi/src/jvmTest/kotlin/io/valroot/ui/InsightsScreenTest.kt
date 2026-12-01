@@ -1,12 +1,15 @@
 package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
 import io.valroot.core.application.LandingPage
 import io.valroot.core.application.MoneyWeightedReturn
 import io.valroot.core.application.PortfolioApplication
@@ -308,6 +311,62 @@ class InsightsScreenTest {
                     coins = mapOf(btc to "bitcoin", exchangeBtc to "bitcoin"),
                 )
             assertEquals(listOf(100.0, null, 100.0), state.worth?.values)
+        }
+    }
+
+    /** Tapping a donut slice names it in the centre with its share; tapping it again returns to the largest. */
+    @Test fun tappingADiversitySliceChoosesIt() {
+        val slices =
+            listOf(
+                io.valroot.ui.model
+                    .ModelSlice("btc", "BTC", .6f, "$60", androidx.compose.ui.graphics.Color.Red, "Bitcoin"),
+                io.valroot.ui.model
+                    .ModelSlice("eth", "ETH", .4f, "$40", androidx.compose.ui.graphics.Color.Blue, "Ethereum"),
+            )
+        // Slices run clockwise from the top: the left of the ring is ETH, the right BTC.
+        assertEquals(
+            "eth",
+            io.valroot.ui.model
+                .sliceAt(slices, 180f)
+                ?.id,
+        )
+        assertEquals(
+            "btc",
+            io.valroot.ui.model
+                .sliceAt(slices, 0f)
+                ?.id,
+        )
+        runDesktopComposeUiTest(width = 400, height = 1400) {
+            setContent {
+                androidx.compose.foundation.layout.Column {
+                    io.valroot.ui.model.ModelInsights(
+                        io.valroot.ui.model
+                            .ModelInsightsState(diversity = slices),
+                        false,
+                    ) {}
+                }
+            }
+
+            // Full names appear only in the centre; the legend shows symbols.
+            fun centre() =
+                listOf("Bitcoin", "Ethereum").filter { name ->
+                    onAllNodesWithText(name, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                }
+            assertEquals(listOf("Bitcoin"), centre())
+
+            fun tapLeftOfRing() =
+                onNodeWithTag("diversity-donut").performTouchInput {
+                    val pad = 12.dp.toPx()
+                    val radius = .8f * (width - 2 * pad) / 2
+                    click(
+                        androidx.compose.ui.geometry
+                            .Offset(width / 2f - radius, height / 2f),
+                    )
+                }
+            tapLeftOfRing()
+            assertEquals(listOf("Ethereum"), centre())
+            tapLeftOfRing()
+            assertEquals(listOf("Bitcoin"), centre())
         }
     }
 
