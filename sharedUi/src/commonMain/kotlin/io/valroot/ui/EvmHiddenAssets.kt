@@ -1,5 +1,6 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.AssetValuation
@@ -77,9 +79,39 @@ internal fun HiddenAssetsDialog(
         if (data.hiddenAssets.isEmpty() && shownTokens.isEmpty() && shownNfts.isEmpty()) {
             Text("No tokens or NFTs.", modifier = Modifier.testTag("hidden-empty"))
         }
-        if (hiddenTokens.isNotEmpty()) {
+        // Tokens whose names look like scams are one folded group, explained once, rather than a row each.
+        val (scams, unknown) = hiddenTokens.partition { isLikelyScam(it) }
+        if (unknown.isNotEmpty()) {
             SectionHeading("Hidden tokens")
-            hiddenTokens.forEach { HiddenAssetRow(it, choices, "Show", enabled = !busy, valued = true) { setShown(it.asset, true) } }
+            unknown.forEach { HiddenAssetRow(it, choices, "Show", enabled = !busy, valued = true) { setShown(it.asset, true) } }
+        }
+        if (scams.isNotEmpty()) {
+            var open by remember { mutableStateOf(false) }
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.testTag("hidden-scams"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    SectionHeading("${scams.size} likely scam token${if (scams.size == 1) "" else "s"}")
+                    Text(
+                        "Their names or symbols match scam patterns (links, fake rewards), so they are not shown.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text(if (open) "Hide list" else "Show list", color = MaterialTheme.colorScheme.primary)
+            }
+            if (open) {
+                scams.forEach {
+                    HiddenAssetRow(
+                        it,
+                        choices,
+                        "Show",
+                        enabled = !busy,
+                        valued = true,
+                        grouped = true,
+                    ) { setShown(it.asset, true) }
+                }
+            }
         }
         if (hiddenNfts.isNotEmpty() || shownNfts.isNotEmpty()) {
             SectionHeading("NFTs")
@@ -107,16 +139,19 @@ private fun HiddenAssetRow(
     action: String,
     enabled: Boolean,
     valued: Boolean,
+    /** In the likely-scam group, whose heading already explains why the name is not shown. */
+    grouped: Boolean = false,
     onAction: () -> Unit,
 ) {
     val rawSymbol = asset.metadata?.symbol ?: if (isEvmNft(asset.asset)) "NFT" else "Unnamed token"
     val rawName = asset.metadata?.name.orEmpty()
     // Metadata matching scam-like patterns is not repeated; the on-chain identity remains available for review.
-    val spam = looksLikeSpam(rawSymbol) || looksLikeSpam(rawName)
+    val spam = isLikelyScam(asset)
     val unnamed = asset.metadata == null
     val symbol = if (spam) "Likely scam token" else rawSymbol
     val name =
         when {
+            spam && grouped -> ""
             spam -> "Its metadata matches scam-like patterns, so it is not shown"
             rawName.equals(rawSymbol, ignoreCase = true) -> ""
             else -> rawName
@@ -149,6 +184,12 @@ private fun HiddenAssetRow(
             modifier = Modifier.testTag("hidden-$action-${asset.asset.value}"),
         ) { Text(action) }
     }
+}
+
+/** A token whose symbol or name matches scam-like patterns (links, fake rewards). */
+private fun isLikelyScam(asset: AssetValuation): Boolean {
+    val metadata = asset.metadata ?: return false
+    return looksLikeSpam(metadata.symbol) || looksLikeSpam(metadata.name)
 }
 
 /** Compact, metadata-independent identifier for an EVM token or NFT. */

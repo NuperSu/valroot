@@ -47,15 +47,20 @@ class AssetService internal constructor(
             .toSet()
     }
 
+    /**
+     * The held assets kept out of lists and totals until the user shows them: EVM NFTs and unknown or unlisted EVM tokens,
+     * and exchange tokens CoinGecko does not list (`unlisted:`), which have no identity or price.
+     */
     internal fun hiddenAmong(assets: Set<AssetId>): Set<AssetId> {
-        if (assets.none { it.value.startsWith("eip155:") }) return emptySet()
+        if (assets.none { it.value.startsWith("eip155:") || it.value.startsWith(UNLISTED_PREFIX) }) return emptySet()
         val links = assetLinks.links()
         val choices = assetLinks.choices()
         val unlisted = unlistedByOneInch(assets.filter { it !in choices && it in links && it.value.contains("/erc20:") })
         return assets
             .filter { asset ->
                 choices[asset]?.not() ?: (
-                    asset.value.startsWith("eip155:") &&
+                    asset.value.startsWith(UNLISTED_PREFIX) ||
+                        asset.value.startsWith("eip155:") &&
                         (asset.value.contains("/nft:") || (!asset.value.endsWith("/native") && (asset !in links || asset in unlisted)))
                 )
             }.toSet()
@@ -358,3 +363,6 @@ class AssetService internal constructor(
     fun currency(): AssetId =
         displayCurrency(db.query("SELECT value FROM application_settings WHERE key='currency'").singleOrNull()?.single())
 }
+
+/** Exchange tokens CoinGecko does not list: `unlisted:<exchange>:<symbol>`. */
+private const val UNLISTED_PREFIX = "unlisted:"

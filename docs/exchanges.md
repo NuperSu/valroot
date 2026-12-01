@@ -245,7 +245,7 @@ Activity IDs are `hyperliquid:<address>:fill:<market>:<trade ID>:<side>` and `hy
 
 ## Coins
 
-Tokens are matched by identity, never by symbol: CoinGecko lists HyperCore tokens on its `hyperliquid` platform by token ID, so HYPE and USDC become `coin:hyperliquid` and `coin:usd-coin`. A token CoinGecko does not list there is counted as `unlisted:hyperliquid:<NAME>`, without a price.
+Tokens are matched by identity, never by symbol: CoinGecko lists HyperCore tokens on its `hyperliquid` platform by token ID, so HYPE and USDC become `coin:hyperliquid` and `coin:usd-coin`. A token CoinGecko does not list there is counted as `unlisted:hyperliquid:<NAME>`, without a price, and starts hidden like an unknown EVM token.
 
 ## Importing exchange exports
 

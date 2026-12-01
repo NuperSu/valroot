@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,8 @@ data class ModelGainRow(
     val realized: String,
     val unrealized: String,
     val unrealizedTone: ModelChangeTone = ModelChangeTone.NEUTRAL,
+    /** Sold out: nothing of it is held, only its realized result remains. */
+    val closed: Boolean = false,
 )
 
 data class ModelFeeRow(
@@ -206,7 +209,10 @@ fun ModelInsights(
                     }
                 }
                 if (state.gains.isEmpty()) Text("No holdings or disposals", color = c.onSurfaceVariant, fontSize = 12.sp)
-                state.gains.forEach { row ->
+                // Coins still held come first; sold-out ones fold behind a toggle so the table stays short.
+                var showClosed by remember { mutableStateOf(false) }
+                val closed = state.gains.count { it.closed }
+                state.gains.filter { showClosed || !it.closed }.forEach { row ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -238,6 +244,11 @@ fun ModelInsights(
                             modifier = Modifier.weight(1.1f),
                             textAlign = TextAlign.End,
                         )
+                    }
+                }
+                if (closed > 0) {
+                    TextButton(onClick = { showClosed = !showClosed }, modifier = Modifier.testTag("gains-closed-toggle")) {
+                        Text(if (showClosed) "Hide sold-out coins" else "Show $closed sold-out coin${if (closed == 1) "" else "s"}")
                     }
                 }
                 state.gainsNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }

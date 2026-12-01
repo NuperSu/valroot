@@ -153,45 +153,58 @@ internal fun insightsState(
                     .filterNot { it in hiddenTokens }
         ).distinct()
     // One row per coin, adding up the gains of every asset it is held or was sold through.
+    // Coins still held come first, largest first; sold-out ones follow by the size of their realized result.
     val gains =
-        gainAssets.groupBy { coinKey(it, coins) }.values.mapNotNull { assets ->
-            val held = data.valuations.filter { it.asset in assets }
-            val group = held.takeIf { it.isNotEmpty() }?.let(::CoinGroup)
-            val id = group?.id ?: assets.first().value
-            val symbol = group?.symbol ?: assets.first().value
-            val unrealized =
-                if (data.balances.reportedBalanceDifferences.any { it.asset in assets }) {
-                    null
-                } else {
+        gainAssets
+            .groupBy { coinKey(it, coins) }
+            .values
+            .mapNotNull { assets ->
+                val held = data.valuations.filter { it.asset in assets }
+                val group = held.takeIf { it.isNotEmpty() }?.let(::CoinGroup)
+                val id = group?.id ?: assets.first().value
+                val symbol = group?.symbol ?: assets.first().value
+                val unrealized =
+                    if (data.balances.reportedBalanceDifferences.any { it.asset in assets }) {
+                        null
+                    } else {
+                        total(
+                            report
+                                ?.report
+                                ?.valuations
+                                .orEmpty()
+                                .filter { it.lot.asset in assets }
+                                .map { it.unrealizedGain },
+                        )
+                    }
+                val realized =
                     total(
                         report
                             ?.report
-                            ?.valuations
+                            ?.disposals
                             .orEmpty()
-                            .filter { it.lot.asset in assets }
-                            .map { it.unrealizedGain },
+                            .filter { it.asset in assets }
+                            .map { it.gain },
                     )
-                }
-            val realized =
-                total(
-                    report
-                        ?.report
-                        ?.disposals
-                        .orEmpty()
-                        .filter { it.asset in assets }
-                        .map { it.gain },
-                )
-            // A coin sold off at no gain or loss has nothing to report; an unknown gain still shows as —.
-            if (held.all { it.amount.atomicUnits.sign == 0 } && realized?.numerator?.sign == 0) return@mapNotNull null
-            ModelGainRow(
-                id,
-                symbol,
-                (group?.quantity?.let { formatUnits(it.coefficient, it.scale) } ?: "—").hiddenIf(hidden),
-                (realized?.signed(currency) ?: "—").hiddenIf(hidden),
-                (unrealized?.signed(currency) ?: "—").hiddenIf(hidden),
-                tone(unrealized),
-            )
-        }
+                // A coin sold off at no gain or loss has nothing to report; an unknown gain still shows as —.
+                val soldOut = held.all { it.amount.atomicUnits.sign == 0 }
+                if (soldOut && realized?.numerator?.sign == 0) return@mapNotNull null
+                val size =
+                    if (soldOut) {
+                        realized?.displayAmount()?.toDoubleOrNull()?.let { kotlin.math.abs(it) } ?: 0.0
+                    } else {
+                        group?.value?.toString()?.toDoubleOrNull() ?: 0.0
+                    }
+                ModelGainRow(
+                    id,
+                    symbol,
+                    (group?.quantity?.let { quantity(it.coefficient, it.scale) } ?: "—").hiddenIf(hidden),
+                    (realized?.signed(currency) ?: "—").hiddenIf(hidden),
+                    (unrealized?.signed(currency) ?: "—").hiddenIf(hidden),
+                    tone(unrealized),
+                    closed = soldOut,
+                ) to size
+            }.sortedWith(compareBy<Pair<ModelGainRow, Double>> { it.first.closed }.thenByDescending { it.second })
+            .map { it.first }
     val unpricedHoldings =
         insights
             ?.analytics
@@ -243,7 +256,7 @@ internal fun insightsState(
             val unpriced = paid.sumOf { it.unpriced }
             val value = paid.takeIf { list -> list.all { it.value != null } }?.map { it.value!! }?.reduce { sum, next -> sum + next }
             ModelFeeRow(
-                amount?.let { "${formatUnits(it.coefficient, it.scale)} $symbol".hiddenIf(hidden) } ?: "Unknown $symbol amount",
+                amount?.let { "${quantity(it.coefficient, it.scale)} $symbol".hiddenIf(hidden) } ?: "Unknown $symbol amount",
                 if (value == null) "$unpriced unpriced" else moneyOrHidden(value),
             )
         }

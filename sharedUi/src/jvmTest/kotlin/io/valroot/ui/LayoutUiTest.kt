@@ -63,11 +63,12 @@ class LayoutUiTest {
                     onNodeWithTag("hide-small-assets").performScrollTo().assertIsEnabled()
                     onNodeWithTag("hide-small-assets").performClick()
                     waitForIdle()
+                    // Small holdings are hidden by default, so the click shows them, and that choice is kept.
                     waitUntil(
-                        conditionDescription = "hide small preference persisted",
+                        conditionDescription = "show small preference persisted",
                         timeoutMillis = 10_000,
-                    ) { app.settings.assetList().hideSmall }
-                    assertEquals(true, PortfolioApplication(db) { System.currentTimeMillis() }.settings.assetList().hideSmall)
+                    ) { !app.settings.assetList().hideSmall }
+                    assertEquals(false, PortfolioApplication(db) { System.currentTimeMillis() }.settings.assetList().hideSmall)
                 }
             }
         }

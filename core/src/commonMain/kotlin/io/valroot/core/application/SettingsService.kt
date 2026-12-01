@@ -41,7 +41,8 @@ class SettingsService internal constructor(
         val parts = setting("asset_list_preference")?.split(':') ?: return AssetListPreference()
         if (parts.size !in 2..3 || parts.drop(1).any { it !in setOf("0", "1") }) return AssetListPreference()
         val sort = AssetSort.entries.firstOrNull { it.name == parts[0] } ?: return AssetListPreference()
-        return AssetListPreference(sort, parts[1] == "1", parts.getOrNull(2) == "1")
+        // A preference saved before small holdings could be hidden keeps that choice's default.
+        return AssetListPreference(sort, parts[1] == "1", parts.getOrNull(2)?.let { it == "1" } ?: AssetListPreference().hideSmall)
     }
 
     fun setAssetList(preference: AssetListPreference) {
