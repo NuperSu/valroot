@@ -124,6 +124,7 @@ internal fun ModelWorkspace(
     }
     val marketOverviewState = remember(app) { mutableStateOf<MarketOverview?>(null) }
     var marketOverview by marketOverviewState
+    var coinSearch by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(app, dataRevision, snapshot?.currency) {
         marketOverview =
             try {
@@ -561,6 +562,7 @@ internal fun ModelWorkspace(
                 refreshQueued = refreshQueued,
                 menuItems = listOf("Settings"),
                 dark = dark,
+                showRefresh = !host.pullToRefresh,
             ),
             onPage = {
                 onAsset(null)
@@ -582,8 +584,15 @@ internal fun ModelWorkspace(
             onRefresh = onRefresh,
             onAdd = if (page == Page.OVERVIEW && selectedAsset == null) onAdd else null,
             statusContent = statusContent,
+            onSearch = if (page == Page.HOME && selectedAsset == null) ({ coinSearch = true }) else null,
         ) { wide, short ->
             val data = snapshot
+            if (coinSearch && data != null) {
+                CoinSearchDialog(app, host, marketOverview, data, favorites, onFavorite, onOpen = {
+                    coinSearch = false
+                    onAsset(it)
+                }) { coinSearch = false }
+            }
             if (data?.sampleData == true) {
                 Text(
                     "EXAMPLE DATA · stored only on this device",

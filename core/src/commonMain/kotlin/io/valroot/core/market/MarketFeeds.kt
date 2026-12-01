@@ -82,6 +82,17 @@ object CoingeckoMarkets {
 
     fun trendingUrl(baseUrl: String) = "$baseUrl/search/trending"
 
+    /** One coin's entry in the market list, for a coin page outside the cached lists: price, changes, cap and sparkline. */
+    fun coinUrl(
+        baseUrl: String,
+        currency: String,
+        coinId: String,
+    ): String {
+        require(currency.matches(CURRENCY))
+        require(coinId.matches(COIN_ID)) { "Invalid coin ID" }
+        return "$baseUrl/coins/markets?vs_currency=$currency&ids=$coinId&sparkline=true&price_change_percentage=1h,24h,7d"
+    }
+
     fun parseMarkets(payload: String): List<MarketListing> {
         val rows = Json.parseToJsonElement(payload).jsonArray
         require(rows.size <= MARKET_SIZE)

@@ -36,6 +36,43 @@ class CoinSearchTest {
         }
     }
 
+    /** A coin outside the cached lists is read on its own for its page; a rate limit pauses CoinGecko for a minute. */
+    @Test fun oneCoinIsReadOnDemandAndARateLimitPauses() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = app(db)
+            app.market.setConsent(true)
+            val urls = mutableListOf<String>()
+            val (listing, at) =
+                requireNotNull(
+                    app.market.coinListing({ url, _ ->
+                        urls += url
+                        """[{"id":"jito-staked-sol","symbol":"jitosol","name":"Jito Staked SOL","market_cap_rank":90,""" +
+                            """"current_price":180.5,"price_change_percentage_24h_in_currency":2.5,""" +
+                            """"sparkline_in_7d":{"price":[170.0,180.5]}}]"""
+                    }, "jito-staked-sol"),
+                )
+            assertEquals(
+                listOf(
+                    "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=jito-staked-sol&sparkline=true" +
+                        "&price_change_percentage=1h,24h,7d",
+                ),
+                urls,
+            )
+            assertEquals("180.5", listing.price.toString())
+            assertEquals(90, listing.rank)
+            assertEquals(now, at)
+            assertEquals(null, app.market.coinListing({ _, _ -> "[]" }, "solana"))
+            val limited =
+                kotlin.runCatching {
+                    app.market.coinListing({ _, _ -> throw CoingeckoProviderException(CoingeckoProviderFailure.RATE_LIMITED) }, "solana")
+                }
+            assertEquals(CoingeckoProviderFailure.RATE_LIMITED, (limited.exceptionOrNull() as CoingeckoProviderException).failure)
+            // Paused: no request is made.
+            val paused = kotlin.runCatching { app.market.coinListing({ _, _ -> error("requested during the pause") }, "solana") }
+            assertEquals(CoingeckoProviderFailure.RATE_LIMITED, (paused.exceptionOrNull() as CoingeckoProviderException).failure)
+        }
+    }
+
     @Test fun aChosenCoinIsRegisteredOnceAndLinkedForPrices() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = app(db)

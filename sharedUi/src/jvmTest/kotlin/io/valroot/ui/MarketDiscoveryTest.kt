@@ -10,12 +10,15 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.market.CandleRange
@@ -68,6 +71,100 @@ class MarketDiscoveryTest {
         url: String,
         @Suppress("UNUSED_PARAMETER") key: String?,
     ) = if (url.contains("/coins/markets")) markets else trending
+
+    /** Top Coins leaves out stablecoins: dollar-pegged ones by their price and week, others by name; a volatile $1 coin stays. */
+    @Test fun stablecoinsStayOutOfTopCoins() {
+        fun row(
+            id: String,
+            symbol: String,
+            rank: Int,
+            price: String,
+            week: List<Double>,
+        ) = """{"id":"$id","symbol":"$symbol","name":"$id","market_cap_rank":$rank,"current_price":$price,""" +
+            """"price_change_percentage_24h_in_currency":0.1,"sparkline_in_7d":{"price":${week.joinToString(",", "[", "]")}}}"""
+        val flat = List(168) { 1.0 + (it % 3) * 0.001 }
+        val payload =
+            listOf(
+                row("bitcoin", "btc", 1, "75000", List(168) { 75000.0 + it }),
+                row("tether", "usdt", 2, "1.0002", flat),
+                row("euro-coin", "eurc", 3, "1.08", List(168) { 1.08 }),
+                row("cheap-coin", "chp", 4, "1.01", List(168) { 0.8 + (it % 5) * 0.1 }),
+            ).joinToString(",", "[", "]")
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { System.currentTimeMillis() }
+            app.market.setConsent(true)
+            app.market.refreshFeeds({ url, _ -> if (url.contains("/coins/markets")) payload else """{"coins":[]}""" })
+            val state = marketMainState(app.market.overview(), emptyList(), emptySet(), System.currentTimeMillis())
+            assertEquals(listOf("BTC", "CHP"), state.topCoins.map { it.identity.ticker })
+        }
+    }
+
+    /** Search finds any catalog coin: a star links an unlisted coin for prices and favorites it; a listed coin opens at once. */
+    @Test fun searchFindsCoinsToOpenOrStar() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { System.currentTimeMillis() }
+                app.market.setConsent(true)
+                app.market.refreshFeeds(::feeds)
+                io.valroot.core.market.MarketFeedRepository(db).saveCatalog(
+                    io.valroot.core.market.CoingeckoCatalog(
+                        emptyList(),
+                        emptyMap(),
+                        emptyMap(),
+                        mapOf("JITOSOL" to listOf("jito-staked-sol" to "Jito Staked SOL"), "SOL" to listOf("solana" to "Solana")),
+                    ),
+                    System.currentTimeMillis(),
+                )
+                val favorites = mutableListOf<AssetId>()
+                val opened = mutableListOf<String>()
+                runDesktopComposeUiTest(width = 420, height = 900) {
+                    setContent {
+                        CoinSearchDialog(app, host, app.market.overview(), app.snapshot(), emptySet(), { favorites += it }, {
+                            opened += it.asset.value
+                        }) {}
+                    }
+                    onNodeWithTag("coin-search-field").performTextInput("jito")
+                    waitUntil(
+                        timeoutMillis = 10_000,
+                    ) { onAllNodesWithTag("coin-result-jito-staked-sol").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithContentDescription("Add Jito Staked SOL to Favorites").performClick()
+                    waitUntil(timeoutMillis = 10_000) { favorites.isNotEmpty() }
+                    assertEquals(listOf(AssetId("coin:jito-staked-sol")), favorites)
+                    assertEquals("jito-staked-sol", app.market.coinLinks()[AssetId("coin:jito-staked-sol")])
+                    // Without a market entry here, opening says why.
+                    onNodeWithTag("coin-result-jito-staked-sol").performClick()
+                    waitUntil(
+                        timeoutMillis = 10_000,
+                    ) { onAllNodesWithText("Coin details are not available here.").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("coin-search-field").performTextReplacement("sol")
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-result-solana").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("coin-result-solana").performClick()
+                    runOnIdle { assertEquals(listOf("coingecko:solana"), opened) }
+                }
+            }
+        }
+    }
+
+    /** Where pulling down refreshes there is no refresh button; Main's header has search, Portfolio's has add at its end. */
+    @Test fun headerControlsFollowThePageAndTheHost() {
+        for (pull in listOf(true, false)) {
+            runDesktopComposeUiTest(width = 420, height = 800) {
+                setContent {
+                    io.valroot.ui.model.ModelShell(
+                        io.valroot.ui.model
+                            .ModelShellState(io.valroot.ui.model.ModelPage.MAIN, "Main", showRefresh = !pull),
+                        {},
+                        {},
+                        {},
+                        {},
+                        onSearch = {},
+                    ) { _, _ -> }
+                }
+                assertEquals(if (pull) 0 else 1, onAllNodesWithTag("model-refresh").fetchSemanticsNodes().size)
+                onNodeWithTag("search-coins").assertIsDisplayed()
+            }
+        }
+    }
 
     @Test fun formattingNamesSignsAndSmallPrices() {
         assertEquals("+1.50%", percentChange(1.5))

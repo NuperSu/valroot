@@ -59,6 +59,37 @@ class MarketWork(
         }
     }
 
+    /** One coin's market entry from CoinGecko, for a coin found by search; nothing is saved. */
+    fun coin(coinId: String): io.valroot.ui.CoinLookup {
+        io.valroot.core.market.CoingeckoPriority.foreground(
+            kotlin.time.Clock.System
+                .now()
+                .toEpochMilliseconds(),
+        )
+        return gated(
+            io.valroot.ui.CoinLookup
+                .Failed(PAUSED),
+            io.valroot.ui.CoinLookup
+                .Failed("Could not load this coin."),
+        ) { app ->
+            if (!app.market.consent()) {
+                return@gated io.valroot.ui.CoinLookup
+                    .Failed("Turn on market data to see coins you do not hold.")
+            }
+            try {
+                app.market.coinListing(coingecko, coinId)?.let { (listing, at) ->
+                    io.valroot.ui.CoinLookup
+                        .Found(listing, at)
+                }
+                    ?: io.valroot.ui.CoinLookup
+                        .Failed("CoinGecko has no market data for this coin.")
+            } catch (failure: io.valroot.core.market.CoingeckoProviderException) {
+                io.valroot.ui.CoinLookup
+                    .Failed(failure.failure.message)
+            }
+        }
+    }
+
     private fun krakenUntilStopped() = kraken { check(!gate.stopped) }
 
     private fun <T> gated(

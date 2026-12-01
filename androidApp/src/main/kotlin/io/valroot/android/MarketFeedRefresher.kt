@@ -200,6 +200,16 @@ internal object MarketFeedRefresher {
         }
     }
 
+    fun coin(
+        context: Context,
+        coinId: String,
+        closing: () -> Boolean,
+        onResult: (io.valroot.ui.CoinLookup) -> Unit,
+    ) {
+        val market = market(context, closing)
+        executor.execute { onResult(market.coin(coinId)) }
+    }
+
     /** Shared market work on a fresh connection to the app's database, stopped by a restore or by [closing]. */
     private fun market(
         context: Context,

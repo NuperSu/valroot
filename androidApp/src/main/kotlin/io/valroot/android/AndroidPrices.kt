@@ -40,6 +40,15 @@ internal class AndroidPrices(
         }
     }
 
+    fun fetchMarketCoin(
+        coinId: String,
+        onResult: (io.valroot.ui.CoinLookup) -> Unit,
+    ) {
+        MarketFeedRefresher.coin(state.activity, coinId, closing = { state.closed }) { result ->
+            state.main.post { if (!state.closed) onResult(result) }
+        }
+    }
+
     /** Runs a notification check now and shows what it finds; [onResult] receives how many notifications were shown. */
     fun checkNotifications(onResult: (Int) -> Unit = {}) {
         MarketFeedRefresher.checkNotifications(state.activity, closing = { state.closed }) { count ->

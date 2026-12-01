@@ -285,6 +285,11 @@ internal class DesktopHost(
         onResult: (io.valroot.ui.CandleResult) -> Unit,
     ) = prices.fetchCandles(coinId, range, onResult)
 
+    override fun fetchMarketCoin(
+        coinId: String,
+        onResult: (io.valroot.ui.CoinLookup) -> Unit,
+    ) = prices.fetchMarketCoin(coinId, onResult)
+
     override fun checkNotifications(onResult: (Int) -> Unit) = notifications.checkNotifications(onResult)
 
     override fun notificationSettingsChanged() = notifications.notificationSettingsChanged()

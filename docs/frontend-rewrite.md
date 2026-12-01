@@ -25,7 +25,7 @@ The coin alert editor saves Above, Below and Moves by % rules. Checks use fresh-
 
 ## Refresh contract
 
-Pulling down or pressing the header refresh action requests **prices only**, using `refreshAutomaticPrices`. Coin detail delegates to the same coordinator. Missing consent opens the existing price setup flow. The current provider scope/consent and persisted cooldowns govern requests. If another configured supported portfolio currency is outside the allowed scope, refresh opens the existing setup flow for explicit currency-scope consent. There is no incremental wallet fetching claim. Wallet history remains an explicit Accounts/Source settings action; confirmed full recovery remains separate.
+Pulling down, or on desktop pressing the header refresh action (Android has none: pulling down refreshes), requests **prices only**, using `refreshAutomaticPrices`. Coin detail delegates to the same coordinator. Missing consent opens the existing price setup flow. The current provider scope/consent and persisted cooldowns govern requests. If another configured supported portfolio currency is outside the allowed scope, refresh opens the existing setup flow for explicit currency-scope consent. There is no incremental wallet fetching claim. Wallet history remains an explicit Accounts/Source settings action; confirmed full recovery remains separate.
 
 The UI observes `priceRefreshStatus` to distinguish queued and running work. A queued callback is not completion. Saved projections remain visible while host-owned workers run. Results are summarized once when work reaches idle, with persisted status available from Menu → Refresh details. Repeated requests are suppressed while queued or running.
 

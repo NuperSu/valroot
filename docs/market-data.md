@@ -57,7 +57,8 @@ Planned: every price is fetched in US dollars, and each other currency's exchang
 
 ## Sections and semantics
 
-- **Top Coins:** the first 20 of the top 250 by market cap. Each card shows the 24-hour change and a line of the last 24 hourly points.
+- **Top Coins:** the first 20 of the top 250 by market cap that are not stablecoins (`isStablecoin` in `MarketPresentation.kt`): a known non-dollar stablecoin, or a coin within 3% of $1 whose hourly prices stayed within 2% of each other over seven days. Each card shows the 24-hour change and a line of the last 24 hourly points.
+- **Search** (the magnifier in Main's header, `CoinSearch.kt`): matches the cached CoinGecko catalog by symbol or name, best first. A result opens the coin's page; a coin no list holds is read on demand with `/coins/markets?ids=<id>` (`MarketService.coinListing`, nothing saved, same consent and rate-limit pause as the lists). Its star adds the coin to Favorites; a coin no list holds is first linked for prices (`coin:<id>`), so Favorites shows its saved price.
 - **Trending:** CoinGecko's trending searches; their order is CoinGecko's.
 - **Top Gainers / Top Losers:** the five largest 24-hour rises and falls *within the top 250 by market cap*, labelled "TOP 250 BY MARKET CAP · 24H". They are not whole-market rankings.
 - **Favorites:** a star on any list adds or removes a coin; favorites are stored in `application_settings` as asset IDs.

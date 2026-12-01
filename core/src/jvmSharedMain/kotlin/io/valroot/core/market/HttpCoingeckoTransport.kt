@@ -28,6 +28,8 @@ class HttpCoingeckoTransport(
                 "coins/markets\\?vs_currency=[a-z]{3,4}&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h,7d",
             )
         const val TRENDING_PATH = "search/trending"
+        val COIN_MARKET_PATH =
+            Regex("coins/markets\\?vs_currency=[a-z]{3,4}&ids=[a-z0-9][a-z0-9-]{0,99}&sparkline=true&price_change_percentage=1h,24h,7d")
         val KRAKEN_TICKERS_PATH = Regex("coins/[a-z0-9][a-z0-9-]{0,99}/tickers\\?exchange_ids=kraken")
 
         /** Coin chart candles ([CoingeckoCandles.url]). */
@@ -91,6 +93,7 @@ class HttpCoingeckoTransport(
 
     private fun isFeedPath(path: String): Boolean =
         path.matches(MARKETS_PATH) ||
+            path.matches(COIN_MARKET_PATH) ||
             path == TRENDING_PATH ||
             path.matches(KRAKEN_TICKERS_PATH) ||
             path.matches(CANDLES_PATH) ||

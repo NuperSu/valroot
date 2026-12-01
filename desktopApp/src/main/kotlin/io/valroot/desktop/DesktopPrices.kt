@@ -81,6 +81,25 @@ internal class DesktopPrices(
         }
     }
 
+    fun fetchMarketCoin(
+        coinId: String,
+        onResult: (io.valroot.ui.CoinLookup) -> Unit,
+    ) {
+        try {
+            state.priceExecutor.execute {
+                val result = market.coin(coinId)
+                SwingUtilities.invokeLater { onResult(result) }
+            }
+        } catch (_: RejectedExecutionException) {
+            SwingUtilities.invokeLater {
+                onResult(
+                    io.valroot.ui.CoinLookup
+                        .Failed("Could not schedule a coin request."),
+                )
+            }
+        }
+    }
+
     fun fetchCandles(
         coinId: String,
         range: io.valroot.core.market.CandleRange,

@@ -93,6 +93,8 @@ data class ModelShellState(
     val sidebarFooter: String? = null,
     val dark: Boolean = true,
     val refreshQueued: Boolean = false,
+    /** A refresh button in the header; off where pulling the page down refreshes. */
+    val showRefresh: Boolean = true,
 )
 
 /** True in a window too short for more than a few lines, such as a phone in landscape: pages keep their notices brief. */
@@ -165,6 +167,8 @@ fun ModelShell(
     onRefresh: () -> Unit,
     onAdd: (() -> Unit)? = null,
     statusContent: @Composable () -> Unit = {},
+    /** Opens coin search; null where the page has none. */
+    onSearch: (() -> Unit)? = null,
     content: @Composable ColumnScope.(wide: Boolean, short: Boolean) -> Unit,
 ) {
     ModelTheme(state.dark) {
@@ -189,6 +193,8 @@ fun ModelShell(
                             state.refreshQueued,
                             state.refreshing,
                             onAdd,
+                            onSearch,
+                            state.showRefresh,
                         )
                         PullToRefreshBox(
                             isRefreshing = state.refreshing,
@@ -231,6 +237,8 @@ private fun ModelHeader(
     refreshQueued: Boolean,
     refreshing: Boolean,
     onAdd: (() -> Unit)?,
+    onSearch: (() -> Unit)?,
+    showRefresh: Boolean,
 ) {
     var expanded by remember { mutableStateOf(false) }
     // The title is centred on the whole bar when it fits, so it stays in place whether or not a page adds controls; a
@@ -248,7 +256,7 @@ private fun ModelHeader(
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            ModelHeaderEnd(refresh, refreshQueued, refreshing, onAdd)
+            ModelHeaderEnd(refresh, refreshQueued, refreshing, onAdd, onSearch, showRefresh)
         },
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
@@ -330,16 +338,30 @@ private fun ModelHeaderStart(
     }
 }
 
-/** The header's end controls: add, when the page has it, and refresh. */
+/** The header's end controls: search and add, when the page has them, and refresh where pulling down does not refresh. */
 @Composable
 private fun ModelHeaderEnd(
     refresh: () -> Unit,
     refreshQueued: Boolean,
     refreshing: Boolean,
     onAdd: (() -> Unit)?,
+    onSearch: (() -> Unit)?,
+    showRefresh: Boolean,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onSearch != null) SearchButton(onSearch)
         if (onAdd != null) AddButton(onAdd)
+        if (showRefresh) RefreshButton(refresh, refreshQueued, refreshing)
+    }
+}
+
+@Composable
+private fun RefreshButton(
+    refresh: () -> Unit,
+    refreshQueued: Boolean,
+    refreshing: Boolean,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(
             onClick = refresh,
             enabled = !refreshQueued && !refreshing,
@@ -605,6 +627,21 @@ private fun ModelIcon(
                 drawPath(path, tint, style = Stroke(s))
             }
         }
+    }
+}
+
+@Composable
+private fun SearchButton(onSearch: () -> Unit) {
+    Box(
+        Modifier
+            .size(MinimumTouchTarget)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onSearch)
+            .semantics { contentDescription = "Search coins" }
+            .testTag("search-coins"),
+        contentAlignment = Alignment.Center,
+    ) {
+        ModelIcon("search", Modifier.size(24.dp), MaterialTheme.colorScheme.onSurface)
     }
 }
 

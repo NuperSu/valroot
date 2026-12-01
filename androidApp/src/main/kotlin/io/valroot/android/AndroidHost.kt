@@ -210,6 +210,13 @@ internal class AndroidHost(
         onResult: (io.valroot.ui.CandleResult) -> Unit,
     ) = prices.fetchCandles(coinId, range, onResult)
 
+    override fun fetchMarketCoin(
+        coinId: String,
+        onResult: (io.valroot.ui.CoinLookup) -> Unit,
+    ) = prices.fetchMarketCoin(coinId, onResult)
+
+    override val pullToRefresh: Boolean get() = true
+
     override fun checkNotifications(onResult: (Int) -> Unit) = prices.checkNotifications(onResult)
 
     override fun notificationSettingsChanged() = prices.notificationSettingsChanged()

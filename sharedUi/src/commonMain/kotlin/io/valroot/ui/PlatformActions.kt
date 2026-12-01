@@ -129,6 +129,9 @@ interface PlatformActions {
      */
     val backupWork: StateFlow<String?> get() = noBackupWork
 
+    /** Pulling the page down refreshes, as on a phone, so the header needs no refresh button. */
+    val pullToRefresh: Boolean get() = false
+
     val hasLock: Boolean
 
     /** Reads selected exchange ZIP, CSV and XLSX files on the host worker. Null results mean cancellation. */
@@ -306,6 +309,14 @@ interface PlatformActions {
         onResult(CandleResult.Unavailable("Candles are not available here."))
     }
 
+    /** Loads one coin's market entry from CoinGecko in the background, for a coin found by search; [onResult] runs on the main thread. */
+    fun fetchMarketCoin(
+        coinId: String,
+        onResult: (CoinLookup) -> Unit,
+    ) {
+        onResult(CoinLookup.Failed("Coin details are not available here."))
+    }
+
     /** How long the app may be left before it locks. Main thread; hosts keep the saved value in memory. */
     val lockDelayMillis: Long get() = io.valroot.core.application.DEFAULT_LOCK_DELAY_MILLIS
 
@@ -357,6 +368,18 @@ fun marketRefreshMessage(result: io.valroot.core.application.MarketRefreshResult
         io.valroot.core.market.CoingeckoProviderFailure.OFFLINE -> "Could not reach CoinGecko. Showing saved market data."
         else -> "CoinGecko returned data Valroot could not read. Showing saved market data."
     }
+
+/** One coin's market entry for a coin page, or why it could not be read. */
+sealed interface CoinLookup {
+    data class Found(
+        val listing: io.valroot.core.market.MarketListing,
+        val observedAtMillis: Long,
+    ) : CoinLookup
+
+    data class Failed(
+        val message: String,
+    ) : CoinLookup
+}
 
 /** The outcome of one candle request. */
 sealed interface CandleResult {

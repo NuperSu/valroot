@@ -219,6 +219,40 @@ class MarketService internal constructor(
         }
     }
 
+    /**
+     * One coin's current market entry, for a coin page outside the cached lists (a coin found by search), with the time
+     * it was read; null when CoinGecko does not list it. Needs market data consent. Nothing is saved, but a rate limit
+     * pauses every CoinGecko feed request for a minute, as for the lists.
+     */
+    fun coinListing(
+        transport: (url: String, apiKey: String?) -> String,
+        coinId: String,
+        baseUrl: String = "https://api.coingecko.com/api/v3",
+    ): Pair<MarketListing, Long>? {
+        require(consent()) { "Market data consent required" }
+        if ((marketFeeds.deviceSetting("coingecko_retry_after")?.toLongOrNull() ?: 0L) > now()) {
+            throw CoingeckoProviderException(CoingeckoProviderFailure.RATE_LIMITED)
+        }
+        val code =
+            app.assets
+                .currency()
+                .value
+                .lowercase()
+        val payload =
+            try {
+                transport(CoingeckoMarkets.coinUrl(baseUrl, code, coinId), coingeckoApiKey())
+            } catch (failure: CoingeckoProviderException) {
+                if (failure.failure == CoingeckoProviderFailure.RATE_LIMITED) {
+                    marketFeeds.putDeviceSetting("coingecko_retry_after", (now() + 60_000L).toString())
+                }
+                throw failure
+            }
+        val listings =
+            runCatching { CoingeckoMarkets.parseMarkets(payload) }.getOrNull()
+                ?: throw CoingeckoProviderException(CoingeckoProviderFailure.INVALID_RESPONSE)
+        return listings.firstOrNull { it.coinId == coinId }?.let { it to now() }
+    }
+
     /** The CoinGecko coin ID for a portfolio or market asset, or null when it has none. */
     fun coinId(asset: AssetId): String? =
         assetLinks.coinOf(asset) ?: when {
