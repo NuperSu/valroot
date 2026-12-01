@@ -56,5 +56,4 @@ Alerts and notifications use CoinGecko's top-250 list and are checked at interva
 - Very large wallets (around 100,000 transactions) can exceed memory when the whole portfolio is loaded; see `BUGS.md`.
 - Duplicate decisions are honoured by holdings, accounting and export, but there is no screen to review duplicate suggestions; transfer links are reviewed in the transfer review.
 - Screen-reader labels, roles and 48 dp touch targets are tested on desktop, and every interactive element of the main Android screens has a spoken label; a full TalkBack walk-through on a phone has not been done. Charts give a spoken summary of their range, change, low and high (percentages only while amounts are hidden).
-- A manual buy or sell whose price × amount has more decimal places than the quote currency (for example fractions of a cent) is refused rather than rounded.
 - The Advanced-mode coin dialog keeps its unavailable Alerts and Order book tabs; the main coin page has working ones.

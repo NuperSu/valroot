@@ -3,6 +3,7 @@ package io.valroot.core.application
 import io.valroot.core.accounting.Treatment
 import io.valroot.core.ledger.ActivityRepository
 import io.valroot.core.ledger.ActivityStatus
+import io.valroot.core.ledger.MovementRole
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
@@ -48,19 +49,33 @@ class TransactionDraftTest {
         io.valroot.testing.verifyManualTransactionWorkflow { BundledSqliteDatabase(":memory:") }
     }
 
-    @Test fun aTotalOrAmountFinerThanItsAssetIsRefusedWithAMessageNamingIt() {
+    @Test fun totalsAndFeesRoundToTheCentWhileAnAmountFinerThanItsAssetIsRefused() {
         fun refusal(draft: TransactionDraft) =
             assertFailsWith<IllegalArgumentException> { TransactionDrafts.prepare(draft, scales) }.message
-        // 0.12345678 × 40000 = 4938.2712, which is not a whole number of cents.
+        // 0.12345678 × 40000 = 4938.2712, paid as $4,938.27; the cost is what was paid.
+        val buy = TransactionDrafts.prepare(draft("buy", TransactionType.BUY, "0.12345678", "40000"), scales)
+        assertEquals(listOf("12345678", "-493827"), buy.activity.movements.map { it.amount.atomicUnits.toString() })
+        assertEquals(Rational.fromDecimal(ExactDecimal.parse("4938.27")), (buy.treatments[0] as Treatment.Acquire).cost?.amount)
+        // 0.005 rounds half up to a cent.
+        val sell = TransactionDrafts.prepare(draft("sell", TransactionType.SELL, "0.00000001", "500000"), scales)
+        assertEquals(listOf("-1", "1"), sell.activity.movements.map { it.amount.atomicUnits.toString() })
         assertEquals(
-            "Price × amount has more than 2 decimal places in the quote currency; adjust the price or amount",
-            refusal(draft("buy", TransactionType.BUY, "0.12345678", "40000")),
+            "The total rounds to zero USD; check the price and amount",
+            refusal(draft("buy", TransactionType.BUY, "0.00000001", "1")),
         )
         assertEquals("Amount has more than 8 decimal places", refusal(draft("buy", TransactionType.BUY, "0.123456789", "1")))
-        assertEquals(
-            "Fee has more than 2 decimal places",
-            refusal(draft("buy", TransactionType.BUY, "0.5", "40000").copy(feeAsset = usd, feeQuantity = ExactDecimal.parse("0.001"))),
-        )
+
+        // A fee rounds to the cent, and one under half a cent is left out.
+        fun fees(fee: String) =
+            TransactionDrafts
+                .prepare(
+                    draft("buy", TransactionType.BUY, "0.5", "40000").copy(feeAsset = usd, feeQuantity = ExactDecimal.parse(fee)),
+                    scales,
+                ).activity.movements
+                .filter { it.role == MovementRole.FEE }
+                .map { it.amount.atomicUnits.toString() }
+        assertEquals(listOf("-2"), fees("0.016"))
+        assertEquals(emptyList<String>(), fees("0.001"))
     }
 
     @Test fun exactLinkedLegsAndFeesNeverBecomeSingleLegTrades() {

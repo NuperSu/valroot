@@ -144,17 +144,24 @@ object TransactionDrafts {
 
         fun negative(value: AtomicAmount) = value.copy(atomicUnits = -value.atomicUnits)
 
+        /** [quantity] of [asset] rounded half up to the asset's smallest unit. */
+        fun rounded(
+            asset: AssetId,
+            quantity: ExactDecimal,
+        ): AtomicAmount {
+            val places = requireNotNull(decimals[asset]) { "Unknown asset precision" }
+            return AtomicAmount.fromDecimal(asset, quantity.rescale(places, Rounding.HALF_UP), places)
+        }
+
         fun zero() = QuoteValue(draft.quote, Rational.ZERO)
         val quantity = amount(draft.asset, draft.quantity)
         when (draft.type) {
             TransactionType.BUY, TransactionType.SELL -> {
-                // The quote leg moves whole units of the quote asset; a total finer than that is refused, not rounded.
-                val consideration =
-                    amount(draft.quote, draft.quantity * requireNotNull(draft.unitPrice)) {
-                        "Price × amount has more than $it decimal places in the quote currency; adjust the price or amount"
-                    }
-                require(consideration.atomicUnits.sign > 0) { "Consideration must be positive" }
-                val gross = QuoteValue(draft.quote, Rational.fromDecimal(draft.quantity * draft.unitPrice))
+                // The quote leg moves whole units of the quote asset, so the total is rounded to them (to the cent), as an
+                // exchange charges it; the cost or proceeds are that rounded total.
+                val consideration = rounded(draft.quote, draft.quantity * requireNotNull(draft.unitPrice))
+                require(consideration.atomicUnits.sign > 0) { "The total rounds to zero ${draft.quote.value}; check the price and amount" }
+                val gross = QuoteValue(draft.quote, Rational.fromDecimal(consideration.decimal(decimals.getValue(draft.quote))))
                 val buy = draft.type == TransactionType.BUY
                 val base = add("asset", draft.account, if (buy) quantity else negative(quantity), MovementRole.TRADE_LEG)
                 val quote = add("quote", draft.account, if (buy) negative(consideration) else consideration, MovementRole.TRADE_LEG)
@@ -200,14 +207,12 @@ object TransactionDrafts {
             ) {
                 require(draft.feeUnitPrice?.coefficient?.sign == 1) { "A third-asset fee needs an evidenced conversion price" }
             }
-            val fee =
-                add(
-                    "fee",
-                    draft.account,
-                    negative(amount(asset, draft.feeQuantity) { "Fee has more than $it decimal places" }),
-                    MovementRole.FEE,
-                )
-            treatments += Treatment.Dispose(fee, zero(), fee = true)
+            // A fee finer than its asset's smallest unit is rounded to it; one that rounds to nothing is left out.
+            val charged = rounded(asset, draft.feeQuantity)
+            if (charged.atomicUnits.sign > 0) {
+                val fee = add("fee", draft.account, negative(charged), MovementRole.FEE)
+                treatments += Treatment.Dispose(fee, zero(), fee = true)
+            }
         } else {
             require(draft.feeAsset == null && draft.feeUnitPrice == null) { "Fee amount is required" }
         }
