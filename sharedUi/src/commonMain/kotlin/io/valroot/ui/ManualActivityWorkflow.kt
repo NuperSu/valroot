@@ -118,16 +118,33 @@ internal fun ColumnScope.ManualActivityWorkflow(
         val metadata = manualAssets.find { it.asset == asset }?.metadata
         val decimals = metadata?.decimals ?: if (asset == AssetId("bitcoin:btc")) 8 else null
         val symbol = metadata?.symbol ?: if (asset == AssetId("bitcoin:btc")) "BTC" else asset.value
-        Field("$symbol quantity (positive or negative)", amount) { amount = it }
-        Field("Fee in $symbol (optional, positive)", manualFee) { manualFee = it }
-        Field("Date & time (UTC, ISO 8601; empty = now)", manualTime) { manualTime = it }
+        Field("$symbol amount", amount) { amount = it }
+        Field("Fee in $symbol (optional)", manualFee) { manualFee = it }
+        DateTimeField(
+            "Date & time",
+            manualTime.takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() },
+            Clock.System.now().toEpochMilliseconds(),
+            { manualTime = Instant.fromEpochMilliseconds(it).toString() },
+            Modifier.fillMaxWidth(),
+        )
         Field("Label (optional)", name) { name = it }
         Button(onClick = {
+            // The amount is entered as a size; a payment takes it out and a deposit or reward adds it.
             val units =
                 runCatching {
+                    val size =
+                        entered(amount, "the amount").let {
+                            if (it.coefficient.sign <
+                                0
+                            ) {
+                                ExactDecimal(-it.coefficient, it.scale)
+                            } else {
+                                it
+                            }
+                        }
                     AtomicAmount.fromDecimal(
                         asset,
-                        ExactDecimal.parse(amount),
+                        if (selectedKind == ActivityKind.PAYMENT) ExactDecimal(-size.coefficient, size.scale) else size,
                         requireNotNull(decimals),
                     )
                 }.getOrNull()
@@ -138,14 +155,11 @@ internal fun ColumnScope.ManualActivityWorkflow(
                     it.id == account && it.kind != AccountKind.GROUP && "valroot:archived" !in it.tags
                 }
             ) {
-                error = "Enter a nonzero $symbol quantity with up to ${decimals ?: 0} decimal places."
+                error = "Enter a $symbol amount above zero with up to ${decimals ?: 0} decimal places."
                 return@Button
             }
-            if (selectedKind !in manualKinds ||
-                (selectedKind == ActivityKind.PAYMENT && units.atomicUnits.sign >= 0) ||
-                (selectedKind != ActivityKind.PAYMENT && units.atomicUnits.sign <= 0)
-            ) {
-                error = "Use a positive quantity for deposits/rewards or a negative quantity for payments."
+            if (selectedKind !in manualKinds) {
+                error = "Choose deposit, payment or reward."
                 return@Button
             }
             val fee =
@@ -153,7 +167,7 @@ internal fun ColumnScope.ManualActivityWorkflow(
                     null
                 } else {
                     runCatching {
-                        AtomicAmount.fromDecimal(asset, ExactDecimal.parse(manualFee), requireNotNull(decimals))
+                        AtomicAmount.fromDecimal(asset, entered(manualFee, "the fee"), requireNotNull(decimals))
                     }.getOrNull()
                 }
             if (manualFee.isNotBlank() && (fee == null || fee.atomicUnits.sign <= 0)) {
@@ -167,7 +181,7 @@ internal fun ColumnScope.ManualActivityWorkflow(
                     runCatching { Instant.parse(manualTime.trim()).toEpochMilliseconds() }.getOrNull()
                 }
             if (occurredAt == null || occurredAt < 0) {
-                error = "Enter a UTC date and time such as 2026-11-01T12:00:00Z."
+                error = "Choose the date and time again."
                 return@Button
             }
             execute("Manual activity recorded") {

@@ -40,7 +40,7 @@ class ModelTransactionDialogTest {
                 type = ModelTransactionType.BUY,
                 exchange = "Venue",
                 pair = "BTC/USD",
-                date = "",
+                dateMillis = 0L,
                 price = "",
                 amount = "",
                 fee = "",
@@ -62,7 +62,7 @@ class ModelTransactionDialogTest {
                     ),
                 )
             }
-            onNodeWithText("Date & time").performScrollTo().performClick().performKeyInput {
+            onNodeWithText("Price per coin").performScrollTo().performClick().performKeyInput {
                 keyDown(Key.Escape)
                 keyUp(Key.Escape)
             }
@@ -84,7 +84,7 @@ class ModelTransactionDialogTest {
                         type = ModelTransactionType.BUY,
                         exchange = "Venue",
                         pair = "BTC/USD",
-                        date = "",
+                        dateMillis = 0L,
                         price = "",
                         amount = "",
                         fee = "",
@@ -135,7 +135,7 @@ class ModelTransactionDialogTest {
                         type = ModelTransactionType.BUY,
                         exchange = "Venue",
                         pair = "BTC/USD",
-                        date = "",
+                        dateMillis = 0L,
                         price = "",
                         amount = "",
                         fee = "",
@@ -180,7 +180,7 @@ class ModelTransactionDialogTest {
                 type = ModelTransactionType.BUY,
                 exchange = "Venue",
                 pair = "BTC/USD",
-                date = "",
+                dateMillis = 0L,
                 price = "",
                 amount = "",
                 fee = "",

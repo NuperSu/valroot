@@ -253,7 +253,7 @@ class ActivityUiTest {
                         onNodeWithTag("more-ACTIVITY").performClick()
                         onNodeWithTag("workspace-add-action").performClick()
                         onNodeWithTag("source-choice-manual-activity").performScrollTo().performClick()
-                        onNodeWithText("BTC quantity (positive or negative)").performScrollTo().performTextInput("0.125")
+                        onNodeWithText("BTC amount").performScrollTo().performTextInput("0.125")
                         onNodeWithText("Label (optional)").performScrollTo().performTextInput("UI deposit")
                         onNodeWithText("Record locally").performScrollTo().performClick()
                         waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("UI deposit").fetchSemanticsNodes().isNotEmpty() }

@@ -42,7 +42,6 @@ import io.valroot.ui.model.ModelTransactionType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.time.Instant
 
 @Composable
 internal fun TransactionChoice(
@@ -103,10 +102,12 @@ internal fun TransactionEntry(
 
     fun ticker(id: String) = options.find { it.id == id }?.ticker ?: id
     var type by rememberSaveable { mutableStateOf(initialDraft?.type?.name ?: "BUY") }
-    var date by rememberSaveable {
-        mutableStateOf(Instant.fromEpochMilliseconds(initialDraft?.atMillis ?: app.analytics.evaluationTimeMillis()).toString())
-    }
+    val nowMillis = remember(app) { app.analytics.evaluationTimeMillis() }
+    var atMillis by rememberSaveable { mutableStateOf(initialDraft?.atMillis ?: nowMillis) }
     var price by rememberSaveable { mutableStateOf(initialDraft?.unitPrice?.toString().orEmpty()) }
+    // Until the price is edited, a buy or sell takes the saved market price of its asset at its date.
+    var priceEdited by rememberSaveable { mutableStateOf(initialDraft?.unitPrice != null) }
+    var marketPriced by remember { mutableStateOf(false) }
     var amount by rememberSaveable { mutableStateOf(initialDraft?.quantity?.toString().orEmpty()) }
     var fee by rememberSaveable { mutableStateOf(initialDraft?.feeQuantity?.toString().orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(initialDraft?.notes.orEmpty()) }
@@ -159,14 +160,14 @@ internal fun TransactionEntry(
             TransactionType.valueOf(type),
             AssetId(selected),
             AccountId(account),
-            ExactDecimal.parse(amount.trim()),
-            Instant.parse(date.trim()).toEpochMilliseconds(),
+            entered(amount, "the amount"),
+            atMillis,
             AssetId(quote),
             price
                 .takeIf {
                     type in listOf("BUY", "SELL", "DEPOSIT", "REWARD") &&
                         it.isNotBlank()
-                }?.let { ExactDecimal.parse(it.trim()) },
+                }?.let { entered(it, "the price") },
             destination.takeIf { type == "TRANSFER" && it.isNotBlank() }?.let(::AccountId),
             type == "TRANSFER" && incoming,
             counterparty.takeIf { it.isNotBlank() },
@@ -175,9 +176,9 @@ internal fun TransactionEntry(
                 .takeIf {
                     it.isNotBlank()
                 }?.let {
-                    ExactDecimal.parse(it.trim())
+                    entered(it, "the fee")
                 },
-            feePrice.takeIf { fee.isNotBlank() && it.isNotBlank() }?.let { ExactDecimal.parse(it.trim()) },
+            feePrice.takeIf { fee.isNotBlank() && it.isNotBlank() }?.let { entered(it, "the fee price") },
             notes,
         )
     val scales =
@@ -188,6 +189,9 @@ internal fun TransactionEntry(
             )
 
     fun validate(): TransactionDraft {
+        require(type !in listOf("BUY", "SELL") || price.isNotBlank()) {
+            "Enter the price per ${ticker(selected)}. If you don't know it, record the coins as a Deposit instead."
+        }
         val draft = draft()
         require(accounts.any { it.id == draft.account }) { "Select an active account" }
         require(draft.destination == null || accounts.any { it.id == draft.destination }) { "Select an active destination" }
@@ -200,6 +204,27 @@ internal fun TransactionEntry(
     }
     // A trade pairs two different assets; the same currency cannot be both the traded asset and the quote.
     val trade = type == "BUY" || type == "SELL"
+    androidx.compose.runtime.LaunchedEffect(selected, quote, atMillis, trade) {
+        if (priceEdited) return@LaunchedEffect
+        val market =
+            if (trade) {
+                host.loadOrNull {
+                    app.analytics
+                        .priceSeries(AssetId(selected), AssetId(quote), listOf(atMillis))
+                        .single()
+                        .takeIf { it.priceStatus == io.valroot.core.market.PriceStatus.FRESH }
+                        ?.price
+                        ?.price
+                        ?.value
+                }
+            } else {
+                null
+            }
+        if (!priceEdited) {
+            price = market?.let { entryPrice(it).toString() }.orEmpty()
+            marketPriced = market != null
+        }
+    }
     val assetChoices = if (trade) options.filter { it.id != quote } else options
     val quoteChoices = if (trade) options.filter { it.id != selected } else options
     ModelTransactionDialog(
@@ -210,7 +235,7 @@ internal fun TransactionEntry(
             ModelTransactionType.valueOf(type),
             "Local manual account",
             "${ticker(selected)}/${ticker(quote)}",
-            date,
+            atMillis,
             price,
             amount,
             fee,
@@ -237,7 +262,13 @@ internal fun TransactionEntry(
                         }
                 },
             saveLabel = "Review transaction",
-            priceLabel = "Executed / evidence price ($quote); optional outside trades",
+            priceLabel =
+                if (trade) {
+                    "Price per ${ticker(selected)} in ${ticker(quote)}" + if (marketPriced && !priceEdited) " · market price then" else ""
+                } else {
+                    "Value per ${ticker(selected)} in ${ticker(quote)} then (optional)"
+                },
+            nowMillis = nowMillis,
             feeLabel = "Fee amount (${ticker(feeAsset)})",
             canImport = true,
         ),
@@ -272,8 +303,10 @@ internal fun TransactionEntry(
             { field, value ->
                 error = null
                 when (field) {
-                    ModelDraftField.DATE -> date = value
-                    ModelDraftField.PRICE -> price = value
+                    ModelDraftField.PRICE -> {
+                        price = value
+                        priceEdited = true
+                    }
                     ModelDraftField.AMOUNT -> amount = value
                     ModelDraftField.FEE -> fee = value
                     ModelDraftField.NOTES -> notes = value
@@ -291,6 +324,7 @@ internal fun TransactionEntry(
                 }
             },
             onExchange = onExchange,
+            onDate = { atMillis = it },
             searchAssets = { query ->
                 val (found, links) = withContext(host.dispatcher) { app.market.searchCoins(query) to app.market.coinLinks() }
                 // A coin one of the listed assets is priced as is that asset (a held token, an exchange coin, Bitcoin).
@@ -390,18 +424,18 @@ internal fun TransactionEntry(
             if (!saving) review = false
         }, title = { Text("Review transaction", Modifier.testTag("transaction-review-title")) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("$type · $date")
+                Text("${ModelTransactionType.valueOf(type).label} · ${dateTime(atMillis)}")
                 prepared?.activity?.movements?.forEach { m ->
-                    val precision = scales[m.amount.assetId] ?: 0
+                    val amount = m.amount.decimal(scales[m.amount.assetId] ?: 0)
+                    val sign = if (m.amount.atomicUnits.sign > 0) "+" else ""
+                    val fee = if (m.role == io.valroot.core.ledger.MovementRole.FEE) " · fee" else ""
                     Text(
-                        "${m.amount.decimal(
-                            precision,
-                        )} ${m.amount.assetId.value} · ${accounts.find { it.id == m.accountId }?.label} · ${m.role.name}",
+                        "$sign${plainNumber(
+                            amount,
+                        )} ${ticker(m.amount.assetId.value)} · ${accounts.find { it.id == m.accountId }?.label}$fee",
                     )
                 }
-                Text(
-                    "Fees are separate expenses. Trade averages use gross executed quantities and exclude fees. External acquisition costs stay unknown without evidence.",
-                )
+                Text("Fees count as costs of their own; they are not added to the price.")
                 Text(notes)
                 error?.let { Text(it) }
             }
@@ -441,3 +475,18 @@ internal fun TransactionEntry(
 
 internal fun transactionIdentity() =
     "manual-${kotlin.random.Random.nextLong().toString().removePrefix("-")}-${kotlin.random.Random.nextLong().toString().removePrefix("-")}"
+
+/** A number typed into a form, with a comma accepted as the decimal point; [what] names it in the message when it is not one. */
+internal fun entered(
+    text: String,
+    what: String,
+): ExactDecimal =
+    runCatching { ExactDecimal.parse(text.trim().replace(',', '.')) }.getOrNull()
+        ?: throw IllegalArgumentException("Enter $what as a number, such as 12.5")
+
+/** A market price to start a form with: cents from 1 up, eight decimal places below, without trailing zeros. */
+internal fun entryPrice(price: ExactDecimal): ExactDecimal =
+    price.rescale(if (price >= ExactDecimal.parse("1")) 2 else 8, io.valroot.core.model.Rounding.HALF_UP)
+
+/** [value] without trailing zeros after the decimal point. */
+internal fun plainNumber(value: ExactDecimal): String = value.toString().let { if ('.' in it) it.trimEnd('0').trimEnd('.') else it }

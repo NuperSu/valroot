@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -31,7 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.time.Instant
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ManualEntryRestorationTest {
@@ -86,7 +87,7 @@ class ManualEntryRestorationTest {
                 onNodeWithText("reward").performClick()
                 onNodeWithText("Bitcoin").performClick()
                 onNodeWithText("US Dollar").performClick()
-                onNodeWithText("USD quantity (positive or negative)").performTextInput("12.34")
+                onNodeWithText("USD amount").performTextInput("12.34")
                 runOnIdle {
                     saved = registry.performSave()
                     visible.value = false
@@ -128,7 +129,7 @@ class ManualEntryRestorationTest {
     }
 
     @Test
-    fun manualFormRejectsWrongSignsAndInvalidFeesWithoutWritingActivity() {
+    fun manualFormRejectsEmptyAmountsAndInvalidFeesWithoutWritingActivity() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { 1_800_000_000_000L }
             app.demo.seed()
@@ -141,50 +142,28 @@ class ManualEntryRestorationTest {
                 onNodeWithText("trade").assertDoesNotExist()
                 onNodeWithText("transfer").assertDoesNotExist()
                 onNodeWithText("payment").performClick()
-                onNodeWithText("BTC quantity (positive or negative)").performScrollTo().performTextInput("0.1")
+                onNodeWithText("BTC amount").performScrollTo().performTextInput("0")
                 onNodeWithText("Record locally").performScrollTo().performClick()
-                onNodeWithText("Use a positive quantity for deposits/rewards or a negative quantity for payments.")
-                    .performScrollTo()
-                    .assertIsDisplayed()
+                onNodeWithText("Enter a BTC amount above zero with up to 8 decimal places.").performScrollTo().assertIsDisplayed()
                 runOnIdle { assertEquals(initialCount, app.snapshot().activityTotal) }
-                onNodeWithText("BTC quantity (positive or negative)").performScrollTo().performTextReplacement("-0.1")
+                onNodeWithText("BTC amount").performScrollTo().performTextReplacement("0.1")
                 listOf("0", "-0.0001", "not a fee", "0.000000001").forEach { invalidFee ->
-                    onNodeWithText("Fee in BTC (optional, positive)").performScrollTo().performTextReplacement(invalidFee)
+                    onNodeWithText("Fee in BTC (optional)").performScrollTo().performTextReplacement(invalidFee)
                     onNodeWithText("Record locally").performScrollTo().performClick()
                     onNodeWithText("Enter a positive fee in BTC or leave the fee empty.").performScrollTo().assertIsDisplayed()
                     runOnIdle { assertEquals(initialCount, app.snapshot().activityTotal) }
                 }
-                onNodeWithText("Fee in BTC (optional, positive)").performScrollTo().performTextReplacement("")
-                onNodeWithText("Date & time (UTC, ISO 8601; empty = now)").performScrollTo().performTextInput("not a date")
-                onNodeWithText("Record locally").performScrollTo().performClick()
-                onNodeWithText("Enter a UTC date and time such as 2026-11-01T12:00:00Z.").performScrollTo().assertIsDisplayed()
-                runOnIdle { assertEquals(initialCount, app.snapshot().activityTotal) }
-                onNodeWithText("payment").performScrollTo().performClick()
-                onNodeWithText("reward").performClick()
-                onNodeWithText("Record locally").performScrollTo().performClick()
-                onNodeWithText("Use a positive quantity for deposits/rewards or a negative quantity for payments.")
-                    .performScrollTo()
-                    .assertIsDisplayed()
-                runOnIdle { assertEquals(initialCount, app.snapshot().activityTotal) }
-                onNodeWithText("reward").performScrollTo().performClick()
-                onNodeWithText("deposit").performClick()
-                onNodeWithText("Record locally").performScrollTo().performClick()
-                onNodeWithText("Use a positive quantity for deposits/rewards or a negative quantity for payments.")
-                    .performScrollTo()
-                    .assertIsDisplayed()
-                runOnIdle { assertEquals(initialCount, app.snapshot().activityTotal) }
             }
         }
     }
 
     @Test
-    fun manualPaymentRecordsExactPrincipalFeeAndEnteredTimestamp() {
+    fun manualPaymentRecordsExactPrincipalFeeAndPickedTime() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { 1_800_000_000_000L }
             app.demo.seed()
             val data = app.snapshot()
             val host = manualHost()
-            val enteredTime = "2026-11-01T12:34:56.789Z"
             var closed = false
             runDesktopComposeUiTest(width = 600, height = 900) {
                 setContent {
@@ -201,9 +180,18 @@ class ManualEntryRestorationTest {
                 }
                 onNodeWithText("deposit").performClick()
                 onNodeWithText("payment").performClick()
-                onNodeWithText("BTC quantity (positive or negative)").performScrollTo().performTextInput("-0.125")
-                onNodeWithText("Fee in BTC (optional, positive)").performScrollTo().performTextInput("0.00001001")
-                onNodeWithText("Date & time (UTC, ISO 8601; empty = now)").performScrollTo().performTextInput(enteredTime)
+                // A payment's amount is entered as a size; the payment takes it out.
+                onNodeWithText("BTC amount").performScrollTo().performTextInput("0.125")
+                onNodeWithText("Fee in BTC (optional)").performScrollTo().performTextInput("0.00001001")
+                val before =
+                    kotlin.time.Clock.System
+                        .now()
+                        .toEpochMilliseconds()
+                onNodeWithText("Now").assertIsDisplayed()
+                onNodeWithTag("date-time-field").performScrollTo().performClick()
+                onNodeWithText("Next").performClick()
+                onNodeWithText("Done").performClick()
+                onNodeWithText("Now").assertDoesNotExist()
                 onNodeWithText("Label (optional)").performScrollTo().performTextInput("Test payment with fee")
                 onNodeWithText("Record locally").performScrollTo().performClick()
                 runOnIdle {
@@ -215,7 +203,13 @@ class ManualEntryRestorationTest {
                             .single()
                             .activity
                     assertEquals(ActivityKind.PAYMENT, recorded.kind)
-                    assertEquals(Instant.parse(enteredTime).toEpochMilliseconds(), recorded.occurredAtEpochMillis)
+                    // The pickers start at the current minute.
+                    val after =
+                        kotlin.time.Clock.System
+                            .now()
+                            .toEpochMilliseconds()
+                    assertTrue(recorded.occurredAtEpochMillis in before - 60_000..after)
+                    assertEquals(0L, recorded.occurredAtEpochMillis % 60_000)
                     assertEquals(2, recorded.movements.size)
                     assertEquals(
                         setOf(

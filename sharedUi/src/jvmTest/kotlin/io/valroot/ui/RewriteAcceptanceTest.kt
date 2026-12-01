@@ -170,9 +170,9 @@ class RewriteAcceptanceTest {
                     onNodeWithTag("add-action").performClick()
                     onNodeWithTag("source-choice-manual-activity").performScrollTo().performClick()
                     onNodeWithText("Record locally").performScrollTo().performClick()
-                    onNodeWithText("Enter a nonzero BTC quantity with up to 8 decimal places.").performScrollTo().assertIsDisplayed()
+                    onNodeWithText("Enter a BTC amount above zero with up to 8 decimal places.").performScrollTo().assertIsDisplayed()
                     assertEquals(before, app.snapshot().activityTotal)
-                    onNodeWithText("BTC quantity (positive or negative)").performScrollTo().performTextInput("0.00000001")
+                    onNodeWithText("BTC amount").performScrollTo().performTextInput("0.00000001")
                     onNodeWithText("Label (optional)").performScrollTo().performTextInput("Acceptance one satoshi")
                     onNodeWithText("Record locally").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { app.snapshot().activityTotal == before + 1 }
@@ -271,7 +271,7 @@ class RewriteAcceptanceTest {
                         app
                             .snapshot()
                             .ownership.accounts.size == 1 &&
-                            onAllNodesWithText("BTC quantity (positive or negative)").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithText("BTC amount").fetchSemanticsNodes().isNotEmpty()
                     }
                     val account =
                         app
@@ -285,7 +285,7 @@ class RewriteAcceptanceTest {
                             .ownership.targets
                             .isEmpty(),
                     )
-                    onNodeWithText("BTC quantity (positive or negative)").performScrollTo().performTextInput("0.00000001")
+                    onNodeWithText("BTC amount").performScrollTo().performTextInput("0.00000001")
                     onNodeWithText("Label (optional)").performScrollTo().performTextInput("First satoshi")
                     onNodeWithText("Record locally").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { app.snapshot().activityTotal == 1 }

@@ -9,9 +9,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -302,7 +304,7 @@ class PhaseThreeTransactionsTest {
                             }
                         }
                         onNodeWithTag("preview-save-transaction").assertIsNotEnabled()
-                        onNodeWithText("Executed / evidence price (USD); optional outside trades").performScrollTo().performTextInput("200")
+                        onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("200")
                         onNodeWithText("Amount (Buy)").performScrollTo().performTextInput("1.25")
                         onNodeWithText("Notes").performScrollTo().performTextInput("UI buy $width")
                         onNodeWithTag("preview-save-transaction").performClick()
@@ -326,6 +328,52 @@ class PhaseThreeTransactionsTest {
         }
     }
 
+    /** A buy starts at the market price of its date, a missing price says what to do, and the total rounds to the cent. */
+    @Test fun aBuyStartsAtTheMarketPriceAndRoundsItsTotalToTheCent() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 10000L }
+                setup(app)
+                app.transactions.saveTransaction(
+                    TransactionDraft(ActivityId("opening"), TransactionType.DEPOSIT, btc, account, ExactDecimal.parse("1"), 0, usd),
+                )
+                app.prices.recordManual(
+                    io.valroot.core.market.PriceObservation(
+                        "btc-then",
+                        io.valroot.core.model
+                            .Price(btc, usd, ExactDecimal.parse("40000.004")),
+                        null,
+                        9000L,
+                        9000L,
+                        true,
+                    ),
+                )
+                val data = app.snapshot()
+                var saved = 0
+                runDesktopComposeUiTest(width = 390, height = 844) {
+                    setContent { TransactionEntry(app, host, data, true, btc, null, {}, {}, {}, {}, { saved++ }, {}) }
+                    waitUntil(timeoutMillis = 10000) {
+                        onAllNodesWithText("Price per BTC in USD · market price then").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    onNodeWithTag("transaction-price").assertTextContains("40000.00")
+                    // 0.12345678 × 40000 = 4938.2712, paid as $4,938.27; a comma reads as the decimal point.
+                    onNodeWithText("Amount (Buy)").performScrollTo().performTextInput("0,12345678")
+                    onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("")
+                    onNodeWithText("Enter the price per BTC. If you don't know it, record the coins as a Deposit instead.")
+                        .performScrollTo()
+                        .assertIsDisplayed()
+                    onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("40000")
+                    onNodeWithTag("preview-save-transaction").performClick()
+                    onNodeWithText("-4938.27 USD · Local account").assertIsDisplayed()
+                    onNodeWithTag("transaction-confirm").performClick()
+                    waitUntil(timeoutMillis = 10000) { saved == 1 }
+                }
+                val entry = app.transactions.entries(ActivityFilter(kind = io.valroot.core.ledger.ActivityKind.TRADE)).single()
+                assertEquals(listOf("12345678", "-493827"), entry.activity.movements.map { it.amount.atomicUnits.toString() })
+            }
+        }
+    }
+
     @Test fun productionCoinJourneySavesEditsAndReversesWithRetainedIds() {
         BundledSqliteDatabase(":memory:").use { db ->
             ModelWorkspaceRestorationTest.RestorationHost().use { host ->
@@ -340,7 +388,7 @@ class PhaseThreeTransactionsTest {
                     onNodeWithTag("coin-BTC").performScrollTo().performClick()
                     onNodeWithTag("detail-Transactions").performScrollTo().performClick()
                     onNodeWithTag("detail-add-transaction").performScrollTo().performClick()
-                    onNodeWithText("Executed / evidence price (USD); optional outside trades").performScrollTo().performTextInput("100")
+                    onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("100")
                     onNodeWithText("Amount (Buy)").performScrollTo().performTextInput("0.25")
                     onNodeWithText("Notes").performScrollTo().performTextInput("Production journey")
                     onNodeWithTag("preview-save-transaction").performClick()
@@ -409,7 +457,7 @@ class PhaseThreeTransactionsTest {
                             }
                         }
                     }
-                    onNodeWithText("Executed / evidence price (USD); optional outside trades").performScrollTo().performTextInput("100")
+                    onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("100")
                     onNodeWithText("Amount (Buy)").performScrollTo().performTextInput("2")
                     onNodeWithTag("preview-save-transaction").performClick()
                     var state = emptyMap<String, List<Any?>>()

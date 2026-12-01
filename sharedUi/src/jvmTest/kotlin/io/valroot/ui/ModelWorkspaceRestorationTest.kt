@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.PortfolioApplication
@@ -141,6 +142,8 @@ class ModelWorkspaceRestorationTest {
                     onNodeWithTag("choose-manual").performScrollTo().performClick()
                     onNodeWithText("Sell").performClick()
                     onNodeWithText("Amount (Sell)").performScrollTo().performTextInput("1.25")
+                    // The market price fills in; without it the sell is incomplete.
+                    onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("")
                     onNodeWithTag("preview-save-transaction").assertIsNotEnabled()
                     onNodeWithContentDescription("Close").performClick()
                     onNodeWithTag("add-transaction").performClick()

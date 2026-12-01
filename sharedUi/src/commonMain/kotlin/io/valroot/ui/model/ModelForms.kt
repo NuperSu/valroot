@@ -62,7 +62,7 @@ enum class ModelTransactionType(
     FEE("Fee"),
 }
 
-enum class ModelDraftField { DATE, PRICE, AMOUNT, FEE, NOTES }
+enum class ModelDraftField { PRICE, AMOUNT, FEE, NOTES }
 
 data class ModelAssetOption(
     val id: String,
@@ -77,7 +77,8 @@ data class ModelTransactionDialogState(
     val type: ModelTransactionType,
     val exchange: String,
     val pair: String,
-    val date: String,
+    /** When the transaction happened, in epoch milliseconds. */
+    val dateMillis: Long,
     val price: String,
     val amount: String,
     val fee: String,
@@ -94,6 +95,8 @@ data class ModelTransactionDialogState(
     val saveLabel: String = "Done",
     val priceLabel: String = "Price per coin",
     val feeLabel: String = "Transaction fee",
+    /** Today's end for the date picker: later days cannot be chosen. */
+    val nowMillis: Long = dateMillis,
 )
 
 data class ModelTransactionDialogActions(
@@ -110,6 +113,7 @@ data class ModelTransactionDialogActions(
     val onExchange: (() -> Unit)? = null,
     /** Finds coins beyond [ModelTransactionDialogState.assets] (every coin CoinGecko lists); null searches only those. */
     val searchAssets: (suspend (String) -> List<ModelAssetOption>)? = null,
+    val onDate: (Long) -> Unit = {},
 )
 
 @Composable
@@ -273,21 +277,31 @@ fun ModelTransactionDialog(
                         HorizontalDivider(color = c.surfaceVariant)
                         Text("Trading pair\n${state.pair}", fontSize = 14.sp)
                         controls()
-                        OutlinedTextField(state.date, {
-                            actions.onField(ModelDraftField.DATE, it)
-                        }, label = {
-                            Text(
-                                "Date & time",
-                            )
-                        }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                        io.valroot.ui.DateTimeField(
+                            "Date & time",
+                            state.dateMillis,
+                            state.nowMillis,
+                            actions.onDate,
+                            Modifier.fillMaxWidth(),
+                        )
                         if (state.showPrice) {
-                            OutlinedTextField(state.price, {
-                                actions.onField(ModelDraftField.PRICE, it)
-                            }, label = {
-                                Text(
-                                    state.priceLabel,
-                                )
-                            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(
+                                state.price,
+                                {
+                                    actions.onField(ModelDraftField.PRICE, it)
+                                },
+                                label = {
+                                    Text(
+                                        state.priceLabel,
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = enterKeyboard(),
+                                modifier =
+                                    Modifier.fillMaxWidth().testTag(
+                                        "transaction-price",
+                                    ),
+                            )
                         }
                         OutlinedTextField(state.amount, {
                             actions.onField(ModelDraftField.AMOUNT, it)
