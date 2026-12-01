@@ -378,6 +378,51 @@ class EvmUiTest {
                 holdingPlace(AssetId(it))
             },
         )
+
+        // An exchange balance is named by the exchanges holding it: HyperCore HYPE in an EVM wallet is Hyperliquid's.
+        fun target(
+            account: String,
+            network: String,
+        ) = io.valroot.core.ownership.TrackingTarget(
+            TrackingTargetId("$account-$network"),
+            AccountId(account),
+            io.valroot.core.ownership
+                .TargetIdentity(
+                    io.valroot.core.model
+                        .NetworkId(network),
+                    "uid",
+                    account,
+                ),
+            io.valroot.core.ownership.TargetRole.LEAF,
+            account,
+        )
+        val targets = listOf(target("wallet", "eip155"), target("wallet", "hyperliquid"), target("bybit", "bybit"), target("mexc", "mexc"))
+        val hype = AssetId("coin:hyperliquid")
+        val btc = AssetId("coin:bitcoin")
+        val eth = AssetId("coin:ethereum")
+        val places =
+            exchangePlaces(
+                targets,
+                mapOf(
+                    io.valroot.core.holdings
+                        .BalanceKey(AccountId("wallet"), hype) to ExactInteger.parse("2"),
+                    io.valroot.core.holdings
+                        .BalanceKey(AccountId("mexc"), btc) to ExactInteger.parse("1"),
+                    io.valroot.core.holdings
+                        .BalanceKey(AccountId("bybit"), btc) to ExactInteger.parse("1"),
+                    io.valroot.core.holdings
+                        .BalanceKey(AccountId("bybit"), eth) to ExactInteger.parse("1"),
+                    io.valroot.core.holdings
+                        .BalanceKey(AccountId("manual"), eth) to ExactInteger.parse("1"),
+                    io.valroot.core.holdings
+                        .BalanceKey(AccountId("mexc"), eth) to ExactInteger.parse("0"),
+                ),
+            )
+        assertEquals(listOf("Hyperliquid", "Bybit, MEXC", "Exchanges"), listOf(hype, btc, eth).map { holdingPlace(it, places) })
+        assertEquals(
+            "Hyperliquid",
+            coinTotals(listOf(holding(hype, "2", "100")), currency, emptyList(), places).chains.single().chain,
+        )
     }
 
     private fun mistyped(checksummed: String): String {

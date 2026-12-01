@@ -369,7 +369,11 @@ internal fun ColumnScope.ModelPortfolioPages(
                                     .eachCount()
                                     .filterValues { it > 1 }
                                     .keys
-                            shown.map { asset -> asset to symbolOf(asset).takeIf { it in repeated }?.let { holdingPlace(asset.asset) } }
+                            val exchanges = exchangePlaces(data)
+                            shown.map { asset ->
+                                asset to
+                                    symbolOf(asset).takeIf { it in repeated }?.let { holdingPlace(asset.asset, exchanges) }
+                            }
                         }.map { (asset, place) ->
                             val symbol = asset.metadata?.symbol ?: asset.asset.value
                             val amount =

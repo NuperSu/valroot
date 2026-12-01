@@ -75,6 +75,7 @@ A 1inch key (free from business.1inch.com, Settings › API Keys) adds what Alch
 
 - **Assets are exact per chain:** `eip155:<chain>/native`, `eip155:<chain>/erc20:<contract>` and `eip155:<chain>/nft:<contract>:<tokenId>`.
 - **CoinGecko links:** CoinGecko's keyless catalog (`/asset_platforms` and `/coins/list?include_platform=true`) links these assets to coins. ETH on Ethereum, Base and Arbitrum is therefore one coin, with a per-chain breakdown on its page.
+  - The breakdown, and Portfolio rows that share a symbol, name where each asset is: its chain, or for an exchange balance (`coin:`) the exchanges holding it, from the accounts' exchange connections. HYPE on HyperEVM and on HyperCore are two balances, "HyperEVM" and "Hyperliquid"; a coin held in an account without an exchange connection reads "Exchanges".
   - The catalog is cached on the device for a week.
   - A contract listed under two coins on one chain is never linked.
   - Native coins take their symbol and name from CoinGecko.

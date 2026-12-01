@@ -171,7 +171,7 @@ internal fun ColumnScope.ModelCoinBranch(
         if (coinHoldings.map { it.asset } != listOf(asset.asset) &&
             tracked
         ) {
-            coinTotals(coinHoldings, data.currency, chainChoices)
+            coinTotals(coinHoldings, data.currency, chainChoices, exchangePlaces(data))
         } else {
             null
         }
