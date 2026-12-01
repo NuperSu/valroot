@@ -149,7 +149,7 @@ internal fun marketMainState(
     return ModelMainState(
         topCoins =
             if (loaded) {
-                listings.take(TOP_COINS_SHOWN).map(::coin)
+                listings.filterNot { isStablecoin(it, currency) }.take(TOP_COINS_SHOWN).map(::coin)
             } else if (reading) {
                 emptyList()
             } else {
@@ -203,6 +203,26 @@ internal fun marketMainState(
         status = overview?.let { marketStatus(it, nowMillis) },
         loadAction = if (overview != null && !consent) "Load market data" else null,
     )
+}
+
+/** Stablecoins not pegged to the US dollar, which the dollar-peg test cannot recognise. */
+private val PEGGED_COINS = setOf("euro-coin", "stasis-eurs", "eurite", "monerium-eur-money", "tether-eurt", "celo-euro")
+
+/**
+ * A stablecoin, left out of Top Coins: a known non-dollar stablecoin, or in US dollars a coin within 3% of $1 whose
+ * hourly prices over the last seven days stayed within 2% of each other. A coin worth far more or less than a dollar,
+ * such as Bitcoin, never passes, however calm its week.
+ */
+internal fun isStablecoin(
+    listing: MarketListing,
+    currency: AssetId,
+): Boolean {
+    if (listing.coinId in PEGGED_COINS) return true
+    if (currency.value != "USD") return false
+    val price = listing.price.toString().toDoubleOrNull() ?: return false
+    val week = listing.sparkline.filter { it.isFinite() && it > 0 }
+    if (price !in 0.97..1.03 || week.size < 24) return false
+    return (week.max() - week.min()) / week.min() <= 0.02
 }
 
 /** A market quote is stale once it is older than a current value allows, like a held coin's price. */
