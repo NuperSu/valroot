@@ -1,6 +1,7 @@
 package io.valroot.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -578,30 +579,20 @@ internal fun ColumnScope.ModelCoinBranch(
     } else if (ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL) {
         // A chart drawn from candles names them in its note; saved prices describe only a chart drawn from them.
         val fromCandles = candleLine != null || (candleMode && chartChoice.chart?.candles != null)
-        Text(
-            if (fromCandles) {
-                "Chart from market candles"
-            } else {
-                "Chart from ${prices.mapNotNull { it.price?.id }.distinct().size} saved prices"
-            },
-            modifier =
-                Modifier.testTag(
-                    if (!priceLoading &&
-                        prices.isNotEmpty()
-                    ) {
-                        "coin-price-history-ready"
-                    } else {
-                        "coin-price-history-loading"
-                    },
-                ),
-        )
+        val historyTag = if (!priceLoading && prices.isNotEmpty()) "coin-price-history-ready" else "coin-price-history-loading"
+        if (fromCandles) {
+            // The chart's own note names its candles; a second caption would repeat it.
+            Box(Modifier.testTag(historyTag))
+        } else {
+            Text("Chart from ${prices.mapNotNull { it.price?.id }.distinct().size} saved prices", modifier = Modifier.testTag(historyTag))
+        }
         if (!fromCandles) {
             Text("Times without a saved price are left out of the line.")
             if (observationCount < 2) Text("At least two saved observations are needed to resolve movement in this range.")
         }
         if (priceLoading) Text("Loading saved price history…")
         if (priceError) TextButton(onClick = { priceRetry++ }) { Text("Retry saved price history") }
-        TextButton(onClick = { priceDetails = true }) { Text("Prices") }
+        TextButton(onClick = { priceDetails = true }) { Text("Price sources and manual price") }
         if (tracked && accountingLoading) Text("Updating cost basis and gains…")
         if (tracked && accountingError) Text("Accounting refresh failed; saved figures are retained.")
         if (tracked) {
@@ -618,7 +609,7 @@ internal fun ColumnScope.ModelCoinBranch(
                         },
                     ),
             ) {
-                Text("Accounting evidence")
+                Text("Cost basis records")
             }
         }
     }

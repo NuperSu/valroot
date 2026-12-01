@@ -232,6 +232,8 @@ class PhaseThreeTransactionsTest {
             assertEquals("$300.00", timeline.metrics[1].value)
             assertEquals(3, timeline.total)
             assertEquals(1, timeline.cards.size)
+            // A sale names what it received.
+            assertEquals("150 USD", timeline.cards.single().to)
             assertEquals("$150.00", timeline.cards.single().worthThen)
             assertEquals("—", timeline.cards.single().worthNow)
             val quoteTimeline = transactionTimeline(app, app.snapshot(), filter.copy(asset = usd), "All")

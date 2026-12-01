@@ -231,24 +231,29 @@ fun ColumnScope.ModelCoinDetail(
         Text("  ${state.ticker}", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     }
     Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
-    if (state.chainRows.isNotEmpty()) {
-        Column(Modifier.fillMaxWidth().testTag("coin-chains"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Where it's held", color = c.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            state.chainRows.forEach { row ->
-                Row(Modifier.fillMaxWidth().testTag("coin-chain-${row.chain}"), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text(row.chain, fontSize = 14.sp)
-                        Text(row.quantity, color = c.onSurfaceVariant, fontSize = 12.sp)
-                    }
-                    Text(row.value, fontSize = 14.sp)
-                }
+    // The price leads, then the tabs, so a tab's content starts right under them.
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(state.price, fontSize = 36.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("coin-unit-price"))
+        val changeColor =
+            when (state.changeTone) {
+                ModelChangeTone.POSITIVE -> c.primary
+                ModelChangeTone.NEGATIVE -> c.error
+                else -> c.onSurfaceVariant
             }
-        }
+        Text(
+            state.change,
+            color = changeColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier =
+                Modifier
+                    .background(
+                        changeColor.copy(alpha = .17f),
+                        RoundedCornerShape(4.dp),
+                    ).padding(horizontal = 5.dp, vertical = 3.dp),
+        )
+        Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
     }
-    if (state.breakdownExpanded) MetricRows(state.metrics)
-    TextButton(onClick = {
-        actions.onBreakdown(!state.breakdownExpanded)
-    }) { Text(if (state.breakdownExpanded) "Hide cost & gains breakdown  ⌃" else "Show cost & gains breakdown  ⌄", color = c.onSurface) }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ModelCoinTab.entries.forEach { tab ->
             val selected = state.tab == tab
@@ -274,28 +279,6 @@ fun ColumnScope.ModelCoinDetail(
     }
     when (state.tab) {
         ModelCoinTab.GENERAL -> {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(state.price, fontSize = 36.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("coin-unit-price"))
-                val changeColor =
-                    when (state.changeTone) {
-                        ModelChangeTone.POSITIVE -> c.primary
-                        ModelChangeTone.NEGATIVE -> c.error
-                        else -> c.onSurfaceVariant
-                    }
-                Text(
-                    state.change,
-                    color = changeColor,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier =
-                        Modifier
-                            .background(
-                                changeColor.copy(alpha = .17f),
-                                RoundedCornerShape(4.dp),
-                            ).padding(horizontal = 5.dp, vertical = 3.dp),
-                )
-                Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
-            }
             // Every range shares one row while each gets room for its label (about 36 dp at normal text size, as on a 411 dp
             // phone); on a narrower screen or with larger text the row scrolls instead.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -331,6 +314,30 @@ fun ColumnScope.ModelCoinDetail(
             }
             state.chartNote?.let {
                 Text(it, color = c.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.testTag("coin-chart-note"))
+            }
+            // Where the coin is held and its cost breakdown follow the chart.
+            if (state.chainRows.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().testTag("coin-chains"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Where it's held", color = c.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    state.chainRows.forEach { row ->
+                        Row(Modifier.fillMaxWidth().testTag("coin-chain-${row.chain}"), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(row.chain, fontSize = 14.sp)
+                                Text(row.quantity, color = c.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                            Text(row.value, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+            if (state.breakdownExpanded) MetricRows(state.metrics)
+            TextButton(onClick = {
+                actions.onBreakdown(!state.breakdownExpanded)
+            }) {
+                Text(
+                    if (state.breakdownExpanded) "Hide cost & gains breakdown  ⌃" else "Show cost & gains breakdown  ⌄",
+                    color = c.onSurface,
+                )
             }
         }
         ModelCoinTab.TRANSACTIONS -> {

@@ -45,8 +45,7 @@ internal fun transactionTimeline(
     fun units(
         value: ExactInteger,
         id: AssetId,
-    ): String =
-        decimals(id)?.let { "${formatUnits(value, it)} ${catalog[id]?.metadata?.symbol ?: id.value}" } ?: "$value atomic ${id.value}"
+    ): String = decimals(id)?.let { "${quantity(value, it)} ${catalog[id]?.metadata?.symbol ?: id.value}" } ?: "$value atomic ${id.value}"
 
     fun historicPrice(
         id: AssetId,
@@ -241,14 +240,30 @@ internal fun transactionTimeline(
                     relevant.isEmpty() && executionEvidence?.feeAsset == asset -> executionEvidence.feeUnitPrice
                     else -> null
                 }
+
+            // The other side of a trade where no account of it is named: what was paid for the coin, or received for it.
+            val traded = activity.movements.any { it.role == MovementRole.TRADE_LEG && it.amount.assetId in coin }
+
+            fun counterLegs(positive: Boolean): String? =
+                activity.movements
+                    .takeIf { traded }
+                    .orEmpty()
+                    .filter {
+                        it.role == MovementRole.TRADE_LEG &&
+                            it.amount.assetId !in coin &&
+                            it.accountId in accounts &&
+                            (it.amount.atomicUnits.sign > 0) == positive
+                    }.joinToString(" + ") {
+                        units(if (it.amount.atomicUnits.sign < 0) -it.amount.atomicUnits else it.amount.atomicUnits, it.amount.assetId)
+                    }.ifEmpty { null }
             ModelTransactionCard(
                 activity.id.value,
                 activityName(activity) ?: transactionKind(entry, coin, accounts),
                 dateTime(activity.occurredAtEpochMillis) +
                     (if (activity.status == ActivityStatus.CONFIRMED) "" else " · ${activity.status.name.lowercase()}") +
                     if (activity.manual) " · Manual" else "",
-                party(false),
-                party(true),
+                party(false).let { if (it == "—") counterLegs(false) ?: it else it },
+                party(true).let { if (it == "—") counterLegs(true) ?: it else it },
                 units(quantity, asset),
                 fee,
                 worth(now),
