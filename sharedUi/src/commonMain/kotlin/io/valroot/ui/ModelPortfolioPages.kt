@@ -456,7 +456,6 @@ internal fun ColumnScope.ModelPortfolioPages(
                     }
                 },
             )
-            TextButton(onClick = { onAdvanced(Page.OVERVIEW) }) { Text("Portfolio tools and currency") }
         }
         Page.REPORTS -> {
             val labels = HISTORY_RANGE_LABELS
@@ -487,7 +486,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     is ModelInsightsAction.OpenAsset -> data.valuations.find { it.asset.value == action.id }?.let(onAsset)
                 }
             }
-            TextButton(onClick = { onAdvanced(Page.REPORTS) }) { Text("Reporting and accounting tools") }
+            TextButton(onClick = { onAdvanced(Page.REPORTS) }) { Text("Cost basis records, classification and export") }
             Spacer(Modifier.height(24.dp))
         }
         Page.ACCOUNTS -> {

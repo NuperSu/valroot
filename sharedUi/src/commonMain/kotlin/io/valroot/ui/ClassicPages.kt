@@ -133,13 +133,12 @@ internal fun LazyListScope.classicReportsItems(
     // Value, chart, return and allocation are on Insights; these tools hold the records behind them.
     item {
         Text(
-            "Records behind Insights: activity by kind, transaction treatments for cost basis, and the CSV export. " +
+            "Records behind Insights: how each transaction counts for cost basis, the CSV export and reconciliation. " +
                 "Value, returns and allocation are on Insights.",
             color = Muted,
         )
     }
     item { PortfolioSelector(data, selectedPortfolio) { setSelectedPortfolio(it) } }
-    item { AnalyticsPanel(app, host, selectedPortfolio, revision + hostRevision.toInt()) }
     item {
         AccountingPanel(
             app,
