@@ -331,20 +331,27 @@ object ImportedEvents {
     }
 
     /**
-     * Statement trade, convert and dust rows of each second, together, against all trades of that second: equal net
-     * changes make the statement further evidence; no trades make the rows the trade; anything else is reported and
-     * left out, so a trade is never counted twice.
+     * Statement trade, convert and dust rows of each second, together, against the trades they record: equal net changes
+     * make the statement further evidence; no trades make the rows the trade; anything else is reported and left out, so
+     * a trade is never counted twice. A statement can record a fill in the second after the fill's own time, so the
+     * trades of that second, of the second before, or of both are tried, in that order, among trades no earlier second
+     * of the statement has already matched. Amounts agree within the rounding of the statement's printed precision.
      */
     private fun settleTradeSeconds(
         ledger: ExchangeLedgerBuilder,
         records: List<Pair<ExchangeRow, Stored>>,
     ) {
+        val claimed = mutableSetOf<ActivityId>()
+
+        fun tradesIn(
+            from: Long,
+            until: Long,
+        ) = ledger.activities.filter {
+            it.kind == ActivityKind.TRADE && it.id !in claimed && it.occurredAtEpochMillis >= from && it.occurredAtEpochMillis < until
+        }
         records.groupBy { it.second.atMillis }.sortedByKeys().forEach { (second, group) ->
-            val trades =
-                ledger.activities.filter {
-                    it.kind == ActivityKind.TRADE && it.occurredAtEpochMillis in second until second + 1_000
-                }
-            if (trades.isEmpty()) {
+            val nearby = tradesIn(second - 1_000, second + 1_000)
+            if (nearby.isEmpty()) {
                 group.forEach { (row, record) -> build(ledger, row, record) }
                 return@forEach
             }
@@ -360,14 +367,47 @@ object ImportedEvents {
                         (statementTotals[asset] ?: ExactInteger.ZERO) + amount.coefficient
                 }
             }
-            val tradeTotals = mutableMapOf<String, ExactInteger>()
-            trades.forEach { trade ->
-                totals(trade, net = true).forEach { (asset, amount) ->
-                    tradeTotals[asset] =
-                        (tradeTotals[asset] ?: ExactInteger.ZERO) + amount.coefficient
+
+            fun sums(trades: List<Activity>): Map<String, ExactInteger> {
+                val tradeTotals = mutableMapOf<String, ExactInteger>()
+                trades.forEach { trade ->
+                    totals(trade, net = true).forEach { (asset, amount) ->
+                        tradeTotals[asset] =
+                            (tradeTotals[asset] ?: ExactInteger.ZERO) + amount.coefficient
+                    }
+                }
+                return tradeTotals.filterValues { it.sign != 0 }
+            }
+            val wanted = statementTotals.filterValues { it.sign != 0 }
+            // A statement prints each amount rounded to its own precision (MEXC: 8 decimal places), while fills can be
+            // finer; each of its rows may differ from the fills by one unit of the finest place it prints.
+            val slack = mutableMapOf<String, ExactInteger>()
+            group.forEach { (_, record) ->
+                record.legs.groupBy { it.coin }.forEach { (coin, legs) ->
+                    val asset = ledger.assetOf(coin)?.value ?: return@forEach
+                    val unit =
+                        ledger.atomicOf(coin, ExactDecimal(ExactInteger.parse("1"), legs.maxOf { it.amount.scale })) ?: ExactInteger.ZERO
+                    slack[asset] = (slack[asset] ?: ExactInteger.ZERO) + unit * ExactInteger.parse(legs.size.toString())
                 }
             }
-            if (statementTotals.filterValues { it.sign != 0 } == tradeTotals.filterValues { it.sign != 0 }) {
+
+            fun agrees(totals: Map<String, ExactInteger>) =
+                (wanted.keys + totals.keys).all { asset ->
+                    val difference = (wanted[asset] ?: ExactInteger.ZERO) - (totals[asset] ?: ExactInteger.ZERO)
+                    val magnitude = if (difference.sign < 0) -difference else difference
+                    magnitude <= (slack[asset] ?: ExactInteger.ZERO)
+                }
+            val sameSecond = tradesIn(second, second + 1_000)
+            val trades =
+                listOf(sameSecond, tradesIn(second - 1_000, second), nearby)
+                    .firstOrNull { it.isNotEmpty() && agrees(sums(it)) }
+            if (trades == null && sameSecond.isEmpty()) {
+                // Only earlier trades, none of them this statement's: the rows are a trade of their own (a dust conversion).
+                group.forEach { (row, record) -> build(ledger, row, record) }
+                return@forEach
+            }
+            if (trades != null) {
+                claimed += trades.map { it.id }
                 group.forEach { (row, _) ->
                     trades.forEach { ledger.addSource(it.id, SourceRecordId(row.source)) }
                     ledger.imports[row.key] = ImportOutcome.Same(trades.first().id)

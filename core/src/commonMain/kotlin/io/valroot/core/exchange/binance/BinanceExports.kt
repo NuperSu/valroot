@@ -26,7 +26,8 @@ import io.valroot.core.model.ExactDecimal
  * - **Deposit and withdrawal history:** statuses, networks and transaction IDs.
  * - **Transaction history** (statement): every balance change by wallet and operation. Its trade, convert and dust rows
  *   are grouped per second and settle against the detailed fills; deposits and withdrawals settle against the detailed
- *   histories; moves between Spot, Funding and Earn are internal; transfers to and from futures are boundary transfers;
+ *   histories; moves between Spot, Funding and Earn are internal, except Earn income returned with a redemption, which
+ *   is a reward; transfers to and from futures are boundary transfers;
  *   rows of the futures wallets become futures records.
  * - **Spot order history:** supporting evidence only; an order never creates a trade.
  *
@@ -135,6 +136,13 @@ object BinanceExports : ExchangeExportAdapter {
             "Commission Rebate",
             "Crypto Box",
             "Distribution",
+        )
+    private val EARN_OPERATIONS =
+        setOf(
+            "Simple Earn Flexible Subscription",
+            "Simple Earn Flexible Redemption",
+            "Simple Earn Locked Subscription",
+            "Simple Earn Locked Redemption",
         )
     private val FUTURES_TRANSFERS = setOf("Transfer Between Spot and UM Futures", "Transfer Between Spot and CM Futures")
     private val SUPPORTED_WALLETS = setOf("Spot", "Funding")
@@ -325,6 +333,7 @@ object BinanceExports : ExchangeExportAdapter {
         val records = mutableListOf<ImportedRecord>()
         val groups = linkedMapOf<Triple<String?, Long, RecordKind>, MutableList<Pair<ImportRow, RecordLeg>>>()
         val uidColumn = table.column("User ID")
+        val earned = earnIncome(table, offsets)
         table.rows.forEach { row ->
             val where = label(table, row)
             val uid = row.text(uidColumn).trim().ifEmpty { null }
@@ -371,6 +380,13 @@ object BinanceExports : ExchangeExportAdapter {
                 groups.getOrPut(Triple(uid, at, kind)) { mutableListOf() } += row to RecordLeg(coin, change, role)
                 return@forEach
             }
+            // A redemption returning more than was subscribed brings the Earn product's income back with it.
+            earned[row.number]?.let { income ->
+                val legs = listOf(RecordLeg(coin, income, MovementRole.REWARD))
+                val incomeDetails = details + ("earnIncome" to "1")
+                records += record(table, row, RecordKind.REWARD, RecordStatus.COMPLETED, at, legs, uid, wallet, incomeDetails)
+                return@forEach
+            }
             val role = if (kind == RecordKind.REWARD) MovementRole.REWARD else MovementRole.TRANSFER
             records += record(table, row, kind, RecordStatus.COMPLETED, at, listOf(RecordLeg(coin, change, role)), uid, wallet, details)
         }
@@ -409,6 +425,42 @@ object BinanceExports : ExchangeExportAdapter {
                 )
         }
         return records.sortedBy { it.atMillis }
+    }
+
+    /**
+     * Simple Earn income that only shows as redemptions exceeding subscriptions: income credited to the product itself
+     * comes back to Spot or Funding with the principal. Per coin, Flexible and Locked together (a locked subscription
+     * that matures moves into Flexible without passing through Spot), in time order with a second's subscriptions first,
+     * a redemption beyond what is still subscribed is income; the rest moves the principal back. The result maps a redemption's row number to its income. A statement that starts after a subscription shows
+     * that subscription's redemption as income too, so exports should cover the account's whole history.
+     */
+    private fun earnIncome(
+        table: DetectedTable,
+        offsets: Map<String, ImportOffset>,
+    ): Map<Int, ExactDecimal> {
+        val zero = ExactDecimal.parse("0")
+        val held = mutableMapOf<String, ExactDecimal>()
+        val income = mutableMapOf<Int, ExactDecimal>()
+        table.rows
+            .mapNotNull { row ->
+                val operation = row.text(table.column("Operation")).trim()
+                if (operation !in EARN_OPERATIONS) return@mapNotNull null
+                if (row.text(table.column("Account")).trim() !in SUPPORTED_WALLETS) return@mapNotNull null
+                val change = ImportValues.decimal(row.text(table.column("Change")), label(table, row))
+                Triple(row, row.text(table.column("Coin")).trim(), change)
+            }.sortedWith(compareBy({ time(table, it.first, offsets, "Time") }, { it.third.coefficient.sign }, { it.first.number }))
+            .forEach { (row, key, change) ->
+                val before = held[key] ?: zero
+                if (change.coefficient.sign < 0) {
+                    held[key] = before - change
+                } else {
+                    val principal = if (change < before) change else before
+                    held[key] = before - principal
+                    val extra = change - principal
+                    if (extra.coefficient.sign > 0) income[row.number] = extra
+                }
+            }
+        return income
     }
 
     private fun remark(

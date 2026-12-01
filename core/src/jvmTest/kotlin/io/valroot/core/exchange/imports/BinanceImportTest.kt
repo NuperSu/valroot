@@ -326,6 +326,95 @@ class BinanceImportTest {
         }
     }
 
+    /** Binance's statement can record fills a second after their own time; they settle against those fills, not as new trades. */
+    @Test fun statementRowsASecondAfterTheirFillsAreTheSameTrades() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val trades =
+                fills(
+                    "7,2026-01-01 12:00:00,BTCUSDT,BUY,10000,0.1BTC,1000USDT,0.0001BTC,,",
+                    // Two fills of one sale at :49, recorded together by the statement at :50.
+                    "8,2026-01-01 13:00:49,BTCUSDT,SELL,10000,0.05BTC,500USDT,0.5USDT,,",
+                    "9,2026-01-01 13:00:49,BTCUSDT,SELL,10000,0.03BTC,300USDT,0.3USDT,,",
+                )
+            val statement =
+                table(
+                    statementFile,
+                    """
+                    User ID,Time,Account,Operation,Coin,Change,Remark
+                    $uid,2026-01-01 12:00:00,Spot,Buy,BTC,0.1,
+                    $uid,2026-01-01 12:00:00,Spot,Sell,USDT,-1000,
+                    $uid,2026-01-01 12:00:00,Spot,Fee,BTC,-0.0001,
+                    $uid,2026-01-01 13:00:50,Spot,Sell,BTC,-0.08,
+                    $uid,2026-01-01 13:00:50,Spot,Buy,USDT,800,
+                    $uid,2026-01-01 13:00:50,Spot,Fee,USDT,-0.8,
+                    """.trimIndent() + "\n",
+                )
+            val preview = app.exchangeImports.preview(listOf(trades, statement), chosen)
+            assertTrue(preview.canCommit, preview.blockers.toString())
+            app.exchangeImports.commit(preview)
+            // The buy and the two sale fills; the statement adds no trade of its own.
+            assertEquals(3, activities(app).count { it.kind == io.valroot.core.ledger.ActivityKind.TRADE })
+            assertTrue(activities(app).none { "binance.statement" in it.id.value }, activities(app).map { it.id.value }.toString())
+        }
+    }
+
+    /** A statement rounds amounts to the places it prints; a fee finer than that still settles against its fill. */
+    @Test fun statementRoundingWithinItsPrecisionIsNotAConflict() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val trades = fills("8,2026-01-01 13:00:49,BTCUSDT,SELL,10000,0.05BTC,500USDT,0.0027351146USDT,,")
+
+            fun statement(fee: String) =
+                table(
+                    statementFile,
+                    """
+                    User ID,Time,Account,Operation,Coin,Change,Remark
+                    $uid,2026-01-01 13:00:49,Spot,Sell,BTC,-0.05,
+                    $uid,2026-01-01 13:00:49,Spot,Buy,USDT,500,
+                    $uid,2026-01-01 13:00:49,Spot,Fee,USDT,$fee,
+                    """.trimIndent() + "\n",
+                )
+            val rounded = app.exchangeImports.preview(listOf(trades, statement("-0.00273511")), chosen)
+            assertEquals(null, rounded.counts[ImportStatus.CONFLICT], rounded.counts.toString())
+            // A difference beyond the printed precision is still a conflict.
+            val different = app.exchangeImports.preview(listOf(trades, statement("-0.00283511")), chosen)
+            // The statement rows of one second are one grouped record.
+            assertEquals(1, different.counts[ImportStatus.CONFLICT], different.counts.toString())
+        }
+    }
+
+    /** Earn income that returns with a redemption is a reward; the principal moving back and forth moves nothing. */
+    @Test fun earnRedemptionsBeyondTheSubscriptionsAreIncome() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val statement =
+                table(
+                    statementFile,
+                    """
+                    User ID,Time,Account,Operation,Coin,Change,Remark
+                    $uid,2026-01-01 10:00:00,Spot,Deposit,USDT,100,
+                    $uid,2026-01-02 10:00:00,Spot,Simple Earn Flexible Subscription,USDT,-100,
+                    $uid,2026-01-03 10:00:00,Spot,Simple Earn Flexible Redemption,USDT,40,
+                    $uid,2026-01-04 10:00:00,Spot,Simple Earn Flexible Redemption,USDT,61.5,
+                    $uid,2026-01-05 10:00:00,Spot,Simple Earn Flexible Subscription,USDT,-10,
+                    $uid,2026-01-05 10:00:00,Spot,Simple Earn Flexible Redemption,USDT,10,
+                    $uid,2026-01-06 10:00:00,Spot,Simple Earn Locked Subscription,USDT,-20,
+                    $uid,2026-02-06 10:00:00,Spot,Simple Earn Flexible Redemption,USDT,20,
+                    """.trimIndent() + "\n",
+                )
+            val preview = app.exchangeImports.preview(listOf(statement), chosen)
+            assertTrue(preview.canCommit, preview.blockers.toString())
+            app.exchangeImports.commit(preview)
+            val rewards = activities(app).filter { it.kind == io.valroot.core.ledger.ActivityKind.REWARD }
+            // Only the 1.5 the second redemption returned beyond the 100 subscribed; the same-second pair is principal, and
+            // so is a locked subscription redeemed from Flexible after it matured.
+            val amounts = rewards.flatMap { r -> r.movements.map { it.amount.atomicUnits.toString() } }
+            assertEquals(listOf("1500000000000000000000000000000"), amounts)
+            assertEquals("101500000000000000000000000000000", holdings(app)["coin:tether"])
+        }
+    }
+
     @Test fun timesWithoutAZoneNeedAChoiceAndAccountsCanComeFromExports() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { now }
