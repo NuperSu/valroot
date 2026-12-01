@@ -251,23 +251,30 @@ internal fun insightsState(
         activity?.fees?.takeIf { list -> list.isNotEmpty() && list.all { it.value != null } }?.let { list ->
             moneyOrHidden(list.fold(ExactDecimal.parse("0")) { sum, fee -> sum + fee.value!! })
         }
-    // Asset Worth follows the history range: each asset's position value at each sampled time.
+    // Asset Worth follows the history range: each coin's position value at each sampled time.
     val worthAssets = diversity.filter { it.id != "other" }
     val selectedWorth = worthSelected?.takeIf { id -> worthAssets.any { it.id == id } } ?: worthAssets.firstOrNull()?.id
     val worth =
         selectedWorth?.let { id ->
-            // A coin's worth adds up every asset it is held through.
-            val assets = shares.map { it.first }.find { it.id == id }?.assets ?: setOf(AssetId(id))
+            // A coin's worth adds up every asset it was held as at each moment, which need not be the assets it is held as
+            // now (HYPE moved from HyperCore to HyperEVM).
+            val coin = coinKey(AssetId(id), coins)
             val values =
                 chart.map { point ->
-                    // A moment where any of them has no price is a gap, not a partial sum.
-                    point.valuations
-                        .filter { it.asset in assets }
-                        .takeIf { held -> held.isNotEmpty() && held.all { it.priceStatus == PriceStatus.FRESH && it.value != null } }
-                        ?.mapNotNull { it.value }
-                        ?.reduce { sum, next -> sum + next }
-                        ?.toString()
-                        ?.toDoubleOrNull()
+                    val parts = point.valuations.filter { coinKey(it.asset, coins) == coin }
+                    val held = parts.filter { it.amount.atomicUnits.sign != 0 }
+                    when {
+                        // Sold out at this moment: worth nothing, not unknown.
+                        held.isEmpty() -> if (parts.isEmpty()) null else 0.0
+                        // A part held without a price is a gap, not a partial sum.
+                        held.any { it.priceStatus != PriceStatus.FRESH || it.value == null } -> null
+                        else ->
+                            held
+                                .mapNotNull { it.value }
+                                .reduce { sum, next -> sum + next }
+                                .toString()
+                                .toDoubleOrNull()
+                    }
                 }
             if (chart.size < 2 || values.all { it == null }) {
                 null

@@ -222,6 +222,95 @@ class InsightsScreenTest {
         }
     }
 
+    /** Asset Worth follows the coin through every asset it was held as at each moment, and leaves a gap where one lacks a price. */
+    @Test fun assetWorthFollowsTheCoinAcrossItsAssetsOverTime() {
+        val btc = io.valroot.core.bitcoin.BITCOIN_ASSET
+        val exchangeBtc = AssetId("coin:bitcoin")
+        val usd = AssetId("USD")
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 10_000L }
+            app.snapshot()
+            val owner =
+                io.valroot.core.model
+                    .OwnerId("owner")
+            val account =
+                io.valroot.core.model
+                    .AccountId("manual")
+            app.accounts.saveOwner(
+                io.valroot.core.ownership
+                    .Owner(owner, "Owner"),
+            )
+            app.accounts.saveAccount(
+                io.valroot.core.ownership
+                    .Account(account, owner, "Local account", io.valroot.core.ownership.AccountKind.ACCOUNT),
+            )
+            app.transactions.saveTransaction(
+                io.valroot.core.application.TransactionDraft(
+                    io.valroot.core.model
+                        .ActivityId("in"),
+                    io.valroot.core.application.TransactionType.DEPOSIT,
+                    btc,
+                    account,
+                    ExactDecimal.parse("1"),
+                    1000L,
+                    usd,
+                ),
+            )
+            app.prices.recordManual(
+                io.valroot.core.market.PriceObservation(
+                    "now",
+                    io.valroot.core.model
+                        .Price(btc, usd, ExactDecimal.parse("100")),
+                    null,
+                    9000L,
+                    9000L,
+                    true,
+                ),
+            )
+
+            fun held(
+                asset: AssetId,
+                value: String?,
+            ) = io.valroot.core.application.AssetValuation(
+                asset,
+                io.valroot.core.model
+                    .AtomicAmount(
+                        asset,
+                        io.valroot.core.model.ExactInteger
+                            .parse("1"),
+                    ),
+                null,
+                if (value == null) io.valroot.core.market.PriceStatus.MISSING else io.valroot.core.market.PriceStatus.FRESH,
+                value?.let(ExactDecimal::parse),
+                null,
+            )
+            val chart =
+                listOf(
+                    io.valroot.core.application
+                        .HistoryPoint(1000L, listOf(held(exchangeBtc, "100"))),
+                    io.valroot.core.application
+                        .HistoryPoint(2000L, listOf(held(exchangeBtc, null), held(btc, "50"))),
+                    io.valroot.core.application
+                        .HistoryPoint(3000L, listOf(held(btc, "100"))),
+                )
+            val state =
+                insightsState(
+                    app.snapshot(),
+                    chart,
+                    "1M",
+                    emptyList(),
+                    "All",
+                    null,
+                    null,
+                    false,
+                    btc.value,
+                    false,
+                    coins = mapOf(btc to "bitcoin", exchangeBtc to "bitcoin"),
+                )
+            assertEquals(listOf(100.0, null, 100.0), state.worth?.values)
+        }
+    }
+
     @Test fun sharesRoundToTheNearestTenthOfAPercent() {
         assertEquals("20.0%", sharePercent(0.19999f))
         assertEquals("12.3%", sharePercent(0.1234f))

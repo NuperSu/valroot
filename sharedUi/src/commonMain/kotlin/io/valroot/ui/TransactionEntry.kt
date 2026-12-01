@@ -146,6 +146,7 @@ internal fun TransactionEntry(
     }
     var saving by remember { mutableStateOf(false) }
     var review by rememberSaveable { mutableStateOf(false) }
+    var reviewed by remember { mutableStateOf<TransactionDraft?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val accounts =
         (data.ownership.accounts + newAccounts)
@@ -205,7 +206,12 @@ internal fun TransactionEntry(
     // A trade pairs two different assets; the same currency cannot be both the traded asset and the quote.
     val trade = type == "BUY" || type == "SELL"
     androidx.compose.runtime.LaunchedEffect(selected, quote, atMillis, trade) {
-        if (priceEdited) return@LaunchedEffect
+        // Under review the draft stays as shown; an edited price is the user's.
+        if (priceEdited || review) return@LaunchedEffect
+        // The previous suggestion is for another asset, quote or date: cleared while the new one loads, so the draft
+        // cannot be reviewed with it.
+        price = ""
+        marketPriced = false
         val market =
             if (trade) {
                 host.loadOrNull {
@@ -220,7 +226,7 @@ internal fun TransactionEntry(
             } else {
                 null
             }
-        if (!priceEdited) {
+        if (!priceEdited && !review) {
             price = market?.let { entryPrice(it).toString() }.orEmpty()
             marketPriced = market != null
         }
@@ -316,6 +322,7 @@ internal fun TransactionEntry(
                 try {
                     validate()
                     error = null
+                    reviewed = validate()
                     review = true
                 } catch (
                     e: Exception,
@@ -419,12 +426,17 @@ internal fun TransactionEntry(
         }
     }
     if (review) {
-        val prepared = runCatching { TransactionDrafts.prepare(validate(), scales) }.getOrNull()
+        // Save records the draft Review showed; after the form is recreated, the restored fields are that draft.
+        val shown = reviewed ?: runCatching { validate() }.getOrNull()
+        val prepared = shown?.let { runCatching { TransactionDrafts.prepare(it, scales) }.getOrNull() }
         AlertDialog(onDismissRequest = {
-            if (!saving) review = false
+            if (!saving) {
+                review = false
+                reviewed = null
+            }
         }, title = { Text("Review transaction", Modifier.testTag("transaction-review-title")) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("${ModelTransactionType.valueOf(type).label} · ${dateTime(atMillis)}")
+                Text("${ModelTransactionType.valueOf(shown?.type?.name ?: type).label} · ${dateTime(shown?.atMillis ?: atMillis)}")
                 prepared?.activity?.movements?.forEach { m ->
                     val amount = m.amount.decimal(scales[m.amount.assetId] ?: 0)
                     val sign = if (m.amount.atomicUnits.sign > 0) "+" else ""
@@ -441,7 +453,7 @@ internal fun TransactionEntry(
             }
         }, confirmButton = {
             TextButton(enabled = prepared != null && !saving, modifier = Modifier.testTag("transaction-confirm"), onClick = {
-                val value = validate()
+                val value = shown ?: validate()
                 saving = true
                 scope.launch {
                     try {
@@ -469,7 +481,12 @@ internal fun TransactionEntry(
                     }
                 }
             }) { Text(if (saving) "Saving…" else "Save transaction") }
-        }, dismissButton = { TextButton(enabled = !saving, onClick = { review = false }) { Text("Edit draft") } })
+        }, dismissButton = {
+            TextButton(enabled = !saving, onClick = {
+                review = false
+                reviewed = null
+            }) { Text("Edit draft") }
+        })
     }
 }
 

@@ -70,7 +70,9 @@ internal fun DateTimeField(
 ) {
     val zone = TimeZone.currentSystemDefault()
     var step by remember { mutableStateOf(0) }
-    var day by remember { mutableStateOf(0L) }
+    // What is chosen but not yet confirmed: kept while the pickers are open, so Back returns to it.
+    var day by remember { mutableStateOf<Long?>(null) }
+    var clockTime by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val start = millis ?: nowMillis
     Box(modifier) {
         OutlinedTextField(
@@ -86,14 +88,18 @@ internal fun DateTimeField(
             Modifier
                 .matchParentSize()
                 .testTag("date-time-field")
-                .clickable(role = Role.Button, onClickLabel = "Choose date and time") { step = 1 },
+                .clickable(role = Role.Button, onClickLabel = "Choose date and time") {
+                    day = null
+                    clockTime = null
+                    step = 1
+                },
         )
     }
     if (step == 1) {
         val today = pickerDay(nowMillis, zone)
         val dates =
             rememberDatePickerState(
-                initialSelectedDateMillis = pickerDay(start, zone),
+                initialSelectedDateMillis = day ?: pickerDay(start, zone),
                 selectableDates =
                     object : SelectableDates {
                         override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today
@@ -103,7 +109,7 @@ internal fun DateTimeField(
             onDismissRequest = { step = 0 },
             confirmButton = {
                 TextButton(onClick = {
-                    day = dates.selectedDateMillis ?: pickerDay(start, zone)
+                    day = dates.selectedDateMillis ?: day ?: pickerDay(start, zone)
                     step = 2
                 }) { Text("Next") }
             },
@@ -112,18 +118,24 @@ internal fun DateTimeField(
     }
     if (step == 2) {
         val time = Instant.fromEpochMilliseconds(start).toLocalDateTime(zone)
-        val clock = rememberTimePickerState(time.hour, time.minute, is24Hour = true)
+        val (hour, minute) = clockTime ?: (time.hour to time.minute)
+        val clock = rememberTimePickerState(hour, minute, is24Hour = true)
         AlertDialog(
             onDismissRequest = { step = 0 },
             title = { Text("Time") },
             text = { TimePicker(clock) },
             confirmButton = {
                 TextButton(onClick = {
-                    onChange(pickedMoment(day, clock.hour, clock.minute, zone))
+                    onChange(pickedMoment(day ?: pickerDay(start, zone), clock.hour, clock.minute, zone))
                     step = 0
                 }) { Text("Done") }
             },
-            dismissButton = { TextButton(onClick = { step = 1 }) { Text("Back") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    clockTime = clock.hour to clock.minute
+                    step = 1
+                }) { Text("Back") }
+            },
         )
     }
 }

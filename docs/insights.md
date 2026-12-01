@@ -24,7 +24,7 @@ Code: `core/…/application/MoneyWeightedReturn.kt` (rate solver and result type
 - **Asset Location:** value per account at the end of the range, from recorded accounts only. Valroot never infers an exchange or wallet brand from an address. "Most used accounts" counts confirmed activities in the range with a movement in each account.
 - **Trade Statistics:** confirmed trades in the range, and the number of assets that appear as trade legs.
 - **Fees:** fee movements in the range per coin at full precision, and their value at the time they were paid. A coin's value and the total are shown only when every fee has a price.
-- **Asset Worth:** one coin's position value (quantity × price, summed over its assets) at each History sample; a sample where any of them lacks a price is a gap. It rises with purchases as well as with price, as its caption says.
+- **Asset Worth:** one coin's position value (quantity × price, summed over the assets it was held as at that moment, by coin identity) at each History sample; a sample where a part held lacks a price is a gap, and one where none is held is zero. It rises with purchases as well as with price, as its caption says.
 
 Hidden amounts (the eye on Portfolio) mask money and quantities everywhere here; percentages and charts stay visible.
 
