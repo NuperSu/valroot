@@ -210,6 +210,11 @@ internal fun ModelLayout(
             },
             onRefreshDetails = { showPriceRefreshDetails("Price refresh has not run.") },
             onSyncDetails = { setModelHistory(true) },
+            onSyncAttention = {
+                setModelReturnPage(page.name)
+                settingsSection.value = "connections"
+                setPage(Page.SETTINGS)
+            },
             onConnectBitcoin = { setConnectChooser(true) },
             onAccountChanged = { execute("Account updated; saved history retained") {} },
             onAssetChanged = { message -> execute(message) {} },

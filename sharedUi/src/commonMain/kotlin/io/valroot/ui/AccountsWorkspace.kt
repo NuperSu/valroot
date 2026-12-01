@@ -357,6 +357,12 @@ private fun ConnectionList(
             val kind =
                 when {
                     summary.sources.any { it.role == TargetRole.WALLET } -> "Wallet"
+                    // An exchange account is read with an API key (or Hyperliquid's user ID), not watched at an address.
+                    summary.sources.isNotEmpty() &&
+                        summary.sources.all { source ->
+                            io.valroot.core.exchange.ExchangeKind.entries
+                                .any { it.network == source.identity.networkId }
+                        } -> "Exchange"
                     summary.sources.isNotEmpty() -> "Address"
                     else -> "Manual"
                 }
@@ -374,6 +380,17 @@ private fun ConnectionList(
                 ) {
                     Text(summary.account.label, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(synced, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    // What keeps this account from syncing, on its own row; its details hold the fix (such as Enter API key).
+                    if (!archived) {
+                        summary.attention?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 14.sp,
+                                modifier = Modifier.testTag("connection-attention"),
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                         Text(
                             kind,

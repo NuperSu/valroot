@@ -3,6 +3,7 @@ package io.valroot.ui
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -29,7 +30,7 @@ class SyncUiTest {
         runDesktopComposeUiTest(width = 360, height = 400) {
             setContent { ValrootTheme(AppearanceTheme.LIGHT) { SyncBanner(status.value, null) {} } }
             onNodeWithText("Price import in progress").assertIsDisplayed()
-            onNodeWithText("History is being fetched. Saved balances update after the full scan is checked.").assertDoesNotExist()
+            onNodeWithText("Balances update when it finishes.").assertDoesNotExist()
             runOnIdle { status.value = SyncStatus(SyncPhase.SUCCESS, "Prices saved", SyncOperation.PRICES) }
             onNodeWithText("Price import complete").assertIsDisplayed()
             onNodeWithText("Sync complete").assertDoesNotExist()
@@ -37,7 +38,32 @@ class SyncUiTest {
             onNodeWithText("Order verification needs attention").assertIsDisplayed()
             runOnIdle { status.value = SyncStatus(SyncPhase.SYNCING, "Reading history", SyncOperation.HISTORY) }
             onNodeWithText("Syncing…").assertIsDisplayed()
-            onNodeWithText("History is being fetched. Saved balances update after the full scan is checked.").assertIsDisplayed()
+            onNodeWithText("Balances update when it finishes.").assertIsDisplayed()
+        }
+    }
+
+    /** The sync warning shows on Portfolio only, and its link opens the connections, each saying what it needs. */
+    @Test
+    fun syncWarningShowsOnPortfolioAndOpensConnections() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            TestHost().use { host ->
+                val app = PortfolioApplication(db) { System.currentTimeMillis() }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.demo.seed()
+                host.syncStatus.value = SyncStatus(SyncPhase.ERROR, "A Bybit account needs its API key again.")
+                runDesktopComposeUiTest(width = 420, height = 900) {
+                    setContent { ValrootApp(app, host) }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-MAIN").performClick()
+                    waitForIdle()
+                    onNodeWithText("Sync needs attention").assertDoesNotExist()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Sync needs attention").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithText("Connections →").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("ALL CONNECTIONS").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithText("Sync needs attention").assertDoesNotExist()
+                }
+            }
         }
     }
 

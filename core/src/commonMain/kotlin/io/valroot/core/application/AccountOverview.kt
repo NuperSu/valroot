@@ -23,6 +23,8 @@ data class AccountOverview(
     val acceptedProviderEndpoint: String? = null,
     /** The newest successful sync of any of the account's sources: Bitcoin, EVM chains, Solana or an exchange. */
     val lastSyncMillis: Long? = null,
+    /** Why the account's sync cannot run or last failed, in a short sentence; null when nothing needs the user. */
+    val attention: String? = null,
 )
 
 internal class AccountHistoryProjection(

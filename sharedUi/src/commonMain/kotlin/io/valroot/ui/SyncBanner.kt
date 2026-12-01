@@ -34,6 +34,8 @@ internal fun shouldShowSyncBanner(
 internal fun SyncBanner(
     status: SyncStatus,
     saved: SourceStatus?,
+    /** What [onDetails] opens, as the banner's link. */
+    action: String = "Details →",
     onDetails: () -> Unit,
 ) {
     val running = status.phase == SyncPhase.SYNCING
@@ -80,7 +82,7 @@ internal fun SyncBanner(
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink, modifier = Modifier.weight(1f))
-            Text("Details →", fontSize = 11.sp, color = Teal)
+            Text(action, fontSize = 11.sp, color = Teal)
         }
         Text(
             if (status.phase !=
@@ -88,7 +90,10 @@ internal fun SyncBanner(
             ) {
                 status.message
             } else {
-                saved?.takeIf { it.interrupted }?.let { "The previous sync stopped before completion. Tap Sync to retry safely." }
+                saved
+                    ?.takeIf {
+                        it.interrupted
+                    }?.let { "The last sync stopped early. It resumes with the next automatic sync, or refresh a connection now." }
                     ?: saved?.lastSuccessfulRefresh?.let { "Last successful sync: ${dateTime(it)}" }
                     ?: "Add an address and allow a provider to fetch public history."
             },
@@ -100,14 +105,14 @@ internal fun SyncBanner(
         if (running) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Teal, trackColor = MaterialTheme.colorScheme.surface)
             if (!brief && (status.operation == SyncOperation.HISTORY || status.operation == SyncOperation.DISCOVERY)) {
-                Text("History is being fetched. Saved balances update after the full scan is checked.", fontSize = 11.sp, color = Muted)
+                Text("Balances update when it finishes.", fontSize = 11.sp, color = Muted)
             }
         }
         if (!brief &&
             !running &&
             saved?.lastError != null
         ) {
-            Text("Previous sync incomplete. Saved history has been retained.", fontSize = 11.sp, color = Orange)
+            Text("The last sync did not finish; everything saved before it is kept.", fontSize = 11.sp, color = Orange)
         }
     }
 }

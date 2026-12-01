@@ -81,6 +81,8 @@ internal fun ModelWorkspace(
     onAdvanced: (Page) -> Unit,
     onRefreshDetails: () -> Unit,
     onSyncDetails: () -> Unit,
+    /** Opens what the sync banner reports on: the connections, each with what it needs. */
+    onSyncAttention: () -> Unit = onSyncDetails,
     onAutomatic: (Boolean) -> Unit,
     onWifi: (Boolean) -> Unit,
     onManual: (AssetValuation?) -> Unit,
@@ -600,8 +602,9 @@ internal fun ModelWorkspace(
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
-            if (page != Page.ACCOUNTS && shouldShowSyncBanner(syncStatus, data?.sourceStatus)) {
-                SyncBanner(syncStatus, data?.sourceStatus, onSyncDetails)
+            // One place: the Portfolio list, whose holdings the sync fills.
+            if (page == Page.OVERVIEW && selectedAsset == null && shouldShowSyncBanner(syncStatus, data?.sourceStatus)) {
+                SyncBanner(syncStatus, data?.sourceStatus, "Connections →", onSyncAttention)
             }
             if (data == null) {
                 Text("Opening your portfolio")

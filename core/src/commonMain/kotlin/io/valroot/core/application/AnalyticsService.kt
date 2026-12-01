@@ -583,8 +583,36 @@ class AnalyticsService internal constructor(
                     accepted.providerSourceId == "esplora:" + sha256(app.sources.endpoint()),
                 accepted?.let { endpoints[it.providerSourceId] },
                 lastSync(account.id, catalog.targets.filter { it.accountId == account.id && it.enabled }, accepted, evmSynced),
+                attention(account.id, catalog.targets.filter { it.accountId == account.id && it.enabled }),
             )
         }
+    }
+
+    /**
+     * What keeps an account's sync from running, for the account's own row: an exchange account without its API key (one
+     * known only from export files needs none), an exchange's last sync error, or EVM history without an Alchemy key.
+     */
+    private fun attention(
+        account: AccountId,
+        targets: List<io.valroot.core.ownership.TrackingTarget>,
+    ): String? {
+        val exchange =
+            io.valroot.core.exchange.ExchangeKind.entries
+                .firstOrNull { kind -> targets.any { it.identity.networkId == kind.network } }
+        if (exchange != null) {
+            val fileOnly =
+                app.exchanges.streams(account).isEmpty() &&
+                    app.exchanges.rowKeys(account, io.valroot.core.exchange.ImportedEvents.STREAM).isNotEmpty()
+            if (!fileOnly && !app.exchanges.hasKey(exchange, account)) return "Needs its ${exchange.label} API key again."
+            app.exchanges
+                .status(account)
+                .error
+                ?.let { return it }
+        }
+        if (targets.any { it.identity.networkId.value == "eip155" } && app.evm.consent() && app.evm.alchemyApiKey() == null) {
+            return "Needs an Alchemy API key (Settings › API Keys) to read its history."
+        }
+        return null
     }
 
     @OptIn(kotlin.time.ExperimentalTime::class)

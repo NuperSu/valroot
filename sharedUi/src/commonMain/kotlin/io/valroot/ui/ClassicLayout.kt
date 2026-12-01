@@ -245,7 +245,7 @@ internal fun ClassicLayout(
                         ),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
                 ) {
-                    if (page == Page.ACCOUNTS) item { SyncBanner(syncStatus, data?.sourceStatus, { setDialog("sync") }) }
+                    if (page == Page.ACCOUNTS) item { SyncBanner(syncStatus, data?.sourceStatus) { setDialog("sync") } }
                     if (data?.sampleData == true) item { StatusPill("EXAMPLE DATA · stored only on this device", false) }
                     if (data == null) {
                         item { EmptyCard("Opening your portfolio", "Your local data stays on this device.") }
