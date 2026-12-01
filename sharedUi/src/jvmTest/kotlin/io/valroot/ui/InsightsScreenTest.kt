@@ -148,6 +148,80 @@ class InsightsScreenTest {
         assertEquals(null, realized("100", "100"))
     }
 
+    /** Bitcoin on chain and on an exchange is one coin in Diversity and Gains, with its quantities and values added up. */
+    @Test fun aCoinHeldThroughSeveralAssetsIsOneEntry() {
+        val btc = io.valroot.core.bitcoin.BITCOIN_ASSET
+        val usd = AssetId("USD")
+        val account =
+            io.valroot.core.model
+                .AccountId("manual")
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 10_000L }
+            app.snapshot()
+            val owner =
+                io.valroot.core.model
+                    .OwnerId("owner")
+            app.accounts.saveOwner(
+                io.valroot.core.ownership
+                    .Owner(owner, "Owner"),
+            )
+            app.accounts.saveAccount(
+                io.valroot.core.ownership
+                    .Account(account, owner, "Local account", io.valroot.core.ownership.AccountKind.ACCOUNT),
+            )
+            val exchangeBtc =
+                app.market.coinAsset(
+                    io.valroot.core.market
+                        .CoinChoice("bitcoin", "BTC", "Bitcoin"),
+                )
+            listOf(btc to "1", exchangeBtc to "2").forEachIndexed { index, (asset, amount) ->
+                app.transactions.saveTransaction(
+                    io.valroot.core.application.TransactionDraft(
+                        io.valroot.core.model
+                            .ActivityId("buy-$index"),
+                        io.valroot.core.application.TransactionType.BUY,
+                        asset,
+                        account,
+                        ExactDecimal.parse(amount),
+                        1000L + index,
+                        usd,
+                        ExactDecimal.parse("100"),
+                    ),
+                )
+                app.prices.recordManual(
+                    io.valroot.core.market.PriceObservation(
+                        "price-$index",
+                        io.valroot.core.model
+                            .Price(asset, usd, ExactDecimal.parse("150")),
+                        null,
+                        9000L,
+                        9000L,
+                        true,
+                    ),
+                )
+            }
+            val state =
+                insightsState(
+                    app.snapshot(),
+                    emptyList(),
+                    "1M",
+                    emptyList(),
+                    "All",
+                    null,
+                    app.accounting.report(),
+                    false,
+                    null,
+                    false,
+                    coins = app.market.coinLinks(),
+                )
+            assertEquals(listOf("BTC" to "$450.00"), state.diversity.map { it.label to it.value })
+            // The dollars paid have a row of their own.
+            val row = state.gains.single { it.asset == "BTC" }
+            assertEquals("3", row.owned)
+            assertEquals("+$150.00", row.unrealized)
+        }
+    }
+
     @Test fun sharesRoundToTheNearestTenthOfAPercent() {
         assertEquals("20.0%", sharePercent(0.19999f))
         assertEquals("12.3%", sharePercent(0.1234f))

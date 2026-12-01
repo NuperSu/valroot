@@ -111,27 +111,24 @@ internal fun insightsState(
     accountingError: Boolean = false,
     /** The loaded history has fewer than two moments, so there is no period to calculate over. */
     shortHistory: Boolean = false,
+    /** The coin each linked asset is, so a coin held through several assets is one entry ([coinKey]). */
+    coins: Map<AssetId, String> = emptyMap(),
 ): ModelInsightsState {
     val currency = data.currency
     val summary = pricingSummary(data.valuations)
 
     fun moneyOrHidden(value: ExactDecimal?) = (value?.let { money(it, currency) } ?: "—").hiddenIf(hidden)
 
-    val shares = allocation(data.valuations)
+    // A coin held through several assets (HYPE on HyperCore and HyperEVM, ETH on several networks) is one slice.
+    val shares = coinAllocation(data.valuations, coins)
     val diversity =
         shares
             .take(SLICES)
             .let { top ->
-                top.zip(sliceColors(top.map { (asset, _) -> asset.metadata?.symbol ?: asset.asset.value }))
+                top.zip(sliceColors(top.map { (coin, _) -> coin.symbol }))
             }.map { (entry, color) ->
-                val (asset, share) = entry
-                ModelSlice(
-                    asset.asset.value,
-                    asset.metadata?.symbol ?: asset.asset.value,
-                    share.toFloat(),
-                    moneyOrHidden(asset.value),
-                    color,
-                )
+                val (coin, share) = entry
+                ModelSlice(coin.id, coin.symbol, share.toFloat(), moneyOrHidden(coin.value), color)
             } +
             listOfNotNull(
                 shares.drop(SLICES).takeIf { it.isNotEmpty() }?.let { rest ->
@@ -155,12 +152,15 @@ internal fun insightsState(
                     .map { it.asset }
                     .filterNot { it in hiddenTokens }
         ).distinct()
+    // One row per coin, adding up the gains of every asset it is held or was sold through.
     val gains =
-        gainAssets.mapNotNull { asset ->
-            val valuation = data.valuations.find { it.asset == asset }
-            val symbol = valuation?.metadata?.symbol ?: asset.value
+        gainAssets.groupBy { coinKey(it, coins) }.values.mapNotNull { assets ->
+            val held = data.valuations.filter { it.asset in assets }
+            val group = held.takeIf { it.isNotEmpty() }?.let(::CoinGroup)
+            val id = group?.id ?: assets.first().value
+            val symbol = group?.symbol ?: assets.first().value
             val unrealized =
-                if (data.balances.reportedBalanceDifferences.any { it.asset == asset }) {
+                if (data.balances.reportedBalanceDifferences.any { it.asset in assets }) {
                     null
                 } else {
                     total(
@@ -168,7 +168,7 @@ internal fun insightsState(
                             ?.report
                             ?.valuations
                             .orEmpty()
-                            .filter { it.lot.asset == asset }
+                            .filter { it.lot.asset in assets }
                             .map { it.unrealizedGain },
                     )
                 }
@@ -178,15 +178,15 @@ internal fun insightsState(
                         ?.report
                         ?.disposals
                         .orEmpty()
-                        .filter { it.asset == asset }
+                        .filter { it.asset in assets }
                         .map { it.gain },
                 )
-            // A holding sold off at no gain or loss has nothing to report; an unknown gain still shows as —.
-            if (valuation?.amount?.atomicUnits?.sign == 0 && realized?.numerator?.sign == 0) return@mapNotNull null
+            // A coin sold off at no gain or loss has nothing to report; an unknown gain still shows as —.
+            if (held.all { it.amount.atomicUnits.sign == 0 } && realized?.numerator?.sign == 0) return@mapNotNull null
             ModelGainRow(
-                asset.value,
+                id,
                 symbol,
-                (valuation?.metadata?.let { formatUnits(valuation.amount.atomicUnits, it.decimals) } ?: "—").hiddenIf(hidden),
+                (group?.quantity?.let { formatUnits(it.coefficient, it.scale) } ?: "—").hiddenIf(hidden),
                 (realized?.signed(currency) ?: "—").hiddenIf(hidden),
                 (unrealized?.signed(currency) ?: "—").hiddenIf(hidden),
                 tone(unrealized),
@@ -223,17 +223,28 @@ internal fun insightsState(
                 }
             }
     val activity = insights?.activity
+    // Fees paid in one coin on several networks are one row.
     val fees =
-        activity?.fees.orEmpty().map { fee ->
+        activity?.fees.orEmpty().groupBy { coinKey(it.asset, coins) }.values.map { paid ->
             val symbol =
-                data.valuations
-                    .find { it.asset == fee.asset }
-                    ?.metadata
-                    ?.symbol ?: fee.asset.value
+                paid.firstNotNullOfOrNull { fee ->
+                    data.valuations
+                        .find { it.asset == fee.asset }
+                        ?.metadata
+                        ?.symbol
+                }
+                    ?: paid.first().asset.value
+            // Without every token's precision the amount cannot be shown in whole units.
+            val amount =
+                paid
+                    .takeIf { list -> list.all { it.decimals != null } }
+                    ?.map { ExactDecimal(it.atomicUnits, it.decimals!!) }
+                    ?.reduce { sum, next -> sum + next }
+            val unpriced = paid.sumOf { it.unpriced }
+            val value = paid.takeIf { list -> list.all { it.value != null } }?.map { it.value!! }?.reduce { sum, next -> sum + next }
             ModelFeeRow(
-                // Without the token's precision the amount cannot be shown in whole units.
-                fee.decimals?.let { "${formatUnits(fee.atomicUnits, it)} $symbol".hiddenIf(hidden) } ?: "Unknown $symbol amount",
-                if (fee.value == null) "${fee.unpriced} unpriced" else moneyOrHidden(fee.value),
+                amount?.let { "${formatUnits(it.coefficient, it.scale)} $symbol".hiddenIf(hidden) } ?: "Unknown $symbol amount",
+                if (value == null) "$unpriced unpriced" else moneyOrHidden(value),
             )
         }
     val feesTotal =
@@ -245,12 +256,16 @@ internal fun insightsState(
     val selectedWorth = worthSelected?.takeIf { id -> worthAssets.any { it.id == id } } ?: worthAssets.firstOrNull()?.id
     val worth =
         selectedWorth?.let { id ->
+            // A coin's worth adds up every asset it is held through.
+            val assets = shares.map { it.first }.find { it.id == id }?.assets ?: setOf(AssetId(id))
             val values =
                 chart.map { point ->
+                    // A moment where any of them has no price is a gap, not a partial sum.
                     point.valuations
-                        .firstOrNull { it.asset.value == id }
-                        ?.takeIf { it.priceStatus == PriceStatus.FRESH }
-                        ?.value
+                        .filter { it.asset in assets }
+                        .takeIf { held -> held.isNotEmpty() && held.all { it.priceStatus == PriceStatus.FRESH && it.value != null } }
+                        ?.mapNotNull { it.value }
+                        ?.reduce { sum, next -> sum + next }
                         ?.toString()
                         ?.toDoubleOrNull()
                 }

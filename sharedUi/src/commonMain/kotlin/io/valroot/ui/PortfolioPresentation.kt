@@ -1,7 +1,6 @@
 package io.valroot.ui
 
 import io.valroot.core.application.AccountingView
-import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.HistoryPoint
 import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.model.AssetId
@@ -100,13 +99,4 @@ internal fun portfolioPerformance(
             .distinct()
             .size,
     )
-}
-
-/** Priced holdings with their share of the priced total, largest first. */
-internal fun allocation(valuations: List<AssetValuation>): List<Pair<AssetValuation, Double>> {
-    val priced = valuations.filter { it.amount.atomicUnits.sign > 0 && it.value != null && it.value!!.coefficient.sign > 0 }
-    val values = priced.associateWith { it.value!!.toString().toDouble() }
-    val total = values.values.sum()
-    if (total <= 0) return emptyList()
-    return values.entries.sortedByDescending { it.value }.map { it.key to it.value / total }
 }

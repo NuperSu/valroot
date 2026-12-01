@@ -122,6 +122,11 @@ internal fun ColumnScope.ModelPortfolioPages(
     var explain by explainState
     var worthAsset by worthAssetState
     val insightsData by insightsDataState
+    // The coin each linked asset is, so charts and reports show a coin held through several assets once.
+    var coinLinks by remember(app) { mutableStateOf(emptyMap<AssetId, String>()) }
+    androidx.compose.runtime.LaunchedEffect(app, dataRevision) {
+        host.loadOrNull { app.market.coinLinks() }?.let { coinLinks = it }
+    }
 
     when (page) {
         Page.HOME -> {
@@ -342,12 +347,12 @@ internal fun ColumnScope.ModelPortfolioPages(
                 FuturesDialog(app, host, "Futures · $name", futuresAccounts, data, onAccountChanged) { futures = false }
             }
             ModelAllocationBar(
-                allocation(data.valuations).let { shares ->
+                coinAllocation(data.valuations, coinLinks).let { shares ->
                     val top = shares.take(5)
                     val rest = shares.drop(5).sumOf { it.second }
-                    val symbols = top.map { (asset, _) -> asset.metadata?.symbol ?: asset.asset.value }
+                    val symbols = top.map { (coin, _) -> coin.symbol }
                     top.zip(sliceColors(symbols)).map { (entry, color) ->
-                        ModelAllocationSlice(entry.first.metadata?.symbol ?: entry.first.asset.value, entry.second.toFloat(), color)
+                        ModelAllocationSlice(entry.first.symbol, entry.second.toFloat(), color)
                     } +
                         listOfNotNull(
                             ModelAllocationSlice("Other", rest.toFloat(), MaterialTheme.colorScheme.onSurfaceVariant).takeIf {
@@ -472,6 +477,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     historyError = chartError,
                     accountingError = accountingError,
                     shortHistory = !chartLoading && !chartError && chart.map { it.atMillis }.distinct().size < 2,
+                    coins = coinLinks,
                 ),
                 wide,
             ) { action ->
