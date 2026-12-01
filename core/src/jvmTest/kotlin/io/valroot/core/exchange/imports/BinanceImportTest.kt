@@ -415,6 +415,80 @@ class BinanceImportTest {
         }
     }
 
+    /** Two equal trades a second apart that only the statement records are two trades; one is never the other's evidence. */
+    @Test fun equalStatementOnlyTradesASecondApartStayTwoTrades() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val statement =
+                table(
+                    statementFile,
+                    """
+                    User ID,Time,Account,Operation,Coin,Change,Remark
+                    $uid,2026-01-01 12:00:00,Spot,Buy,BTC,0.1,
+                    $uid,2026-01-01 12:00:00,Spot,Sell,USDT,-1000,
+                    $uid,2026-01-01 12:00:01,Spot,Buy,BTC,0.1,
+                    $uid,2026-01-01 12:00:01,Spot,Sell,USDT,-1000,
+                    """.trimIndent() + "\n",
+                )
+            val preview = app.exchangeImports.preview(listOf(statement), chosen)
+            assertTrue(preview.canCommit, preview.blockers.toString())
+            app.exchangeImports.commit(preview)
+            assertEquals(2, activities(app).count { it.kind == io.valroot.core.ledger.ActivityKind.TRADE })
+        }
+    }
+
+    /** A whole-number statement amount is not a rounding of a different fill: selling 1 BTC is not selling 2. */
+    @Test fun aWholeNumberStatementAmountDoesNotMatchADifferentFill() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val trades = fills("8,2026-01-01 13:00:49,BTCUSDT,SELL,10000,2BTC,20000USDT,0USDT,,")
+            val statement =
+                table(
+                    statementFile,
+                    """
+                    User ID,Time,Account,Operation,Coin,Change,Remark
+                    $uid,2026-01-01 13:00:49,Spot,Sell,BTC,-1,
+                    $uid,2026-01-01 13:00:49,Spot,Buy,USDT,20000,
+                    """.trimIndent() + "\n",
+                )
+            val preview = app.exchangeImports.preview(listOf(trades, statement), chosen)
+            assertEquals(1, preview.counts[ImportStatus.CONFLICT], preview.counts.toString())
+        }
+    }
+
+    /** Earn income comes from the account's whole statement history, however it was split into files and imports. */
+    @Test fun earnIncomeAcrossSplitAndRepeatedStatementsIsCountedOnce() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val header = "User ID,Time,Account,Operation,Coin,Change,Remark\n"
+            val subscription = "$uid,2026-01-02 10:00:00,Spot,Simple Earn Flexible Subscription,USDT,-100,\n"
+            val redemption = "$uid,2026-01-03 10:00:00,Spot,Simple Earn Flexible Redemption,USDT,101,\n"
+
+            fun statement(
+                name: String,
+                vararg lines: String,
+            ) = table(name, header + lines.joinToString(""))
+
+            fun income() =
+                activities(app)
+                    .filter { it.kind == io.valroot.core.ledger.ActivityKind.REWARD }
+                    .flatMap { r -> r.movements.map { it.amount.atomicUnits.toString() } }
+            val split =
+                app.exchangeImports.preview(
+                    listOf(
+                        statement("Binance-Transaction-History-1(UTC+4).csv", subscription),
+                        statement("Binance-Transaction-History-2(UTC+4).csv", redemption),
+                    ),
+                    chosen,
+                )
+            app.exchangeImports.commit(split)
+            assertEquals(listOf("1000000000000000000000000000000"), income())
+            val combined = app.exchangeImports.preview(listOf(statement(statementFile, subscription, redemption)), chosen)
+            app.exchangeImports.commit(combined)
+            assertEquals(listOf("1000000000000000000000000000000"), income())
+        }
+    }
+
     @Test fun timesWithoutAZoneNeedAChoiceAndAccountsCanComeFromExports() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { now }

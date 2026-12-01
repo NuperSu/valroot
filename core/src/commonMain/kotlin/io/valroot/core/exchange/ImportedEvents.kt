@@ -39,6 +39,9 @@ import kotlinx.serialization.json.jsonPrimitive
 object ImportedEvents {
     const val STREAM = "file"
 
+    /** The decimal places a statement format prints its amounts to, by report; others are compared exactly. */
+    private val STATEMENT_PLACES = mapOf("binance.statement" to 8, "mexc.statement" to 8)
+
     /** Rows holding the user's decisions for ambiguous groups: key the group, payload the [GroupDecision] name. */
     const val DECISIONS = "file-decision"
 
@@ -194,7 +197,9 @@ object ImportedEvents {
         ledger: ExchangeLedgerBuilder,
         rows: List<ExchangeRow>,
     ) {
-        val all = rows.filter { it.stream == STREAM }.map { it to parse(it.payload) }.filter { it.second.moves }
+        val parsed = rows.filter { it.stream == STREAM }.map { it to parse(it.payload) }
+        val all = parsed.filter { it.second.moves }
+        earnIncome(ledger, parsed.filter { isEarn(it.second.report, it.second.details) })
         if (all.isEmpty()) return
         val decisions = decisions(rows)
         val (imported, copies) = withoutCopies(all)
@@ -220,6 +225,49 @@ object ImportedEvents {
             activity?.let { ledger.addSource(it, SourceRecordId(copy.source)) }
             ledger.imports[copy.key] = activity?.let { ImportOutcome.Same(it) } ?: outcome ?: ImportOutcome.CoinPending
         }
+    }
+
+    /** A Binance Simple Earn subscription or redemption: saved, though it moves nothing, so its income can be derived. */
+    internal fun isEarn(
+        report: String,
+        details: Map<String, String>,
+    ): Boolean = report == "binance.statement" && details["operation"] in io.valroot.core.exchange.binance.BinanceExports.EARN_OPERATIONS
+
+    /**
+     * Simple Earn income that only shows as redemptions exceeding subscriptions: income credited to the product comes back
+     * to Spot or Funding with the principal. Over every Earn row the account has saved, whatever file or import it came
+     * from, per coin (Flexible and Locked together, since a locked subscription that matures moves into Flexible without
+     * passing through Spot) and in time order with a moment's subscriptions first, a redemption beyond what is still
+     * subscribed is a reward. Each reward is named after its redemption's row, so deriving again replaces it. A statement
+     * history that starts after a subscription shows that subscription's redemption as income.
+     */
+    private fun earnIncome(
+        ledger: ExchangeLedgerBuilder,
+        rows: List<Pair<ExchangeRow, Stored>>,
+    ) {
+        rows
+            .flatMap { (row, record) -> record.legs.map { leg -> Triple(row, record, leg) } }
+            .groupBy { it.third.coin }
+            .forEach { (coin, entries) ->
+                var held = ExactDecimal(ExactInteger.ZERO, 0)
+                entries
+                    .sortedWith(compareBy({ it.second.atMillis }, { it.third.amount.coefficient.sign }, { it.first.key }))
+                    .forEach { (row, record, leg) ->
+                        if (leg.amount.coefficient.sign < 0) {
+                            held -= leg.amount
+                            return@forEach
+                        }
+                        val principal = if (leg.amount < held) leg.amount else held
+                        held -= principal
+                        val income = leg.amount - principal
+                        if (income.coefficient.sign > 0) {
+                            ledger.build("$STREAM:${row.key}:income", record.atMillis, setOf(SourceRecordId(row.source))) {
+                                add(coin, income, MovementRole.REWARD)
+                                ActivityKind.REWARD
+                            }
+                        }
+                    }
+            }
     }
 
     /** Keeps one ledger record for each statement occurrence, with copies attached as further evidence. */
@@ -335,20 +383,22 @@ object ImportedEvents {
      * make the statement further evidence; no trades make the rows the trade; anything else is reported and left out, so
      * a trade is never counted twice. A statement can record a fill in the second after the fill's own time, so the
      * trades of that second, of the second before, or of both are tried, in that order, among trades no earlier second
-     * of the statement has already matched. Amounts agree within the rounding of the statement's printed precision.
+     * of the statement has already matched. Only fills and API trades are candidates, never a trade built from other
+     * statement rows. Amounts agree within the rounding of the places the statement's format prints ([STATEMENT_PLACES]);
+     * a report without a known precision must agree exactly.
      */
     private fun settleTradeSeconds(
         ledger: ExchangeLedgerBuilder,
         records: List<Pair<ExchangeRow, Stored>>,
     ) {
         val claimed = mutableSetOf<ActivityId>()
+        // Taken before any statement row is built, so a trade made from statement rows is never evidence for others.
+        val candidates = ledger.activities.filter { it.kind == ActivityKind.TRADE }
 
         fun tradesIn(
             from: Long,
             until: Long,
-        ) = ledger.activities.filter {
-            it.kind == ActivityKind.TRADE && it.id !in claimed && it.occurredAtEpochMillis >= from && it.occurredAtEpochMillis < until
-        }
+        ) = candidates.filter { it.id !in claimed && it.occurredAtEpochMillis >= from && it.occurredAtEpochMillis < until }
         records.groupBy { it.second.atMillis }.sortedByKeys().forEach { (second, group) ->
             val nearby = tradesIn(second - 1_000, second + 1_000)
             if (nearby.isEmpty()) {
@@ -379,14 +429,14 @@ object ImportedEvents {
                 return tradeTotals.filterValues { it.sign != 0 }
             }
             val wanted = statementTotals.filterValues { it.sign != 0 }
-            // A statement prints each amount rounded to its own precision (MEXC: 8 decimal places), while fills can be
-            // finer; each of its rows may differ from the fills by one unit of the finest place it prints.
+            // A statement prints each amount rounded to the places its format has, while fills can be finer; each of its
+            // rows may differ from the fills by one unit of the last place.
             val slack = mutableMapOf<String, ExactInteger>()
             group.forEach { (_, record) ->
+                val places = STATEMENT_PLACES[record.report] ?: return@forEach
                 record.legs.groupBy { it.coin }.forEach { (coin, legs) ->
                     val asset = ledger.assetOf(coin)?.value ?: return@forEach
-                    val unit =
-                        ledger.atomicOf(coin, ExactDecimal(ExactInteger.parse("1"), legs.maxOf { it.amount.scale })) ?: ExactInteger.ZERO
+                    val unit = ledger.atomicOf(coin, ExactDecimal(ExactInteger.parse("1"), places)) ?: ExactInteger.ZERO
                     slack[asset] = (slack[asset] ?: ExactInteger.ZERO) + unit * ExactInteger.parse(legs.size.toString())
                 }
             }

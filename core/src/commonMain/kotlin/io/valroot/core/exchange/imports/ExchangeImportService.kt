@@ -136,7 +136,10 @@ class ExchangeImportService internal constructor(
 
     /** Balance-log and transfer evidence also participates in a wallet-aware decoder without adding a second movement. */
     private fun decodeRecord(record: ImportedRecord): Boolean =
-        record.moves || record.details["bybitWalletLog"] != null || record.details["bybitTransferEvidence"] != null
+        record.moves ||
+            record.details["bybitWalletLog"] != null ||
+            record.details["bybitTransferEvidence"] != null ||
+            ImportedEvents.isEarn(record.report, record.details)
 
     fun preview(
         tables: List<ImportTable>,
