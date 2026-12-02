@@ -1,5 +1,6 @@
 package io.valroot.core.exchange
 
+import io.valroot.core.exchange.binance.BinanceExports
 import io.valroot.core.exchange.imports.EventMatcher
 import io.valroot.core.exchange.imports.EventShape
 import io.valroot.core.exchange.imports.EvidenceRole
@@ -42,6 +43,8 @@ object ImportedEvents {
 
     /** The decimal places a statement format prints its amounts to, by report; others are compared exactly. */
     private val STATEMENT_PLACES = mapOf("binance.statement" to 8, "mexc.statement" to 8)
+    internal const val LEGACY_EARN_INCOME = "earnIncome"
+    private const val DERIVED_EARN_INCOME = "derivedEarnIncome"
 
     /** Rows holding the user's decisions for ambiguous groups: key the group, payload the [GroupDecision] name. */
     const val DECISIONS = "file-decision"
@@ -199,11 +202,11 @@ object ImportedEvents {
         rows: List<ExchangeRow>,
     ) {
         val parsed = rows.filter { it.stream == STREAM }.map { it to parse(it.payload) }
-        val all = parsed.filter { it.second.moves }
-        earnIncome(ledger, parsed.filter { isEarn(it.second.report, it.second.details) })
-        if (all.isEmpty()) return
+        val (earn, other) = parsed.partition { (_, record) -> isEarn(record) || LEGACY_EARN_INCOME in record.details }
+        val (earnRecords, earnCopies) = withoutCopies(earn)
+        val rewards = earnIncome(ledger, earnRecords)
         val decisions = decisions(rows)
-        val (imported, copies) = withoutCopies(all)
+        val (imported, copies) = withoutCopies(other.filter { it.second.moves })
         val (statement, detailed) = imported.partition { it.second.details["statement"] == "1" }
         // One report at a time, so a report's records also settle against those of reports settled before it.
         detailed
@@ -214,8 +217,10 @@ object ImportedEvents {
         val (trades, others) = statement.partition { it.second.kind == RecordKind.TRADE || it.second.kind == RecordKind.CONVERT }
         settleTradeSeconds(ledger, trades)
         settle(ledger, others, decisions, net = true)
+        val credits = ledger.activities.filter { it.id in ledger.earnCredits }
+        settle(ledger, rewards, decisions, net = true, candidates = credits)
         // A copy is further evidence for whatever its original became.
-        copies.forEach { (copy, original) ->
+        (copies + earnCopies).forEach { (copy, original) ->
             val outcome = ledger.imports[original.key]
             val activity =
                 when (outcome) {
@@ -229,47 +234,88 @@ object ImportedEvents {
     }
 
     /** A Binance Simple Earn subscription or redemption: saved, though it moves nothing, so its income can be derived. */
-    internal fun isEarn(
+    internal fun isEarn(record: ImportedRecord): Boolean =
+        isEarn(record.report, record.details, record.wallet, record.role, record.kind, record.status)
+
+    internal fun isEarn(record: Stored): Boolean =
+        isEarn(record.report, record.details, record.wallet, record.role, record.kind, record.status)
+
+    private fun isEarn(
         report: String,
         details: Map<String, String>,
-    ): Boolean = report == "binance.statement" && details["operation"] in io.valroot.core.exchange.binance.BinanceExports.EARN_OPERATIONS
+        wallet: String?,
+        role: EvidenceRole,
+        kind: RecordKind,
+        status: RecordStatus,
+    ): Boolean =
+        report == BinanceExports.STATEMENT.id &&
+            details["operation"] in BinanceExports.EARN_OPERATIONS &&
+            wallet in BinanceExports.SUPPORTED_WALLETS &&
+            role == EvidenceRole.PRIMARY &&
+            kind == RecordKind.INTERNAL_TRANSFER &&
+            status == RecordStatus.COMPLETED
 
     /**
      * Simple Earn income that only shows as redemptions exceeding subscriptions: income credited to the product comes back
      * to Spot or Funding with the principal. Over every Earn row the account has saved, whatever file or import it came
      * from, per coin (Flexible and Locked together, since a locked subscription that matures moves into Flexible without
      * passing through Spot) and in time order with a moment's subscriptions first, a redemption beyond what is still
-     * subscribed is a reward. Each reward is named after its redemption's row, so deriving again replaces it. A statement
-     * history that starts after a subscription shows that subscription's redemption as income.
+     * subscribed can be a reward. A redemption before any observed subscription cannot establish income. Each reward
+     * retains the redemption's evidence and settles against observed Earn credits.
      */
     private fun earnIncome(
         ledger: ExchangeLedgerBuilder,
         rows: List<Pair<ExchangeRow, Stored>>,
-    ) {
-        rows
-            .flatMap { (row, record) -> record.legs.map { leg -> Triple(row, record, leg) } }
-            .groupBy { it.third.coin }
-            .forEach { (coin, entries) ->
-                var held = ExactDecimal(ExactInteger.ZERO, 0)
-                entries
-                    .sortedWith(compareBy({ it.second.atMillis }, { it.third.amount.coefficient.sign }, { it.first.key }))
-                    .forEach { (row, record, leg) ->
-                        if (leg.amount.coefficient.sign < 0) {
-                            held -= leg.amount
-                            return@forEach
-                        }
-                        val principal = if (leg.amount < held) leg.amount else held
-                        held -= principal
-                        val income = leg.amount - principal
-                        if (income.coefficient.sign > 0) {
-                            ledger.build("$STREAM:${row.key}:income", record.atMillis, setOf(SourceRecordId(row.source))) {
-                                add(coin, income, MovementRole.REWARD)
-                                ActivityKind.REWARD
-                            }
-                        }
-                    }
+    ): List<Pair<ExchangeRow, Stored>> =
+        buildList {
+            val (usable, missingEvidence) = rows.partition { isEarn(it.second) }
+            if (missingEvidence.isNotEmpty()) {
+                missingEvidence.forEach { (row, _) -> ledger.imports[row.key] = ImportOutcome.Conflict }
+                ledger.failures += "Binance Simple Earn needs the original redemption amounts to establish rewards"
             }
-    }
+            usable
+                .flatMap { (row, record) -> record.legs.map { leg -> Triple(row, record, leg) } }
+                .groupBy { it.third.coin }
+                .forEach { (coin, entries) ->
+                    var held = ExactDecimal(ExactInteger.ZERO, 0)
+                    var earningSince: Long? = null
+                    var missingPrincipal = false
+                    entries
+                        .sortedWith(compareBy({ it.second.atMillis }, { it.third.amount.coefficient.sign }, { it.first.key }))
+                        .forEach { (row, record, leg) ->
+                            if (leg.amount.coefficient.sign < 0) {
+                                if (earningSince == null) earningSince = record.atMillis
+                                held -= leg.amount
+                                return@forEach
+                            }
+                            if (leg.amount.coefficient.sign == 0) return@forEach
+                            val from = earningSince
+                            if (from == null) {
+                                missingPrincipal = true
+                                ledger.imports[row.key] = ImportOutcome.Conflict
+                                return@forEach
+                            }
+                            val principal = if (leg.amount < held) leg.amount else held
+                            held -= principal
+                            val income = leg.amount - principal
+                            if (income.coefficient.sign > 0) {
+                                add(
+                                    row to
+                                        record.copy(
+                                            kind = RecordKind.REWARD,
+                                            legs = listOf(RecordLeg(coin, income, MovementRole.REWARD)),
+                                            details = record.details + (DERIVED_EARN_INCOME to from.toString()),
+                                        ),
+                                )
+                            }
+                            if (held.coefficient.sign == 0) earningSince = record.atMillis
+                        }
+                    if (missingPrincipal) {
+                        ledger.failures +=
+                            "Binance Simple Earn redemptions need earlier $coin subscriptions to establish rewards"
+                    }
+                }
+        }
 
     /** Keeps one ledger record for each statement occurrence, with copies attached as further evidence. */
     private fun withoutCopies(
@@ -321,10 +367,11 @@ object ImportedEvents {
         records: List<Pair<ExchangeRow, Stored>>,
         decisions: Map<String, GroupDecision>,
         net: Boolean,
+        candidates: List<Activity> = ledger.activities,
     ) {
         if (records.isEmpty()) return
         val existing =
-            ledger.activities.map { activity ->
+            candidates.map { activity ->
                 val ids =
                     setOfNotNull(ledger.transfers[activity.id]?.txId?.let { "txid:${io.valroot.core.model.TransactionIds.normalize(it)}" })
                 EventShape(
@@ -358,119 +405,195 @@ object ImportedEvents {
                     principal,
                     ids,
                     record.details["network"]?.let(io.valroot.core.model.TransactionChains::matchingBoundary),
+                    earliestCandidateAt = record.details[DERIVED_EARN_INCOME]?.toLongOrNull(),
                 )
             }
-        val outcomes = EventMatcher.match(shapes, existing, ::tolerance, decisions, ::automatic)
+        val distinctRecords = mutableSetOf<String>()
+        val outcomes = EventMatcher.match(shapes, existing, ::tolerance, decisions, ::automatic, distinctRecords)
+        val earnCredits =
+            if (records.any { (_, record) -> DERIVED_EARN_INCOME in record.details }) {
+                existing
+                    .flatMap { event -> event.principal.keys.map { it to event.atMillis } }
+                    .groupBy({ it.first }, { it.second })
+                    .mapValues { (_, times) -> times.sorted() }
+            } else {
+                emptyMap()
+            }
         records.forEach { (row, record) ->
+            val derivedFrom = record.details[DERIVED_EARN_INCOME]?.toLongOrNull()
+            val earnCredit =
+                record.report == BinanceExports.STATEMENT.id &&
+                    record.details["operation"] in BinanceExports.EARN_CREDIT_OPERATIONS
             when (val outcome = outcomes[row.key]) {
                 is MatchOutcome.Same -> {
                     val activity = ActivityId(outcome.existing)
                     ledger.addSource(activity, SourceRecordId(row.source))
                     addTransferEvidence(ledger, activity, record)
                     ledger.imports[row.key] = ImportOutcome.Same(activity)
+                    if (earnCredit) ledger.earnCredits += activity
                 }
-                MatchOutcome.New -> build(ledger, row, record)
-                is MatchOutcome.Ambiguous ->
+                MatchOutcome.New -> {
+                    val coin = record.legs.singleOrNull()?.coin
+                    val times = coin?.let(ledger::assetOf)?.let { earnCredits[it.value] }.orEmpty()
+                    val overlap =
+                        derivedFrom?.let { from ->
+                            val position = times.binarySearch(from).let { if (it < 0) -it - 1 else it }
+                            times.getOrNull(position)?.let { it <= record.atMillis } == true
+                        } ?: false
+                    if (overlap && row.key !in distinctRecords) {
+                        ledger.imports[row.key] = ImportOutcome.Conflict
+                        ledger.failures += "Binance Simple Earn redemption overlaps $coin rewards already in the history"
+                    } else {
+                        build(ledger, row, record)
+                        if (earnCredit) (ledger.imports[row.key] as? ImportOutcome.New)?.let { ledger.earnCredits += it.activity }
+                    }
+                }
+                is MatchOutcome.Ambiguous -> {
                     ledger.imports[row.key] =
-                        ImportOutcome.Ambiguous(outcome.group, outcome.records, outcome.candidates)
+                        ImportOutcome.Ambiguous(
+                            outcome.group,
+                            outcome.records,
+                            outcome.candidates,
+                            record.legs.associate { it.coin to it.amount }.takeIf { derivedFrom != null },
+                        )
+                    if (derivedFrom != null) ledger.failures += "Binance Simple Earn redemption needs review against existing rewards"
+                }
                 is MatchOutcome.Excluded -> ledger.imports[row.key] = ImportOutcome.Excluded(outcome.group)
                 null -> Unit
             }
         }
     }
 
-    /**
-     * Statement trade, convert and dust rows of each second, together, against the trades they record: equal net changes
-     * make the statement further evidence; no trades make the rows the trade; anything else is reported and left out, so
-     * a trade is never counted twice. A statement can record a fill in the second after the fill's own time, so the
-     * trades of that second, of the second before, or of both are tried, in that order, among trades no earlier second
-     * of the statement has already matched. Only fills and API trades are candidates, never a trade built from other
-     * statement rows. Amounts agree within the rounding of the places the statement's format prints ([STATEMENT_PLACES]);
-     * a report without a known precision must agree exactly.
-     */
+    private enum class FillWindow(
+        val previous: Boolean,
+        val current: Boolean,
+    ) {
+        CURRENT(false, true),
+        PREVIOUS(true, false),
+        BOTH(true, true),
+    }
+
+    private data class StatementSecond(
+        val at: Long,
+        val records: List<Pair<ExchangeRow, Stored>>,
+        val previous: List<Activity>,
+        val current: List<Activity>,
+        val matches: List<FillWindow>,
+    ) {
+        fun fills(window: FillWindow): List<Activity> =
+            when (window) {
+                FillWindow.CURRENT -> current
+                FillWindow.PREVIOUS -> previous
+                FillWindow.BOTH -> previous + current
+            }
+    }
+
+    /** Settle as many seconds as the fills support, with each fill used once. Prefer same-second evidence on ties. */
     private fun settleTradeSeconds(
         ledger: ExchangeLedgerBuilder,
         records: List<Pair<ExchangeRow, Stored>>,
     ) {
-        val claimed = mutableSetOf<ActivityId>()
-        // Taken before any statement row is built, so a trade made from statement rows is never evidence for others.
-        val candidates = ledger.activities.filter { it.kind == ActivityKind.TRADE }
+        if (records.isEmpty()) return
 
-        fun tradesIn(
-            from: Long,
-            until: Long,
-        ) = candidates.filter { it.id !in claimed && it.occurredAtEpochMillis >= from && it.occurredAtEpochMillis < until }
-        records.groupBy { it.second.atMillis }.sortedByKeys().forEach { (second, group) ->
-            val nearby = tradesIn(second - 1_000, second + 1_000)
-            if (nearby.isEmpty()) {
-                group.forEach { (row, record) -> build(ledger, row, record) }
-                return@forEach
-            }
-            if (group.any { (_, record) -> totals(ledger, record, net = true) == null }) {
-                group.forEach { (row, _) -> ledger.imports[row.key] = ImportOutcome.CoinPending }
-                return@forEach
-            }
-            val statementTotals = mutableMapOf<String, ExactInteger>()
-            group.forEach { (_, record) ->
-                val totals = totals(ledger, record, net = true) ?: return@forEach
-                totals.forEach { (asset, amount) ->
-                    statementTotals[asset] =
-                        (statementTotals[asset] ?: ExactInteger.ZERO) + amount.coefficient
+        fun second(at: Long) = at - at.mod(1_000L)
+        // Only detailed trades can be evidence. Take the index before building any statement trades.
+        val fills = ledger.activities.filter { it.kind == ActivityKind.TRADE }.groupBy { second(it.occurredAtEpochMillis) }
+        val seconds =
+            records.groupBy { second(it.second.atMillis) }.sortedByKeys().mapNotNull { (at, group) ->
+                val previous = fills[at - 1_000].orEmpty()
+                val current = fills[at].orEmpty()
+                val statement = StatementSecond(at, group, previous, current, emptyList())
+                if (previous.isEmpty() && current.isEmpty()) return@mapNotNull statement
+                val amounts = group.mapNotNull { (_, record) -> totals(ledger, record, net = true) }
+                if (amounts.size != group.size) {
+                    group.forEach { (row, _) -> ledger.imports[row.key] = ImportOutcome.CoinPending }
+                    return@mapNotNull null
                 }
+                val wanted = sumTotals(amounts)
+                val slack = statementRounding(ledger, group)
+                statement.copy(
+                    matches =
+                        FillWindow.entries.filter { window ->
+                            if (window.previous && previous.isEmpty() || window.current && current.isEmpty()) return@filter false
+                            val actual = sumTotals(statement.fills(window).map { totals(it, net = true) })
+                            (wanted.keys + actual.keys).all { asset ->
+                                val difference = (wanted[asset] ?: ExactInteger.ZERO) - (actual[asset] ?: ExactInteger.ZERO)
+                                val magnitude = if (difference.sign < 0) -difference else difference
+                                magnitude <= (slack[asset] ?: ExactInteger.ZERO)
+                            }
+                        },
+                )
             }
-
-            fun sums(trades: List<Activity>): Map<String, ExactInteger> {
-                val tradeTotals = mutableMapOf<String, ExactInteger>()
-                trades.forEach { trade ->
-                    totals(trade, net = true).forEach { (asset, amount) ->
-                        tradeTotals[asset] =
-                            (tradeTotals[asset] ?: ExactInteger.ZERO) + amount.coefficient
+        val choices = chooseFillWindows(seconds)
+        seconds.zip(choices).forEach { (statement, choice) ->
+            when {
+                choice != null -> {
+                    val trades = statement.fills(choice)
+                    statement.records.forEach { (row, _) ->
+                        trades.forEach { ledger.addSource(it.id, SourceRecordId(row.source)) }
+                        ledger.imports[row.key] = ImportOutcome.Same(trades.first().id)
                     }
                 }
-                return tradeTotals.filterValues { it.sign != 0 }
-            }
-            val wanted = statementTotals.filterValues { it.sign != 0 }
-            // A statement prints each amount rounded to the places its format has, while fills can be finer; each of its
-            // rows may differ from the fills by one unit of the last place.
-            val slack = mutableMapOf<String, ExactInteger>()
-            group.forEach { (_, record) ->
-                val places = STATEMENT_PLACES[record.report] ?: return@forEach
-                record.legs.groupBy { it.coin }.forEach { (coin, legs) ->
-                    val asset = ledger.assetOf(coin)?.value ?: return@forEach
-                    val unit = ledger.atomicOf(coin, ExactDecimal(ExactInteger.parse("1"), places)) ?: ExactInteger.ZERO
-                    slack[asset] = (slack[asset] ?: ExactInteger.ZERO) + unit * ExactInteger.parse(legs.size.toString())
+                statement.current.isEmpty() && statement.matches.isEmpty() ->
+                    statement.records.forEach { (row, record) -> build(ledger, row, record) }
+                else -> {
+                    statement.records.forEach { (row, _) -> ledger.imports[row.key] = ImportOutcome.Conflict }
+                    val time = kotlin.time.Instant.fromEpochMilliseconds(statement.at)
+                    ledger.failures += "The statement trades at $time could not be matched to distinct fills and were left out"
                 }
-            }
-
-            fun agrees(totals: Map<String, ExactInteger>) =
-                (wanted.keys + totals.keys).all { asset ->
-                    val difference = (wanted[asset] ?: ExactInteger.ZERO) - (totals[asset] ?: ExactInteger.ZERO)
-                    val magnitude = if (difference.sign < 0) -difference else difference
-                    magnitude <= (slack[asset] ?: ExactInteger.ZERO)
-                }
-            val sameSecond = tradesIn(second, second + 1_000)
-            val trades =
-                listOf(sameSecond, tradesIn(second - 1_000, second), nearby)
-                    .firstOrNull { it.isNotEmpty() && agrees(sums(it)) }
-            if (trades == null && sameSecond.isEmpty()) {
-                // Only earlier trades, none of them this statement's: the rows are a trade of their own (a dust conversion).
-                group.forEach { (row, record) -> build(ledger, row, record) }
-                return@forEach
-            }
-            if (trades != null) {
-                claimed += trades.map { it.id }
-                group.forEach { (row, _) ->
-                    trades.forEach { ledger.addSource(it.id, SourceRecordId(row.source)) }
-                    ledger.imports[row.key] = ImportOutcome.Same(trades.first().id)
-                }
-            } else {
-                group.forEach { (row, _) -> ledger.imports[row.key] = ImportOutcome.Conflict }
-                ledger.failures +=
-                    "A statement differs from the trades at ${kotlin.time.Instant.fromEpochMilliseconds(
-                        second,
-                    )}; those statement rows were left out"
             }
         }
+    }
+
+    private fun chooseFillWindows(seconds: List<StatementSecond>): List<FillWindow?> {
+        // Only neighbouring statement seconds share eligible fills. At each step track whether the earlier second
+        // has already used the fills that this second can reach.
+        val score = Array(seconds.size + 1) { LongArray(2) }
+        val choices = Array(seconds.size) { arrayOfNulls<FillWindow>(2) }
+
+        fun occupiedNext(
+            index: Int,
+            window: FillWindow?,
+        ): Int = if (window?.current == true && seconds.getOrNull(index + 1)?.at == seconds[index].at + 1_000) 1 else 0
+        for (index in seconds.indices.reversed()) {
+            for (occupied in 0..1) {
+                score[index][occupied] = score[index + 1][0]
+                for (window in seconds[index].matches) {
+                    if (occupied == 1 && window.previous) continue
+                    val preference = if (window == FillWindow.CURRENT) 1 else 0
+                    val candidate = seconds.size.toLong() + 1 + preference + score[index + 1][occupiedNext(index, window)]
+                    if (candidate <= score[index][occupied]) continue
+                    score[index][occupied] = candidate
+                    choices[index][occupied] = window
+                }
+            }
+        }
+        var occupied = 0
+        return seconds.indices.map { index -> choices[index][occupied].also { occupied = occupiedNext(index, it) } }
+    }
+
+    private fun sumTotals(parts: List<Map<String, ExactDecimal>>): Map<String, ExactInteger> {
+        val sums = mutableMapOf<String, ExactInteger>()
+        parts.forEach { totals ->
+            totals.forEach { (asset, amount) -> sums[asset] = (sums[asset] ?: ExactInteger.ZERO) + amount.coefficient }
+        }
+        return sums.filterValues { it.sign != 0 }
+    }
+
+    private fun statementRounding(
+        ledger: ExchangeLedgerBuilder,
+        group: List<Pair<ExchangeRow, Stored>>,
+    ): Map<String, ExactInteger> {
+        val slack = mutableMapOf<String, ExactInteger>()
+        group.forEach { (_, record) ->
+            val places = STATEMENT_PLACES[record.report] ?: return@forEach
+            record.legs.forEach { leg ->
+                val asset = ledger.assetOf(leg.coin)?.value ?: return@forEach
+                val unit = ledger.atomicOf(leg.coin, ExactDecimal(ExactInteger.parse("1"), places)) ?: ExactInteger.ZERO
+                slack[asset] = (slack[asset] ?: ExactInteger.ZERO) + unit
+            }
+        }
+        return slack
     }
 
     private fun build(
@@ -478,8 +601,9 @@ object ImportedEvents {
         row: ExchangeRow,
         record: Stored,
     ) {
+        val incomeSuffix = if (DERIVED_EARN_INCOME in record.details && LEGACY_EARN_INCOME !in record.details) ":income" else ""
         val id =
-            ledger.build("$STREAM:${row.key}", record.atMillis, setOf(SourceRecordId(row.source))) {
+            ledger.build("$STREAM:${row.key}$incomeSuffix", record.atMillis, setOf(SourceRecordId(row.source))) {
                 record.legs.forEach { leg ->
                     if (leg.role ==
                         MovementRole.FEE

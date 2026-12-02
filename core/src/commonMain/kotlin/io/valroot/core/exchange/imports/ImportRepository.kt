@@ -72,7 +72,7 @@ enum class ImportStatus {
     /** Waiting for the user's coin choice. */
     COIN_PENDING,
 
-    /** A statement row that disagrees with the detailed records of its moment. */
+    /** A statement row whose effect could not be established. */
     CONFLICT,
 }
 
@@ -135,6 +135,7 @@ internal class ImportRepository(
             "CREATE TABLE IF NOT EXISTS exchange_import_events (account TEXT NOT NULL, record_key TEXT NOT NULL, batch TEXT NOT NULL, " +
                 "PRIMARY KEY(account, record_key, batch))",
         )
+        db.execute("CREATE INDEX IF NOT EXISTS exchange_import_sources_account_report ON exchange_import_sources(account, report)")
     }
 
     fun saveBatch(
@@ -444,6 +445,14 @@ internal class ImportRepository(
                     cells = Json.parseBounded(row[8]!!).jsonArray.map { it.jsonPrimitive.content },
                 )
             }
+
+    fun binanceStatementAccounts(): Set<AccountId> =
+        db
+            .query(
+                "SELECT DISTINCT s.account FROM exchange_import_sources s JOIN exchange_import_batches b ON b.id=s.batch " +
+                    "WHERE s.report='binance.statement' AND s.account IS NOT NULL AND b.undone_at IS NULL",
+            ).map { AccountId(it.single()!!) }
+            .toSet()
 
     /** Whether any saved row was read into futures records. */
     fun hasFuturesRows(): Boolean =

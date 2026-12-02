@@ -66,6 +66,7 @@ class PortfolioApplication(
 
     init {
         ctx.db.execute("CREATE TABLE IF NOT EXISTS application_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        exchangeImports.updateBinanceStatementReading()
         sources.sync(ctx.fetcher { error("No transport configured") })
     }
 

@@ -155,6 +155,17 @@ class ActivityRepository(
             .singleOrNull()
             ?.let(::decodeRow)
 
+    internal fun confirmedIdsInRange(
+        from: String,
+        until: String,
+    ): List<ActivityId> =
+        db
+            .query(
+                "SELECT a.id FROM ledger_activities a WHERE a.id>=? AND a.id<? AND a.status='CONFIRMED' " +
+                    "AND a.revision=(SELECT MAX(b.revision) FROM ledger_activities b WHERE b.id=a.id)",
+                listOf(from, until),
+            ).map { ActivityId(it.single()!!) }
+
     /**
      * The latest revision of every activity, in ID order, as [currentById] reads each. One statement selects the
      * revisions, then each child table is read in one pass and kept only for those revisions. Reading every row once

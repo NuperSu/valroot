@@ -18,6 +18,8 @@ data class EventShape(
     val principal: Map<String, ExactDecimal>,
     val ids: Set<String> = emptySet(),
     val chain: String? = null,
+    /** Earliest candidate time when the record depends on earlier activity, such as an Earn subscription. */
+    val earliestCandidateAt: Long? = null,
 )
 
 /** What the user decided for an ambiguous group. */
@@ -58,6 +60,7 @@ object EventMatcher {
         tolerance: (MatchKind) -> Long,
         decisions: Map<String, GroupDecision> = emptyMap(),
         confirmBeyond: (MatchKind) -> Long = tolerance,
+        distinctRecords: MutableSet<String>? = null,
     ): Map<String, MatchOutcome> {
         val outcomes = mutableMapOf<String, MatchOutcome>()
         val used = mutableSetOf<String>()
@@ -73,7 +76,7 @@ object EventMatcher {
                         .distinctBy { it.id }
                         .sortedWith(order)
                         .firstOrNull {
-                            it.kind == record.kind && it.principal == record.principal && it.id !in used && !conflicts(record, it)
+                            it.kind == record.kind && it.principal == record.principal && it.id !in used && eligible(record, it)
                         }
                 if (event != null) {
                     outcomes[record.id] = MatchOutcome.Same(event.id)
@@ -117,7 +120,11 @@ object EventMatcher {
                     when {
                         decision == GroupDecision.EXCLUDED ->
                             component.forEach { outcomes[it.id] = MatchOutcome.Excluded(decisionKey) }
-                        decision == GroupDecision.DISTINCT -> component.forEach { outcomes[it.id] = MatchOutcome.New }
+                        decision == GroupDecision.DISTINCT ->
+                            component.forEach {
+                                outcomes[it.id] = MatchOutcome.New
+                                distinctRecords?.add(it.id)
+                            }
                         decision == GroupDecision.SAME ||
                             pairs.size == component.size &&
                             pairs.all { (record, event) ->
@@ -141,6 +148,11 @@ object EventMatcher {
         window: Long,
     ): Boolean = window >= 0 && if (a >= b) a.toULong() - b.toULong() <= window.toULong() else b.toULong() - a.toULong() <= window.toULong()
 
+    private fun eligible(
+        record: EventShape,
+        event: EventShape,
+    ): Boolean = event.atMillis >= (record.earliestCandidateAt ?: Long.MIN_VALUE) && !conflicts(record, event)
+
     /** Eligible neighbors are enumerated on demand, keeping dense equal-fill groups linear in memory. */
     private class Candidates(
         val records: List<EventShape>,
@@ -149,16 +161,16 @@ object EventMatcher {
     ) {
         private val recordKinds = records.flatMap { it.ids }.map { it.substringBefore(':') }.toSet()
         val unrestricted =
-            records.none { it.chain != null } &&
+            records.none { it.chain != null || it.earliestCandidateAt != null } &&
                 events.none { it.chain != null } &&
                 events.none { event -> event.ids.any { it.substringBefore(':') in recordKinds } }
         val ranges = records.map { range(it.atMillis, events) }
 
         fun events(record: Int): Sequence<Int> =
-            ranges[record].asSequence().filter { unrestricted || !conflicts(records[record], events[it]) }
+            ranges[record].asSequence().filter { unrestricted || eligible(records[record], events[it]) }
 
         fun records(event: Int): Sequence<Int> =
-            range(events[event].atMillis, records).asSequence().filter { unrestricted || !conflicts(records[it], events[event]) }
+            range(events[event].atMillis, records).asSequence().filter { unrestricted || eligible(records[it], events[event]) }
 
         private fun range(
             at: Long,

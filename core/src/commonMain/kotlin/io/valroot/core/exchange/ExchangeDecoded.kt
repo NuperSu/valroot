@@ -2,6 +2,7 @@ package io.valroot.core.exchange
 
 import io.valroot.core.ledger.Activity
 import io.valroot.core.model.ActivityId
+import io.valroot.core.model.ExactDecimal
 
 /** An on-chain transfer behind an exchange activity: the coin's chain as the exchange names it, and the transaction ID. */
 data class ExchangeTransfer(
@@ -38,6 +39,7 @@ sealed interface ImportOutcome {
         val group: String,
         val records: Int,
         val candidates: Int,
+        val derivedAmounts: Map<String, ExactDecimal>? = null,
     ) : ImportOutcome
 
     /** Left out by the user's decision. */
@@ -45,7 +47,7 @@ sealed interface ImportOutcome {
         val group: String,
     ) : ImportOutcome
 
-    /** A statement row that disagrees with the detailed records of its moment; left out and reported. */
+    /** A statement row whose effect could not be established; left out and reported. */
     data object Conflict : ImportOutcome
 
     /** Moves a coin not matched to an asset yet. */

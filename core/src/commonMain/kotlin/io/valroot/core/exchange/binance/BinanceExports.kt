@@ -123,20 +123,20 @@ object BinanceExports : ExchangeExportAdapter {
             "Simple Earn Locked Subscription",
             "Simple Earn Locked Redemption",
         )
+    internal val EARN_CREDIT_OPERATIONS = setOf("Simple Earn Flexible Interest", "Simple Earn Locked Rewards")
     private val REWARD_OPERATIONS =
-        setOf(
-            "Simple Earn Flexible Interest",
-            "Simple Earn Locked Rewards",
-            "BNB Vault Rewards",
-            "Launchpool Airdrop - System Distribution",
-            "Launchpool Airdrop - User Claim Distribution",
-            "Megadrop Rewards",
-            "Airdrop Assets",
-            "Cashback",
-            "Commission Rebate",
-            "Crypto Box",
-            "Distribution",
-        )
+        EARN_CREDIT_OPERATIONS +
+            setOf(
+                "BNB Vault Rewards",
+                "Launchpool Airdrop - System Distribution",
+                "Launchpool Airdrop - User Claim Distribution",
+                "Megadrop Rewards",
+                "Airdrop Assets",
+                "Cashback",
+                "Commission Rebate",
+                "Crypto Box",
+                "Distribution",
+            )
 
     /** Simple Earn subscriptions and redemptions: internal moves, kept so their income can be derived ([ImportedEvents]). */
     internal val EARN_OPERATIONS =
@@ -147,7 +147,7 @@ object BinanceExports : ExchangeExportAdapter {
             "Simple Earn Locked Redemption",
         )
     private val FUTURES_TRANSFERS = setOf("Transfer Between Spot and UM Futures", "Transfer Between Spot and CM Futures")
-    private val SUPPORTED_WALLETS = setOf("Spot", "Funding")
+    internal val SUPPORTED_WALLETS = setOf("Spot", "Funding")
 
     override fun interpret(
         table: DetectedTable,

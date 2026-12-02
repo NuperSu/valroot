@@ -354,7 +354,7 @@ internal fun importStatusText(status: ImportStatus): String =
         ImportStatus.AMBIGUOUS -> "waiting for your choice"
         ImportStatus.EXCLUDED -> "excluded"
         ImportStatus.COIN_PENDING -> "waiting for a coin choice"
-        ImportStatus.CONFLICT -> "disagree with other rows"
+        ImportStatus.CONFLICT -> "could not be reconciled"
     }
 
 @Composable

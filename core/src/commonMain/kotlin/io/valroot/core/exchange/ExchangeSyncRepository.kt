@@ -210,7 +210,11 @@ class ExchangeSyncRepository(
                         "AND e.record_key=exchange_rows.key) END, CASE WHEN stream='file' THEN rowid END, key",
                     listOf(account.value),
                 ).map { ExchangeRow(it[0]!!, it[1]!!, it[2]!!.toLong(), it[3]!!, it[4]!!) }
-        val aliased = imports.annotateAliases(account, rows)
+        val withEarn =
+            io.valroot.core.exchange.imports
+                .BinanceEarnSources(db)
+                .annotate(account, rows)
+        val aliased = imports.annotateAliases(account, withEarn)
         return imports.annotateBybitFills(account, aliased)
     }
 

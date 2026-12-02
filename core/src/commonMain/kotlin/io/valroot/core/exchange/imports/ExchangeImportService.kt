@@ -139,7 +139,7 @@ class ExchangeImportService internal constructor(
         record.moves ||
             record.details["bybitWalletLog"] != null ||
             record.details["bybitTransferEvidence"] != null ||
-            ImportedEvents.isEarn(record.report, record.details)
+            ImportedEvents.isEarn(record)
 
     fun preview(
         tables: List<ImportTable>,
@@ -271,7 +271,7 @@ class ExchangeImportService internal constructor(
             val moving = resolved.filter { (_, record) -> decodeRecord(record) }
             val fresh = moving.filter { it.first !in savedKeys }
             val outcomes =
-                if (fresh.isEmpty()) {
+                if (fresh.isEmpty() && moving.none { ImportedEvents.isEarn(it.second) }) {
                     emptyMap()
                 } else {
                     val uid = uidOf(assignment, choices) ?: "unknown"
@@ -286,6 +286,9 @@ class ExchangeImportService internal constructor(
                     val assets = app.exchanges.knownAssets(assignment.exchange.id, coins)
                     app.exchanges.decodeWith(assignment.exchange, account, uid, extra, assets).imports
                 }
+            if (fresh.any { (key, record) -> ImportedEvents.isEarn(record) && outcomes[key] == ImportOutcome.Conflict }) {
+                warnings += "Some Binance Simple Earn redemptions need earlier subscriptions or overlap rewards already in the account."
+            }
             resolved.forEach { keyedRecord ->
                 val (key, record) = keyedRecord
                 val (table, _, offset) = keyedRecord.evidence.first()
@@ -299,6 +302,8 @@ class ExchangeImportService internal constructor(
                         FuturesImportBatch.deferred(record) -> ImportStatus.DEFERRED
                         record.kind == RecordKind.UNKNOWN -> ImportStatus.UNRESOLVED
                         record.status != RecordStatus.COMPLETED -> ImportStatus.NOT_COMPLETED
+                        ImportedEvents.isEarn(record) ->
+                            if (key in savedKeys) ImportStatus.ALREADY_IMPORTED else outcomes[key]?.let(::status) ?: ImportStatus.INTERNAL
                         record.kind == RecordKind.INTERNAL_TRANSFER -> ImportStatus.INTERNAL
                         key in savedKeys -> ImportStatus.ALREADY_IMPORTED
                         else -> status(outcomes[key])
@@ -307,14 +312,24 @@ class ExchangeImportService internal constructor(
             }
             outcomes.values.filterIsInstance<ImportOutcome.Ambiguous>().distinctBy { it.group }.forEach { ambiguous ->
                 val members = fresh.filter { (key, _) -> (outcomes[key] as? ImportOutcome.Ambiguous)?.group == ambiguous.group }
-                val first = members.firstOrNull()?.second ?: return@forEach
+                val first = members.firstOrNull()?.second
+                val previous =
+                    if (first == null && ambiguous.derivedAmounts != null) {
+                        saved.firstOrNull { (outcomes[it.key] as? ImportOutcome.Ambiguous)?.group == ambiguous.group }
+                    } else {
+                        null
+                    }
+                val at = first?.atMillis ?: previous?.atMillis ?: return@forEach
                 groups +=
                     AmbiguousGroup(
                         ambiguous.group,
                         assignment.exchange,
-                        first.kind,
-                        first.atMillis,
-                        first.legs.filter { it.role != io.valroot.core.ledger.MovementRole.FEE }.associate { it.coin to it.amount },
+                        if (ambiguous.derivedAmounts != null) RecordKind.REWARD else requireNotNull(first).kind,
+                        at,
+                        ambiguous.derivedAmounts ?: requireNotNull(first)
+                            .legs
+                            .filter { it.role != io.valroot.core.ledger.MovementRole.FEE }
+                            .associate { it.coin to it.amount },
                         ambiguous.records,
                         ambiguous.candidates,
                     )
@@ -606,12 +621,13 @@ class ExchangeImportService internal constructor(
                     byAssignment[assignment.key].orEmpty().forEach { planned ->
                         val outcome = decoded.imports[planned.key]
                         val final =
-                            if (planned.status in setOf(ImportStatus.NEW, ImportStatus.MATCHED, ImportStatus.COIN_PENDING) &&
-                                outcome != null
-                            ) {
-                                status(outcome)
-                            } else {
-                                planned.status
+                            when {
+                                ImportedEvents.isEarn(planned.record) && planned.key !in saved ->
+                                    outcome?.let(::status) ?: ImportStatus.INTERNAL
+                                planned.status in setOf(ImportStatus.NEW, ImportStatus.MATCHED, ImportStatus.COIN_PENDING) &&
+                                    outcome != null ->
+                                    status(outcome)
+                                else -> planned.status
                             }
                         val resolvedCoin =
                             planned.status == ImportStatus.COIN_PENDING &&
@@ -672,6 +688,28 @@ class ExchangeImportService internal constructor(
     }
 
     fun receipts(): List<ImportReceipt> = repository.receipts()
+
+    /** Refreshes saved Binance statement projections after opening a database with an earlier reading. */
+    internal fun updateBinanceStatementReading() {
+        val reading = "binance_statement_reading"
+        if (setting(reading) == "1") return
+        val accounts = repository.binanceStatementAccounts()
+        if (accounts.isEmpty()) return
+        val targets =
+            ownership
+                .load()
+                .targets
+                .filter { it.accountId in accounts && it.identity.networkId == ExchangeKind.BINANCE.network && it.identity.kind == "uid" }
+                .map { it.accountId to it.identity.canonicalKey }
+        val assets = targets.associate { (account, _) -> account to app.exchanges.historyAssets(ExchangeKind.BINANCE, account) }
+        db.transaction {
+            if (setting(reading) == "1") return@transaction
+            targets.forEach { (account, uid) ->
+                app.exchanges.rederiveInTransaction(ExchangeKind.BINANCE, account, uid, assets.getValue(account))
+            }
+            putSetting(reading, "1")
+        }
+    }
 
     /** Reads the futures rows of earlier imports into futures records; see [FuturesImportBatch.reread]. */
     fun rereadFutures(): DeferredFutures =

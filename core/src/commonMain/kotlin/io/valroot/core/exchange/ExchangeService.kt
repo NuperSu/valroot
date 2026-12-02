@@ -700,11 +700,14 @@ class ExchangeService internal constructor(
         keyExpiresAtMillis: Long?,
     ) {
         val wanted = decoded.activities.map { it.id }.toSet()
-        val prefix = "${kind.id}:$uid:"
+        val prefix = "${kind.id}:$uid"
+        // Bound the index scan to the exchange account's ID prefix; ';' follows the delimiter ':' in SQLite's order.
         activities
-            .current()
-            .filter { it.id.value.startsWith(prefix) && it.id !in wanted && it.status == ActivityStatus.CONFIRMED }
-            .forEach { activities.saveInTransaction(it.copy(status = ActivityStatus.SUPERSEDED)) }
+            .confirmedIdsInRange("$prefix:", "$prefix;")
+            .filterNot { it in wanted }
+            .forEach { id ->
+                activities.currentById(id)?.let { activities.saveInTransaction(it.copy(status = ActivityStatus.SUPERSEDED)) }
+            }
         decoded.activities.forEach { activity ->
             if (activities.currentById(activity.id) != activity) activities.saveInTransaction(activity)
         }

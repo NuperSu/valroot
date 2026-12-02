@@ -24,7 +24,7 @@ internal object StatementIdentity {
         )
 
     fun of(record: ImportedEvents.Stored): String? {
-        if (record.details["statement"] != "1" || record.details["rows"] == null) return null
+        if (record.details["statement"] != "1" || record.details["rows"] == null && !ImportedEvents.isEarn(record)) return null
         val grouped = record.kind in setOf(RecordKind.TRADE, RecordKind.CONVERT, RecordKind.WITHDRAWAL)
         return listOf(
             record.report,
@@ -41,8 +41,9 @@ internal object StatementIdentity {
             record.namespace.orEmpty(),
             record.nativeId.orEmpty(),
             record.details.entries
-                .filter { it.key != "rows" && it.key != CANONICAL_KEY && (!grouped || it.key != "operation") }
-                .sortedBy { it.key }
+                .filter {
+                    it.key !in setOf("rows", CANONICAL_KEY, ImportedEvents.LEGACY_EARN_INCOME) && (!grouped || it.key != "operation")
+                }.sortedBy { it.key }
                 .joinToString(";") { "${it.key}=${it.value}" },
         ).joinToString("|")
     }

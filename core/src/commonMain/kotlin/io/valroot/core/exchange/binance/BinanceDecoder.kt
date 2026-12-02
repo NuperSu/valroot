@@ -155,10 +155,11 @@ object BinanceDecoder : ExchangeHistory {
                 }
                 FLEXIBLE_REWARDS, LOCKED_REWARDS -> {
                     val r = BinanceParsers.reward(o, locked = row.stream == LOCKED_REWARDS)
-                    ledger.build("reward:${row.key}", r.atMillis, source) {
-                        add(r.asset, r.amount, MovementRole.REWARD)
-                        ActivityKind.REWARD
-                    }
+                    ledger
+                        .build("reward:${row.key}", r.atMillis, source) {
+                            add(r.asset, r.amount, MovementRole.REWARD)
+                            ActivityKind.REWARD
+                        }?.let(ledger.earnCredits::add)
                 }
                 PAY -> {
                     val p = BinanceParsers.pay(o)
