@@ -1,6 +1,7 @@
 package io.valroot.core.bitcoin
 
 import io.valroot.core.model.isHash64
+import io.valroot.core.model.parseBounded
 import io.valroot.core.storage.RawObservation
 import io.valroot.core.storage.sha256
 import kotlinx.serialization.json.Json
@@ -25,7 +26,7 @@ object BitcoinBlockOrdering {
         val indices = mutableMapOf<String, Map<String, Int>>()
         val transactions =
             observations.map { observation ->
-                val tx = Json.parseToJsonElement(observation.payload).jsonObject
+                val tx = Json.parseBounded(observation.payload).jsonObject
                 val status = tx.getValue("status").jsonObject
                 if (!status.getValue("confirmed").jsonPrimitive.boolean) {
                     observation
@@ -35,7 +36,7 @@ object BitcoinBlockOrdering {
                     require(hash.isHash64() && height >= 0)
                     if (hash !in blocks) {
                         val payload = transport.get("/block/$hash/txids")
-                        val txids = Json.parseToJsonElement(payload).jsonArray.map { it.jsonPrimitive.content }
+                        val txids = Json.parseBounded(payload).jsonArray.map { it.jsonPrimitive.content }
                         require(
                             txids.isNotEmpty() && txids.all { it.isHash64() } && txids.distinct().size == txids.size,
                         )

@@ -1,6 +1,7 @@
 package io.valroot.core.market
 
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -65,7 +66,7 @@ object KrakenOrderBook {
         depth: Int = 10,
     ): OrderBookSnapshot {
         require(depth in 1..MAX_DEPTH)
-        val root = Json.parseToJsonElement(payload).jsonObject
+        val root = Json.parseBounded(payload).jsonObject
         val errors = root.field("error").jsonArray
         require(errors.isEmpty()) { "Kraken returned an error: ${errors.first().jsonPrimitive.content}" }
         val result = root.field("result").jsonObject
@@ -100,7 +101,7 @@ object KrakenOrderBook {
         require(coinId.matches(COIN_ID))
         val tickers =
             Json
-                .parseToJsonElement(payload)
+                .parseBounded(payload)
                 .jsonObject
                 .field("tickers")
                 .jsonArray

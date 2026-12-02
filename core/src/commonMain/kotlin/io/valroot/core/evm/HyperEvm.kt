@@ -1,6 +1,7 @@
 package io.valroot.core.evm
 
 import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -132,7 +133,7 @@ object HyperEvm {
 
     /** One page of transfers and the key of the next, or null on the last page. */
     fun parseTransfers(payload: String): Pair<List<HyperEvmTransfer>, String?> {
-        val root = json.parseToJsonElement(payload).jsonObject
+        val root = json.parseBounded(payload).jsonObject
         root["error"]?.let { throw IllegalStateException("Alchemy could not list HyperEVM transfers") }
         val result = requireNotNull(root["result"] as? JsonObject) { "Transfers not available" }
         val transfers = result["transfers"]!!.jsonArray.mapNotNull { parseTransfer(it.toString()) }
@@ -141,7 +142,7 @@ object HyperEvm {
 
     /** A saved transfer; null for categories not read here. */
     fun parseTransfer(raw: String): HyperEvmTransfer? {
-        val item = json.parseToJsonElement(raw).jsonObject
+        val item = json.parseBounded(raw).jsonObject
         val category = item.text("category")
         if (category != "external" && category != "erc20") return null
         val contract = item["rawContract"] as? JsonObject
@@ -202,7 +203,7 @@ object HyperEvm {
      * partial answer fails, so tokens are never left out silently.
      */
     fun parseHeldTokens(payload: String): Map<String, Triple<String, String, Int?>> {
-        val root = json.parseToJsonElement(payload).jsonObject
+        val root = json.parseBounded(payload).jsonObject
         require(
             (root["error"] as? JsonObject)?.get("partialErrors") == null && root["data"] != null,
         ) { "Alchemy could not list held tokens" }
@@ -385,7 +386,7 @@ object HyperEvm {
                             buildJsonArray {
                                 params.forEach { param ->
                                     if (param.startsWith("{")) {
-                                        add(json.parseToJsonElement(param))
+                                        add(json.parseBounded(param))
                                     } else if (param == "false") {
                                         add(JsonPrimitive(false))
                                     } else {
@@ -402,7 +403,7 @@ object HyperEvm {
     /** Replies by their request ID; a missing or repeated ID never shifts another request's answer. */
     private fun byId(payload: String): Map<Int?, List<JsonObject>> =
         json
-            .parseToJsonElement(payload)
+            .parseBounded(payload)
             .jsonArray
             .mapNotNull { it as? JsonObject }
             .groupBy { it.text("id")?.toIntOrNull() }

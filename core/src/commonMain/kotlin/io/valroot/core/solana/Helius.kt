@@ -1,6 +1,7 @@
 package io.valroot.core.solana
 
 import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -303,7 +304,7 @@ object Helius {
     /** A block's time in milliseconds, or null when the node has none for it. */
     fun parseBlockTime(text: String): Long? {
         val response =
-            runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+            runCatching { Json.parseBounded(text).jsonObject }.getOrNull()
                 ?: throw IllegalStateException("Helius returned an unreadable response.")
         (response["error"] as? JsonObject)?.let { error ->
             throw HeliusRpcException((error["code"] as? JsonPrimitive)?.content?.toIntOrNull())
@@ -358,7 +359,7 @@ object Helius {
     /** The method of a request body, or null when the body is not a single JSON-RPC request. */
     fun methodOf(body: String): String? =
         runCatching {
-            (Json.parseToJsonElement(body).jsonObject["method"] as? JsonPrimitive)?.content
+            (Json.parseBounded(body).jsonObject["method"] as? JsonPrimitive)?.content
         }.getOrNull()
 
     fun parseHistory(text: String): SolanaHistoryPage {
@@ -469,7 +470,7 @@ object Helius {
     /** The result of a JSON-RPC response; an error response throws with its code only, never echoing the request. */
     private fun result(text: String): JsonElement {
         val response =
-            runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+            runCatching { Json.parseBounded(text).jsonObject }.getOrNull()
                 ?: throw IllegalStateException("Helius returned an unreadable response.")
         (response["error"] as? JsonObject)?.let { error ->
             val code = (error["code"] as? JsonPrimitive)?.content

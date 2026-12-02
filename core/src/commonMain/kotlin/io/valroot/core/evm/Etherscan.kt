@@ -1,6 +1,7 @@
 package io.valroot.core.evm
 
 import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -67,7 +68,7 @@ object Etherscan {
 
     fun parseInternal(payload: String): EtherscanAnswer {
         val root =
-            runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
+            runCatching { json.parseBounded(payload).jsonObject }.getOrNull()
                 ?: return EtherscanAnswer.Refused("Etherscan returned an unreadable answer")
         val status = (root["status"] as? JsonPrimitive)?.content
         val result = root["result"]

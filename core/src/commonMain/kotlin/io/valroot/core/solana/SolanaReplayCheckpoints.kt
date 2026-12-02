@@ -2,6 +2,7 @@ package io.valroot.core.solana
 
 import io.valroot.core.ledger.Activity
 import io.valroot.core.model.AssetId
+import io.valroot.core.model.parseBounded
 import io.valroot.core.storage.SqliteDatabase
 import io.valroot.core.storage.sha256
 import kotlinx.serialization.json.Json
@@ -191,7 +192,7 @@ class SolanaReplayCheckpoints(
         evidence: Evidence,
         activities: List<Activity>,
     ): SolanaDecoder.Replay {
-        val node = Json.parseToJsonElement(text).jsonObject
+        val node = Json.parseBounded(text).jsonObject
         require(node.getValue("last").jsonPrimitive.content == last.signature)
 
         fun rows(key: String) = node.getValue(key).jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.content } }

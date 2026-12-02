@@ -1,6 +1,7 @@
 package io.valroot.core.evm
 
 import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -145,7 +146,7 @@ object Alchemy {
     }
 
     fun parseTransfers(payload: String): AlchemyTransfers {
-        val root = Json.parseToJsonElement(payload).jsonObject
+        val root = Json.parseBounded(payload).jsonObject
         val transactions = mutableListOf<Pair<String, EvmTransaction>>()
         val internal = mutableListOf<Pair<String, EvmInternalTransfer>>()
         val tokens = mutableListOf<Pair<String, EvmTokenTransfer>>()
@@ -227,11 +228,11 @@ object Alchemy {
      * way to request the next page, so a listing with one is not known to be complete.
      */
     fun tokenListingComplete(payload: String): Boolean =
-        (Json.parseToJsonElement(payload).jsonObject["data"] as? JsonObject)?.get("pageKey").let { it == null || it is JsonNull }
+        (Json.parseBounded(payload).jsonObject["data"] as? JsonObject)?.get("pageKey").let { it == null || it is JsonNull }
 
     /** Native (contract null) and ERC-20 balances by network slug; token metadata where Alchemy has it. */
     fun parseTokenBalances(payload: String): Pair<List<Pair<String, EvmTokenBalance>>, List<AlchemyPartialError>> {
-        val root = Json.parseToJsonElement(payload).jsonObject
+        val root = Json.parseBounded(payload).jsonObject
         val data = root["data"]!!.jsonObject
         val balances =
             data["tokens"]!!.jsonArray.mapNotNull { element ->
@@ -268,7 +269,7 @@ object Alchemy {
     }
 
     fun parseReceipts(payload: String): List<EvmReceipt> =
-        (Json.parseToJsonElement(payload) as JsonArray).map { element ->
+        (Json.parseBounded(payload) as JsonArray).map { element ->
             val response = element.jsonObject
             require(response["error"] == null || response["error"] is JsonNull) { "Receipt request failed" }
             val receipt = requireNotNull(response["result"] as? JsonObject) { "Receipt not available yet" }
@@ -314,7 +315,7 @@ object Alchemy {
     ): Map<String, JsonObject> {
         val requested = hashes.map(::hash)
         require(requested.distinct().size == requested.size) { "Duplicate transaction request" }
-        val responses = Json.parseToJsonElement(payload) as? JsonArray ?: error("Expected a batch response")
+        val responses = Json.parseBounded(payload) as? JsonArray ?: error("Expected a batch response")
         require(responses.size == requested.size) { "Incomplete batch response" }
         val seen = mutableSetOf<Int>()
         return responses.associate { element ->
@@ -331,7 +332,7 @@ object Alchemy {
         """{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionCount","params":["${evmAddress(address)}","latest"]}"""
 
     fun parseNonce(payload: String): Long {
-        val root = Json.parseToJsonElement(payload).jsonObject
+        val root = Json.parseBounded(payload).jsonObject
         return evmQuantity(requireNotNull(root.text("result")) { "Transaction count not available" }).toString().toLong()
     }
 
@@ -350,7 +351,7 @@ object Alchemy {
 
     /** A single numeric JSON-RPC result, such as a block number or a count. */
     fun parseQuantity(payload: String): Long {
-        val root = Json.parseToJsonElement(payload).jsonObject
+        val root = Json.parseBounded(payload).jsonObject
         return evmQuantity(requireNotNull(root.text("result")) { "Result not available" }).toString().toLong()
     }
 
@@ -396,7 +397,7 @@ object Alchemy {
         address: String,
         nonce: Long,
     ): EvmTransaction? {
-        val block = requireNotNull(Json.parseToJsonElement(payload).jsonObject["result"] as? JsonObject) { "Block not available" }
+        val block = requireNotNull(Json.parseBounded(payload).jsonObject["result"] as? JsonObject) { "Block not available" }
         val time = evmQuantity(block.text("timestamp")!!).toString().toLong() * 1000
         val number = evmQuantity(block.text("number")!!).toString().toLong()
         return block["transactions"]!!

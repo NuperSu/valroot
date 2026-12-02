@@ -3,6 +3,7 @@ package io.valroot.core.bitcoin
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.isCanonicalUnsigned
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -29,7 +30,7 @@ fun parseEsploraUtxos(
     payload: String,
 ): List<EsploraUtxo> {
     val result =
-        Json.parseToJsonElement(payload).jsonArray.map { entry ->
+        Json.parseBounded(payload).jsonArray.map { entry ->
             val item = entry.jsonObject
             val value = item.getValue("value").jsonPrimitive
             require(!value.isString && value.content.isCanonicalUnsigned()) { "Invalid UTXO amount" }

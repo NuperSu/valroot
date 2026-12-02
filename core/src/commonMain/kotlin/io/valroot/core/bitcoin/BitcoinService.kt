@@ -13,6 +13,7 @@ import io.valroot.core.market.AssetMetadata
 import io.valroot.core.model.SourceId
 import io.valroot.core.model.SyncJobId
 import io.valroot.core.model.isHash64
+import io.valroot.core.model.parseBounded
 import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
 import io.valroot.core.storage.sha256
@@ -181,14 +182,14 @@ class BitcoinService internal constructor(
         }
         val startTip = transport.get("/blocks/tip/hash").trim()
         require(startTip.isHash64()) { "Invalid chain tip" }
-        val anchor = Json.parseToJsonElement(transport.get("/block/$startTip")).jsonObject
+        val anchor = Json.parseBounded(transport.get("/block/$startTip")).jsonObject
         require(anchor.getValue("id").jsonPrimitive.content == startTip) { "Invalid chain anchor" }
         val anchorHeight = anchor.getValue("height").jsonPrimitive.long
         require(anchorHeight >= 0) { "Invalid chain anchor height" }
         onStart(startTip)
 
         fun summary(address: String): Pair<Long, Long> {
-            val json = Json.parseToJsonElement(transport.get("/address/$address")).jsonObject
+            val json = Json.parseBounded(transport.get("/address/$address")).jsonObject
             val chain =
                 json
                     .getValue("chain_stats")
@@ -533,7 +534,7 @@ class BitcoinService internal constructor(
                             } else {
                                 val status =
                                     Json
-                                        .parseToJsonElement(observation.payload)
+                                        .parseBounded(observation.payload)
                                         .jsonObject
                                         .getValue("status")
                                         .jsonObject
@@ -571,7 +572,7 @@ class BitcoinService internal constructor(
     internal fun acceptedScan(key: String = "bitcoin_accepted_scan"): AcceptedScan? {
         val text = setting(key) ?: return null
         return runCatching {
-            val root = Json.parseToJsonElement(text).jsonObject
+            val root = Json.parseBounded(text).jsonObject
             AcceptedScan(
                 root.getValue("fingerprint").jsonPrimitive.content,
                 root.getValue("addresses").jsonObject.mapValues { (_, pair) ->
@@ -639,7 +640,7 @@ class BitcoinService internal constructor(
 /** The transaction IDs of an Esplora unconfirmed-transaction list. */
 private fun mempoolIds(contents: String): Set<String> =
     kotlinx.serialization.json.Json
-        .parseToJsonElement(contents)
+        .parseBounded(contents)
         .let { it as kotlinx.serialization.json.JsonArray }
         .map {
             (it as kotlinx.serialization.json.JsonObject).getValue("txid").let { id ->

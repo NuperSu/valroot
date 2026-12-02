@@ -1,5 +1,6 @@
 package io.valroot.core.evm
 
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -38,7 +39,7 @@ class HyperEvmSystemTransport(
     }
 
     fun post(body: String): String {
-        val calls = Json.parseToJsonElement(body).jsonArray
+        val calls = Json.parseBounded(body).jsonArray
         require(
             calls.size in 1..HyperEvm.BATCH &&
                 calls.all { (it as? JsonObject)?.get("method") == JsonPrimitive(HyperEvm.SYSTEM_METHOD) },

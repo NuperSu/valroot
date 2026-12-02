@@ -6,6 +6,7 @@ import io.valroot.core.application.USD
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ProviderId
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -85,7 +86,7 @@ class LinkedCoinService internal constructor(
             val url =
                 "$baseUrl/simple/price?ids=${batch.joinToString(",")}&vs_currencies=" +
                     currencies.joinToString(",") { it.value.lowercase() } + "&include_last_updated_at=true"
-            val document = Json.parseToJsonElement(transport(url, app.market.coingeckoApiKey())).jsonObject
+            val document = Json.parseBounded(transport(url, app.market.coingeckoApiKey())).jsonObject
             batch.forEach { coin ->
                 val entry = document[coin] as? kotlinx.serialization.json.JsonObject ?: return@forEach
                 val validAt =
@@ -393,7 +394,7 @@ class LinkedCoinService internal constructor(
             ?.let { saved ->
                 runCatching {
                     Json
-                        .parseToJsonElement(saved)
+                        .parseBounded(saved)
                         .jsonObject
                         .mapNotNull { (coin, url) ->
                             CoingeckoMarkets.logoUrl((url as? kotlinx.serialization.json.JsonPrimitive)?.content)?.let { coin to it }

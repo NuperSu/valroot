@@ -4,6 +4,7 @@ import io.valroot.core.exchange.ExchangeRow
 import io.valroot.core.exchange.ImportedEvents
 import io.valroot.core.exchange.bybit.BybitExports
 import io.valroot.core.model.AccountId
+import io.valroot.core.model.parseBounded
 import io.valroot.core.storage.SqliteDatabase
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -379,13 +380,13 @@ internal class ImportRepository(
                 listOf(account.value),
             ).forEach { (key, report, rawCells) ->
                 if (key == null || key !in missing || key in evidence || report == null || rawCells == null) return@forEach
-                val cells = Json.parseToJsonElement(rawCells).jsonArray.map { it.jsonPrimitive.content }
+                val cells = Json.parseBounded(rawCells).jsonArray.map { it.jsonPrimitive.content }
                 val fields = BybitExports.fillEvidence(report, cells)
                 if (fields.isNotEmpty()) evidence[key] = fields
             }
         return rows.map { row ->
             val fields = evidence[row.key]?.takeIf { row.stream == ImportedEvents.STREAM } ?: return@map row
-            val payload = Json.parseToJsonElement(row.payload).jsonObject
+            val payload = Json.parseBounded(row.payload).jsonObject
             val details = payload.getValue("details").jsonObject + fields.mapValues { JsonPrimitive(it.value) }
             row.copy(payload = JsonObject(payload + ("details" to JsonObject(details))).toString())
         }
@@ -395,7 +396,7 @@ internal class ImportRepository(
         row: ExchangeRow,
         canonical: String,
     ): String {
-        val payload = Json.parseToJsonElement(row.payload).jsonObject
+        val payload = Json.parseBounded(row.payload).jsonObject
         val details = payload.getValue("details").jsonObject + (StatementIdentity.CANONICAL_KEY to JsonPrimitive(canonical))
         return JsonObject(payload + ("details" to JsonObject(details))).toString()
     }
@@ -413,7 +414,7 @@ internal class ImportRepository(
                 id = id,
                 importedAtMillis = row[1]!!.toLong(),
                 files =
-                    Json.parseToJsonElement(row[2]!!).jsonArray.map { file ->
+                    Json.parseBounded(row[2]!!).jsonArray.map { file ->
                         val (name, hash) = file.jsonArray.map { it.jsonPrimitive.content }
                         ImportedFile(name, hash)
                     },
@@ -440,7 +441,7 @@ internal class ImportRepository(
                     account = row[5]?.let(::AccountId),
                     key = row[6],
                     status = ImportStatus.valueOf(row[7]!!),
-                    cells = Json.parseToJsonElement(row[8]!!).jsonArray.map { it.jsonPrimitive.content },
+                    cells = Json.parseBounded(row[8]!!).jsonArray.map { it.jsonPrimitive.content },
                 )
             }
 
@@ -468,7 +469,7 @@ internal class ImportRepository(
                     row[7]!!,
                     row[8]?.let(::AccountId),
                     ImportStatus.valueOf(row[9]!!),
-                    Json.parseToJsonElement(row[10]!!).jsonArray.map { it.jsonPrimitive.content },
+                    Json.parseBounded(row[10]!!).jsonArray.map { it.jsonPrimitive.content },
                     row[11]?.toInt(),
                     row[12] == "1",
                 )

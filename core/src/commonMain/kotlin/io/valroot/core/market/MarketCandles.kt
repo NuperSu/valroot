@@ -1,6 +1,7 @@
 package io.valroot.core.market
 
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -128,7 +129,7 @@ object CoingeckoCandles {
         payload: String,
         intervalMillis: Long,
     ): List<MarketCandle> {
-        val rows = Json.parseToJsonElement(payload).jsonArray
+        val rows = Json.parseBounded(payload).jsonArray
         var previous = Long.MIN_VALUE
         return rows.map { row ->
             val cells = row.jsonArray
@@ -181,7 +182,7 @@ object KrakenCandles {
         intervalMinutes: Int,
     ): List<MarketCandle> {
         val interval = intervalMinutes * 60_000L
-        val root = Json.parseToJsonElement(payload).jsonObject
+        val root = Json.parseBounded(payload).jsonObject
         require(root.getValue("error").jsonArray.isEmpty())
         val rows =
             root

@@ -5,6 +5,7 @@ import io.valroot.core.exchange.ExchangeContract
 import io.valroot.core.exchange.hmacSha256
 import io.valroot.core.exchange.toHex
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -281,7 +282,7 @@ object Bybit {
 
     /** The `result` object of a successful response; any other `retCode` throws [BybitException]. */
     fun result(payload: String): JsonObject {
-        val root = json.parseToJsonElement(payload).jsonObject
+        val root = json.parseBounded(payload).jsonObject
         val code = root.int("retCode") ?: throw BybitException(-1, "Unexpected response from Bybit")
         if (code != 0) throw BybitException(code, root.text("retMsg").ifBlank { "Bybit error $code" })
         return root["result"] as? JsonObject ?: JsonObject(emptyMap())
@@ -375,7 +376,7 @@ object Bybit {
     fun parseConverts(payload: String): List<BybitConvert> = result(payload).array("list").map { convert(it.jsonObject) }
 
     /** A row saved as [BybitLogEntry.raw] and the like, parsed again. */
-    fun row(raw: String): JsonObject = json.parseToJsonElement(raw).jsonObject
+    fun row(raw: String): JsonObject = json.parseBounded(raw).jsonObject
 
     fun logEntry(o: JsonObject) =
         BybitLogEntry(

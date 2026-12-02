@@ -16,6 +16,7 @@ import io.valroot.core.model.EventId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.Rational
 import io.valroot.core.model.Rounding
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -65,7 +66,7 @@ data class TransactionDraft(
 
     companion object {
         internal fun decode(value: String): TransactionDraft {
-            val fields = Json.parseToJsonElement(value).jsonObject
+            val fields = Json.parseBounded(value).jsonObject
 
             fun text(key: String) = fields[key]?.jsonPrimitive?.content
             return TransactionDraft(

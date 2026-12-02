@@ -5,6 +5,7 @@ import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ActivityId
 import io.valroot.core.model.isHash64
+import io.valroot.core.model.parseBounded
 import io.valroot.core.storage.RawObservation
 import io.valroot.core.storage.SqliteDatabase
 import io.valroot.core.storage.Store
@@ -158,7 +159,7 @@ class BitcoinScanStage(
             require(observation.id == "bitcoin:${observation.externalId}" && observation.checksum == sha256(observation.payload))
             val status =
                 Json
-                    .parseToJsonElement(observation.payload)
+                    .parseBounded(observation.payload)
                     .jsonObject
                     .getValue("status")
                     .jsonObject
@@ -233,7 +234,7 @@ class BitcoinScanStage(
             val hash = block[0]!!
             val height = block[1]!!.toLong()
             val payload = transport.get("/block/$hash/txids")
-            val txids = Json.parseToJsonElement(payload).jsonArray.map { it.jsonPrimitive.content }
+            val txids = Json.parseBounded(payload).jsonArray.map { it.jsonPrimitive.content }
             require(txids.isNotEmpty() && txids.all { it.isHash64() } && txids.distinct().size == txids.size)
             val indices = txids.withIndex().associate { it.value to it.index }
             var after = ""

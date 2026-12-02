@@ -2,6 +2,7 @@ package io.valroot.core.futures
 
 import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -21,7 +22,7 @@ internal object FuturesCodec {
     fun decode(
         kind: FuturesRecordKind,
         payload: String,
-    ): FuturesRecord = record(kind, json.parseToJsonElement(payload).jsonObject)
+    ): FuturesRecord = record(kind, json.parseBounded(payload).jsonObject)
 
     fun encode(snapshot: FuturesSnapshot): String =
         JsonObject(
@@ -36,7 +37,7 @@ internal object FuturesCodec {
         ).toString()
 
     fun decodeSnapshot(payload: String): FuturesSnapshot {
-        val o = json.parseToJsonElement(payload).jsonObject
+        val o = json.parseBounded(payload).jsonObject
         return FuturesSnapshot(
             venue(o.text("venue")!!),
             o.text("at")!!.toLong(),

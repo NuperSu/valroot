@@ -1,6 +1,7 @@
 package io.valroot.core.evm
 
 import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -67,7 +68,7 @@ object OneInch {
         payload: String,
         address: String,
     ): List<OneInchEvent> =
-        Json.parseToJsonElement(payload).jsonObject["items"]!!.jsonArray.map { element ->
+        Json.parseBounded(payload).jsonObject["items"]!!.jsonArray.map { element ->
             val item = element.jsonObject
             val details = item["details"]!!.jsonObject
             val hash = details.text("txHash")!!.lowercase()
@@ -102,7 +103,7 @@ object OneInch {
         timestampMillis: Long,
         address: String,
     ): List<EvmInternalTransfer> {
-        val root = Json.parseToJsonElement(payload).jsonObject["transactionTrace"]!!.jsonObject
+        val root = Json.parseBounded(payload).jsonObject["transactionTrace"]!!.jsonObject
         require(root.text("txHash")?.lowercase() == hash) { "Trace is for another transaction" }
         val transfers = mutableListOf<EvmInternalTransfer>()
         var ordinal = 0

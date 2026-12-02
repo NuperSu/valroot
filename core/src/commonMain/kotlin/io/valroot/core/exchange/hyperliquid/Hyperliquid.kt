@@ -3,6 +3,7 @@ package io.valroot.core.exchange.hyperliquid
 import io.valroot.core.evm.evmAddress
 import io.valroot.core.exchange.ExchangeApiException
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -245,7 +246,7 @@ object Hyperliquid {
     fun body(payload: String): JsonElement {
         val root =
             try {
-                json.parseToJsonElement(payload)
+                json.parseBounded(payload)
             } catch (_: Exception) {
                 throw HyperliquidException(-1, "Hyperliquid returned an unreadable answer")
             }
@@ -379,7 +380,7 @@ object Hyperliquid {
         }
 
     /** A saved record's JSON. */
-    fun row(raw: String): JsonObject = json.parseToJsonElement(raw).jsonObject
+    fun row(raw: String): JsonObject = json.parseBounded(raw).jsonObject
 
     /** A decimal as Hyperliquid writes it, sometimes with surrounding spaces. */
     fun decimal(text: String): ExactDecimal = ExactDecimal.parse(text.trim())

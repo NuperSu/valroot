@@ -1,5 +1,6 @@
 package io.valroot.core.onboarding
 
+import io.valroot.core.model.parseBounded
 import io.valroot.core.sources.SupportedSources
 import io.valroot.core.storage.SqliteDatabase
 import kotlinx.serialization.json.Json
@@ -125,7 +126,7 @@ class OnboardingRepository(
         if (raw.length > MAX_LENGTH) return true
         return runCatching {
             Json
-                .parseToJsonElement(raw)
+                .parseBounded(raw)
                 .jsonObject["version"]!!
                 .jsonPrimitive.int > VERSION
         }.getOrDefault(false)
@@ -134,7 +135,7 @@ class OnboardingRepository(
     private fun decode(raw: String): OnboardingState? =
         runCatching {
             require(raw.length <= MAX_LENGTH)
-            val fields = Json.parseToJsonElement(raw).jsonObject
+            val fields = Json.parseBounded(raw).jsonObject
             require(fields.getValue("version").jsonPrimitive.int == VERSION)
             val sources =
                 fields

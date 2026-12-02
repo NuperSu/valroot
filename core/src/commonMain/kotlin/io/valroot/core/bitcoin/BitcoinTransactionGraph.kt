@@ -3,6 +3,7 @@ package io.valroot.core.bitcoin
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.isCanonicalUnsigned
+import io.valroot.core.model.parseBounded
 import io.valroot.core.sortedByKeys
 import io.valroot.core.storage.sha256
 import kotlinx.serialization.json.Json
@@ -79,7 +80,7 @@ data class BitcoinGraphTransaction(
 
 /** Parses one Esplora `/tx` or address-history payload, preserving outpoints and script metadata. */
 fun parseBitcoinGraphTransaction(payload: String): BitcoinGraphTransaction {
-    val value = Json.parseToJsonElement(payload).jsonObject
+    val value = Json.parseBounded(payload).jsonObject
     val id = value.getValue("txid").jsonPrimitive.content
     require(id.matches(TXID)) { "Invalid transaction id" }
     val vin = value.getValue("vin").jsonArray

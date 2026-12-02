@@ -2,6 +2,7 @@ package io.valroot.core.market
 
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.Rounding
+import io.valroot.core.model.parseBounded
 import io.valroot.core.storage.SqliteDatabase
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -94,7 +95,7 @@ object CoingeckoMarkets {
     }
 
     fun parseMarkets(payload: String): List<MarketListing> {
-        val rows = Json.parseToJsonElement(payload).jsonArray
+        val rows = Json.parseBounded(payload).jsonArray
         require(rows.size <= MARKET_SIZE)
         return rows
             .mapNotNull { row ->
@@ -134,7 +135,7 @@ object CoingeckoMarkets {
         currency: String,
         btcPrice: ExactDecimal?,
     ): List<TrendingListing> {
-        val coins = Json.parseToJsonElement(payload).jsonObject["coins"]!!.jsonArray
+        val coins = Json.parseBounded(payload).jsonObject["coins"]!!.jsonArray
         return coins
             .take(30)
             .mapNotNull { entry ->
@@ -408,7 +409,7 @@ class MarketFeedRepository(
             db
                 .query("SELECT observed_at, payload FROM $FEED_TABLE WHERE feed=? AND currency=?", listOf(feed, currency))
                 .singleOrNull() ?: return null
-        val items = Json.parseToJsonElement(row[1]!!).jsonArray.mapNotNull { runCatching { read(it.jsonObject) }.getOrNull() }
+        val items = Json.parseBounded(row[1]!!).jsonArray.mapNotNull { runCatching { read(it.jsonObject) }.getOrNull() }
         val loaded: MarketFeed<T> = MarketFeed(currency, row[0]!!.toLong(), items)
         parsed[feed to currency] = loaded
         return loaded

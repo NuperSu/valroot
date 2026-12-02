@@ -2,6 +2,7 @@ package io.valroot.core.solana
 
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -234,7 +235,7 @@ data class SolanaTransaction(
             }
         }
 
-        fun parse(text: String): SolanaTransaction = parse(Json.parseToJsonElement(text).jsonObject)
+        fun parse(text: String): SolanaTransaction = parse(Json.parseBounded(text).jsonObject)
 
         private fun instruction(element: JsonElement): SolanaInstruction {
             val node = element.jsonObject

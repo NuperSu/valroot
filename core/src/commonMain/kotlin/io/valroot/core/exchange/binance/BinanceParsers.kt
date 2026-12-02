@@ -2,6 +2,7 @@ package io.valroot.core.exchange.binance
 
 import io.valroot.core.exchange.ExchangeContract
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -142,7 +143,7 @@ object BinanceParsers {
     fun parseP2p(payload: String): List<BinanceP2p> = (Binance.body(payload) as JsonObject).array("data").map { p2p(it.jsonObject) }
 
     /** A row saved as raw JSON, parsed again. */
-    fun row(raw: String): JsonObject = Binance.json.parseToJsonElement(raw).jsonObject
+    fun row(raw: String): JsonObject = Binance.json.parseBounded(raw).jsonObject
 
     fun trade(o: JsonObject) =
         BinanceTrade(

@@ -3,6 +3,7 @@ package io.valroot.core.exchange.binance
 import io.valroot.core.exchange.ExchangeApiException
 import io.valroot.core.exchange.HmacQuery
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -374,7 +375,7 @@ object Binance {
 
     /** A response as JSON; an error object (`code` below zero, or a non-success string code) throws [BinanceException]. */
     fun body(payload: String): JsonElement {
-        val root = json.parseToJsonElement(payload)
+        val root = json.parseBounded(payload)
         if (root is JsonObject) {
             // Spot errors have a negative number; Pay, card and P2P answer a string, "000000" on success.
             val primitive = root["code"] as? JsonPrimitive

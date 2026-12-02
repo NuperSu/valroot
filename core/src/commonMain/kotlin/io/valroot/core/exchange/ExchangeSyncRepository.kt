@@ -2,6 +2,7 @@ package io.valroot.core.exchange
 
 import io.valroot.core.exchange.imports.ImportRepository
 import io.valroot.core.model.AccountId
+import io.valroot.core.model.parseBounded
 import io.valroot.core.storage.SqliteDatabase
 
 /**
@@ -370,7 +371,7 @@ internal object SnapshotCodec {
     fun decode(text: String): ExchangeSnapshot {
         val o =
             kotlinx.serialization.json.Json
-                .parseToJsonElement(text) as kotlinx.serialization.json.JsonObject
+                .parseBounded(text) as kotlinx.serialization.json.JsonObject
 
         fun primitive(element: kotlinx.serialization.json.JsonElement?) = (element as? kotlinx.serialization.json.JsonPrimitive)?.content
         return ExchangeSnapshot(

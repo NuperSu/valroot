@@ -7,6 +7,7 @@ import io.valroot.core.application.BitcoinWalletDiscovery
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.PortfolioId
 import io.valroot.core.model.TrackingTargetId
+import io.valroot.core.model.parseBounded
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
 import io.valroot.core.ownership.Owner
@@ -225,7 +226,7 @@ class BitcoinWalletService internal constructor(
             var index = 0
             while (index < maxAddressesPerBranch) {
                 val address = wallet.address(branch, index)
-                val json = Json.parseToJsonElement(transport.get("/address/$address")).jsonObject
+                val json = Json.parseBounded(transport.get("/address/$address")).jsonObject
                 val chain =
                     json
                         .getValue("chain_stats")

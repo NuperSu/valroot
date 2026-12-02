@@ -19,6 +19,7 @@ import io.valroot.core.model.ActivityId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.SourceRecordId
+import io.valroot.core.model.parseBounded
 import io.valroot.core.sortedByKeys
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -130,7 +131,7 @@ object ImportedEvents {
     }
 
     fun parse(payload: String): Stored {
-        val o = Json.parseToJsonElement(payload).jsonObject
+        val o = Json.parseBounded(payload).jsonObject
 
         fun text(key: String) = (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
         return Stored(

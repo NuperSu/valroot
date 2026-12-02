@@ -5,6 +5,7 @@ import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.Price
 import io.valroot.core.model.ProviderId
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
@@ -23,7 +24,7 @@ object CoingeckoPrices {
         payload: String,
         quoteCurrency: String,
     ): ExactDecimal? {
-        val root = Json.parseToJsonElement(payload).jsonObject
+        val root = Json.parseBounded(payload).jsonObject
         val market = root["market_data"]?.takeIf { it !is JsonNull }?.jsonObject ?: return null
         val prices = market["current_price"]?.takeIf { it !is JsonNull }?.jsonObject ?: return null
         val value = prices[quoteCurrency]?.takeIf { it !is JsonNull }?.jsonPrimitive ?: return null
@@ -39,7 +40,7 @@ object CoingeckoPrices {
     fun parseChart(payload: String): List<Pair<Long, ExactDecimal>> {
         val prices =
             Json
-                .parseToJsonElement(payload)
+                .parseBounded(payload)
                 .jsonObject
                 .getValue("prices")
                 .jsonArray

@@ -4,6 +4,7 @@ import io.valroot.core.exchange.ExchangeApiException
 import io.valroot.core.exchange.ExchangeContract
 import io.valroot.core.exchange.HmacQuery
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -242,7 +243,7 @@ object Mexc {
     fun body(payload: String): JsonElement {
         val root =
             try {
-                json.parseToJsonElement(payload)
+                json.parseBounded(payload)
             } catch (_: Exception) {
                 // A gateway's HTML error page, for one; recorded as unreadable, which a later refresh may get past.
                 throw MexcException(-1, "MEXC returned an unreadable answer")
@@ -328,7 +329,7 @@ object Mexc {
         return o.array("data").map { dust(it.jsonObject) } to (o.text("totalPageNum").toIntOrNull() ?: 1)
     }
 
-    fun row(raw: String): JsonObject = json.parseToJsonElement(raw).jsonObject
+    fun row(raw: String): JsonObject = json.parseBounded(raw).jsonObject
 
     fun trade(o: JsonObject) =
         MexcTrade(

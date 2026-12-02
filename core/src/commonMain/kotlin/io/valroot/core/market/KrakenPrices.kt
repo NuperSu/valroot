@@ -4,6 +4,7 @@ import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.Price
 import io.valroot.core.model.ProviderId
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -33,7 +34,7 @@ object KrakenPrices {
     ): List<Pair<Long, ExactDecimal>> {
         require(intervalMinutes == 60 || intervalMinutes == 1440)
         val interval = intervalMinutes.toLong() * 60_000L
-        val root = Json.parseToJsonElement(payload).jsonObject
+        val root = Json.parseBounded(payload).jsonObject
         require(root.getValue("error").jsonArray.isEmpty())
         val result = root.getValue("result").jsonObject
         val rows = result.getValue(resultPair).jsonArray

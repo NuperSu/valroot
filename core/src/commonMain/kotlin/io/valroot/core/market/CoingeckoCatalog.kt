@@ -1,5 +1,6 @@
 package io.valroot.core.market
 
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -103,7 +104,7 @@ class CoingeckoCatalog(
 
         fun parsePlatforms(payload: String): List<EvmPlatform> =
             Json
-                .parseToJsonElement(payload)
+                .parseBounded(payload)
                 .jsonArray
                 .mapNotNull { element ->
                     runCatching {
@@ -125,7 +126,7 @@ class CoingeckoCatalog(
         ): Map<String, Map<String, String>> {
             val evm = platforms.map { it.platformId }.toSet()
             val seen = mutableMapOf<String, MutableMap<String, String?>>()
-            Json.parseToJsonElement(payload).jsonArray.forEach { element ->
+            Json.parseBounded(payload).jsonArray.forEach { element ->
                 runCatching {
                     val coin = element.jsonObject
                     val id = coin.text("id")!!.also { require(it.matches(ID)) }
@@ -157,7 +158,7 @@ class CoingeckoCatalog(
         ): Map<String, Pair<String, String>> {
             val ids = platforms.mapNotNull { it.nativeCoinId }.toSet()
             return Json
-                .parseToJsonElement(payload)
+                .parseBounded(payload)
                 .jsonArray
                 .mapNotNull { element ->
                     runCatching {
@@ -179,7 +180,7 @@ class CoingeckoCatalog(
         /** Every coin by upper-case symbol, from the same `/coins/list` payload. Symbols are letters and digits only. */
         fun parseSymbols(payload: String): Map<String, List<Pair<String, String>>> =
             Json
-                .parseToJsonElement(payload)
+                .parseBounded(payload)
                 .jsonArray
                 .mapNotNull { element ->
                     runCatching {

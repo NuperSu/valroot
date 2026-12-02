@@ -1,6 +1,7 @@
 package io.valroot.core.market
 
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -75,7 +76,7 @@ object DefiLlamaPrices {
         }
 
     private fun coins(payload: String): List<Pair<String, JsonObject>> {
-        val coins = Json.parseToJsonElement(payload).jsonObject["coins"]?.jsonObject ?: throw IllegalArgumentException("No coins")
+        val coins = Json.parseBounded(payload).jsonObject["coins"]?.jsonObject ?: throw IllegalArgumentException("No coins")
         return coins.mapNotNull { (key, entry) ->
             key.removePrefix("coingecko:").takeIf { key.startsWith("coingecko:") && it.matches(COIN) }?.let { it to entry.jsonObject }
         }

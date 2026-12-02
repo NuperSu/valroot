@@ -22,6 +22,7 @@ import io.valroot.core.model.NetworkId
 import io.valroot.core.model.SourceRecordId
 import io.valroot.core.model.isCanonicalUnsigned
 import io.valroot.core.model.isHash64
+import io.valroot.core.model.parseBounded
 import io.valroot.core.storage.RawObservation
 import io.valroot.core.storage.sha256
 import kotlinx.serialization.json.Json
@@ -98,7 +99,7 @@ class EsploraHistoryFetcher(
     }
 }
 
-private fun parseArray(value: String): JsonArray = Json.parseToJsonElement(value).jsonArray
+private fun parseArray(value: String): JsonArray = Json.parseBounded(value).jsonArray
 
 private fun JsonObject.obj(key: String): JsonObject = getValue(key).jsonObject
 
@@ -185,7 +186,7 @@ class BitcoinDecoder(
 
     override fun decode(observation: RawObservation): List<Activity> {
         require(observation.network == BITCOIN_MAINNET.value && observation.namespace == "bitcoin")
-        val tx = parseTransaction(Json.parseToJsonElement(observation.payload).jsonObject)
+        val tx = parseTransaction(Json.parseBounded(observation.payload).jsonObject)
         require(observation.externalId == tx.id && observation.id == "bitcoin:${tx.id}")
         val deltas = mutableMapOf<AccountId, ExactInteger>()
 
@@ -262,7 +263,7 @@ class BitcoinDecoder(
                 require(height >= 0 && index >= 0 && order[3].isHash64())
                 val status =
                     Json
-                        .parseToJsonElement(observation.payload)
+                        .parseBounded(observation.payload)
                         .jsonObject
                         .getValue("status")
                         .jsonObject

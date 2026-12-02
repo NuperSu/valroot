@@ -11,6 +11,7 @@ import io.valroot.core.futures.imports.FuturesImports.ZERO
 import io.valroot.core.futures.imports.FuturesImports.negate
 import io.valroot.core.futures.imports.FuturesImports.plain
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -77,7 +78,7 @@ internal object BybitFuturesRows {
         if (record.venue != ExchangeKind.BYBIT || record.raw.isBlank() && !record.key.startsWith("log:TRADE:")) return null
         val row =
             try {
-                Json.parseToJsonElement(record.raw) as? JsonObject
+                Json.parseBounded(record.raw) as? JsonObject
             } catch (_: IllegalArgumentException) {
                 null
             }
