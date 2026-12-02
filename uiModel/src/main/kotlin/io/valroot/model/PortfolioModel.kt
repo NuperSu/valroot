@@ -63,6 +63,7 @@ import io.valroot.ui.model.ModelTransactionDialogState
 import io.valroot.ui.model.ModelTransactionType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Instant
 
 private val White = Color(0xFFF5F5F5)
 private val Muted = Color(0xFF969696)
@@ -489,7 +490,8 @@ private fun TransactionForm(
     var price by rememberSaveable { mutableStateOf("78157.96") }
     var fee by rememberSaveable { mutableStateOf("") }
     var notes by rememberSaveable { mutableStateOf("") }
-    var date by rememberSaveable { mutableStateOf("1 Nov 2026, 21:00") }
+    val fixtureDate = Instant.parse("2026-11-01T21:00:00Z").toEpochMilliseconds()
+    var date by rememberSaveable { mutableStateOf(fixtureDate) }
     ModelTransactionDialog(
         ModelTransactionDialogState(
             manual = manual,
@@ -501,7 +503,8 @@ private fun TransactionForm(
             type = type,
             exchange = "Global average",
             pair = "$selected/USD",
-            date = date,
+            dateMillis = date,
+            nowMillis = fixtureDate,
             price = price,
             amount = amount,
             fee = fee,
@@ -519,7 +522,6 @@ private fun TransactionForm(
                 it
         }, onField = { field, value ->
             when (field) {
-                ModelDraftField.DATE -> date = value
                 ModelDraftField.PRICE -> price = value
                 ModelDraftField.AMOUNT ->
                     amount =
@@ -527,6 +529,6 @@ private fun TransactionForm(
                 ; ModelDraftField.FEE -> fee = value
                 ModelDraftField.NOTES -> notes = value
             }
-        }, onSave = close),
+        }, onSave = close, onDate = { date = it }),
     )
 }
