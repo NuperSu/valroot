@@ -338,93 +338,118 @@ private fun ConnectionList(
     onOpen: (String) -> Unit,
     onSync: (String) -> Unit,
 ) {
-    val visible = accounts.orEmpty().sortedBy { "valroot:archived" in it.account.tags }
+    // What needs the user comes first and archived accounts last; manual accounts holding nothing fold away.
+    val sorted =
+        accounts.orEmpty().sortedWith(
+            compareBy({ "valroot:archived" in it.account.tags }, { it.attention == null }),
+        )
+    val empty =
+        sorted.filter {
+            it.sources.isEmpty() &&
+                it.holdings.none { h -> h.amount.atomicUnits.sign != 0 } &&
+                "valroot:archived" !in it.account.tags
+        }
+    var showEmpty by remember { mutableStateOf(false) }
+    val visible = if (showEmpty) sorted else sorted - empty.toSet()
     if (accounts == null) {
         SettingsNote("Loading connections…")
         return
     }
-    if (visible.isEmpty()) {
+    if (sorted.isEmpty()) {
         SettingsNote("No connections yet.")
         return
     }
-    SettingsCard {
-        visible.forEachIndexed { index, summary ->
-            val archived = "valroot:archived" in summary.account.tags
-            val synced =
-                when {
-                    archived -> "Archived"
-                    summary.sources.isEmpty() -> "Manual records"
-                    else ->
-                        summary.lastSyncMillis?.let { "Last synced ${relativeAgo(it)}." } ?: "Not synced yet."
-                }
-            val kind =
-                when {
-                    summary.sources.any { it.role == TargetRole.WALLET } -> "Wallet"
-                    // An exchange account is read with an API key (or Hyperliquid's user ID), not watched at an address.
-                    summary.sources.isNotEmpty() &&
-                        summary.sources.all { source ->
-                            io.valroot.core.exchange.ExchangeKind.entries
-                                .any { it.network == source.identity.networkId }
-                        } -> "Exchange"
-                    summary.sources.isNotEmpty() -> "Address"
-                    else -> "Manual"
-                }
-            // The details row is clickable on its text column only, so the sync button is a separate control for TalkBack.
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clickable(role = Role.Button) { onOpen(summary.account.id.value) }
-                        .testTag("connection-${summary.account.id.value}")
-                        .padding(vertical = 14.dp),
+    if (visible.isNotEmpty()) {
+        SettingsCard {
+            visible.forEachIndexed { index, summary ->
+                val archived = "valroot:archived" in summary.account.tags
+                val synced =
+                    when {
+                        archived -> "Archived"
+                        summary.sources.isEmpty() -> "Manual records"
+                        else ->
+                            summary.lastSyncMillis?.let { "Last synced ${relativeAgo(it)}." } ?: "Not synced yet."
+                    }
+                val kind =
+                    when {
+                        summary.sources.any { it.role == TargetRole.WALLET } -> "Wallet"
+                        // An exchange account is read with an API key (or Hyperliquid's user ID), not watched at an address.
+                        summary.sources.isNotEmpty() &&
+                            summary.sources.all { source ->
+                                io.valroot.core.exchange.ExchangeKind.entries
+                                    .any { it.network == source.identity.networkId }
+                            } -> "Exchange"
+                        summary.sources.isNotEmpty() -> "Address"
+                        else -> "Manual"
+                    }
+                // The details row is clickable on its text column only, so the sync button is a separate control for TalkBack.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(summary.account.label, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(synced, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                    // What keeps this account from syncing, on its own row; its details hold the fix (such as Enter API key).
-                    if (!archived) {
-                        summary.attention?.let {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clickable(role = Role.Button) { onOpen(summary.account.id.value) }
+                            .testTag("connection-${summary.account.id.value}")
+                            .padding(vertical = 14.dp),
+                    ) {
+                        Text(summary.account.label, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(synced, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        // What keeps this account from syncing, on its own row; its details hold the fix (such as Enter API key).
+                        if (!archived) {
+                            summary.attention?.let {
+                                Text(
+                                    it,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.testTag("connection-attention"),
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                             Text(
-                                it,
-                                color = MaterialTheme.colorScheme.error,
+                                kind,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.background,
+                                modifier =
+                                    Modifier
+                                        .background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                            Text(
+                                summary.portfolios.joinToString().ifEmpty { "All portfolios" },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 14.sp,
-                                modifier = Modifier.testTag("connection-attention"),
+                                modifier = Modifier.padding(start = 8.dp),
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        Text(
-                            kind,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.background,
+                    if (summary.sources.isNotEmpty() && !archived) {
+                        TextButton(
+                            onClick = { onSync(summary.account.id.value) },
+                            enabled = !syncing,
                             modifier =
                                 Modifier
-                                    .background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                        Text(
-                            summary.portfolios.joinToString().ifEmpty { "All portfolios" },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 14.sp,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
+                                    .semantics { contentDescription = "Sync connection" }
+                                    .testTag("connection-sync-${summary.account.id.value}"),
+                        ) { Text("⟳", fontSize = 22.sp) }
                     }
                 }
-                if (summary.sources.isNotEmpty() && !archived) {
-                    TextButton(
-                        onClick = { onSync(summary.account.id.value) },
-                        enabled = !syncing,
-                        modifier =
-                            Modifier
-                                .semantics { contentDescription = "Sync connection" }
-                                .testTag("connection-sync-${summary.account.id.value}"),
-                    ) { Text("⟳", fontSize = 22.sp) }
-                }
+                if (index < visible.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
-            if (index < visible.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        }
+    }
+    if (empty.isNotEmpty()) {
+        TextButton(onClick = { showEmpty = !showEmpty }, modifier = Modifier.testTag("connections-empty-toggle")) {
+            Text(
+                if (showEmpty) {
+                    "Hide empty manual accounts"
+                } else {
+                    "Show ${empty.size} empty manual account${if (empty.size == 1) "" else "s"}"
+                },
+            )
         }
     }
 }

@@ -1,5 +1,6 @@
 package io.valroot.ui
 
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -17,6 +18,7 @@ import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.ui.model.ModelChangeTone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class NavigationPolishTest {
@@ -27,6 +29,74 @@ class NavigationPolishTest {
         assertEquals(ModelChangeTone.NEUTRAL, tone(Rational.of("-4") / Rational.of("1000")))
         assertEquals(ModelChangeTone.NEGATIVE, tone(Rational.of("-1") / Rational.of("100")))
         assertEquals("+$0.01", signedMoney(Rational.of("1") / Rational.of("100"), usd))
+    }
+
+    /** Connections list what needs the user first and fold manual accounts that hold nothing. */
+    @Test fun connectionsPutAttentionFirstAndFoldEmptyManualAccounts() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.demo.seed()
+                val owner =
+                    app
+                        .snapshot()
+                        .ownership.owners
+                        .first()
+                        .id
+                app.accounts.saveAccount(
+                    io.valroot.core.ownership.Account(
+                        io.valroot.core.model
+                            .AccountId("aaa-empty"),
+                        owner,
+                        "Empty notes",
+                        io.valroot.core.ownership.AccountKind.ACCOUNT,
+                    ),
+                )
+                app.accounts.saveAccountAndTarget(
+                    io.valroot.core.ownership.Account(
+                        io.valroot.core.model
+                            .AccountId("zzz-bybit"),
+                        owner,
+                        "Bybit",
+                        io.valroot.core.ownership.AccountKind.ACCOUNT,
+                    ),
+                    io.valroot.core.ownership.TrackingTarget(
+                        io.valroot.core.model
+                            .TrackingTargetId("zzz-bybit-uid"),
+                        io.valroot.core.model
+                            .AccountId("zzz-bybit"),
+                        io.valroot.core.ownership
+                            .TargetIdentity(io.valroot.core.exchange.ExchangeKind.BYBIT.network, "uid", "1"),
+                        io.valroot.core.ownership.TargetRole.LEAF,
+                        "Bybit",
+                    ),
+                )
+                runDesktopComposeUiTest(width = 420, height = 1400) {
+                    setContent { ValrootApp(app, host) }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-menu").performClick()
+                    onNodeWithTag("settings-connections").performScrollTo().performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("connection-zzz-bybit").fetchSemanticsNodes().isNotEmpty() }
+                    val row =
+                        androidx.compose.ui.test.SemanticsMatcher("connection row") { node ->
+                            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.let {
+                                it.startsWith("connection-") && !it.startsWith("connection-sync") && it != "connection-attention"
+                            } == true
+                        }
+                    val first =
+                        onAllNodes(row)
+                            .fetchSemanticsNodes()
+                            .first()
+                            .config[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
+                    assertEquals("connection-zzz-bybit", first)
+                    onNodeWithText("Needs its Bybit API key again.").assertExists()
+                    assertTrue(onAllNodesWithTag("connection-aaa-empty").fetchSemanticsNodes().isEmpty())
+                    onNodeWithTag("connections-empty-toggle").performScrollTo().performClick()
+                    onNodeWithTag("connection-aaa-empty").assertExists()
+                }
+            }
+        }
     }
 
     /** Settings keeps the tab of the page it was opened from; closing an import opened from Add returns to Add. */
