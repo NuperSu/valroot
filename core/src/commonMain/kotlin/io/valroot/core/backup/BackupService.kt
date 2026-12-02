@@ -48,7 +48,10 @@ class BackupService internal constructor(
             val tables = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").map { it.single()!! }
             require(tables.all { it.matches(Regex("[a-z][a-z0-9_]*")) })
             db.execute("PRAGMA defer_foreign_keys = ON")
-            tables.filterNot { it.endsWith("_schema") || it == "android_metadata" }.forEach { db.execute("DELETE FROM $it") }
+            tables
+                .filterNot {
+                    it.endsWith("_schema") || it == "android_metadata" || it in io.valroot.core.application.LedgerRevision.LOCAL_TABLES
+                }.forEach { db.execute("DELETE FROM $it") }
             check(db.query("PRAGMA foreign_key_check").isEmpty())
             invalidate()
         }

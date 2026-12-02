@@ -337,15 +337,13 @@ class PortfolioApplicationTest {
         }
     }
 
-    @Test fun reloadInvalidatesProjectionAfterAnotherInstanceWrites() {
+    @Test fun anotherInstancesWriteShowsWithoutAReload() {
         BundledSqliteDatabase(":memory:").use { db ->
             val first = PortfolioApplication(db) { 15552000000L }
             first.demo.seed()
             first.snapshot()
             val second = PortfolioApplication(db) { 15552000000L }
             second.transactions.saveOverlay(ActivityOverlay(ActivityId("demo-deposit"), label = "External update"))
-            assertEquals(0, first.snapshot(ActivityFilter(search = "External update")).activityTotal)
-            first.reload()
             assertEquals(1, first.snapshot(ActivityFilter(search = "External update")).activityTotal)
         }
     }

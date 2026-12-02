@@ -79,7 +79,7 @@ class AnalyticsService internal constructor(
     fun historySeries(
         times: List<Long>,
         portfolio: PortfolioId? = null,
-    ): List<HistoryPoint> = historySeries(times, portfolio, displayReported = true) { true }
+    ): List<HistoryPoint> = consistentRead { historySeries(times, portfolio, displayReported = true) { true } }
 
     private fun historySeries(
         times: List<Long>,
@@ -143,7 +143,9 @@ class AnalyticsService internal constructor(
     }
 
     /** Earliest confirmed activity in the selected account scope, for historical chart bounds. */
-    fun firstHistoryActivity(portfolio: PortfolioId? = null): Long? {
+    fun firstHistoryActivity(portfolio: PortfolioId? = null): Long? = consistentRead { firstHistoryActivityInRead(portfolio) }
+
+    private fun firstHistoryActivityInRead(portfolio: PortfolioId?): Long? {
         val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
         return ledger()
             .activities
@@ -158,6 +160,11 @@ class AnalyticsService internal constructor(
     fun report(
         atMillis: Long,
         portfolio: PortfolioId? = null,
+    ): AnalyticsSnapshot = consistentRead { reportInRead(atMillis, portfolio) }
+
+    private fun reportInRead(
+        atMillis: Long,
+        portfolio: PortfolioId?,
     ): AnalyticsSnapshot {
         app.assets.ensureDefaults()
         val catalog = ownership.load()
@@ -296,6 +303,12 @@ class AnalyticsService internal constructor(
      * totals; leaving out only the unpriced points would turn its value into a false gain or loss.
      */
     fun moneyWeightedReturn(
+        portfolio: PortfolioId?,
+        startMillis: Long,
+        endMillis: Long,
+    ): MoneyWeightedReturn = consistentRead { moneyWeightedReturnInRead(portfolio, startMillis, endMillis) }
+
+    private fun moneyWeightedReturnInRead(
         portfolio: PortfolioId?,
         startMillis: Long,
         endMillis: Long,
@@ -485,6 +498,12 @@ class AnalyticsService internal constructor(
         portfolio: PortfolioId?,
         startMillis: Long,
         endMillis: Long,
+    ): ActivityInsights = consistentRead { insightsInRead(portfolio, startMillis, endMillis) }
+
+    private fun insightsInRead(
+        portfolio: PortfolioId?,
+        startMillis: Long,
+        endMillis: Long,
     ): ActivityInsights {
         app.assets.ensureDefaults()
         val catalog = ownership.load()
@@ -542,7 +561,9 @@ class AnalyticsService internal constructor(
         return ActivityInsights(trades.size, tradedAssets.size, fees, accounts)
     }
 
-    fun accountOverview(portfolio: PortfolioId? = null): List<AccountOverview> {
+    fun accountOverview(portfolio: PortfolioId? = null): List<AccountOverview> = consistentRead { accountOverviewInRead(portfolio) }
+
+    private fun accountOverviewInRead(portfolio: PortfolioId?): List<AccountOverview> {
         app.assets.ensureDefaults()
         val catalog = ownership.load()
         val unarchived = catalog.copy(accounts = catalog.accounts.map { it.copy(tags = it.tags - "valroot:archived") })

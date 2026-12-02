@@ -69,8 +69,13 @@ class PortfolioApplication(
         sources.sync(ctx.fetcher { error("No transport configured") })
     }
 
+    /** Everything the main screens show, read from one state of the database ([AppContext.consistentRead]). */
     fun snapshot(filter: ActivityFilter = ActivityFilter()): PortfolioSnapshot {
         assets.ensureDefaults()
+        return ctx.consistentRead { snapshotNow(filter) }
+    }
+
+    private fun snapshotNow(filter: ActivityFilter): PortfolioSnapshot {
         val at = ctx.now()
         val catalog = ctx.ownership.load()
         val selected = assets.scopedAccounts(catalog, filter.portfolio)

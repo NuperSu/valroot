@@ -343,7 +343,7 @@ class BitcoinGraphRepository(
         limit: Int = 25,
         expectedSnapshotId: Long? = null,
     ): BitcoinUtxoReviewPage =
-        db.transaction {
+        db.readTransaction {
             queryUtxoReview(db, scopeKey(ownedAddresses), ownedAddresses.size, offset, limit, expectedSnapshotId)
         }
 

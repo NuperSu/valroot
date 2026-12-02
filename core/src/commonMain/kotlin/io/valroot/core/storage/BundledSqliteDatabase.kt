@@ -19,8 +19,10 @@ import kotlinx.atomicfu.locks.synchronized
  *   failing when a reader upgrades; [readTransaction] takes no write lock, so a long read, such as a backup export,
  *   never blocks other connections' writes.
  *
- * Calls are serialized; a transaction's block may call [execute] and [query] on the same thread. Every value is read
- * as text, as SQLite converts it.
+ * Calls are serialized; a transaction's block may call [execute] and [query] on the same thread. A transaction begun
+ * inside another is a savepoint of it: its failure undoes only its own writes, it commits with the outer one, and the
+ * outer one's kind decides the locking (a write inside a read transaction takes the write lock at its first statement).
+ * Every value is read as text, as SQLite converts it.
  */
 class BundledSqliteDatabase(
     path: String,
@@ -28,7 +30,7 @@ class BundledSqliteDatabase(
     private val lock = SynchronizedObject()
     private val connection: SQLiteConnection = BundledSQLiteDriver().open(path)
     private var closed = false
-    private var inTransaction = false
+    private var depth = 0
 
     init {
         try {
@@ -80,9 +82,9 @@ class BundledSqliteDatabase(
         block: () -> T,
     ): T =
         synchronized(lock) {
-            check(!inTransaction) { "Nested transactions are unsupported" }
+            if (depth > 0) return@synchronized nested(block)
             open().execSQL(begin)
-            inTransaction = true
+            depth = 1
             try {
                 val result = block()
                 connection.execSQL("COMMIT")
@@ -92,14 +94,33 @@ class BundledSqliteDatabase(
                 runCatching { connection.execSQL("ROLLBACK") }
                 throw failure
             } finally {
-                inTransaction = false
+                depth = 0
             }
         }
+
+    private fun <T> nested(block: () -> T): T {
+        val savepoint = "nested_$depth"
+        connection.execSQL("SAVEPOINT $savepoint")
+        depth++
+        try {
+            val result = block()
+            connection.execSQL("RELEASE $savepoint")
+            return result
+        } catch (failure: Throwable) {
+            runCatching {
+                connection.execSQL("ROLLBACK TO $savepoint")
+                connection.execSQL("RELEASE $savepoint")
+            }
+            throw failure
+        } finally {
+            depth--
+        }
+    }
 
     /** Writes a transactionally consistent copy of the database to the new file [destination]. */
     fun snapshot(destination: String) =
         synchronized(lock) {
-            check(!inTransaction) { "Snapshot requires no active transaction" }
+            check(depth == 0) { "Snapshot requires no active transaction" }
             execute("VACUUM INTO ?", listOf(destination))
         }
 

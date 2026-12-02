@@ -86,10 +86,15 @@ class PortableBackup(
             )
         private const val PAGE = 500
         private val excludedTables =
-            (BitcoinScanStage.SCRATCH_TABLES + io.valroot.core.market.MarketFeedRepository.LOCAL_TABLES + "android_metadata")
-                .joinToString(",") { "'$it'" }
+            (
+                BitcoinScanStage.SCRATCH_TABLES + io.valroot.core.market.MarketFeedRepository.LOCAL_TABLES +
+                    io.valroot.core.application.LedgerRevision.LOCAL_TABLES + "android_metadata"
+            ).joinToString(",") { "'$it'" }
 
-        /** Discover durable application tables; Bitcoin scan working tables, market feed caches and device settings are excluded. */
+        /**
+         * Discover durable application tables; Bitcoin scan working tables, market feed caches, device settings and the
+         * ledger revision counter are excluded.
+         */
         fun discover(db: SqliteDatabase): PortableBackup {
             val tables =
                 db

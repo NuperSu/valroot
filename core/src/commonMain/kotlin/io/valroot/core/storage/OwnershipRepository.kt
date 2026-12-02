@@ -78,7 +78,7 @@ class OwnershipRepository(
         }
     }
 
-    fun load(): OwnershipSnapshot = db.transaction { loadInTransaction() }
+    fun load(): OwnershipSnapshot = db.readTransaction { loadInTransaction() }
 
     /** Reads within the caller’s existing transaction. */
     internal fun loadInTransaction(): OwnershipSnapshot {

@@ -66,7 +66,9 @@ class AccountingService internal constructor(
         }
     }
 
-    fun report(portfolio: PortfolioId? = null): AccountingView {
+    fun report(portfolio: PortfolioId? = null): AccountingView = consistentRead { reportInRead(portfolio) }
+
+    private fun reportInRead(portfolio: PortfolioId?): AccountingView {
         app.assets.ensureDefaults()
         val catalog = ownership.load()
         val selected = app.assets.scopedAccounts(catalog, portfolio)

@@ -16,9 +16,13 @@ interface SqliteDatabase : AutoCloseable {
         arguments: List<String?> = emptyList(),
     ): List<List<String?>>
 
+    /** Runs [block] atomically; inside another transaction it is part of that one and undoes only its own writes on failure. */
     fun <T> transaction(block: () -> T): T
 
-    /** A transaction for reads only: one consistent snapshot that does not hold the write lock where the platform allows. */
+    /**
+     * A transaction for reads only: one consistent snapshot that does not hold the write lock where the platform allows.
+     * Inside another transaction it is part of that one.
+     */
     fun <T> readTransaction(block: () -> T): T = transaction(block)
 }
 

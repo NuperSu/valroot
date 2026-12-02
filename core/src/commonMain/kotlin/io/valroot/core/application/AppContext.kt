@@ -30,7 +30,9 @@ import io.valroot.core.storage.Store
  * State shared by the services of one [PortfolioApplication]: the database, the clock, the repositories, the
  * replayed ledger with its holdings projection, and the application settings table.
  *
- * The ledger is replayed once and kept until a write calls [invalidate]; holdings are rebuilt from it on the next read.
+ * The ledger is replayed once and kept while [LedgerRevision] stays the same, so a write from any connection, or a call
+ * to [invalidate], has it replayed on the next read; the holdings projection is rebuilt from it likewise. Reads that
+ * combine several queries run in one read transaction through [consistentRead].
  */
 internal class AppContext(
     val db: SqliteDatabase,
@@ -73,11 +75,16 @@ internal class AppContext(
     val bitcoinStage = BitcoinScanStage(db, store, activities)
     val bitcoinGraph = BitcoinGraphRepository(db)
     private var cachedLedger: EffectiveLedger? = null
+    private var ledgerRevision = Long.MIN_VALUE
 
-    /** False after a write until the holdings projection is rebuilt from the current ledger. */
-    private var holdingsCurrent = false
+    /** The ledger revision the holdings projection was last rebuilt from; [Long.MIN_VALUE] until then or after [invalidate]. */
+    private var holdingsRevision = Long.MIN_VALUE
     private var holdingsAt = Long.MIN_VALUE
     private var nextHoldingsAt: Long? = null
+
+    init {
+        LedgerRevision.install(db)
+    }
 
     /**
      * Current balances: history's quantities, with balances read directly in place of them where a source reports
@@ -91,22 +98,56 @@ internal class AppContext(
     fun withReportedHoldings(view: io.valroot.core.holdings.BalanceView): io.valroot.core.holdings.BalanceView =
         holdings.withReported(view, REPORTED_BALANCE_PROVIDERS)
 
-    /** Rebuild when writes or the clock change which confirmed activities have happened. */
+    /**
+     * Rebuild when a write from any connection or the clock changes which confirmed activities have happened. The
+     * rebuild holds the write lock, so the projection it writes matches the ledger revision it records.
+     */
     fun ensureCurrentHoldings(at: Long) {
-        if (!holdingsCurrent || at < holdingsAt || nextHoldingsAt?.let { at >= it } == true) {
-            val activities = ledger().activities.map { it.activity }
-            holdings.refresh(activities.filter { it.occurredAtEpochMillis <= at })
-            nextHoldingsAt = activities.filter { it.occurredAtEpochMillis > at }.minOfOrNull { it.occurredAtEpochMillis }
-            holdingsAt = at
-            holdingsCurrent = true
+        fun current(revision: Long) = revision == holdingsRevision && at >= holdingsAt && nextHoldingsAt?.let { at >= it } != true
+        if (current(LedgerRevision.current(db))) return
+        holdingsRevision = Long.MIN_VALUE
+        val (revision, next) =
+            db.transaction {
+                val revision = LedgerRevision.current(db)
+                val activities = ledger().activities.map { it.activity }
+                holdings.refresh(activities.filter { it.occurredAtEpochMillis <= at })
+                revision to activities.filter { it.occurredAtEpochMillis > at }.minOfOrNull { it.occurredAtEpochMillis }
+            }
+        nextHoldingsAt = next
+        holdingsAt = at
+        holdingsRevision = revision
+    }
+
+    /** The replayed ledger at the current [LedgerRevision], replayed in one read transaction when that changed. */
+    fun ledger(): EffectiveLedger {
+        cachedLedger?.let { cached -> if (LedgerRevision.current(db) == ledgerRevision) return cached }
+        return db.readTransaction {
+            val revision = LedgerRevision.current(db)
+            cachedLedger?.takeIf { revision == ledgerRevision } ?: run {
+                cachedLedgerLiveTransactions = null
+                val exchange = exchangeSync.transfers()
+                overlays.replayForLedger(activities.current(), amountScale()) { transactionOf(it, exchange) }.also {
+                    cachedLedger = it
+                    ledgerRevision = revision
+                }
+            }
         }
     }
 
-    fun ledger(): EffectiveLedger =
-        cachedLedger ?: run {
-            val exchange = exchangeSync.transfers()
-            overlays.replayForLedger(activities.current(), amountScale()) { transactionOf(it, exchange) }.also { cachedLedger = it }
+    /**
+     * Runs [read] in one read transaction, so the queries it combines see one state of the database even while another
+     * connection commits. The holdings projection is brought up to date first, so the read normally writes nothing.
+     */
+    fun <T> consistentRead(read: () -> T): T {
+        ensureCurrentHoldings(now())
+        return try {
+            db.readTransaction(read)
+        } catch (failure: Throwable) {
+            // A projection rebuilt inside the failed transaction was rolled back with it.
+            holdingsRevision = Long.MIN_VALUE
+            throw failure
         }
+    }
 
     /**
      * The on-chain transaction behind an activity: its own for Bitcoin, EVM and Solana, the exchange's record for
@@ -167,10 +208,12 @@ internal class AppContext(
         }
     }
 
+    /** Forgets the cached ledger and holdings state, as after a restore replaced what they were built from. */
     fun invalidate() {
         cachedLedger = null
         cachedLedgerLiveTransactions = null
-        holdingsCurrent = false
+        ledgerRevision = Long.MIN_VALUE
+        holdingsRevision = Long.MIN_VALUE
     }
 
     fun setting(key: String): String? = db.query("SELECT value FROM application_settings WHERE key=?", listOf(key)).singleOrNull()?.single()
@@ -242,6 +285,9 @@ abstract class AppService internal constructor(
     protected fun amountScale() = ctx.amountScale()
 
     protected fun invalidate() = ctx.invalidate()
+
+    /** See [AppContext.consistentRead]. */
+    protected fun <T> consistentRead(read: () -> T): T = ctx.consistentRead(read)
 
     protected fun setting(key: String) = ctx.setting(key)
 
