@@ -52,6 +52,8 @@ A transaction-scoped scratch projection reconstructed all 100,049 fixture activi
 
 The scratch projection resolves duplicate and transfer decisions globally, using the same matching logic as the existing replay. JVM parity tests cover chained and conflicting decisions, shared movement claims, and 150 decisions across page boundaries. The test phone's native harness passed 13 checks, including duplicate and transfer projection. Snapshot integration remains open. The 100,000-transaction fixture contains no duplicate or transfer decisions and still fails when the existing full snapshot loads; it does not establish large-scale decision performance.
 
+The December 2 and 3 reruns at `f130d92` and `5c4ddc3` used JDK 25 and the expanded local fixture with `:core:bitcoinHeapStress -PbitcoinStressTransactions=100000`. Both scans completed under the 64 MiB heap cap on each run. Batched classification and the scratch projection each processed 100,049 activities, and streamed holdings totaled exactly 100,000 units. The process exited with `java.lang.OutOfMemoryError: Java heap space` while opening the unfiltered snapshot with a 50-row page. The network-filtered snapshot was not reached.
+
 ## Disk-backed Bitcoin graph integration — 2026-10-29
 
 The integrated run passed formatting, Android lint and both APK builds, with **184 core JVM, 29 Android host, 18 shared UI and 7 desktop tests**, zero failures/errors/skips: `BUILD SUCCESSFUL in 25s`, 173 tasks. Tests cover staged graph and UTXO comparison parity, delta persistence, unchanged refresh row growth, old archives, reorgs, recovery, scope safety and bounded review.

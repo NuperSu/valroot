@@ -54,7 +54,7 @@ Alerts and notifications use CoinGecko's top-250 list and are checked at interva
 
 ## Known limits
 
-- Very large wallets (around 100,000 transactions) can exceed memory when the whole portfolio is loaded; see `BUGS.md`.
+- Very large wallets can exceed available memory when opening the portfolio. In the synthetic 100,000-transaction check, Bitcoin refresh and holdings replay completed, while the unfiltered snapshot exhausted a 64 MiB heap. Device limits vary. See [large-wallet validation](validation.md#large-wallet-snapshot-limit--2026-10-30).
 - Duplicate decisions are honoured by holdings, accounting and export, but there is no screen to review duplicate suggestions; transfer links are reviewed in the transfer review.
 - Screen-reader labels, roles and 48 dp touch targets are tested on desktop, and every interactive element of the main Android screens has a spoken label; a full TalkBack walk-through on a phone has not been done. Charts give a spoken summary of their range, change, low and high (percentages only while amounts are hidden).
 - The Advanced-mode coin dialog keeps its unavailable Alerts and Order book tabs; the main coin page has working ones.
