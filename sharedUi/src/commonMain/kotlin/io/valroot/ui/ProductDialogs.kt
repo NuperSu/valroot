@@ -405,6 +405,13 @@ internal fun ProductDialogs(
         }
     }
     selectedActivity?.let { item ->
+        // Coins no longer held still need a symbol and decimals to show their amounts.
+        var activityMetadata by androidx.compose.runtime.remember(item.activity.id) {
+            androidx.compose.runtime.mutableStateOf(emptyMap<io.valroot.core.model.AssetId, io.valroot.core.market.AssetMetadata>())
+        }
+        androidx.compose.runtime.LaunchedEffect(item.activity.id) {
+            host.loadOrNull { app.assets.metadata(item.activity.movements.map { it.amount.assetId }) }?.let { activityMetadata = it }
+        }
         ActivityDialog(
             item,
             snapshot!!,
@@ -449,6 +456,7 @@ internal fun ProductDialogs(
                 } else {
                     null
                 },
+            metadata = activityMetadata,
         ) { overlay ->
             execute("Correction saved; original evidence preserved") { app.transactions.saveOverlay(overlay) }
             setSelectedActivity(null)

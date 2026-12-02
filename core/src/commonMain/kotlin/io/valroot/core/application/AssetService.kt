@@ -112,6 +112,10 @@ class AssetService internal constructor(
         shown: Boolean,
     ) = assetLinks.setShown(asset, shown)
 
+    /** The current symbol, name and decimals of each of [assets] that has them, for showing amounts in whole units. */
+    fun metadata(assets: Collection<AssetId>): Map<AssetId, AssetMetadata> =
+        assets.distinct().mapNotNull { asset -> market.metadataAt(asset, now())?.let { asset to it } }.toMap()
+
     /** Every portfolio asset that is the CoinGecko coin [coinId], for example ETH on each EVM chain. */
     fun forCoin(coinId: String): List<AssetId> =
         (if (coinId == "bitcoin") listOf(BITCOIN_ASSET) else emptyList()) +

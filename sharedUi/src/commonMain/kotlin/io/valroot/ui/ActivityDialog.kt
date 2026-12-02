@@ -34,6 +34,8 @@ internal fun ActivityDialog(
     close: () -> Unit,
     edit: (() -> Unit)? = null,
     reverse: (() -> Unit)? = null,
+    /** Symbol and decimals of the assets the activity moves, for amounts in whole units; held assets are known anyway. */
+    metadata: Map<io.valroot.core.model.AssetId, io.valroot.core.market.AssetMetadata> = emptyMap(),
     save: (ActivityOverlay) -> Unit,
 ) {
     var label by remember { mutableStateOf(item.label.orEmpty()) }
@@ -57,44 +59,80 @@ internal fun ActivityDialog(
                 }
             }
         }
-        Text(item.activity.id.value, fontSize = 11.sp)
-        Text("${item.activity.status.name} · ${item.activity.kind.name}", fontWeight = FontWeight.SemiBold)
+        // What happened, in plain words: the kind, when, and each amount in whole units with its account.
+        val known =
+            (data.valuations + data.hiddenAssets).mapNotNull { v -> v.metadata?.let { v.asset to it } }.toMap() +
+                data.marketCoins.mapNotNull { c -> c.metadata?.let { c.asset to it } } + metadata
         Text(
-            "Classification: ${item.classificationOrigin.name.lowercase()}${item.ruleId?.let { " · rule $it" }.orEmpty()}",
-            fontSize = 12.sp,
+            "${activityKindLabel(item.activity.kind)} · ${dateTime(item.activity.occurredAtEpochMillis)}" +
+                if (item.activity.status == ActivityStatus.CONFIRMED) "" else " · ${item.activity.status.name.lowercase()}",
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag("activity-summary"),
         )
+        item.label?.let { Text(it) }
         item.activity.movements.forEach { movement ->
-            Text("${movement.amount.atomicUnits} atomic ${movement.amount.assetId.value} · ${movement.role.name}", fontSize = 12.sp)
-            Text(
+            val amount = movement.amount
+            val text =
+                known[amount.assetId]?.let {
+                    "${if (amount.atomicUnits.sign > 0) "+" else ""}${quantity(
+                        amount.atomicUnits,
+                        it.decimals,
+                    )} ${it.symbol}"
+                }
+                    ?: "${amount.atomicUnits} units of ${amount.assetId.value.substringAfterLast(':').takeLast(12)}"
+            val account =
                 data.ownership.accounts
                     .find { it.id == movement.accountId }
-                    ?.label ?: movement.accountId.value,
+                    ?.label ?: movement.accountId.value
+            val role = if (movement.role == io.valroot.core.ledger.MovementRole.FEE) " · fee" else ""
+            Text("$text · $account$role", modifier = Modifier.testTag("activity-movement"))
+        }
+        // Identifiers, classification origin and raw source quantities are for checking an import, not for reading.
+        var technical by remember { mutableStateOf(false) }
+        TextButton(onClick = { technical = !technical }, modifier = Modifier.testTag("activity-technical")) {
+            Text(if (technical) "Hide technical details" else "Technical details")
+        }
+        if (technical) {
+            Text(item.activity.id.value, fontSize = 11.sp)
+            Text(
+                "Classification: ${item.classificationOrigin.name.lowercase()}${item.ruleId?.let { " · rule $it" }.orEmpty()}",
                 fontSize = 12.sp,
             )
+            item.activity.movements.forEach { movement ->
+                Text("${movement.amount.atomicUnits} atomic ${movement.amount.assetId.value} · ${movement.role.name}", fontSize = 11.sp)
+            }
         }
-        HorizontalDivider()
-        Text("Source evidence", fontWeight = FontWeight.SemiBold)
-        Text(
-            if (item.original.manual) {
-                "Manual entry"
-            } else {
-                "Decoder ${item.original.decoderVersion}\n${item.original.sources.joinToString(
-                    "\n",
-                ) { it.value }}"
-            },
-            fontSize = 11.sp,
-        )
-        Text(
-            "Original quantities: ${item.original.movements.joinToString { it.amount.atomicUnits.toString() }} atomic units",
-            fontSize = 11.sp,
-        )
-        evidence()
+        if (technical) {
+            HorizontalDivider()
+            Text("Source evidence", fontWeight = FontWeight.SemiBold)
+            Text(
+                if (item.original.manual) {
+                    "Manual entry"
+                } else {
+                    "Decoder ${item.original.decoderVersion}\n${item.original.sources.joinToString(
+                        "\n",
+                    ) { it.value }}"
+                },
+                fontSize = 11.sp,
+            )
+            Text(
+                "Original quantities: ${item.original.movements.joinToString { it.amount.atomicUnits.toString() }} atomic units",
+                fontSize = 11.sp,
+            )
+            evidence()
+        }
         if (item.unresolvedMovementIds.isNotEmpty()) {
             Text(
                 "Correction conflict: some original movement IDs could not be matched.",
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        // A label, a note or a correction is occasional work; its form opens on request.
+        var correcting by remember { mutableStateOf(false) }
+        TextButton(onClick = { correcting = !correcting }, modifier = Modifier.testTag("activity-correct")) {
+            Text(if (correcting) "Hide label, note and corrections" else "Label, note or correct this transaction")
+        }
+        if (!correcting) return@FormDialog
         Field("Label", label) { label = it }
         Field("Private note", note) { note = it }
         Choice("Classification correction", ActivityKind.entries.map { it to it.name.lowercase() }, kind) { kind = it }
@@ -145,3 +183,10 @@ internal fun ActivityDialog(
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
+
+/** An activity's kind as a word: "Trade", "Deposit", "Payment". */
+internal fun activityKindLabel(kind: ActivityKind): String =
+    kind.name
+        .lowercase()
+        .replace('_', ' ')
+        .replaceFirstChar { it.uppercase() }

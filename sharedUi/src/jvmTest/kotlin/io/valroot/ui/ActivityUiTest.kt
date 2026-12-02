@@ -66,7 +66,9 @@ class ActivityUiTest {
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("View acquisition activity").fetchSemanticsNodes().isNotEmpty() }
                     onAllNodesWithText("View acquisition activity").onFirst().performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Activity details").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText(acquisition.value).assertIsDisplayed()
+                    // The identifier is among the technical details.
+                    onNodeWithTag("activity-technical").performScrollTo().performClick()
+                    onNodeWithText(acquisition.value).performScrollTo().assertIsDisplayed()
                 }
             }
         }
@@ -89,7 +91,9 @@ class ActivityUiTest {
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("View disposal activity").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("View disposal activity").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Activity details").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("demo-payment").assertIsDisplayed()
+                    onNodeWithTag("activity-summary").assertIsDisplayed()
+                    onNodeWithTag("activity-technical").performScrollTo().performClick()
+                    onNodeWithText("demo-payment").performScrollTo().assertIsDisplayed()
                     onNodeWithText("Source evidence").performScrollTo().assertIsDisplayed()
                     onNodeWithText("Manual entry").performScrollTo().assertIsDisplayed()
                 }
@@ -193,6 +197,7 @@ class ActivityUiTest {
                     onNodeWithText("Network: network-test ▾").assertIsDisplayed()
                     onNodeWithTag("page-content").performScrollToNode(hasText("1970-01-01 · 1 source records"))
                     onNodeWithText("1970-01-01 · 1 source records").performClick()
+                    onNodeWithTag("activity-technical").performScrollTo().performClick()
                     onNodeWithText("View saved observations").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
                         onAllNodesWithText("Source provider · retrieved 2024-01-01T00:00:00Z").fetchSemanticsNodes().isNotEmpty()
@@ -313,6 +318,9 @@ class ActivityUiTest {
             var saved: ActivityOverlay? = null
             runDesktopComposeUiTest(width = 360, height = 800) {
                 setContent { ActivityDialog(item, data, {}, {}, save = { saved = it }) }
+                // Amounts read in whole units; raw atomic quantities stay among the technical details.
+                assertTrue(onAllNodesWithText("atomic", substring = true).fetchSemanticsNodes().isEmpty())
+                onNodeWithTag("activity-correct").performScrollTo().performClick()
                 onNodeWithText("Correct quantity 2 (atomic units; empty = keep)").performScrollTo().performTextInput("123")
                 onNodeWithText("Save correction").performScrollTo().performClick()
                 assertEquals(ExactInteger.parse("123"), saved?.amounts?.get(second.id)?.atomicUnits)
@@ -406,6 +414,7 @@ class ActivityUiTest {
                         timeoutMillis = 10_000,
                     ) { onAllNodesWithText("1 activities", substring = true).fetchSemanticsNodes().isNotEmpty() }
                     onNode(hasText("Deposit") and hasText("+1.25 BTC")).performClick()
+                    onNodeWithTag("activity-correct").performScrollTo().performClick()
                     onNodeWithText("Label").performTextInput("Reviewed deposit")
                     onNodeWithText("Save correction").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Reviewed deposit").fetchSemanticsNodes().isNotEmpty() }
