@@ -1,5 +1,12 @@
 # Foundation validation
 
+## Release hardening — 2026-12-02
+
+- Seeded fuzz tests run in every build, a few hundred inputs per target. They cover exchange export files (CSV, XLSX, ZIP), export previews starting from valid rows found for each supported report, CSV and Ledger Live files, plaintext and encrypted backups, and answers from Alchemy, Etherscan, Esplora, CoinGecko, Binance, MEXC, Bybit, Hyperliquid and Helius. A run with 20,000 inputs per target, or 6,000 for backups, found four problems, now fixed. Deeply nested JSON overflowed the stack, which is an `Error` that sync's exception handling does not catch. Invalid UTF-8, non-numeric counts, and rows the schema refused in a damaged backup each failed with an exception the restore does not report as a refusal. A workbook could hide a document type declaration behind a long comment.
+- `UpgradeInterruptionTest` builds a database as an early schema-6 build left it, then interrupts the upgrade at each of its 142 writes. Every next start finishes the upgrade with the same activities and balances. `BackupWorkflowTest` covers a failed staging file, a failed rename and a failed reopen after the swap.
+- The maintainer's desktop database was compared before and after this work. A local copy, which needed the upgrade, was read by builds `edd0b97` and the current one. The two digests of balances, valuations, disposals, lots, account overviews, Insights figures and history points were identical.
+- Release builds fail without the release key whose certificate is pinned in `androidApp/release-certificate.sha256`. A missing, incomplete or wrong-password configuration and a different key were each checked to fail before shrinking.
+
 ## Financial correctness checks — 2026-12-02
 
 - `FinancialAcceptanceTest` checks accounting results against figures worked out by hand from the accounting rules, not copied from the app's output. The scenario covers a deposit, two buys and a sale with dollar fees, and a linked Bitcoin withdrawal with a network fee. The checks cover each realized gain, the open lots, unrealized gains at the current price, holdings and total value, and fees valued when paid. They also check that value minus contributions equals realized plus unrealized gains. Separate cases check exact one-third cost-basis splits and a reward's cost basis at its market value.
