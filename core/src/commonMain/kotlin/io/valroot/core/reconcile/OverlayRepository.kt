@@ -138,6 +138,15 @@ class OverlayRepository(
         return activities.map { base -> replayOne(base, rules) }
     }
 
+    /** Uses the current read transaction's rules. The caller may use the classifier on successive bounded pages. */
+    internal fun classifier(): (Activity) -> EffectiveActivity {
+        val rules = readRules()
+        val hasOverlays = db.query("SELECT 1 FROM overlay_revisions LIMIT 1").isNotEmpty()
+        return { base -> replayOne(base, rules, hasOverlays) }
+    }
+
+    internal fun classifyCurrent(activities: List<Activity>): List<EffectiveActivity> = activities.map(classifier())
+
     /**
      * Apply classifications and corrections in bounded batches under one database transaction.
      * The consumer must write to this database and resolve duplicate and transfer decisions globally
@@ -176,10 +185,14 @@ class OverlayRepository(
     private fun replayOne(
         base: Activity,
         rules: List<Pair<Int, ClassificationRule>>,
+        hasOverlays: Boolean = true,
     ): EffectiveActivity {
-        val saved = readOverlay(base.id)
+        val saved = if (hasOverlays) readOverlay(base.id) else null
         val user = saved?.second
         val chosenRule = rules.firstOrNull { it.second.matches(base) }
+        if (user == null && chosenRule == null) {
+            return EffectiveActivity(base, base, null, null, ClassificationOrigin.ORIGINAL, null, null, null, emptySet())
+        }
         val kind = user?.kind ?: chosenRule?.second?.result ?: base.kind
         val origin =
             when {

@@ -27,17 +27,18 @@ class AnalyticsService internal constructor(
     fun history(
         atMillis: Long,
         portfolio: PortfolioId? = null,
-    ): List<AssetValuation> {
-        val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
-        val knownAt = now()
-        val history = holdings.historical(ledger().activities.map { it.activity }, atMillis, BalanceCoverage.UNKNOWN)
-        val balance = displayBalance(history, knownAt).scoped { it.account in selected }
-        return app.assets.valuations(
-            balance,
-            app.assets.portfolioCurrency(portfolio),
-            knownAt,
-        )
-    }
+    ): List<AssetValuation> =
+        db.readTransaction {
+            val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
+            val knownAt = now()
+            val history = historicalBalances(listOf(atMillis)) { it.account in selected }.single()
+            val balance = displayBalance(history, knownAt).scoped { it.account in selected }
+            app.assets.valuations(
+                balance,
+                app.assets.portfolioCurrency(portfolio),
+                knownAt,
+            )
+        }
 
     /**
      * Whether a sample at [at] is the present one, judged by the current-price rule (a quote at most two hours old) like
@@ -88,13 +89,13 @@ class AnalyticsService internal constructor(
         included: (BalanceKey) -> Boolean,
     ): List<HistoryPoint> {
         val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
-        val entries = ledger().activities.map { it.activity }
         val quote = app.assets.portfolioCurrency(portfolio)
         val knownAt = now()
+        val inScope: (BalanceKey) -> Boolean = { it.account in selected && included(it) }
         val balances =
-            holdings.historicalSeries(entries, times, BalanceCoverage.UNKNOWN).map { balance ->
+            historicalBalances(times, inScope).map { balance ->
                 val view = if (displayReported) displayBalance(balance, knownAt) else balance
-                view.scoped { it.account in selected && included(it) } to balance
+                view.scoped(inScope) to balance
             }
         // Prices and metadata for every instant are read once per asset instead of once per asset and instant. Hidden
         // assets stay out of values, and assets without any saved price have none at any instant, so neither is looked up.
@@ -142,19 +143,28 @@ class AnalyticsService internal constructor(
         }
     }
 
+    private fun historicalBalances(
+        times: List<Long>,
+        included: (BalanceKey) -> Boolean,
+    ): List<BalanceView> =
+        context.boundedLedger.withActivities { pages, _, _ ->
+            holdings.historicalSeries(pages.flatten().map { it.activity }, times, BalanceCoverage.UNKNOWN, included)
+        }
+
     /** Earliest confirmed activity in the selected account scope, for historical chart bounds. */
     fun firstHistoryActivity(portfolio: PortfolioId? = null): Long? = consistentRead { firstHistoryActivityInRead(portfolio) }
 
     private fun firstHistoryActivityInRead(portfolio: PortfolioId?): Long? {
         val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
-        return ledger()
-            .activities
-            .asSequence()
-            .map { it.activity }
-            .filter {
-                it.status == io.valroot.core.ledger.ActivityStatus.CONFIRMED &&
-                    it.movements.any { movement -> movement.accountId in selected }
-            }.minOfOrNull { it.occurredAtEpochMillis }
+        return context.boundedLedger.withActivities { pages, _, _ ->
+            pages
+                .flatten()
+                .map { it.activity }
+                .filter {
+                    it.status == io.valroot.core.ledger.ActivityStatus.CONFIRMED &&
+                        it.movements.any { movement -> movement.accountId in selected }
+                }.minOfOrNull { it.occurredAtEpochMillis }
+        }
     }
 
     fun report(
@@ -561,16 +571,20 @@ class AnalyticsService internal constructor(
         return ActivityInsights(trades.size, tradedAssets.size, fees, accounts)
     }
 
-    fun accountOverview(portfolio: PortfolioId? = null): List<AccountOverview> = consistentRead { accountOverviewInRead(portfolio) }
+    fun accountOverview(portfolio: PortfolioId? = null): List<AccountOverview> {
+        val at = now()
+        return context.consistentRead(at) { accountOverviewInRead(portfolio, at) }
+    }
 
-    private fun accountOverviewInRead(portfolio: PortfolioId?): List<AccountOverview> {
+    private fun accountOverviewInRead(
+        portfolio: PortfolioId?,
+        knownAt: Long,
+    ): List<AccountOverview> {
         app.assets.ensureDefaults()
         val catalog = ownership.load()
         val unarchived = catalog.copy(accounts = catalog.accounts.map { it.copy(tags = it.tags - "valroot:archived") })
         val membership = catalog.portfolios.associate { it.id to app.assets.scopedAccounts(unarchived, it.id) }
-        val knownAt = now()
-        val history = holdings.historical(ledger().activities.map { it.activity }, knownAt, BalanceCoverage.UNKNOWN)
-        val balance = displayBalance(history, knownAt)
+        val balance = displayBalance(historicalBalances(listOf(knownAt)) { true }.single(), knownAt)
         val projection = AccountHistoryProjection(db)
         val endpoints = app.bitcoin.providerEndpoints()
         val quote = app.assets.portfolioCurrency(portfolio)

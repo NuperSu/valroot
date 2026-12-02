@@ -1,5 +1,11 @@
 # Foundation validation
 
+## Large-wallet snapshot and history — 2026-12-03
+
+`./gradlew :core:bitcoinHeapStress -PbitcoinStressTransactions=100000` passed on JDK 25 with a 64 MiB heap cap. The fixture completes two Bitcoin refreshes, verifies 100,049 activity records and an exact 100,000-satoshi balance, then opens a 50-row snapshot. The last Bitcoin-filtered page returns 50 rows and the same total. The historical chart begins at the first confirmed activity and ends at the exact current holding. In this local run the cold snapshot took 6.2 s, the last filtered page 1.1 s, and the chart bounds and three samples 5.2 s. The expanded replay checks also completed in the same process.
+
+The scale fixture uses synthetic Bitcoin activity. JVM regression tests cover scoped balances, global duplicate decisions, corrections, search and Unicode ordering, and the shared holdings stamp across clock changes. On a disposable Android 15 emulator, all 25 native instrumentation checks passed, including the snapshot search page, persisted holdings and history. Detailed FIFO accounting and analytics reports still use a full ledger replay.
+
 ## Release hardening — 2026-12-02
 
 - Seeded fuzz tests run in every build, a few hundred inputs per target. They cover exchange export files (CSV, XLSX, ZIP), export previews starting from valid rows found for each supported report, CSV and Ledger Live files, plaintext and encrypted backups, and answers from Alchemy, Etherscan, Esplora, CoinGecko, Binance, MEXC, Bybit, Hyperliquid and Helius. A run with 20,000 inputs per target, or 6,000 for backups, found four problems, now fixed. Deeply nested JSON overflowed the stack, which is an `Error` that sync's exception handling does not catch. Invalid UTF-8, non-numeric counts, and rows the schema refused in a damaged backup each failed with an exception the restore does not report as a refusal. A workbook could hide a document type declaration behind a long comment.
@@ -40,17 +46,17 @@ At `b15f250`, the local JDK 25 checks and iOS compiles passed. The Android 15 em
 
 The full CI task set passed locally with JDK 25 and Gradle 9.8.1, including JVM and Android host tests, Android lint, both APKs and desktop packaging. The Android Java target is 25. The desktop process started under Xvfb; window creation was not independently verified. No Android device or emulator was connected, and hosted CI has not been run for this change.
 
-## Large-wallet snapshot limit — 2026-10-30
+## Earlier large-wallet measurements — 2026-10-30 to 2026-12-03
 
-The generated 100,000-confirmed-transaction fixture completes two Bitcoin refreshes under a 64 MiB JVM heap. Loading an unfiltered portfolio snapshot afterward exhausts that heap, before the network-filtered snapshot can run. A 10,000-transaction run with the network filter returned all 10,049 expected activities under the same heap limit. The full snapshot and network-filtered 100,000-transaction acceptance gate remains open; pagination of the displayed list does not by itself bound the ledger projection.
+The October fixture completed two refreshes with 100,000 confirmed Bitcoin transactions under a 64 MiB JVM heap. The unfiltered snapshot then exhausted the heap. A separate 10,000-transaction run with the network filter returned all 10,049 expected activities under the same limit.
 
 The same 100,000-transaction fixture replayed its complete activity stream into holdings under 64 MiB and produced the exact 100,000-unit balance. This fixture has no user corrections or duplicate decisions. The subsequent full snapshot still exhausted the heap. Android's disposable native SQLite harness passed 11 checks, including streamed holdings rollback and replay.
 
 The fixture also replayed classifications and corrections for 100,049 activities in bounded batches under the same heap limit. The fixture has no duplicate or transfer decisions, and this result does not validate a globally reconciled snapshot. Android's native harness passed 12 checks, including batched classification rollback.
 
-A transaction-scoped scratch projection reconstructed all 100,049 fixture activities under the same JVM heap limit. The full snapshot still exhausts the heap. The projection's correction, stale-input and cleanup tests run on JVM.
+A transaction-scoped scratch projection reconstructed all 100,049 fixture activities under the same JVM heap limit. The full snapshot still exhausted the heap in that run. The projection's correction, stale-input and cleanup tests run on JVM.
 
-The scratch projection resolves duplicate and transfer decisions globally, using the same matching logic as the existing replay. JVM parity tests cover chained and conflicting decisions, shared movement claims, and 150 decisions across page boundaries. The test phone's native harness passed 13 checks, including duplicate and transfer projection. Snapshot integration remains open. The 100,000-transaction fixture contains no duplicate or transfer decisions and still fails when the existing full snapshot loads; it does not establish large-scale decision performance.
+The scratch projection exercise resolved duplicate and transfer decisions globally. JVM parity tests cover chained and conflicting decisions, shared movement claims, and 150 decisions across page boundaries. The test phone's native harness passed 13 checks, including duplicate and transfer projection. The synthetic 100,000-transaction run measured history and holdings for a wallet with no reconciliation decisions. Large-scale decision performance remains unmeasured.
 
 The December 2 and 3 reruns at `f130d92` and `5c4ddc3` used JDK 25 and the expanded local fixture with `:core:bitcoinHeapStress -PbitcoinStressTransactions=100000`. Both scans completed under the 64 MiB heap cap on each run. Batched classification and the scratch projection each processed 100,049 activities, and streamed holdings totaled exactly 100,000 units. The process exited with `java.lang.OutOfMemoryError: Java heap space` while opening the unfiltered snapshot with a 50-row page. The network-filtered snapshot was not reached.
 

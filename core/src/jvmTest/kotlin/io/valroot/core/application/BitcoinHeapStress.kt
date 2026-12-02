@@ -1,5 +1,6 @@
 package io.valroot.core.application
 
+import io.valroot.core.bitcoin.BITCOIN_ASSET
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.bitcoin.BitcoinScanStage
 import io.valroot.core.bitcoin.EsploraTransport
@@ -73,12 +74,51 @@ object BitcoinHeapStress {
                     check(count(db, "bitcoin_graph_snapshots") == (pass + 1).toLong())
                     println("pass=${pass + 1} complete elapsed=${start.elapsedNow()} bytes=${path.fileSize()} rows=$counts")
                 }
+                validateSnapshots(application, transactions)
                 val peak = ManagementFactory.getMemoryPoolMXBeans().filter { it.type == MemoryType.HEAP }.sumOf { it.peakUsage.used }
                 println("PASS: two production refreshes, exact balances, unchanged graph/ledger row counts; heapPoolPeaks=$peak")
             }
         } finally {
             Files.walk(directory).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }
         }
+    }
+
+    private fun validateSnapshots(
+        application: PortfolioApplication,
+        transactions: Int,
+    ) {
+        val expected = transactions + 1 + DESCENDANTS
+        val snapshotStart = TimeSource.Monotonic.markNow()
+        val snapshot = application.snapshot(ActivityFilter(limit = 50))
+        check(snapshot.activityTotal == expected && snapshot.activities.size == 50)
+        check(
+            snapshot.valuations
+                .single { it.asset == BITCOIN_ASSET }
+                .amount.atomicUnits
+                .toString() == transactions.toString(),
+        )
+        println("snapshot rows=${snapshot.activityTotal} elapsed=${snapshotStart.elapsedNow()}")
+
+        val filterStart = TimeSource.Monotonic.markNow()
+        val filtered = application.snapshot(ActivityFilter(network = BITCOIN_MAINNET.value, offset = expected - 50, limit = 50))
+        check(filtered.activityTotal == expected && filtered.activities.size == 50)
+        check(filtered.activities.none { item -> snapshot.activities.any { it.activity.id == item.activity.id } })
+        println("network snapshot rows=${filtered.activityTotal} lastPage=${filtered.activities.size} elapsed=${filterStart.elapsedNow()}")
+
+        val historyStart = TimeSource.Monotonic.markNow()
+        val first = checkNotNull(application.analytics.firstHistoryActivity())
+        val end = application.clockMillis()
+        val samples = application.analytics.historySeries(listOf(first - 1, first, end))
+        check(samples.first().valuations.isEmpty())
+        check(
+            samples
+                .last()
+                .valuations
+                .single { it.asset == BITCOIN_ASSET }
+                .amount.atomicUnits
+                .toString() == transactions.toString(),
+        )
+        println("history samples=${samples.size} elapsed=${historyStart.elapsedNow()}")
     }
 
     private fun application(db: BundledSqliteDatabase): PortfolioApplication {

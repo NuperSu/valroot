@@ -62,6 +62,10 @@ class HoldingsRepository(
                 "CREATE TABLE IF NOT EXISTS holdings_balances (account TEXT NOT NULL, asset TEXT NOT NULL, units TEXT NOT NULL, PRIMARY KEY(account, asset))",
             )
             db.execute(
+                "CREATE TABLE IF NOT EXISTS holdings_projection_state (id INTEGER PRIMARY KEY CHECK(id=1), " +
+                    "revision INTEGER NOT NULL, as_of INTEGER NOT NULL, next_at INTEGER)",
+            )
+            db.execute(
                 "CREATE TABLE IF NOT EXISTS balance_observations (account TEXT NOT NULL, asset TEXT NOT NULL, at_millis INTEGER NOT NULL, provider TEXT NOT NULL, units TEXT NOT NULL, PRIMARY KEY(account,asset,at_millis,provider))",
             )
         }
@@ -78,6 +82,7 @@ class HoldingsRepository(
         activities: Sequence<Activity>,
         forceReplay: Boolean = false,
     ) = db.transaction {
+        db.execute("DELETE FROM holdings_projection_state")
         if (forceReplay) {
             db.execute("DELETE FROM holdings_deltas")
             db.execute("DELETE FROM holdings_events")
@@ -166,20 +171,37 @@ class HoldingsRepository(
         coverage: BalanceCoverage,
     ): List<BalanceView> {
         require(activities.map { it.id }.distinct().size == activities.size)
-        val events = activities.filter { it.status == ActivityStatus.CONFIRMED }.sortedBy { it.occurredAtEpochMillis }
-        val amounts = mutableMapOf<BalanceKey, ExactInteger>()
-        val results = arrayOfNulls<BalanceView>(times.size)
-        var cursor = 0
-        times.withIndex().sortedBy { it.value }.forEach { (index, at) ->
-            while (cursor < events.size && events[cursor].occurredAtEpochMillis <= at) {
-                events[cursor++].movements.forEach { movement ->
-                    val key = BalanceKey(movement.accountId, movement.amount.assetId)
-                    amounts[key] = (amounts[key] ?: ExactInteger.ZERO) + movement.amount.atomicUnits
-                }
+        return historicalSeries(activities.asSequence(), times, coverage) { true }
+    }
+
+    /** Each resolved movement contributes to the first sample at or after its time. No activity sort is needed. */
+    internal fun historicalSeries(
+        activities: Sequence<Activity>,
+        times: List<Long>,
+        coverage: BalanceCoverage,
+        included: (BalanceKey) -> Boolean,
+    ): List<BalanceView> {
+        if (times.isEmpty()) return emptyList()
+        val instants = times.distinct().sorted()
+        val deltas = List(instants.size) { mutableMapOf<BalanceKey, ExactInteger>() }
+        activities.filter { it.status == ActivityStatus.CONFIRMED && it.occurredAtEpochMillis <= instants.last() }.forEach { activity ->
+            val index = instants.binarySearch(activity.occurredAtEpochMillis).let { if (it < 0) -it - 1 else it }
+            val delta = deltas[index]
+            activity.movements.forEach { movement ->
+                val key = BalanceKey(movement.accountId, movement.amount.assetId)
+                if (included(key)) delta[key] = (delta[key] ?: ExactInteger.ZERO) + movement.amount.atomicUnits
             }
-            results[index] = BalanceView(amounts.toMap(), coverage, at)
         }
-        return results.map { requireNotNull(it) }
+        val amounts = mutableMapOf<BalanceKey, ExactInteger>()
+        val results =
+            instants.zip(deltas).associate { (at, delta) ->
+                delta.forEach { (key, units) ->
+                    amounts[key] = (amounts[key] ?: ExactInteger.ZERO) + units
+                }
+                delta.clear()
+                at to BalanceView(amounts.toMap(), coverage, at)
+            }
+        return times.map(results::getValue)
     }
 
     fun observe(observation: ReportedBalance) {

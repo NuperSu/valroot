@@ -14,7 +14,7 @@ internal object LedgerRevision {
     private const val TABLE = "ledger_revision"
 
     /** Tables that are never part of a backup or an erasure. */
-    val LOCAL_TABLES = setOf(TABLE)
+    val LOCAL_TABLES = setOf(TABLE, "holdings_projection_state")
 
     /**
      * Every table the ledger replay reads: activities and their parts, overlays and decisions, exchange transfers,

@@ -22,8 +22,8 @@ import kotlin.time.Instant
 
 /** Cost basis and gains: accounting treatments, the accounting report, transfer links and reconciliation. */
 class AccountingService internal constructor(
-    ctx: AppContext,
-) : AppService(ctx) {
+    private val context: AppContext,
+) : AppService(context) {
     fun saveTreatments(
         activityId: ActivityId,
         values: List<Treatment>,
@@ -39,12 +39,13 @@ class AccountingService internal constructor(
     fun effectiveActivity(
         activityId: ActivityId,
         portfolio: PortfolioId? = null,
-    ): EffectiveActivity? {
-        val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
-        return ledger().activities.firstOrNull { entry ->
-            entry.activity.id == activityId && entry.activity.movements.any { it.accountId in selected }
+    ): EffectiveActivity? =
+        db.readTransaction {
+            val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
+            context.boundedLedger.withActivities { _, _, resolve ->
+                resolve(activityId)?.takeIf { entry -> entry.activity.movements.any { it.accountId in selected } }
+            }
         }
-    }
 
     /** Reward acquisitions become known zero-cost lots in the report currency; other treatments are unchanged. */
     private fun withZeroBasisRewards(

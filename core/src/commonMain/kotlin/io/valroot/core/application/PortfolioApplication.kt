@@ -7,7 +7,6 @@ import io.valroot.core.bitcoin.BitcoinWalletService
 import io.valroot.core.evm.EvmService
 import io.valroot.core.exchange.ExchangeService
 import io.valroot.core.holdings.BalanceCoverage
-import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.market.LinkedCoinService
 import io.valroot.core.market.MarketService
 import io.valroot.core.ownership.AccountKind
@@ -32,6 +31,7 @@ class PortfolioApplication(
     constructor(db: SqliteDatabase, now: () -> Long) : this(db, now, StorageCheck.FULL)
 
     private val ctx = AppContext(db, now, verify).also { it.app = this }
+    private val snapshotActivities = SnapshotActivityReader(db, ctx.activities, ctx.overlays)
     val assets: AssetService = AssetService(ctx)
     val linkedCoins: LinkedCoinService = LinkedCoinService(ctx)
     val evm: EvmService = EvmService(ctx)
@@ -73,15 +73,16 @@ class PortfolioApplication(
     /** Everything the main screens show, read from one state of the database ([AppContext.consistentRead]). */
     fun snapshot(filter: ActivityFilter = ActivityFilter()): PortfolioSnapshot {
         assets.ensureDefaults()
-        return ctx.consistentRead { snapshotNow(filter) }
+        val at = ctx.now()
+        return ctx.consistentRead(at) { snapshotNow(filter, at) }
     }
 
-    private fun snapshotNow(filter: ActivityFilter): PortfolioSnapshot {
-        val at = ctx.now()
+    private fun snapshotNow(
+        filter: ActivityFilter,
+        at: Long,
+    ): PortfolioSnapshot {
         val catalog = ctx.ownership.load()
         val selected = assets.scopedAccounts(catalog, filter.portfolio)
-        val ledger = ctx.ledger()
-        ctx.ensureCurrentHoldings(at)
         val coverage = if (ctx.setting("source_last_success") != null) BalanceCoverage.PARTIAL else BalanceCoverage.UNKNOWN
         val fullBalance = ctx.currentHoldings(coverage, at)
         val balance = fullBalance.scoped { it.account in selected }
@@ -89,41 +90,16 @@ class PortfolioApplication(
             filter.portfolio?.let { id -> displayCurrency(catalog.portfolios.single { it.id == id }.valuationCurrency) }
                 ?: assets.currency()
         val secondary = settings.general().secondaryCurrency?.takeIf { it != currency }
-        val candidates =
-            ledger.activities
-                .filter { item ->
-                    val activity = item.activity
-                    activity.movements.any { it.accountId in selected } &&
-                        (filter.account == null || activity.movements.any { it.accountId == filter.account && it.accountId in selected }) &&
-                        (
-                            filter.asset == null ||
-                                activity.movements.any {
-                                    filter.matchesAsset(it.amount.assetId) && it.accountId in selected
-                                }
-                        ) &&
-                        (filter.kind == null || activity.kind == filter.kind) &&
-                        (filter.status == null || activity.status == filter.status) &&
-                        (
-                            filter.search.isBlank() ||
-                                listOfNotNull(item.label, item.note, activity.id.value, activity.kind.name)
-                                    .any { it.contains(filter.search, ignoreCase = true) }
-                        )
-                }
-        val filtered =
-            filterActivitiesByNetwork(candidates, filter.network).sortedWith(
-                compareByDescending<EffectiveActivity> { it.activity.status == io.valroot.core.ledger.ActivityStatus.PENDING }
-                    .thenByDescending { it.activity.occurredAtEpochMillis }
-                    .thenBy { it.activity.id.value },
-            )
+        val journal = snapshotActivities.read(filter, selected, ctx.boundedLedger)
         return PortfolioSnapshot(
             catalog,
             balance,
             assets.valuations(balance, currency, at, prices.policy(current = true)),
-            filtered.drop(filter.offset).take(filter.limit),
-            filtered.size,
+            journal.items,
+            journal.total,
             currency,
             coverage,
-            ledger.conflicts,
+            journal.conflicts,
             SourceStatus(
                 ctx.setting("source_last_success")?.toLong(),
                 ctx.setting("source_error"),
@@ -133,10 +109,7 @@ class PortfolioApplication(
                 ctx.setting("pending_capped")?.toIntOrNull() ?: 0,
             ),
             ctx.setting("sample_data") == "true",
-            ledger.activities.count {
-                it.activity.status == io.valroot.core.ledger.ActivityStatus.PENDING &&
-                    it.activity.movements.any { movement -> movement.accountId in selected }
-            },
+            journal.pending,
             sources.endpoint(),
             sources.consent(),
             catalog.accounts.any { it.id in selected && it.kind != AccountKind.GROUP },

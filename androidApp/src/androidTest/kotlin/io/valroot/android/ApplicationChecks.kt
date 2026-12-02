@@ -1,6 +1,7 @@
 package io.valroot.android
 
 import android.content.Context
+import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.market.KrakenPriceTransport
 import io.valroot.core.storage.BundledSqliteDatabase
@@ -173,6 +174,9 @@ internal fun applicationChecks(context: Context): List<ReliabilityCheck> =
                     val app = PortfolioApplication(db, System::currentTimeMillis)
                     app.demo.seed()
                     check(app.snapshot().activityTotal == 4)
+                    val page = app.snapshot(ActivityFilter(search = "Demo-", offset = 1, limit = 1))
+                    check(page.activityTotal == 4 && page.activities.size == 1)
+                    check(page.pendingCount == 1 && page.activities.single().activity.id.value != "demo-pending")
                     check(
                         app
                             .analytics

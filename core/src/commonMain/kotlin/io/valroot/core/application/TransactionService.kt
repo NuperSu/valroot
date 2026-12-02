@@ -138,7 +138,7 @@ class TransactionService internal constructor(
     }
 
     fun saveOverlay(value: ActivityOverlay): Int {
-        require(activities.current().any { it.id == value.activityId }) { "Unknown activity" }
+        require(activities.currentById(value.activityId) != null) { "Unknown activity" }
         return overlays.saveOverlay(value).also { invalidate() }
     }
 

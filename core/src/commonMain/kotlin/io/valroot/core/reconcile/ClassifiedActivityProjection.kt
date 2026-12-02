@@ -42,13 +42,9 @@ internal class ClassifiedActivityProjection(
             amountsCreated = true
             db.execute("CREATE TEMP TABLE classified_unresolved (id TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY(id, event_id))")
             unresolvedCreated = true
-            db.execute(
-                "CREATE TEMP TABLE classified_removed (seq INTEGER PRIMARY KEY, id TEXT NOT NULL, event_id TEXT NOT NULL, canonical_id TEXT NOT NULL, canonical_event TEXT NOT NULL, UNIQUE(id,event_id))",
-            )
+            createRemovedTable()
             removedCreated = true
-            db.execute(
-                "CREATE TEMP TABLE classified_duplicate_conflicts (seq INTEGER PRIMARY KEY, first_id TEXT NOT NULL, second_id TEXT NOT NULL, reason TEXT NOT NULL)",
-            )
+            createDuplicateConflictsTable()
             conflictsCreated = true
             db.execute(
                 "CREATE TEMP TABLE classified_transfer_candidates (seq INTEGER PRIMARY KEY, first_id TEXT NOT NULL, second_id TEXT NOT NULL, out_id TEXT NOT NULL, out_event TEXT NOT NULL, in_id TEXT NOT NULL, in_event TEXT NOT NULL)",
@@ -68,7 +64,7 @@ internal class ClassifiedActivityProjection(
             transferConflictsCreated = true
             val overlays = OverlayRepository(db)
             return overlays.withClassificationBatches(batches, { batch -> batch.forEach(::insert) }) {
-                resolveDuplicates()
+                resolveDuplicates(::get)
                 resolveTransfers()
                 block(this)
             }
@@ -89,7 +85,39 @@ internal class ClassifiedActivityProjection(
         }
     }
 
-    private fun resolveDuplicates() {
+    private fun createRemovedTable() =
+        db.execute(
+            "CREATE TEMP TABLE classified_removed (seq INTEGER PRIMARY KEY, id TEXT NOT NULL, event_id TEXT NOT NULL, canonical_id TEXT NOT NULL, canonical_event TEXT NOT NULL, UNIQUE(id,event_id))",
+        )
+
+    private fun createDuplicateConflictsTable() =
+        db.execute(
+            "CREATE TEMP TABLE classified_duplicate_conflicts (seq INTEGER PRIMARY KEY, first_id TEXT NOT NULL, second_id TEXT NOT NULL, reason TEXT NOT NULL)",
+        )
+
+    /** Resolves duplicates using only the activities named by decisions. Run and consume inside one transaction. */
+    internal fun <T> withDuplicates(
+        lookup: (ActivityId) -> EffectiveActivity?,
+        block: (ClassifiedActivityProjection) -> T,
+    ): T {
+        check(!active) { "Projection already active" }
+        createRemovedTable()
+        try {
+            createDuplicateConflictsTable()
+            active = true
+            try {
+                resolveDuplicates(lookup)
+                return block(this)
+            } finally {
+                active = false
+                db.execute("DROP TABLE temp.classified_duplicate_conflicts")
+            }
+        } finally {
+            db.execute("DROP TABLE temp.classified_removed")
+        }
+    }
+
+    private fun resolveDuplicates(lookup: (ActivityId) -> EffectiveActivity?) {
         var first = ""
         var second = ""
         var removedSequence = 0L
@@ -109,7 +137,7 @@ internal class ClassifiedActivityProjection(
                 val secondId = ActivityId(requireNotNull(row[1]))
                 val canonical = ActivityId(requireNotNull(row[2]))
                 val duplicate = if (canonical == firstId) secondId else firstId
-                when (val result = resolveDuplicate(get(canonical), get(duplicate), removedIds(canonical), removedIds(duplicate))) {
+                when (val result = resolveDuplicate(lookup(canonical), lookup(duplicate), removedIds(canonical), removedIds(duplicate))) {
                     is DuplicateResolution.Conflict -> {
                         conflictSequence++
                         db.execute(
@@ -302,8 +330,9 @@ internal class ClassifiedActivityProjection(
         return withoutRemoved(item)
     }
 
-    private fun withoutRemoved(item: EffectiveActivity): EffectiveActivity? {
+    internal fun withoutRemoved(item: EffectiveActivity): EffectiveActivity? {
         val removed = removedIds(item.activity.id)
+        if (removed.isEmpty()) return item.takeIf { it.activity.movements.isNotEmpty() }
         val movements = item.activity.movements.filter { it.id !in removed }
         return if (movements.isEmpty()) null else item.copy(activity = item.activity.copy(movements = movements))
     }
