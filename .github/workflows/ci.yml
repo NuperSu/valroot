@@ -44,7 +44,7 @@ jobs:
         env:
           SKIKO_RENDER_API: SOFTWARE
         run: >-
-          xvfb-run -a ./gradlew --stacktrace
+          xvfb-run -a ./gradlew --stacktrace -Pvalroot.signing=debug
           ktlintCheck
           :core:jvmTest
           :core:testAndroidHostTest

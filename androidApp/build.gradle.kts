@@ -1,9 +1,57 @@
+import java.security.KeyStore
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+// Release builds are signed with the release key, which lives outside the repository, and fail without it.
+// `-Pvalroot.signing=debug` signs a release build with the debug key instead, for checks (CI) that never install over a
+// real installation; `-Pvalroot.signing=<file>` reads the key from another properties file.
+val signingChoice: String? = providers.gradleProperty("valroot.signing").orNull
+val debugSignedRelease = signingChoice == "debug"
+val releaseSigning = file(signingChoice ?: (System.getProperty("user.home") + "/.config/valroot-release/signing.properties"))
+
+// The certificate installed copies are signed with; any other key could not update them without erasing their data.
+val pinnedCertificate = file("release-certificate.sha256").readText().trim().lowercase()
+
+/** The release key's properties when they name a key with the pinned certificate; otherwise [releaseSigningProblem] says why not. */
+var releaseKey: Properties? = null
+val releaseSigningProblem: String? =
+    when {
+        debugSignedRelease -> null
+        !releaseSigning.isFile -> "no release signing configuration at $releaseSigning"
+        else -> {
+            val values = Properties().apply { releaseSigning.inputStream().use { load(it) } }
+            val missing = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").filter { values.getProperty(it).isNullOrBlank() }
+            val store = values.getProperty("storeFile")?.let { file(it) }
+            when {
+                missing.isNotEmpty() -> "$releaseSigning has no ${missing.joinToString()}"
+                store == null || !store.isFile -> "the keystore $store does not exist"
+                else -> {
+                    val keyStore = KeyStore.getInstance(store, values.getProperty("storePassword").toCharArray())
+                    val digest =
+                        keyStore
+                            .getCertificate(values.getProperty("keyAlias"))
+                            ?.encoded
+                            ?.let { MessageDigest.getInstance("SHA-256").digest(it) }
+                            ?.joinToString("") { "%02x".format(it) }
+                    when (digest) {
+                        null -> "the keystore $store has no key ${values.getProperty("keyAlias")}"
+                        pinnedCertificate -> null.also { releaseKey = values }
+                        else -> "the release key's certificate $digest is not the one in release-certificate.sha256"
+                    }
+                }
+            }
+        }
+    }
+if (debugSignedRelease) {
+    logger.warn(
+        "Valroot: release builds are signed with the debug key (-Pvalroot.signing=debug); never install one over a release copy",
+    )
+}
+
 android {
     namespace = "io.valroot.android"
     compileSdk = 37
@@ -20,23 +68,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_25
     }
     sourceSets.getByName("androidTest").kotlin.srcDir(rootProject.file("testSupport/src/main/kotlin"))
-    val releaseSigning =
-        providers
-            .gradleProperty("valroot.signing")
-            .orElse(System.getProperty("user.home") + "/.config/valroot-release/signing.properties")
-            .map { file(it) }
-            .get()
-    if (releaseSigning.isFile) {
-        val values = Properties().apply { releaseSigning.inputStream().use { load(it) } }
+    releaseKey?.let { values ->
         signingConfigs.create("release") {
             storeFile = file(values.getProperty("storeFile"))
             storePassword = values.getProperty("storePassword")
             keyAlias = values.getProperty("keyAlias")
             keyPassword = values.getProperty("keyPassword")
         }
-    } else {
-        // Said on every configuration, so a release APK that cannot update an installed release copy is never a surprise.
-        logger.warn("Valroot: no release signing configuration at $releaseSigning; release builds are signed with the debug key")
     }
     buildTypes {
         release {
@@ -44,12 +82,22 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // The release key lives outside the repository; without it (CI, other machines) release builds use the debug key.
+            // Without a usable release key the packaging task below fails, unless debug signing was asked for.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures { compose = true }
     lint { warningsAsErrors = true }
+}
+val releaseSigningFailure =
+    releaseSigningProblem?.let {
+        "Valroot release signing: $it. Configure the release key (docs/release.md), or pass -Pvalroot.signing=debug " +
+            "for a build that is never installed over a release copy."
+    }
+// The check runs first in every release build, before the slow shrinking step.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val failure = releaseSigningFailure
+    if (failure != null) doFirst { throw GradleException(failure) }
 }
 dependencies {
     androidTestImplementation(libs.kotlinx.serialization.json)

@@ -9,7 +9,7 @@ Solana mainnet addresses support SOL, fungible tokens and native staking through
 Use JDK 25 and an Android SDK with platform 37 (`platforms;android-37.0`) and build tools 36.0.0. Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in untracked `local.properties`.
 
 ```sh
-./gradlew ktlintCheck :core:jvmTest :core:testAndroidHostTest :sharedUi:jvmTest :desktopApp:test :androidApp:lintDebug :androidApp:assembleDebug :androidApp:assembleRelease :desktopApp:packageUberJarForCurrentOS :desktopApp:createDistributable
+./gradlew -Pvalroot.signing=debug ktlintCheck :core:jvmTest :core:testAndroidHostTest :sharedUi:jvmTest :desktopApp:test :androidApp:lintDebug :androidApp:assembleDebug :androidApp:assembleRelease :desktopApp:packageUberJarForCurrentOS :desktopApp:createDistributable
 ./gradlew :desktopApp:run
 ```
 
@@ -17,7 +17,7 @@ Headless shared UI tests need an X display; use Xvfb with `SKIKO_RENDER_API=SOFT
 
 For a fresh Android 8.0+ development install, use Android Studio or build the debug APK with `./gradlew :androidApp:assembleDebug`. The APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 
-To update a release installation and keep its data, configure the same signing key as the installed APK. The default configuration file is `~/.config/valroot-release/signing.properties`. Without that configuration or an explicit `-Pvalroot.signing` path, the release build uses the debug key. See the [release signing and recovery instructions](docs/release.md#builds).
+To update a release installation and keep its data, configure the same signing key as the installed APK. The default configuration file is `~/.config/valroot-release/signing.properties`; `-Pvalroot.signing=<file>` names another. A release build fails without a key whose certificate matches `androidApp/release-certificate.sha256`. `-Pvalroot.signing=debug` signs it with the debug key instead, for checks only, as in the command above. See the [release signing and recovery instructions](docs/release.md#builds).
 
 Find the phone's serial with `adb devices -l`, then update Valroot in its current Android profile:
 
