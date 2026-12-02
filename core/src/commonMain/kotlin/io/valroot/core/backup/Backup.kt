@@ -174,90 +174,95 @@ class PortableBackup(
         val input = FieldReader(source)
         require(input.next() == MAGIC) { "This is not a Valroot backup" }
         require(input.next() == FORMAT) { "This backup was made by an unsupported Valroot version" }
-        val archiveVersion = input.required().toInt()
-        val tableCount = input.required().toInt()
+        val archiveVersion = input.number().toInt()
+        val tableCount = input.number().toInt()
         require(tableCount >= 1) { "Backup table set mismatch" }
         require(tableCount <= tables.size) { NEWER_VERSION }
-        db.transaction {
-            val stagingVersion =
-                db
-                    .query("PRAGMA user_version")
-                    .single()
-                    .single()!!
-                    .toInt()
-            require(archiveVersion <= stagingVersion) { NEWER_VERSION }
-            require(archiveVersion == stagingVersion) { NOT_THIS_VERSION }
-            val targetTables =
-                db
-                    .query(
-                        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ($excludedTables) ORDER BY name",
-                    ).map { it.single()!! }
-            require(targetTables.toSet() == tables.toSet()) { "Staging table set mismatch" }
-            BitcoinScanStage.SCRATCH_TABLES.forEach { table ->
-                val exists = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?", listOf(table)).isNotEmpty()
-                require(!exists || db.query("SELECT COUNT(*) FROM $table").single().single() == "0") { "Staging database is not empty" }
-            }
-            val expectedVersions = tables.filter { it.endsWith("_schema") }.associateWith { db.query("SELECT * FROM $it") }
-            db.execute("PRAGMA defer_foreign_keys = ON")
-            tables.asReversed().forEach { table ->
-                val count =
+        // A row the schema refuses (a missing value, a broken reference) is a damaged backup, like any other.
+        try {
+            db.transaction {
+                val stagingVersion =
                     db
-                        .query("SELECT COUNT(*) FROM $table")
+                        .query("PRAGMA user_version")
                         .single()
                         .single()!!
                         .toInt()
-                require(count == 0 || table.endsWith("_schema") && count == 1) { "Staging database is not empty" }
-                if (count != 0) db.execute("DELETE FROM $table")
-            }
-            val restored = mutableSetOf<String>()
-            var expectedIndex = 0
-            repeat(tableCount) {
-                val table = input.required()
-                val position = tables.indexOf(table)
-                require(position >= 0) { NEWER_VERSION }
-                require(position >= expectedIndex) { "Backup table order mismatch" }
-                expectedIndex = position + 1
-                restored += table
-                val columnCount = input.required().toInt()
-                require(columnCount in 1..1000)
-                val columns = List(columnCount) { input.required() }
-                // A backup made before a column was added lacks it; such a column must be able to stay empty or take
-                // its default. Columns keep their order, and an unknown column is refused.
-                val staged = db.query("PRAGMA table_info($table)")
-                val names = staged.map { it[1]!! }
-                require(columns.all { it in names }) { NEWER_VERSION }
-                require(columns.distinct() == columns && columns == names.filter { it in columns }) { NOT_THIS_VERSION }
-                require(staged.filter { it[1] !in columns }.all { it[3] == "0" || it[4] != null }) { NOT_THIS_VERSION }
-                val insert = "INSERT INTO $table (${columns.joinToString(",")}) VALUES (${List(columnCount) { "?" }.joinToString(",")})"
-                var rows = 0L
-                while (true) {
-                    when (input.required()) {
-                        "R" -> {
-                            val row = List(columnCount) { input.next() }
-                            if (table in expectedVersions) {
-                                require(row == expectedVersions.getValue(table).single()) { "Subsystem schema version mismatch" }
+                require(archiveVersion <= stagingVersion) { NEWER_VERSION }
+                require(archiveVersion == stagingVersion) { NOT_THIS_VERSION }
+                val targetTables =
+                    db
+                        .query(
+                            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ($excludedTables) ORDER BY name",
+                        ).map { it.single()!! }
+                require(targetTables.toSet() == tables.toSet()) { "Staging table set mismatch" }
+                BitcoinScanStage.SCRATCH_TABLES.forEach { table ->
+                    val exists = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?", listOf(table)).isNotEmpty()
+                    require(!exists || db.query("SELECT COUNT(*) FROM $table").single().single() == "0") { "Staging database is not empty" }
+                }
+                val expectedVersions = tables.filter { it.endsWith("_schema") }.associateWith { db.query("SELECT * FROM $it") }
+                db.execute("PRAGMA defer_foreign_keys = ON")
+                tables.asReversed().forEach { table ->
+                    val count =
+                        db
+                            .query("SELECT COUNT(*) FROM $table")
+                            .single()
+                            .single()!!
+                            .toInt()
+                    require(count == 0 || table.endsWith("_schema") && count == 1) { "Staging database is not empty" }
+                    if (count != 0) db.execute("DELETE FROM $table")
+                }
+                val restored = mutableSetOf<String>()
+                var expectedIndex = 0
+                repeat(tableCount) {
+                    val table = input.required()
+                    val position = tables.indexOf(table)
+                    require(position >= 0) { NEWER_VERSION }
+                    require(position >= expectedIndex) { "Backup table order mismatch" }
+                    expectedIndex = position + 1
+                    restored += table
+                    val columnCount = input.number().toInt()
+                    require(columnCount in 1..1000)
+                    val columns = List(columnCount) { input.required() }
+                    // A backup made before a column was added lacks it; such a column must be able to stay empty or take
+                    // its default. Columns keep their order, and an unknown column is refused.
+                    val staged = db.query("PRAGMA table_info($table)")
+                    val names = staged.map { it[1]!! }
+                    require(columns.all { it in names }) { NEWER_VERSION }
+                    require(columns.distinct() == columns && columns == names.filter { it in columns }) { NOT_THIS_VERSION }
+                    require(staged.filter { it[1] !in columns }.all { it[3] == "0" || it[4] != null }) { NOT_THIS_VERSION }
+                    val insert = "INSERT INTO $table (${columns.joinToString(",")}) VALUES (${List(columnCount) { "?" }.joinToString(",")})"
+                    var rows = 0L
+                    while (true) {
+                        when (input.required()) {
+                            "R" -> {
+                                val row = List(columnCount) { input.next() }
+                                if (table in expectedVersions) {
+                                    require(row == expectedVersions.getValue(table).single()) { "Subsystem schema version mismatch" }
+                                }
+                                db.execute(insert, row)
+                                rows++
                             }
-                            db.execute(insert, row)
-                            rows++
+                            "E" -> {
+                                require(input.number() == rows) { "Backup row count mismatch" }
+                                break
+                            }
+                            else -> throw IllegalArgumentException("Malformed backup")
                         }
-                        "E" -> {
-                            require(input.required().toLong() == rows) { "Backup row count mismatch" }
-                            break
-                        }
-                        else -> throw IllegalArgumentException("Malformed backup")
+                    }
+                    if (table in
+                        expectedVersions
+                    ) {
+                        require(rows == expectedVersions.getValue(table).size.toLong()) { "Subsystem schema mismatch" }
                     }
                 }
-                if (table in
-                    expectedVersions
-                ) {
-                    require(rows == expectedVersions.getValue(table).size.toLong()) { "Subsystem schema mismatch" }
-                }
+                require(input.required() == "END") { "Malformed backup" }
+                input.requireEnd()
+                // Only tables added after schema 6 began may be absent, from a backup made before they existed.
+                require(tables.filter { it !in restored }.none { it in SCHEMA_TABLES }) { "Backup table set mismatch" }
+                require(db.query("PRAGMA foreign_key_check").isEmpty())
             }
-            require(input.required() == "END") { "Malformed backup" }
-            input.requireEnd()
-            // Only tables added after schema 6 began may be absent, from a backup made before they existed.
-            require(tables.filter { it !in restored }.none { it in SCHEMA_TABLES }) { "Backup table set mismatch" }
-            require(db.query("PRAGMA foreign_key_check").isEmpty())
+        } catch (refused: androidx.sqlite.SQLiteException) {
+            throw IllegalArgumentException("Damaged backup", refused)
         }
     }
 }

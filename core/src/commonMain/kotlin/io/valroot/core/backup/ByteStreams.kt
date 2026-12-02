@@ -128,10 +128,19 @@ internal class FieldReader(
         require(length in 0..maxFieldBytes) { "Malformed backup" }
         val bytes = ByteArray(length)
         require(length == 0 || source.readFully(bytes)) { "Backup ends unexpectedly" }
-        return bytes.decodeToString(throwOnInvalidSequence = true)
+        return try {
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        } catch (_: CharacterCodingException) {
+            throw IllegalArgumentException("Malformed backup")
+        }
     }
 
     fun required(): String = requireNotNull(next()) { "Malformed backup" }
+
+    /** A count or version field: a whole number that fits an [Int]. */
+    fun number(): Long =
+        required().takeIf { it.length in 1..10 && it.all { c -> c in '0'..'9' } }?.toLong()?.takeIf { it <= Int.MAX_VALUE }
+            ?: throw IllegalArgumentException("Malformed backup")
 
     fun requireEnd() {
         require(source.read(ByteArray(1), 0, 1) < 0) { "Unexpected data after the end of the backup" }
