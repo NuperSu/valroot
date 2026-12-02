@@ -30,7 +30,8 @@ class BackupWorkflowTest {
         var app = PortfolioApplication(db) { 1_700_000_000_000 }
         var paused = false
         var rescheduled = 0
-        override val files = JvmDatabaseFiles(file)
+        var reopenFailures = 0
+        override var files: DatabaseFiles = JvmDatabaseFiles(file)
 
         override fun <T> onData(task: () -> T): T = task()
 
@@ -49,6 +50,10 @@ class BackupWorkflowTest {
         override fun closeLive() = db.close()
 
         override fun reopenLive() {
+            if (reopenFailures > 0) {
+                reopenFailures--
+                throw IllegalStateException("The database could not be opened")
+            }
             db = BundledSqliteDatabase(file.toString())
         }
 
@@ -144,6 +149,77 @@ class BackupWorkflowTest {
                 .isEmpty(),
             "the live data is unchanged and usable again",
         )
+    }
+
+    /** Files a restore leaves beside the live database; none after any outcome. */
+    private fun stagingFiles() =
+        directory
+            .toFile()
+            .list()
+            .orEmpty()
+            .filter { it.startsWith("restore-") }
+
+    /** The live files, except that [fail] stands in for one step. */
+    private fun failing(fail: String) =
+        object : DatabaseFiles by JvmDatabaseFiles(file) {
+            override fun createStaging(): String =
+                if (fail ==
+                    "staging"
+                ) {
+                    throw java.io.IOException("No space left on device")
+                } else {
+                    JvmDatabaseFiles(file).createStaging()
+                }
+
+            override fun replaceLive(staging: String) =
+                if (fail == "swap") throw java.io.IOException("No space left on device") else JvmDatabaseFiles(file).replaceLive(staging)
+        }
+
+    @Test fun aFailureBeforeTheSwapLeavesTheLiveDataUsable() {
+        for (step in listOf("staging", "swap")) {
+            val archive = backupOfDemoData("backup password")
+            host.app.reload()
+            host.files = failing(step)
+            assertEquals("Could not restore backup", restore(archive, "backup password"), step)
+            // The live database is the one from before the restore, open and usable; nothing of the backup is left.
+            assertTrue(
+                host.app
+                    .snapshot()
+                    .activities
+                    .isEmpty(),
+                step,
+            )
+            host.app.demo.seed()
+            assertTrue(
+                host.app
+                    .snapshot()
+                    .activities
+                    .isNotEmpty(),
+                step,
+            )
+            assertFalse(host.paused, step)
+            assertEquals(0, host.rescheduled, step)
+            assertEquals(emptyList(), stagingFiles(), step)
+            host.app.backup.wipe()
+            host.files = JvmDatabaseFiles(file)
+        }
+    }
+
+    @Test fun aDatabaseThatCannotBeReopenedAfterTheSwapAsksToReopenTheApp() {
+        val archive = backupOfDemoData("backup password")
+        host.reopenFailures = 1
+        assertEquals("Backup restored; reopen the app to load it", restore(archive, "backup password"))
+        assertFalse(host.paused)
+        assertEquals(emptyList(), stagingFiles())
+        // Reopening, as a restart does, finds the restored data.
+        BundledSqliteDatabase(file.toString()).use { reopened ->
+            assertTrue(
+                PortfolioApplication(reopened) { 1_700_000_000_000 }
+                    .snapshot()
+                    .activities
+                    .isNotEmpty(),
+            )
+        }
     }
 
     @Test fun aBusySyncDefersTheRestore() {
