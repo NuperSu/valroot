@@ -1,5 +1,11 @@
 # Foundation validation
 
+## Financial correctness checks — 2026-12-02
+
+- `FinancialAcceptanceTest` checks accounting results against figures worked out by hand from the accounting rules, not copied from the app's output. The scenario covers a deposit, two buys and a sale with dollar fees, and a linked Bitcoin withdrawal with a network fee. The checks cover each realized gain, the open lots, unrealized gains at the current price, holdings and total value, and fees valued when paid. They also check that value minus contributions equals realized plus unrealized gains. Separate cases check exact one-third cost-basis splits and a reward's cost basis at its market value.
+- `AssetEquivalenceTest` checks matching through the application. A withdrawal links to its arrival only when both share one on-chain transaction on the same chain and move equal amounts of one CoinGecko coin. Matching ignores decimal places and hash letter case. Different coins, look-alike tokens without a coin link, different amounts, another chain, and a third activity on the same transaction stay unlinked. `CoinGroupsTest` covers grouping one coin's assets across venues.
+- `LedgerRevisionTest` checks two connections to one file. A write by one connection appears in the other connection's next read without a reload. A commit made in the middle of a snapshot appears in no part of that snapshot. A rolled-back change leaves no cached ledger behind. Every table the ledger replay reads has revision triggers.
+
 ## UI Phase 8 product acceptance — 2026-11-20
 
 At `b15f250`, the local JDK 25 checks and iOS compiles passed. The Android 15 emulator harness passed 25 checks. Packaged follow-up covered the Android history worker, public HyperCore connections, Bybit CSV and MEXC XLSX import and undo, and desktop CSV import, repeat, correction, export, alert, archive and encrypted restore. The HyperCore holdings check failed when history was incomplete. The review bundle has 210 captures including loading states. See [Phase 8 evidence](ui-model-phases/phase-8-evidence.md) for the failure and remaining checks.
