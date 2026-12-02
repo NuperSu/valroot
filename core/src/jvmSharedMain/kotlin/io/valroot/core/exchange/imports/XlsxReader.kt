@@ -58,8 +58,11 @@ internal object XlsxReader {
         bytes: ByteArray,
         handler: DefaultHandler,
     ) {
-        val head = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8)
-        if (head.contains("<!DOCTYPE", ignoreCase = true)) throw ImportFileException("\"$label\" declares a document type; it was not read")
+        // Cell text escapes "<", so a document type declaration can only be markup, after a comment of any length too.
+        // Searched in the whole part, because not every platform's parser can be told to refuse one.
+        if (String(bytes, Charsets.UTF_8).contains("<!DOCTYPE", ignoreCase = true)) {
+            throw ImportFileException("\"$label\" declares a document type; it was not read")
+        }
         parser().parse(ByteArrayInputStream(bytes), handler)
     }
 

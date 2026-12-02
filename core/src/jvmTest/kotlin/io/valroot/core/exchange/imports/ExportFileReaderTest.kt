@@ -160,7 +160,8 @@ class ExportFileReaderTest {
     @Test fun oldWorkbooksAndDocumentTypesAreRejected() {
         val ole = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte())
         assertTrue(assertFailsWith<ImportFileException> { read("old.xlsx", ole) }.message!!.contains("save it as .xlsx or CSV"))
-        val hostile =
+
+        fun hostile(prefix: String) =
             xlsx(listOf("S" to "")).let { bytes ->
                 val parts =
                     java.util.zip
@@ -169,10 +170,16 @@ class ExportFileReaderTest {
                             generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes() }
                         }.toMutableMap()
                 parts["xl/workbook.xml"] =
-                    """<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><workbook/>""".toByteArray()
+                    """<?xml version="1.0"?>$prefix<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><workbook/>""".toByteArray()
                 zip(*parts.map { it.key to it.value }.toTypedArray())
             }
-        assertTrue(assertFailsWith<ImportFileException> { read("x.xlsx", hostile) }.message!!.contains("document type"))
+        assertTrue(assertFailsWith<ImportFileException> { read("x.xlsx", hostile("")) }.message!!.contains("document type"))
+        // A long comment first does not hide the declaration.
+        assertTrue(
+            assertFailsWith<ImportFileException> {
+                read("x.xlsx", hostile("<!--${"x".repeat(8192)}-->"))
+            }.message!!.contains("document type"),
+        )
         assertTrue(
             assertFailsWith<ImportFileException> { read("latin.csv", byteArrayOf(0x41, 0xE9.toByte(), 0x0A)) }.message!!.contains("UTF-8"),
         )
