@@ -82,7 +82,7 @@ A 1inch key (free from business.1inch.com, Settings › API Keys) adds what Alch
 
 ## Hidden tokens
 
-Tokens without a CoinGecko coin, and all NFTs, start hidden, because unsolicited tokens are often scams.
+Tokens without a CoinGecko coin, and all NFTs, start hidden, because unsolicited tokens are often scams. The same holds for Solana tokens no CoinGecko coin is linked to (airdrops such as PUMPDROP).
 
 With a 1inch key, a token with a CoinGecko coin also starts hidden when 1inch's history leaves it out, since 1inch omits tokens it rates as scams (junk airdrops, for example). The listing of every tracked address on the chain must be at least an hour newer than the token's first movement, so a token newer than the listing is not judged.
 

@@ -11,6 +11,8 @@ After you approve the provider disclosure, Valroot sends the public wallet addre
 - The withdraw authority owns a stake account's SOL. The stake authority can delegate it. Account details show both relationships. Inflation rewards are recorded at the effective block time with the ownership in effect when the reward was paid.
 - SOL prices use the Solana coin listing. Token prices use a uniquely linked CoinGecko mint. Transfer links can carry cost basis between accounts when exactly two activities share the same Solana signature and have a unique matching movement.
 
+A token no CoinGecko coin is linked to (airdropped spam, mostly) starts hidden, like an unknown EVM token: it stays in history but is left out of values and totals until shown in the hidden tokens review.
+
 ## Reading history
 
 Long backfills can take several refreshes. Valroot resumes independent streams for the wallet and related accounts and applies finalized transactions in block order. It compares each group of live account balances with the history at that group's slot.

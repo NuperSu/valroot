@@ -94,8 +94,25 @@ class NoiseCollapseTest {
                     ),
                     AssetMetadata("Visit usdc-gift.io", "Claim usdc-gift.io", 2, 0),
                 )
+                // A Solana token no CoinGecko coin is linked to, such as an airdrop, starts hidden too.
+                val airdrop = AssetId("solana:mainnet/token:PumpDrop1111111111111111111111111111111111")
+                holding(
+                    app,
+                    airdrop,
+                    AssetDefinition(
+                        airdrop,
+                        AssetIdentity(
+                            AssetKind.TOKEN,
+                            io.valroot.core.model
+                                .NetworkId("solana:mainnet"),
+                            "PumpDrop",
+                        ),
+                    ),
+                    AssetMetadata("PUMPDROP", "PUMPDROP", 2, 0),
+                )
                 val data = app.snapshot()
-                assertTrue(data.hiddenAssets.map { it.asset }.containsAll(listOf(unlisted, scam)))
+                assertTrue(data.hiddenAssets.map { it.asset }.containsAll(listOf(unlisted, scam, airdrop)))
+                assertTrue(data.valuations.none { it.asset == airdrop })
                 assertTrue(data.valuations.none { it.asset == unlisted || it.asset == scam })
                 runDesktopComposeUiTest(width = 600, height = 1000) {
                     setContent { HiddenAssetsDialog(app, host, data, {}, close = {}) }
@@ -103,7 +120,7 @@ class NoiseCollapseTest {
                     assertTrue(onAllNodesWithText("Likely scam token").fetchSemanticsNodes().isEmpty())
                     onNodeWithTag("hidden-scams").performClick()
                     onNodeWithText("Likely scam token").assertIsDisplayed()
-                    onNodeWithText("PUMPDROP").assertIsDisplayed()
+                    assertTrue(onAllNodesWithText("PUMPDROP").fetchSemanticsNodes().size == 2)
                 }
             }
         }

@@ -72,7 +72,13 @@ internal fun HiddenAssetsDialog(
 
     val hiddenTokens = data.hiddenAssets.filterNot { isEvmNft(it.asset) }
     val hiddenNfts = data.hiddenAssets.filter { isEvmNft(it.asset) }
-    val shownTokens = data.valuations.filter { isEvmToken(it.asset) }
+    // Tokens that can be hidden again: EVM and Solana tokens and exchange tokens CoinGecko does not list.
+    val shownTokens =
+        data.valuations.filter {
+            isEvmToken(it.asset) ||
+                it.asset.value.startsWith("unlisted:") ||
+                ("/token:" in it.asset.value && it.asset.value.startsWith("solana:"))
+        }
     val shownNfts = data.valuations.filter { isEvmNft(it.asset) }
     AccountFlowDialog("Hidden tokens and NFTs", busy, close) {
         Text("Unknown tokens and NFTs stay hidden until you show them. Hidden assets are left out of totals.")

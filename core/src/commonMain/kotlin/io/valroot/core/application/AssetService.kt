@@ -49,10 +49,11 @@ class AssetService internal constructor(
 
     /**
      * The held assets kept out of lists and totals until the user shows them: EVM NFTs and unknown or unlisted EVM tokens,
-     * and exchange tokens CoinGecko does not list (`unlisted:`), which have no identity or price.
+     * Solana tokens no CoinGecko coin is linked to (airdropped spam, mostly), and exchange tokens CoinGecko does not list
+     * (`unlisted:`), which have no identity or price.
      */
     internal fun hiddenAmong(assets: Set<AssetId>): Set<AssetId> {
-        if (assets.none { it.value.startsWith("eip155:") || it.value.startsWith(UNLISTED_PREFIX) }) return emptySet()
+        if (assets.none { it.value.startsWith("eip155:") || it.value.startsWith(UNLISTED_PREFIX) || isSolanaToken(it) }) return emptySet()
         val links = assetLinks.links()
         val choices = assetLinks.choices()
         val unlisted = unlistedByOneInch(assets.filter { it !in choices && it in links && it.value.contains("/erc20:") })
@@ -60,6 +61,8 @@ class AssetService internal constructor(
             .filter { asset ->
                 choices[asset]?.not() ?: (
                     asset.value.startsWith(UNLISTED_PREFIX) ||
+                        isSolanaToken(asset) &&
+                        asset !in links ||
                         asset.value.startsWith("eip155:") &&
                         (asset.value.contains("/nft:") || (!asset.value.endsWith("/native") && (asset !in links || asset in unlisted)))
                 )
@@ -370,3 +373,6 @@ class AssetService internal constructor(
 
 /** Exchange tokens CoinGecko does not list: `unlisted:<exchange>:<symbol>`. */
 private const val UNLISTED_PREFIX = "unlisted:"
+
+/** A Solana SPL token (`solana:<network>/token:<mint>`), not the native coin. */
+private fun isSolanaToken(asset: AssetId): Boolean = asset.value.startsWith("solana:") && "/token:" in asset.value
