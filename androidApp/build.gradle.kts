@@ -30,16 +30,24 @@ val releaseSigningProblem: String? =
                 missing.isNotEmpty() -> "$releaseSigning has no ${missing.joinToString()}"
                 store == null || !store.isFile -> "the keystore $store does not exist"
                 else -> {
-                    val keyStore = KeyStore.getInstance(store, values.getProperty("storePassword").toCharArray())
+                    // A wrong password fails only release builds, like any other problem with the key.
+                    val keyStore =
+                        runCatching {
+                            KeyStore.getInstance(
+                                store,
+                                values.getProperty("storePassword").toCharArray(),
+                            )
+                        }.getOrNull()
                     val digest =
                         keyStore
-                            .getCertificate(values.getProperty("keyAlias"))
+                            ?.getCertificate(values.getProperty("keyAlias"))
                             ?.encoded
                             ?.let { MessageDigest.getInstance("SHA-256").digest(it) }
                             ?.joinToString("") { "%02x".format(it) }
-                    when (digest) {
-                        null -> "the keystore $store has no key ${values.getProperty("keyAlias")}"
-                        pinnedCertificate -> null.also { releaseKey = values }
+                    when {
+                        keyStore == null -> "the keystore $store could not be opened with its storePassword"
+                        digest == null -> "the keystore $store has no key ${values.getProperty("keyAlias")}"
+                        digest == pinnedCertificate -> null.also { releaseKey = values }
                         else -> "the release key's certificate $digest is not the one in release-certificate.sha256"
                     }
                 }
