@@ -390,7 +390,7 @@ private fun SliceDonut(
                             if (distance < diameter / 2 - ring * .75f || distance > diameter / 2 + ring * .75f) {
                                 null
                             } else {
-                                sliceAt(slices, Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat())
+                                sliceAt(slices, (kotlin.math.atan2(dy, dx) * 180f / kotlin.math.PI.toFloat()))
                             }
                         onChoose(hit?.id?.takeIf { it != chosen })
                     }
