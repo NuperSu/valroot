@@ -9,6 +9,8 @@ dependencies {
     implementation(project(":sharedUi"))
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
+    // Windows data protection (DPAPI) and the macOS keychain for the privacy-lock verifier.
+    implementation(libs.jna.platform)
     testImplementation(kotlin("test"))
 }
 compose.desktop {
@@ -17,10 +19,13 @@ compose.desktop {
         // The bundled SQLite and libsecp256k1 load native libraries; allow it so newer JDKs do not warn about restricted methods.
         jvmArgs += "--enable-native-access=ALL-UNNAMED"
         nativeDistributions {
-            // A self-contained folder with its own Java runtime; `createDistributable` builds it, and the Deb needs dpkg.
+            // A self-contained folder with its own Java runtime; `createDistributable` builds it. Each installer is built on
+            // its own system: the AppImage and Deb (which needs dpkg) on Linux, the DMG on macOS, the MSI on Windows.
             targetFormats(
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.AppImage,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb,
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg,
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
             )
             modules("java.instrument", "jdk.unsupported", "java.net.http")
             packageName = "Valroot"
@@ -28,6 +33,19 @@ compose.desktop {
             description = "Local-first, watch-only crypto portfolio tracker"
             vendor = "NuperSu"
             linux { iconFile.set(project.file("valroot-icon.png")) }
+            macOS {
+                bundleID = "io.valroot.desktop"
+                dockName = "Valroot"
+                iconFile.set(project.file("valroot-icon.icns"))
+            }
+            windows {
+                // Never change it: Windows Installer recognizes later versions as upgrades of this product by this ID.
+                upgradeUuid = "07683d7f-d4ab-47a9-a87b-9ea40334633e"
+                menuGroup = "Valroot"
+                perUserInstall = true
+                shortcut = true
+                iconFile.set(project.file("valroot-icon.ico"))
+            }
         }
     }
 }

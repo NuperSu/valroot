@@ -14,13 +14,14 @@ import java.nio.file.Path
 
 fun main(args: Array<String>) {
     val demo = "--demo" in args
+    val paths = DesktopPaths.of(DesktopOs.current(), Path.of(System.getProperty("user.home")))
     val directory =
         if (demo) {
             Files.createTempDirectory(
                 "valroot-demo-",
             )
         } else {
-            dataDirectory(Path.of(System.getProperty("user.home"), ".local", "share"))
+            paths.data
         }
 
     fun dimension(
@@ -33,7 +34,7 @@ fun main(args: Array<String>) {
             ?.let { args.getOrNull(it + 1)?.toIntOrNull() }
             ?.coerceIn(320, 4096) ?: fallback
     // API secrets in the database are sealed with a key kept outside the data folder; the demo keeps it in memory.
-    if (!demo) DeviceSecretKeyFile.use(deviceSecretKeyFile(Path.of(System.getProperty("user.home"))))
+    if (!demo) DeviceSecretKeyFile.use(paths.secretKey)
     val opened = runCatching { DesktopHost(directory, demo) }
     val host = opened.getOrNull()
     val inUse = opened.exceptionOrNull() is DataFolderInUse
@@ -82,10 +83,10 @@ fun main(args: Array<String>) {
     }
 }
 
-/** The data folder under [share]. */
+/** The Linux data folder under [share]; see [DesktopPaths] for every platform. */
 internal fun dataDirectory(share: Path): Path = share.resolve("valroot")
 
-/** The key that seals API secrets: in the configuration folder, so copying the data folder does not copy it. */
+/** The Linux key that seals API secrets: in the configuration folder, so copying the data folder does not copy it. */
 internal fun deviceSecretKeyFile(home: Path): Path = home.resolve(".config").resolve("valroot").resolve("device-secret.key")
 
 /** The Valroot logo (watch-only wallet), rendered from `design/logo/valroot.svg`. */

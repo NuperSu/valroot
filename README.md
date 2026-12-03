@@ -1,6 +1,6 @@
 # Valroot
 
-Valroot is a watch-only cryptocurrency portfolio tracker for Android and Linux desktop, built with Kotlin Multiplatform. Main, Portfolio and Insights share the same interface across both platforms. The menu opens accounts, public Bitcoin addresses, activity, reports and settings.
+Valroot is a watch-only cryptocurrency portfolio tracker for Android and desktop (Linux, macOS on Apple silicon, and Windows), built with Kotlin Multiplatform. Main, Portfolio and Insights share the same interface across both platforms. The menu opens accounts, public Bitcoin addresses, activity, reports and settings.
 
 Track [Bitcoin addresses, public descriptors and xpub wallets](docs/bitcoin-wallets.md) through Esplora, [EVM addresses](docs/evm.md) through Alchemy, and [Solana SOL, fungible tokens and native staking](docs/solana.md) through Helius. Address discovery for descriptors and xpubs has a scan limit. [Connect Bybit, Binance or MEXC](docs/exchanges.md) with read-only API keys, or track Hyperliquid spot by public address. Valroot does not sign transactions or accept private keys.
 
@@ -33,7 +33,7 @@ phone_user=$(adb shell am get-current-user) || exit
 
 If Gradle selects a different SDK from the one you prepared, set `sdk.dir=/absolute/path/to/sdk` in local `local.properties`. The selected SDK must contain the required platform, build tools and accepted licenses. Keep `ANDROID_HOME` and `ANDROID_SDK_ROOT` consistent when setting both.
 
-The wrapper pins Gradle 9.8.1 with a distribution checksum. Dependency versions are in `gradle/libs.versions.toml`. CI uses JDK 25, installs the required SDK, validates the wrapper, runs checks, and compiles the shared iOS libraries. Successful runs upload the Android debug APK, Linux desktop JAR and self-contained Linux archive. The Android instrumentation APK is built for device testing.
+The wrapper pins Gradle 9.8.1 with a distribution checksum. Dependency versions are in `gradle/libs.versions.toml`. CI uses JDK 25, installs the required SDK, validates the wrapper, runs checks, and compiles the shared iOS libraries. Successful runs upload the Android debug APK, Linux desktop JAR and self-contained Linux archive. Separate macOS and Windows jobs run the core and desktop tests on those systems and upload an unsigned DMG and MSI. The Android instrumentation APK is built for device testing.
 
 ## Structure
 

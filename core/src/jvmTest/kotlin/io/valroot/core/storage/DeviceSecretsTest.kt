@@ -59,7 +59,10 @@ class DeviceSecretsTest {
             DeviceSecretKeyFile.use(file)
             val sealed = DeviceSecrets.seal("SECRETSECRETSECRET")
             assertEquals(32, Files.size(file))
-            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+            // Owner-only where the file system has POSIX permissions; Windows relies on the profile folder's access rules.
+            if (file.fileSystem.supportedFileAttributeViews().contains("posix")) {
+                assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+            }
             // A restart reads the same key; another key cannot open the value.
             DeviceSecretKeyFile.use(file)
             assertEquals("SECRETSECRETSECRET", DeviceSecrets.open(sealed))

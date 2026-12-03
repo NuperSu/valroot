@@ -48,13 +48,14 @@ internal class DesktopHost(
             locked = { privacyLock.locked.value },
         )
     private val sync = DesktopSync(state, prices)
+    private val lockStore = SecureLockStore.forPlatform(DesktopOs.current(), state.directory)
     private val privacyLock =
         PrivacyLock(
-            store = SecureLockStore(state.directory.resolve("lock-verifier")),
+            store = lockStore,
             threads = state.threads,
             elapsedMillis = LockClock()::elapsedMillis,
             application = { state.app.value },
-            storeName = "Secret Service",
+            storeName = lockStore.vaultName,
             afterErase = { reconcileRefreshPreferences() },
             onErased = { state.dataRevision.update { it + 1 } },
         )

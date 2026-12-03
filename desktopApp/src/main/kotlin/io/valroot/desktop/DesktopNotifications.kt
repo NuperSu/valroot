@@ -12,12 +12,14 @@ import javax.swing.SwingUtilities
 
 /**
  * Shows alerts and updates as system notifications. Linux uses `notify-send` when it is on PATH, which reaches the desktop's
- * notification daemon directly. Otherwise a system tray balloon is used where the platform has a tray, and nothing is shown.
+ * notification daemon directly; macOS uses `osascript`, which posts to Notification Centre. Otherwise (Windows, or Linux
+ * without `notify-send`) a system tray balloon is used where the platform has a tray, and nothing is shown.
  * [show] never throws, so a failed notification does not fail the check that produced it, and it is safe to call from a
  * background thread.
  */
 internal object DesktopNotifications {
     private const val SEND_TIMEOUT_SECONDS = 5L
+    private const val NOTIFY_SCRIPT = "display notification (item 2 of argv) with title (item 1 of argv)"
     private val notifySend: String? by lazy { findOnPath("notify-send") }
 
     /** Created on first use and touched only on the Swing thread. */
@@ -31,6 +33,9 @@ internal object DesktopNotifications {
             val command = notifySend
             if (command != null) {
                 sendWithNotifySend(command, title, body)
+            } else if (DesktopOs.current() == DesktopOs.MACOS) {
+                // The text reaches the script as arguments, never as script source.
+                send(listOf("osascript", "-e", "on run argv", "-e", NOTIFY_SCRIPT, "-e", "end run", "--", title, body))
             } else if (SystemTray.isSupported()) {
                 SwingUtilities.invokeLater { runCatching { showInTray(title, body) } }
             }
@@ -43,8 +48,12 @@ internal object DesktopNotifications {
         body: String,
     ) {
         // Arguments go straight to the process without a shell. "--" ends option parsing, so text starting with "-" is shown.
+        send(listOf(command, "--app-name=Valroot", "--", title, body))
+    }
+
+    private fun send(command: List<String>) {
         val process =
-            ProcessBuilder(listOf(command, "--app-name=Valroot", "--", title, body))
+            ProcessBuilder(command)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start()
