@@ -18,12 +18,33 @@ class JvmDatabaseFiles(
         io.valroot.core.storage
             .walIsEmpty(live)
 
+    /**
+     * Windows refuses to replace a file another program (a virus scanner, the search indexer) briefly holds open, so a
+     * refused replacement is retried for up to [REPLACE_WAIT_MILLIS]; a missing file is not retried.
+     */
     override fun replaceLive(staging: String) {
-        Files.move(Path.of(staging), live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        var waited = 0L
+        while (true) {
+            try {
+                Files.move(Path.of(staging), live, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                return
+            } catch (refused: java.nio.file.FileSystemException) {
+                val busy =
+                    refused !is java.nio.file.NoSuchFileException && refused !is java.nio.file.AtomicMoveNotSupportedException
+                if (!busy || waited >= REPLACE_WAIT_MILLIS) throw refused
+                Thread.sleep(REPLACE_RETRY_MILLIS)
+                waited += REPLACE_RETRY_MILLIS
+            }
+        }
     }
 
     /** Deletes [path] with any write-ahead log and shared-memory file SQLite left beside it. */
     override fun delete(path: String) {
         for (suffix in listOf("", "-wal", "-shm", "-journal")) Files.deleteIfExists(Path.of(path + suffix))
+    }
+
+    private companion object {
+        const val REPLACE_WAIT_MILLIS = 3_000L
+        const val REPLACE_RETRY_MILLIS = 100L
     }
 }
