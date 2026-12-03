@@ -138,6 +138,35 @@ class BackupTest {
         }
     }
 
+    /** An earlier build backed up every table, including the revision counter a later build had added. */
+    @Test fun aBackupHoldingTheRevisionCounterRestoresWithoutIt() {
+        BundledSqliteDatabase(":memory:").use { source ->
+            val app =
+                io.valroot.core.application
+                    .PortfolioApplication(source) { 0L }
+            app.settings.updateOnboarding(io.valroot.core.onboarding.OnboardingAction.Skip)
+            app.demo.seed()
+            val withCounter = PortableBackup((PortableBackup.discover(source).tables + "ledger_revision").sorted()).export(source)
+            BundledSqliteDatabase(":memory:").use { staging ->
+                io.valroot.core.application
+                    .PortfolioApplication(staging) { 0L }
+                PortableBackup.discover(staging).restoreToStaging(staging, withCounter)
+                assertEquals(
+                    source.query("SELECT COUNT(*) FROM ledger_activities"),
+                    staging.query("SELECT COUNT(*) FROM ledger_activities"),
+                )
+                assertEquals(
+                    1,
+                    staging
+                        .query("SELECT COUNT(*) FROM ledger_revision")
+                        .single()
+                        .single()!!
+                        .toInt(),
+                )
+            }
+        }
+    }
+
     @Test fun restoreRejectsDataAfterTheEndOfTheBody() {
         BundledSqliteDatabase(":memory:").use { source ->
             source.execute("CREATE TABLE item (id TEXT PRIMARY KEY)")

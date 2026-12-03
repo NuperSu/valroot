@@ -91,6 +91,27 @@ class PortableBackup(
                     io.valroot.core.application.LedgerRevision.LOCAL_TABLES + "android_metadata"
             ).joinToString(",") { "'$it'" }
 
+        /** Reads one table's columns and rows without restoring them. */
+        private fun skipTable(input: FieldReader) {
+            val columnCount = input.number().toInt()
+            require(columnCount in 1..1000) { "Malformed backup" }
+            repeat(columnCount) { input.required() }
+            var rows = 0L
+            while (true) {
+                when (input.required()) {
+                    "R" -> {
+                        repeat(columnCount) { input.next() }
+                        rows++
+                    }
+                    "E" -> {
+                        require(input.number() == rows) { "Backup row count mismatch" }
+                        return
+                    }
+                    else -> throw IllegalArgumentException("Malformed backup")
+                }
+            }
+        }
+
         /**
          * Discover durable application tables; Bitcoin scan working tables, market feed caches, device settings and the
          * ledger revision counter are excluded.
@@ -177,7 +198,7 @@ class PortableBackup(
         val archiveVersion = input.number().toInt()
         val tableCount = input.number().toInt()
         require(tableCount >= 1) { "Backup table set mismatch" }
-        require(tableCount <= tables.size) { NEWER_VERSION }
+        require(tableCount <= tables.size + io.valroot.core.application.LedgerRevision.LOCAL_TABLES.size) { NEWER_VERSION }
         // A row the schema refuses (a missing value, a broken reference) is a damaged backup, like any other.
         try {
             db.transaction {
@@ -215,6 +236,12 @@ class PortableBackup(
                 var expectedIndex = 0
                 repeat(tableCount) {
                     val table = input.required()
+                    // An earlier build backed up the device-local revision counter a later build had added; it is
+                    // cache state, so it is read past instead of refused as a newer table.
+                    if (table in io.valroot.core.application.LedgerRevision.LOCAL_TABLES) {
+                        skipTable(input)
+                        return@repeat
+                    }
                     val position = tables.indexOf(table)
                     require(position >= 0) { NEWER_VERSION }
                     require(position >= expectedIndex) { "Backup table order mismatch" }
