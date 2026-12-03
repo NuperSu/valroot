@@ -6,9 +6,9 @@ Extract the model header, navigation, cards, tabs, capsules, coin rows, metric g
 
 Create explicit states for Main, Portfolio, Coin detail, Transactions, Insights, Accounts and Settings. Keep data acquisition outside the renderers. Navigation must preserve portfolio, quote, tab, filters, ranges and drafts across recreation, with predictable back/close behavior and desktop keyboard focus.
 
-Render the shared production components with the same deterministic fixture used by the reference preview. This proves composition before backend availability becomes an excuse to substitute older panels. Integrations then supply the same typed contracts.
+Render the shared production components with the same deterministic fixture used by the reference preview. This verifies the composition independently of backend availability. Integrations then supply the same typed contracts.
 
-**Exit:** side-by-side visual review passes for every modeled screen at the three target sizes and enlarged text. No unexplained structural differences remain. This is a presentation milestone, not a fully functional release.
+**Exit:** side-by-side visual review passes for every modeled screen at the three target sizes and enlarged text. No unexplained structural differences remain. This milestone covers presentation; later phases establish functionality and release acceptance.
 
 ## Current acceptance status
 

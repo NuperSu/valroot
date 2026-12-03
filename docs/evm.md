@@ -63,13 +63,13 @@ A 1inch key (free from business.1inch.com, Settings › API Keys) adds what Alch
   - The remaining difference follows 1 ms after the chain's last transaction.
   - Each read recomputes the adjustments. Accounting values an inflow at a saved historical market price when available and marks the resulting basis as estimated.
   - A chain whose last check left a difference is read again even when nothing new was listed.
-- **Balance check:** after each full read, every listed token balance is compared with Alchemy's, except hidden assets. Spam tokens' events need not add up. A difference shows on the chain rather than as a silently wrong total.
+- **Balance check.** After each full read, Valroot compares the recorded balance of each listed token with Alchemy's balance. It skips hidden assets, since spam tokens' events need not add up. Valroot flags the affected chain when balances differ.
   - When Alchemy's token list is complete (it returns no page key), a token the ledger holds and Alchemy does not list counts as a balance of zero. Alchemy documents no way to fetch a further page, so with a page key only listed tokens are compared.
   - On HyperEVM every token the ledger knows is read on the chain, so all of them are compared except those whose balance could not be read.
 - **Rebasing tokens:** Lido stETH, ether.fi eETH, Origin Dollar and Ampleforth on Ethereum change balance without transfers.
   - On every refresh, including one with no new transfer, the ledger is brought to Alchemy's balance with one activity at the time of the check.
   - Growth of a yield token is a reward; other changes, including Ampleforth's supply adjustments and Lido's 1–2 wei transfer rounding, are adjustments.
-  - The rewards are booked when seen rather than day by day, so earlier chart points show the transferred amount.
+  - Valroot books rewards when it detects them, so earlier chart points show the transferred amount.
 
 ## Assets and coins
 
@@ -110,7 +110,7 @@ A chart point sums the holdings that have a fresh price at that time. A holding 
 ## Limits
 
 - **Not decoded:** DeFi positions, liquidity tokens and bridges (L3).
-- **History length:** a history longer than 400 pages per list is refused rather than truncated.
+- **History length:** Valroot rejects histories longer than 400 pages per list.
 - **Unsupported chains:** chains outside the list above cannot be tracked.
 
 ## HyperEVM (chain 999)

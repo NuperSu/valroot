@@ -9,7 +9,7 @@ Exchange export files (Binance ZIP/CSV, Bybit ZIP/CSV, MEXC XLSX) extend the sam
 1. **Read** (`jvmSharedMain`, `ExportFileReader`): each selected file becomes tables of exact cell text. ZIP archives yield their CSV and XLSX members; XLSX workbooks yield one table per sheet. Formulas are never evaluated: a cell with a formula is marked, and a format that needs it rejects the file. Dates stored as Excel serial numbers keep their serial and the workbook's date system.
 2. **Detect** (`commonMain`, `ExchangeReports`): a table's report is identified by its header cells (after any metadata preamble), not by the file name. The name is read only for a time zone (`…(UTC+4)…`) and to tell a MEXC futures statement from a spot one (file, archive member or sheet named "futures"). Duplicate column names keep their positions. Each report has an exchange, a product family (spot, funding, futures, card), an evidence role and a parser version.
 3. **Interpret**: each row becomes a normalized record: status, time (resolved per column), legs with exact amounts, the transfer's transaction ID where the file has one, and the original cells.
-4. **Match**: records are compared with what the account already holds (API and earlier imports) as economic events, not rows.
+4. **Match**: records are compared with existing API and import evidence as economic events.
 5. **Commit** (one transaction): source rows, events, derived activities, opening recalculation and the receipt. Changed matching outcomes require a new preview and roll back the transaction. Grouped events retain every physical source row and its exact cells.
 
 ## Limits

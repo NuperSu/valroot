@@ -215,7 +215,7 @@ Each phase must have tests and a written decision record for important tradeoffs
 ### Phase 15 — Bitcoin networks, addresses and descriptors
 - Support Bitcoin mainnet first; network identifiers designed to prevent mixing testnet/signet/mainnet.
 - Validate Bech32/Bech32m/Base58 addresses; import watch-only addresses, descriptors or public extended keys with clear origin/derivation details.
-- Support legacy, nested SegWit, native SegWit and Taproot where practical; robust receive/change derivation and configurable gap scanning.
+- Support legacy, nested SegWit, native SegWit and Taproot where practical. Derive receive and change addresses, and make the scan gap configurable.
 - Select/audit a mature cryptography/descriptor implementation instead of hand-rolling consensus-critical parsing.
 - Acceptance: known BIP test vectors, malformed descriptors, duplicate watch sets, and receive/change derivation cases pass.
 
@@ -305,7 +305,7 @@ Each phase must have tests and a written decision record for important tradeoffs
 - Acceptance: test fixtures cover leverage/liabilities, bridge transfers, partial swaps and unknown basis with no hidden double counts.
 
 ### Phase 31 — Local multi-device synchronization (optional)
-- Design sync separately from import/export: encrypted user-controlled files/backup targets, versioned object IDs, conflicts and robust edit merging.
+- Design sync separately from import and export. Use encrypted files or backup targets users control, version object IDs, and handle conflicts when merging edits.
 - Never assume an always-online backend; preserve privacy and account integrity.
 - Acceptance: divergent Android and desktop edits reconcile deterministically without losing source provenance or duplicating events.
 

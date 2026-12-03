@@ -1,10 +1,10 @@
 # Roadmap: make the uiModel design the working Valroot application
 
-Planning baseline: 2 November 2026. This is an implementation and acceptance plan, not a claim that the current frontend reproduces the model or that the financial backend is complete.
+Planning baseline: 2 November 2026. The status table below records which screens and calculations still need work.
 
 ## Outcome
 
-Deliver the application shown in `uiModel`, with its actual screen composition, information hierarchy, charts, rows, transaction cards and forms backed by real services. Similar colors, navigation labels and button placement are insufficient. Preserve local databases, identities, evidence, corrections, backups and exact financial calculations.
+Use the screen layouts, information hierarchy, charts, rows, cards and forms from `uiModel`. Connect them to application services. Preserve local databases, identities, evidence, corrections, backups and exact financial calculations.
 
 The initial tracking release remains Bitcoin-first. Multiple coins in market discovery do not imply that their wallets or chains are supported. Additional chain integrations require their own authorized scope and acceptance gates. Cloud accounts, subscriptions and AI must not be prerequisites for the local application.
 

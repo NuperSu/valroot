@@ -1,6 +1,6 @@
 # Exchange futures
 
-Valroot keeps read-only futures records for exchange accounts and shows them in the Futures view, which opens from the Portfolio page (the selected portfolio's exchange accounts, archived ones left out) and from each exchange account's details (that account only). The API gives the latest information and file imports give older history. Each source works on its own, and whatever a source does not cover is named next to the figures, never instead of them. The remaining work is in the [exchange futures roadmap](exchange-futures-roadmap.md).
+Valroot keeps read-only futures records for exchange accounts. Open Futures from Portfolio to see the selected portfolio's non-archived exchange accounts, or from an exchange account's details to see that account. The API gives the latest information and file imports add older history. Either source can work on its own. Coverage gaps appear next to the figures. See the [exchange futures roadmap](exchange-futures-roadmap.md) for planned work.
 
 Futures records stay out of holdings, portfolio totals, cost basis and Insights. Holdings change only as before: Hyperliquid perps count in USDC (see [exchanges](exchanges.md#hyperliquid-hypercore)), Bybit's Unified balance includes its collateral, and transfers between spot or funding wallets and futures are shown as futures flows.
 

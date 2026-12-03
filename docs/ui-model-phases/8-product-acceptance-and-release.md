@@ -14,4 +14,4 @@ Run the JDK 25 wrapper checks for core JVM/Android host, shared UI, desktop, And
 
 Complete a current requirement audit of the original roadmap and open Bitcoin/security/reliability gates. UI completion alone cannot certify them. Publish supported asset/provider/accounting/notification limits and reproducible recovery guidance. Keep new integrations and hosted services outside the release unless separately approved and tested.
 
-**Exit:** visual, interaction, financial and platform gates all pass, with explicit remaining scope. A screen with a permanently unavailable modeled feature is not called fully functional.
+**Exit:** visual, interaction, financial and platform gates all pass, with explicit remaining scope. Every modeled feature works; a permanently unavailable state fails this gate.

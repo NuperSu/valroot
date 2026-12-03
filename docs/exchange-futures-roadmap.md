@@ -1,8 +1,8 @@
 # Exchange futures roadmap
 
-Build read-only futures tracking for Binance, Bybit, MEXC and Hyperliquid on Android and Linux desktop. Cover linear and inverse perpetuals, and dated futures where the venue offers them. The finished feature shows current positions, open and historical orders, fills, closed positions, realized and unrealized P&L, funding, fees, transfers and liquidations, wherever the source provides them.
+Build read-only futures tracking for Binance, Bybit, MEXC and Hyperliquid on Android and Linux desktop. Cover linear and inverse perpetuals, and dated futures where the venue offers them. The feature will show current positions, open and historical orders, fills, closed positions, realized and unrealized P&L, funding, fees, transfers and liquidations where sources provide them.
 
-This roadmap is medium-term. It is developed in milestones alongside Phase 8 acceptance; see [roadmap status](roadmap-status.md). What exists today is described in [exchange futures](exchange-futures.md).
+The futures milestones run alongside Phase 8 acceptance. See [roadmap status](roadmap-status.md) and the [current futures support](exchange-futures.md).
 
 ## Progress
 
@@ -13,11 +13,11 @@ This roadmap is medium-term. It is developed in milestones alongside Phase 8 acc
 
 ## Division of sources
 
-The API gives the latest information; file imports give the rest of the history. Each source also works on its own: an account with only an API key, or only imported files, gets the full futures view from what that source provides, marked incomplete where the other source would add more.
+The API gives the latest information and imported files fill in older history. Either source can work on its own.
 
-**Incomplete data is always shown, never hidden.** Every position, order, fill, P&L figure and total that Valroot has is displayed, with a note on what it does not cover (a period, a stream, a price or an account). Incompleteness is never a reason to blank a figure or leave a section out.
+Keep every available position, order, fill, P&L figure and total visible. Name the missing period, stream, price or account beside the affected figures.
 
-- **API:** current positions, equity and working orders, plus recent history as far back as each venue's API keeps it (for example, Binance COIN-M fills go back 6 months). API history streams stop at the venue's retention limit rather than trying to rebuild older history.
+- **API.** Read current positions, equity, working orders and history up to the venue's retention limit. For example, Binance COIN-M fills go back 6 months.
 - **File imports:** history older than the API reaches, and streams the API cannot read under Valroot's read-only permissions.
 - **Coverage:** an account's futures history is the API range joined with the imported ranges. A gap between them is reported with an import action that names the missing period.
 - **Overlap:** where the two meet, records match by stable IDs (see section 1), so importing a file that also covers the API period adds nothing twice.
@@ -82,7 +82,7 @@ Out of scope: options, order placement, tax reporting and reconstructed historic
 
 ## 4. UI integration and validation
 
-- **Entry points:** a Futures entry from Portfolio and from each exchange account opens the same view. Portfolio uses its selected scope; Accounts prefilters to that exchange account. The view reuses the existing design and navigation.
+- **Entry points:** a Futures entry from Portfolio and from each exchange account opens the same view. Portfolio uses its selected scope; Accounts prefilters to that exchange account. The view uses the existing design and navigation.
 - **Tabs:**
   - **Positions:** equity, unrealized P&L, and open positions with side, size, entry and mark price, and exposure.
   - **Orders:** working orders separated from order history, opening linked fills.
@@ -90,7 +90,7 @@ Out of scope: options, order placement, tax reporting and reconstructed historic
 - **Detail views:** margin, leverage, liquidation price and source evidence, when available.
 - **Layout:** Android uses compact rows with drill-down; desktop uses sortable tables.
 - **Hide amounts:** applies to summaries, rows, details, charts and accessibility labels.
-- **States:** stale snapshots, API failures, empty accounts and history gaps are shown as distinct states. A failure or gap appears next to the data that is still available, never in its place. An import action appears where files can extend coverage.
+- **States.** Distinguish stale snapshots, API failures, empty accounts and history gaps. Show failures and gaps next to saved data. Offer an import when files can extend coverage.
 - **Staged release:**
   1. Validate file imports and reconciliation with fixtures.
   2. Verify API snapshots and restarts for each venue.

@@ -1,8 +1,10 @@
 # Valroot
 
-A Kotlin Multiplatform, watch-only portfolio tracker for Android and desktop. Its shared interface uses Main, Portfolio and Insights, with account, public Bitcoin address, activity, reporting and settings workflows available from the menu. The shared core provides exact amounts, ownership scopes, SQLite persistence, raw provenance, a versioned activity ledger, Esplora history, historical holdings, asset prices, FIFO accounting, user corrections, reconciliation and encrypted portable backup. Public descriptors and xpub wallets support bounded address discovery; see [supported wallet imports](docs/bitcoin-wallets.md). EVM addresses are read through Alchemy ([EVM](docs/evm.md)), Bybit, Binance and MEXC accounts through read-only API keys, and Hyperliquid spot accounts by public address ([exchanges](docs/exchanges.md)). Valroot does not sign transactions or accept private keys. Release 1.0.0 limits, builds and recovery steps are in [release](docs/release.md); the [Gate D audit](docs/gate-d-audit.md) lists what remains.
+Valroot is a watch-only cryptocurrency portfolio tracker for Android and Linux desktop, built with Kotlin Multiplatform. Main, Portfolio and Insights share the same interface across both platforms. The menu opens accounts, public Bitcoin addresses, activity, reports and settings.
 
-Solana mainnet addresses support SOL, fungible tokens and native staking through Helius. See [Solana wallets](docs/solana.md) for setup and coverage. The [product roadmap status](docs/roadmap-status.md) tracks the remaining gates.
+Track [Bitcoin addresses, public descriptors and xpub wallets](docs/bitcoin-wallets.md) through Esplora, [EVM addresses](docs/evm.md) through Alchemy, and [Solana SOL, fungible tokens and native staking](docs/solana.md) through Helius. Address discovery for descriptors and xpubs has a scan limit. [Connect Bybit, Binance or MEXC](docs/exchanges.md) with read-only API keys, or track Hyperliquid spot by public address. Valroot does not sign transactions or accept private keys.
+
+Valroot stores exact amounts in SQLite and keeps a versioned ledger with source records, ownership scopes, user corrections and reconciliation. It calculates historical holdings, values assets with saved prices, tracks FIFO lots and exports encrypted portable backups. See the [release limits and recovery instructions](docs/release.md), [Gate D audit](docs/gate-d-audit.md) and [roadmap status](docs/roadmap-status.md).
 
 ## Build and run
 
@@ -13,7 +15,7 @@ Use JDK 25 and an Android SDK with platform 37 (`platforms;android-37.0`) and bu
 ./gradlew :desktopApp:run
 ```
 
-Headless shared UI tests need an X display; use Xvfb with `SKIKO_RENDER_API=SOFTWARE` on Linux.
+Headless shared UI tests need an X display. On Linux, use Xvfb with `SKIKO_RENDER_API=SOFTWARE`.
 
 For a fresh Android 8.0+ development install, use Android Studio or build the debug APK with `./gradlew :androidApp:assembleDebug`. The APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 
@@ -35,11 +37,11 @@ The wrapper pins Gradle 9.8.1 with a distribution checksum. Dependency versions 
 
 ## Structure
 
-- `core`: shared financial/identity primitives, ownership, transactional storage, provenance, ledger, connector contracts and synchronization, asset/price registry, holdings, accounting, overlays and portable backup; common tests run on JVM and Android host, with SQLite integration tests on JVM.
+- `core`: shared types for amounts and identities, ownership, storage, the ledger, connectors and sync, assets and prices, holdings, accounting, corrections and portable backup. Common tests run on JVM and Android host. SQLite integration tests run on JVM.
 - `sharedUi`: shared responsive Compose portfolio workflows for Android and JVM.
-- `androidApp`: activity, foreground sync service and notification, document picker, WorkManager refresh and native reliability harness.
+- `androidApp`: activity, foreground sync service and notification, document picker, WorkManager refresh and native reliability tests.
 - `desktopApp`: Compose desktop window, file dialogs, scheduled refresh and runnable JAR packaging.
-- `uiModel`: deterministic Compose fixture host (`./gradlew :uiModel:run`) that renders the shared presentation layer with illustrative crypto-only data and preview actions; it reads no ledger and calls no provider.
+- `uiModel`: Compose preview with fixed crypto examples and sample actions (`./gradlew :uiModel:run`). It reads no ledger and calls no providers.
 
 Source requests require consent and disclose watched addresses to the chosen HTTPS indexer. The live database is plaintext; the optional privacy lock is a screen barrier, while portable backups are encrypted. Logs use fixed event names without free-form messages, exception payloads or portfolio data. There is no analytics or telemetry integration.
 

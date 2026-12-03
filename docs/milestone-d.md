@@ -1,6 +1,6 @@
 # Milestone D acceptance map
 
-Phases 21–23 provide the shared Android and Linux desktop product workflows, and the local checks listed below pass. The open items named earlier (connector execution through the registry, reconciliation integration, the descriptor implementation and Bitcoin financial acceptance) are assessed in the [Gate D audit](gate-d-audit.md); Gate D is not fully accepted while the items listed there remain. This document does not certify a production security audit.
+Phases 21–23 provide the shared Android and Linux desktop product workflows, and the local checks listed below pass. The [Gate D audit](gate-d-audit.md) assesses the remaining acceptance items: connector execution through the registry, reconciliation integration, the descriptor implementation and Bitcoin financial acceptance. Gate D is not fully accepted while its open items remain. This document does not certify a production security audit.
 
 | Requirement | Implementation and inspected evidence |
 | --- | --- |

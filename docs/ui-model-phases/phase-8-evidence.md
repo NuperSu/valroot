@@ -68,7 +68,7 @@ Fixture results come from deterministic tests with synthetic data; live results 
 - Every clickable or checkable element on Main, Portfolio, Insights, Settings, Connections, the coin page tabs, Add and the manual form has a spoken label in the Android release build (uiautomator scan, 0 unlabelled of 5–16 per screen).
 - With Hide amounts on, no amount-like text or description appears in Android accessibility output on Portfolio, Insights (scrolled through) or the coin page and its transactions; futures transfers and pooled Hyperliquid collateral are masked too (`FuturesAmountPrivacyTest`).
 - Charts carry a spoken summary of their range, start, end, change, low and high; candle charts take these from their candles. With amounts hidden only times and the change remain, and no change is given across reported and recorded quantities (`InteractiveChartTest`, `ReportedBalanceDisplayTest`).
-- Tab and Shift+Tab leave the multi-line fields (notes, Bitcoin address or descriptor, wallet expression) instead of typing a tab (`ModelTransactionDialogTest`).
+- Tab and Shift+Tab move focus out of the multi-line fields (notes, Bitcoin address or descriptor, wallet expression) without inserting tab characters (`ModelTransactionDialogTest`).
 - Open: a TalkBack walk-through (focus order, dialog dismissal and focus return) on a phone. The emulator image has TalkBack, but its spoken output could not be recorded.
 
 ## Visual review
@@ -104,7 +104,7 @@ Recorded, not release blockers:
 - Internal identifiers and raw timestamps in user text: the manual review (`bitcoin:btc`, `TRADE_LEG`), activity details (atomic units, entry IDs), transaction cards and coin sources (ISO timestamps), exchange receipts (`binance.trades: 2`), the export file name (`valroot-bitcoin:btc-transactions.csv`, saved by Android as `…_btc…`).
 - Loading market data on Main does not price held assets; Portfolio shows BTC unpriced until "Allow CoinGecko price requests" is also accepted under Price observations.
 - After a file-only exchange import, the exchange's BTC was unpriced in its own Portfolio row and blanked the coin's Market Value until the next automatic price refresh; both holdings were labelled "Other" on the coin page, and the account said "Enter this account's API key again to refresh it." although it never had one. Repro: Settings › Devices & Data › Import exchange exports with a Binance trade CSV, then open Portfolio. The exchange coins were priced by the next automatic price refresh; a pull-to-refresh inside the refresh cooldown did not price them.
-- Fractional-cent trade totals are refused, not rounded (Phase 3 decision); rounding the cash leg needs the maintainer's decision.
+- Fractional-cent trade totals are refused under the Phase 3 decision. Rounding the cash leg needs the maintainer's decision.
 - An empty portfolio shows "—" as its value while Performance shows $0.00.
 - "Leaves out N without a historical price" also counts priced holdings without a cost basis (such as a negative cash balance).
 - A HyperEVM or local account's tools list Bitcoin-only actions (Review UTXOs, order verification).

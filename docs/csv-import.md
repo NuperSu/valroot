@@ -27,7 +27,7 @@ Each row becomes a manual entry whose ID is a hash of the account and the row's 
 
 ## Preview, commit and receipt
 
-The preview checks every row and saves nothing. Import saves every new row in one transaction with a receipt; if anything fails, nothing is saved. Rows are re-checked in that transaction, so a row saved meanwhile is skipped rather than duplicated. Invalid rows are listed on the receipt with their reason and are not saved.
+The preview checks rows without saving them. Valroot saves new rows and the receipt in one transaction, which rolls back on failure. It checks rows again during import and skips any already saved. The receipt lists each invalid row and why Valroot skipped it.
 
 Settings › Data › CSV Import History lists receipts: file, time, account and counts, with each row's outcome.
 
