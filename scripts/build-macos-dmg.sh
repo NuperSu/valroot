@@ -16,7 +16,9 @@ fail() {
 }
 
 cd "$(dirname "$0")/.."
-[[ -x ./gradlew ]] || fail "Run this from a copy of the Valroot repository (gradlew not found)."
+[[ -f ./gradlew ]] || fail "Run this from a copy of the Valroot repository (gradlew not found)."
+# An unzipped copy can lose the executable bit.
+chmod +x ./gradlew
 [[ "$(uname -s)" == "Darwin" ]] || fail "This script builds the macOS installer; run it on a Mac."
 [[ "$(uname -m)" == "arm64" ]] || fail "Valroot needs a Mac with Apple silicon (M1 or later); Intel Macs are not supported."
 
