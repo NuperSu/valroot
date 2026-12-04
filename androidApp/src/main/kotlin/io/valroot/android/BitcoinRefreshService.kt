@@ -23,7 +23,7 @@ open class BitcoinRefreshService : Service() {
     @Volatile private var stopping = false
 
     /** Why the service stopped early; replaces a failed run's message, since cancellation is the visible cause. */
-    @Volatile private var stopMessage = "Sync stopped before it finished. Saved data is unchanged; retry."
+    @Volatile private var stopMessage = "Sync stopped before it finished. Retry."
 
     protected open val workExecutor: java.util.concurrent.Executor get() = RefreshWorker.syncExecutor
 
@@ -120,7 +120,7 @@ open class BitcoinRefreshService : Service() {
         startId: Int,
         fgsType: Int,
     ) {
-        stopMessage = "Android's background time limit was reached. Saved data is unchanged; retry."
+        stopMessage = "Android's background time limit was reached. Retry."
         stopping = true
         RefreshWorker.syncStatus.value = RefreshWorker.syncStatus.value.copy(phase = SyncPhase.ERROR, message = stopMessage)
         stopForeground(STOP_FOREGROUND_REMOVE)

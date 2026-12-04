@@ -1,6 +1,7 @@
 package io.valroot.core.application
 
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
+import io.valroot.core.bitcoin.BitcoinProviderException
 import io.valroot.core.bitcoin.EsploraTransport
 import io.valroot.core.evm.AlchemyTransport
 import io.valroot.core.evm.EVM_FAMILY
@@ -64,9 +65,13 @@ class HostRefresh(
             exchanges.isNotEmpty() ||
             app.evm.hyperCoreTargets().any { account == null || it.first == account }
 
+    /** Set when [connectors] could not refresh the coin catalog; [summary] shows it as a note. */
+    private var catalogNote: String? = null
+
     /**
      * The connectors of every source that takes part. Exchange symbols are matched to coins through the catalog, so
-     * [refreshCatalog] runs first when an exchange takes part.
+     * [refreshCatalog] runs first when an exchange takes part; when it fails, the exchanges still refresh and [summary]
+     * says so.
      */
     fun connectors(
         bitcoin: (() -> SourceConnector)?,
@@ -130,7 +135,14 @@ class HostRefresh(
             val helius = HeliusTransport(apiKey = { app.solana.heliusApiKey() }, beforeRequest = check)
             connectors += SolanaConnector(helius::post)
         }
-        if (!recoverHistory && exchanges.isNotEmpty()) runCatching(refreshCatalog)
+        if (!recoverHistory && exchanges.isNotEmpty()) {
+            try {
+                refreshCatalog()
+            } catch (failure: Exception) {
+                if (failure.isRefreshCancellation()) throw failure
+                catalogNote = CATALOG_NOT_UPDATED
+            }
+        }
         exchanges.filter { !recoverHistory }.forEach { kind ->
             connectors +=
                 JvmExchanges.of(kind).connector(app) { cancelCheck(kind.label) }
@@ -140,7 +152,9 @@ class HostRefresh(
 
     /**
      * Runs [connectors], at the same time when the host gave [openDatabase]; [onProgress] gets each step's text,
-     * prefixed with its source. Every source runs to its end; then the first failure, in connector order, is thrown.
+     * prefixed with its source. A source that fails gives a failed outcome, so the others' outcomes still reach the
+     * host. A cancellation stops the refresh: every source runs to its end, then the first cancellation, in connector
+     * order, is thrown.
      */
     fun run(
         connectors: List<SourceConnector>,
@@ -150,7 +164,9 @@ class HostRefresh(
         val registry = SourceRegistry(connectors.filter { !recoverHistory || BITCOIN_MAINNET in it.manifest.networks })
         val options = options(recoverHistory, onProgress)
         val open = openDatabase
-        if (open == null || registry.connectors.size < 2) return app.sources.refresh(registry, options)
+        if (open == null || registry.connectors.size < 2) {
+            return registry.connectors.map { attempt(it) { it.refresh(app, options) } } + app.sources.unavailable(registry, options)
+        }
         val pool =
             java.util.concurrent.Executors.newFixedThreadPool(registry.connectors.size) { task ->
                 Thread(task, "valroot-source-refresh").apply { isDaemon = true }
@@ -164,7 +180,7 @@ class HostRefresh(
                                 open().use { db ->
                                     val own =
                                         PortfolioApplication(db, app::clockMillis, io.valroot.core.storage.StorageCheck.NONE)
-                                    connector.refresh(own, options)
+                                    attempt(connector) { connector.refresh(own, options) }
                                 }
                             },
                         )
@@ -183,6 +199,29 @@ class HostRefresh(
             pool.shutdownNow()
         }
     }
+
+    /** [connector]'s outcome from [refresh]; a failure other than a cancellation becomes a failed outcome. */
+    private fun attempt(
+        connector: SourceConnector,
+        refresh: () -> SourceRefreshOutcome,
+    ): SourceRefreshOutcome =
+        try {
+            refresh()
+        } catch (failure: Exception) {
+            if (failure.isRefreshCancellation()) throw failure
+            // Only messages written for the user are shown; any other failure is named by its source in [summary].
+            val reason =
+                (failure as? BitcoinProviderException)?.reason?.userMessage
+                    ?: (failure as? BitcoinDiscoveryConflict)?.message
+            val id = connector.manifest.id
+            val text =
+                when {
+                    id == BITCOIN_MANIFEST.id -> "Bitcoin: " + (reason ?: BITCOIN_FAILED)
+                    reason != null -> "${sourceName(id)}: $reason"
+                    else -> null
+                }
+            SourceRefreshOutcome(id, listOf(JobState.FAILED), failures = listOfNotNull(text))
+        }
 
     private fun options(
         recoverHistory: Boolean,
@@ -226,6 +265,7 @@ class HostRefresh(
         val notes =
             extraNotes + outcomes.flatMap { it.notes } +
                 listOfNotNull(
+                    catalogNote,
                     "EVM wallets need an Alchemy API key in Settings › API Keys".takeIf {
                         !recoverHistory &&
                             EVM_FAMILY in app.sources.trackedNetworks() &&
@@ -285,6 +325,8 @@ class HostRefresh(
     companion object {
         const val NO_PROVIDER = "Allow a provider before syncing"
         const val NOTHING_TO_SYNC = "Add a public address to sync"
+        const val CATALOG_NOT_UPDATED = "The coin list could not be updated, so some exchange coins may stay unpriced until the next sync"
+        private const val BITCOIN_FAILED = "Could not finish sync. Check storage and provider, then retry."
 
         /** A Bitcoin scan step as progress text. */
         fun bitcoinProgress(progress: BitcoinScanProgress): String =
