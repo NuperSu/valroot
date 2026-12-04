@@ -1,6 +1,6 @@
 # Valroot
 
-Valroot is a watch-only cryptocurrency portfolio tracker for Android and desktop (Linux, macOS on Apple silicon, and Windows), built with Kotlin Multiplatform. Main, Portfolio and Insights share the same interface across both platforms. The menu opens accounts, public Bitcoin addresses, activity, reports and settings.
+Valroot is a watch-only cryptocurrency portfolio tracker for Android and desktop (Linux, macOS 26 or later on Apple silicon, and Windows), built with Kotlin Multiplatform. Main, Portfolio and Insights share the same interface across both platforms. The menu opens accounts, public Bitcoin addresses, activity, reports and settings.
 
 Track [Bitcoin addresses, public descriptors and xpub wallets](docs/bitcoin-wallets.md) through Esplora, [EVM addresses](docs/evm.md) through Alchemy, and [Solana SOL, fungible tokens and native staking](docs/solana.md) through Helius. Address discovery for descriptors and xpubs has a scan limit. [Connect Bybit, Binance or MEXC](docs/exchanges.md) with read-only API keys, or track Hyperliquid spot by public address. Valroot does not sign transactions or accept private keys.
 

@@ -36,6 +36,8 @@ compose.desktop {
             macOS {
                 bundleID = "io.valroot.desktop"
                 dockName = "Valroot"
+                // The bundled secp256k1 library (Bitcoin keys) is built for macOS 26; every Mac with Apple silicon can run it.
+                minimumSystemVersion = "26.0"
                 iconFile.set(project.file("valroot-icon.icns"))
             }
             windows {

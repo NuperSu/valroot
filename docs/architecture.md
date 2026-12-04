@@ -1,6 +1,6 @@
 # Architecture and inception decisions
 
-Valroot is an AGPL-3.0 local-first, watch-only portfolio tracker. Initial validation targets are Android API 26+ and Linux x86-64 desktop; macOS on Apple silicon and Windows x64 are also built. This repository is independent of the adjacent Rotki checkout.
+Valroot is an AGPL-3.0 local-first, watch-only portfolio tracker. Initial validation targets are Android API 26+ and Linux x86-64 desktop; macOS 26 or later on Apple silicon and Windows x64 are also built. This repository is independent of the adjacent Rotki checkout.
 
 ## Boundaries
 

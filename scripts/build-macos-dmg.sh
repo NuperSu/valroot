@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Valroot's macOS installer, an unsigned DMG, on a Mac with Apple silicon.
+# Builds Valroot's macOS installer, an unsigned DMG, on a Mac with Apple silicon running macOS 26 or later.
 #
 # Usage, from a copy of the repository:
 #   scripts/build-macos-dmg.sh           build the DMG
@@ -21,6 +21,8 @@ cd "$(dirname "$0")/.."
 chmod +x ./gradlew
 [[ "$(uname -s)" == "Darwin" ]] || fail "This script builds the macOS installer; run it on a Mac."
 [[ "$(uname -m)" == "arm64" ]] || fail "Valroot needs a Mac with Apple silicon (M1 or later); Intel Macs are not supported."
+macos="$(sw_vers -productVersion)"
+(( ${macos%%.*} >= 26 )) || fail "Valroot needs macOS 26 or later; this Mac runs macOS $macos. Update macOS in System Settings › General › Software Update."
 
 run_tests=false
 for argument in "$@"; do
