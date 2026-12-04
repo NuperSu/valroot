@@ -151,6 +151,10 @@ class OverlayRepository(
      * Apply classifications and corrections in bounded batches under one database transaction.
      * The consumer must write to this database and resolve duplicate and transfer decisions globally
      * before treating its output as an effective ledger.
+     *
+     * The app itself replays through [ClassifiedActivityProjection]. This public form is how the Android on-device
+     * checks (`SqliteChecks`) reach [withClassificationBatches] from another module, to confirm its batching and
+     * rollback on the phone's SQLite.
      */
     fun replayClassificationsBatched(
         batches: Sequence<List<Activity>>,
