@@ -568,7 +568,7 @@ internal fun ModelWorkspace(
                 menuItems = listOf("Settings"),
                 dark = dark,
                 showRefresh = !host.pullToRefresh,
-                pullToRefresh = page != Page.SETTINGS && page != Page.ACCOUNTS,
+                pullToRefresh = host.pullToRefresh && page != Page.SETTINGS && page != Page.ACCOUNTS,
             ),
             onPage = {
                 onAsset(null)

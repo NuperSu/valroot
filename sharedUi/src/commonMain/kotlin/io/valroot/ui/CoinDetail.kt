@@ -22,7 +22,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -107,9 +106,11 @@ internal fun AssetDialog(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            PullToRefreshBox(
-                isRefreshing = priceRefresh == PriceRefreshPhase.RUNNING,
-                onRefresh = { if (priceRefresh == PriceRefreshPhase.IDLE) (onRefreshPrices ?: price)() },
+            io.valroot.ui.model.RefreshablePage(
+                host.pullToRefresh,
+                priceRefresh == PriceRefreshPhase.RUNNING,
+                { if (priceRefresh == PriceRefreshPhase.IDLE) (onRefreshPrices ?: price)() },
+                Modifier,
             ) {
                 Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

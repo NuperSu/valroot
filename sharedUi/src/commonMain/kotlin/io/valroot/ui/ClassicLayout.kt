@@ -22,7 +22,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -218,10 +217,11 @@ internal fun ClassicLayout(
                 remember(data, snapshotFilter) {
                     data?.let { activityAccountScope(it.ownership, snapshotFilter) }.orEmpty()
                 }
-            PullToRefreshBox(
-                isRefreshing = pricePhase == PriceRefreshPhase.RUNNING,
-                onRefresh = { refreshPrices(true) },
-                modifier = Modifier.padding(insets),
+            io.valroot.ui.model.RefreshablePage(
+                host.pullToRefresh,
+                pricePhase == PriceRefreshPhase.RUNNING,
+                { refreshPrices(true) },
+                Modifier.padding(insets),
             ) {
                 LazyColumn(
                     Modifier

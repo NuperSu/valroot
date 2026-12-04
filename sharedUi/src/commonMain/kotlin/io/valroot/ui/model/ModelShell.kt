@@ -95,7 +95,7 @@ data class ModelShellState(
     val refreshQueued: Boolean = false,
     /** A refresh button in the header; off where pulling the page down refreshes. */
     val showRefresh: Boolean = true,
-    /** Pulling the page down refreshes prices: on the market and portfolio pages, not in Settings or Accounts. */
+    /** Pulling the page down refreshes prices: on a phone, on the market and portfolio pages; never in Settings or Accounts. */
     val pullToRefresh: Boolean = true,
 )
 
@@ -232,7 +232,7 @@ fun ModelShell(
 /** The page body: pulled down to refresh when [enabled], otherwise a plain box. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RefreshablePage(
+internal fun RefreshablePage(
     enabled: Boolean,
     refreshing: Boolean,
     onRefresh: () -> Unit,
@@ -240,7 +240,12 @@ private fun RefreshablePage(
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     if (enabled) {
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier, content = content)
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = onRefresh,
+            modifier = modifier.testTag("pull-to-refresh"),
+            content = content,
+        )
     } else {
         Box(modifier, content = content)
     }
