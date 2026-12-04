@@ -125,6 +125,27 @@ class DesktopPlatformTest {
     }
 
     /** Runs only on macOS: the login keychain itself, under a service name used by no real lock. */
+    @Test fun macNotificationsReachTheObjectiveCRuntime() {
+        if (DesktopOs.current() != DesktopOs.MACOS) return
+        // Text survives the trip through NSString, including characters outside ASCII and an empty string.
+        for (text in listOf("Portfolio worth 1 000 € · Ünïcode ₿", "")) {
+            val string = MacNotifications.string(text)
+            try {
+                assertEquals(text, MacNotifications.text(string))
+            } finally {
+                MacNotifications.release(string)
+            }
+        }
+        // The presenter class Valroot registers answers Notification Centre's question through its Kotlin callback.
+        val presenters = List(2) { MacNotifications.presenter() }
+        try {
+            // The second presenter reuses the class the first registered.
+            presenters.forEach { assertTrue(MacNotifications.presents(it)) }
+        } finally {
+            presenters.forEach(MacNotifications::release)
+        }
+    }
+
     @Test fun theMacKeychainStoresFindsReplacesAndDeletes() {
         if (DesktopOs.current() != DesktopOs.MACOS) return
         val service = "io.valroot.test.${System.nanoTime()}"

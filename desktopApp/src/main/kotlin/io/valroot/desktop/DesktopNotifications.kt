@@ -12,8 +12,9 @@ import javax.swing.SwingUtilities
 
 /**
  * Shows alerts and updates as system notifications. Linux uses `notify-send` when it is on PATH, which reaches the desktop's
- * notification daemon directly; macOS uses `osascript`, which posts to Notification Centre. Otherwise (Windows, or Linux
- * without `notify-send`) a system tray balloon is used where the platform has a tray, and nothing is shown.
+ * notification daemon directly. macOS posts them from Valroot itself ([MacNotifications]); when Valroot does not run as
+ * an app bundle, `osascript` posts them as Script Editor instead. Otherwise (Windows, or Linux without `notify-send`) a
+ * system tray balloon is used where the platform has a tray, and nothing is shown.
  * [show] never throws, so a failed notification does not fail the check that produced it, and it is safe to call from a
  * background thread.
  */
@@ -34,8 +35,10 @@ internal object DesktopNotifications {
             if (command != null) {
                 sendWithNotifySend(command, title, body)
             } else if (DesktopOs.current() == DesktopOs.MACOS) {
-                // The text reaches the script as arguments, never as script source.
-                send(listOf("osascript", "-e", "on run argv", "-e", NOTIFY_SCRIPT, "-e", "end run", "--", title, body))
+                if (!runCatching { MacNotifications.post(title, body) }.getOrDefault(false)) {
+                    // The text reaches the script as arguments, never as script source.
+                    send(listOf("osascript", "-e", "on run argv", "-e", NOTIFY_SCRIPT, "-e", "end run", "--", title, body))
+                }
             } else if (SystemTray.isSupported()) {
                 SwingUtilities.invokeLater { runCatching { showInTray(title, body) } }
             }
