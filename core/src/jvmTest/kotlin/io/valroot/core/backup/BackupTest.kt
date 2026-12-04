@@ -79,6 +79,79 @@ class BackupTest {
         assertTrue(decrypt(encrypt(ByteArray(0))).isEmpty())
     }
 
+    /**
+     * Tables added since schema 6 that backups carry. A backup takes every table that is not excluded, so a new table is
+     * exported unless someone decides otherwise; adding it here records that it belongs in a backup. A table holding
+     * device-only or private data belongs in an exclusion list in [PortableBackup] instead.
+     */
+    private val exportedSinceSchemaSix =
+        setOf(
+            "asset_coin_links",
+            "asset_visibility",
+            "bitcoin_graph_delta_scopes",
+            "bitcoin_graph_delta_snapshots",
+            "bitcoin_graph_facts",
+            "bitcoin_graph_membership",
+            "bitcoin_graph_revision_inputs",
+            "bitcoin_graph_revision_outputs",
+            "bitcoin_graph_revisions",
+            "csv_import_rows",
+            "csv_imports",
+            "evm_chains",
+            "evm_recovered",
+            "exchange_accounts",
+            "exchange_coin_map",
+            "exchange_cursors",
+            "exchange_import_batches",
+            "exchange_import_decisions",
+            "exchange_import_events",
+            "exchange_import_sources",
+            "exchange_rows",
+            "exchange_snapshots",
+            "exchange_stream_ends",
+            "exchange_sync",
+            "exchange_transfers",
+            "futures_coverage",
+            "futures_evidence",
+            "futures_records",
+            "futures_snapshots",
+            "ledger_fee_candidates",
+            "ledger_live_transactions",
+            "ledger_unallocated_fees",
+            "notification_history",
+            "price_alerts",
+            "price_points",
+            "price_series",
+            "price_series_assets",
+            "solana_block_time_attempts",
+            "solana_block_times",
+            "solana_epoch_schedule",
+            "solana_mints",
+            "solana_replay_checkpoints",
+            "solana_rewards",
+            "solana_scan_state",
+            "solana_scheduler",
+            "solana_snapshot_targets",
+            "solana_snapshots",
+            "solana_streams",
+            "solana_transactions",
+            "solana_valuation_gaps",
+            "solana_wallet_transactions",
+            "solana_wallets",
+        )
+
+    @Test fun everyTableIsDeliberatelyExportedOrExcluded() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            io.valroot.core.application
+                .PortfolioApplication(db) { 0L }
+            val exported = PortableBackup.discover(db).tables.toSet()
+            val unclassified = exported - PortableBackup.SCHEMA_TABLES - exportedSinceSchemaSix
+            assertTrue(unclassified.isEmpty(), "Decide whether these tables belong in backups: ${unclassified.sorted()}")
+            // A listed table that no longer exists, or is now excluded, is listed by mistake.
+            assertEquals(emptySet(), exportedSinceSchemaSix - exported)
+        }
+    }
+
     @Test fun aBackupWithoutTablesAddedSinceSchemaSixRestoresThemEmptyButNotWithoutBaselineTables() {
         BundledSqliteDatabase(":memory:").use { source ->
             io.valroot.core.application

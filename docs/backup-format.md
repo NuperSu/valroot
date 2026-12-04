@@ -42,7 +42,7 @@ per durable table, in name order:
 "END"
 ```
 
-- Backups include durable tables. Device-local tables are excluded, including the Bitcoin scan scratch tables, market feed cache (`market_feed_cache`), device settings (`device_settings`), ledger revision (`ledger_revision`), holdings projection stamp (`holdings_projection_state`) and `android_metadata`. Tables with "secret" or "credential" in their names and binary columns are refused.
+- Backups include durable tables. Device-local tables are excluded, including the Bitcoin scan scratch tables, market feed cache (`market_feed_cache`), device settings (`device_settings`), ledger revision (`ledger_revision`), holdings projection stamp (`holdings_projection_state`) and `android_metadata`. Tables with "secret" or "credential" in their names and binary columns are refused. Every other table is exported, so `BackupTest.everyTableIsDeliberatelyExportedOrExcluded` fails until a new table is either listed as exported there or added to an exclusion list in `PortableBackup`. A table holding device-only or private data must be excluded.
 - **Export:** export runs inside one read transaction, so the snapshot is consistent, and pages rows by rowid.
 - **Restore checks:** restore writes into a new staging database created by the current application. It rejects:
   - a schema version other than the app's;
