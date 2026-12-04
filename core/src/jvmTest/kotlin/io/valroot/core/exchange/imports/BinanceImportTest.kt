@@ -18,6 +18,9 @@ import io.valroot.core.ownership.TargetIdentity
 import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.core.storage.SqliteDatabase
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -31,7 +34,7 @@ class BinanceImportTest {
     /** 2026-01-01 12:00:00 at UTC+4, the time zone in Binance's file names. */
     private val noonUtc4 = 1_767_254_400_000L
 
-    private fun setUp(db: BundledSqliteDatabase): PortfolioApplication {
+    private fun setUp(db: SqliteDatabase): PortfolioApplication {
         val app = PortfolioApplication(db) { now }
         app.snapshot()
         app.accounts.saveOwner(Owner(OwnerId("owner"), "Owner"))
@@ -148,6 +151,53 @@ class BinanceImportTest {
         // Two API trades and one imported earlier fill.
         assertEquals(3, first.first.size)
         assertEquals(2, first.first.count { it.startsWith("binance:$uid:trade:") })
+    }
+
+    /** Runs [before] once, ahead of the next write transaction it is armed for. */
+    private class BeforeWrite(
+        private val inner: BundledSqliteDatabase,
+    ) : SqliteDatabase by inner {
+        var before: (() -> Unit)? = null
+
+        override fun <T> transaction(block: () -> T): T {
+            before?.also { before = null }?.invoke()
+            return inner.transaction(block)
+        }
+
+        override fun <T> readTransaction(block: () -> T): T = inner.readTransaction(block)
+    }
+
+    @Test fun anImportFromAnotherConnectionDuringARefreshIsKept() {
+        val file = Files.createTempFile("valroot-exchange-race", ".sqlite")
+        try {
+            BundledSqliteDatabase(file.toString()).use { db ->
+                val wrapped = BeforeWrite(db)
+                val app = setUp(wrapped)
+                api(app, apiTrade(1, noonUtc4))
+                BundledSqliteDatabase(file.toString()).use { other ->
+                    val importing = PortfolioApplication(other) { now }
+                    val preview = importing.exchangeImports.preview(listOf(fills(earlierFill)), chosen)
+                    assertEquals(mapOf(ImportStatus.NEW to 1), preview.counts)
+                    // The import commits after the refresh started and before it writes.
+                    wrapped.before = { importing.exchangeImports.commit(preview) }
+                    app.exchanges.applyHistory(
+                        ExchangeKind.BINANCE,
+                        account,
+                        uid,
+                        ExchangeSnapshot(
+                            now,
+                            listOf(ExchangeBalance("", "BTC", ExactDecimal.parse("0.1998"))),
+                            pairs = mapOf("BTCUSDT" to ("BTC" to "USDT")),
+                        ),
+                    )
+                    assertEquals(null, wrapped.before)
+                    assertEquals(2, activities(importing).size)
+                }
+                assertEquals(2, activities(app).size)
+            }
+        } finally {
+            listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(Path.of("$file$it")) }
+        }
     }
 
     @Test fun moreIdenticalFillsThanTheApiHasWaitForADecision() {

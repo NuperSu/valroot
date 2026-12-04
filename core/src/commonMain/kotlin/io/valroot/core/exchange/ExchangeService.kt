@@ -504,7 +504,9 @@ class ExchangeService internal constructor(
 
     /**
      * Derives an exchange account's activities again from every saved record and the balances of [snapshot], read at
-     * its time, and saves them with the balances observation in one transaction.
+     * its time, and saves them with the balances observation in one transaction. The records are read in that
+     * transaction too: activities no longer derived are superseded, so a decode of records read earlier would supersede
+     * those a file import saved meanwhile from another connection.
      */
     fun applyHistory(
         kind: io.valroot.core.exchange.ExchangeKind,
@@ -514,15 +516,19 @@ class ExchangeService internal constructor(
     ): ExchangeDecoded {
         require(targets(kind).any { it.first == account && it.second == uid }) { "Unknown ${kind.label} account" }
         val history = ExchangeProviders.of(kind).history
-        val rows = exchangeSync.rows(account)
-        val apiRows = rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns)
-        val coins =
-            history.coins(apiRows, snapshot.pairs) +
+
+        fun coins(rows: List<io.valroot.core.exchange.ExchangeRow>) =
+            history.coins(rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns), snapshot.pairs) +
                 io.valroot.core.exchange.ImportedEvents
                     .coins(rows) + snapshot.held.map { it.coin }
-        val assets = assets(kind.id, coins, snapshot.contracts)
+        // Coins are matched before the write lock is taken; only a coin the records gained meanwhile is matched in it.
+        val seen = coins(exchangeSync.rows(account))
+        val matched = assets(kind.id, seen, snapshot.contracts)
         val decoded =
             db.transaction {
+                val rows = exchangeSync.rows(account)
+                val coins = coins(rows)
+                val assets = if (seen.containsAll(coins)) matched else assets(kind.id, coins, snapshot.contracts)
                 val source = ingestRecord(kind, account, uid, "balances", history.balanceRecord(snapshot), history.version)
                 exchangeSync.saveSnapshot(account, snapshot, source.value)
                 val recordsFrom = history.recordsFrom(exchangeSync.streams(account), snapshot)
