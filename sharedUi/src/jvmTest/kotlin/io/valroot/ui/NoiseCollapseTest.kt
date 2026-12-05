@@ -28,6 +28,7 @@ import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
 import io.valroot.core.ownership.Owner
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.ui.model.ModelPortfolioHoldings
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -178,6 +179,28 @@ class NoiseCollapseTest {
             assertTrue(onAllNodesWithText("OP Mainnet").fetchSemanticsNodes().isEmpty())
             onNodeWithTag("gains-small-toggle").performClick()
             onNodeWithText("OP Mainnet").assertExists()
+        }
+    }
+
+    /** With small holdings hidden, holdings without a price fold behind a toggle under the list. */
+    @Test fun unpricedHoldingsFoldBehindAToggle() {
+        var toggled = 0
+        runDesktopComposeUiTest(width = 400, height = 1200) {
+            setContent {
+                androidx.compose.foundation.layout.Column {
+                    ModelPortfolioHoldings(
+                        io.valroot.ui.model
+                            .ModelPortfolioHoldingsState(emptyList(), "Name"),
+                        {},
+                        {},
+                        {},
+                        unpricedCount = 1,
+                        onUnpriced = { toggled++ },
+                    )
+                }
+            }
+            onNodeWithText("Show 1 holding without a price").performClick()
+            assertTrue(toggled == 1)
         }
     }
 }

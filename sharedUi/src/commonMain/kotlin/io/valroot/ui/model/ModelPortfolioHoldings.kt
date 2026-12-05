@@ -56,6 +56,10 @@ fun ColumnScope.ModelPortfolioHoldings(
     /** Unknown tokens and NFTs held but left out of values; the row opens their review. */
     hiddenCount: Int = 0,
     onHidden: () -> Unit = {},
+    /** Holdings without a price folded away while small holdings are hidden; the toggle under the list shows them. */
+    unpricedCount: Int = 0,
+    unpricedShown: Boolean = false,
+    onUnpriced: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -179,4 +183,15 @@ fun ColumnScope.ModelPortfolioHoldings(
         }
     }
     Spacer(Modifier.height(110.dp))
+    if (unpricedCount > 0) {
+        androidx.compose.material3.TextButton(onClick = onUnpriced, modifier = Modifier.testTag("holdings-unpriced-toggle")) {
+            Text(
+                if (unpricedShown) {
+                    "Hide holdings without a price"
+                } else {
+                    "Show $unpricedCount holding${if (unpricedCount == 1) "" else "s"} without a price"
+                },
+            )
+        }
+    }
 }

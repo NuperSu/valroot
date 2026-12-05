@@ -363,9 +363,14 @@ internal fun ColumnScope.ModelPortfolioPages(
                         )
                 },
             )
+            // With small holdings hidden, holdings without a price (whose size is unknown) fold behind a toggle too.
+            var showUnpriced by remember { mutableStateOf(false) }
+            val listed = displayedAssets(data.valuations, assetPreference)
+            val unpriced =
+                if (assetPreference.hideSmall) listed.filter { it.value == null && it.amount.atomicUnits.sign > 0 } else emptyList()
             ModelPortfolioHoldings(
                 ModelPortfolioHoldingsState(
-                    displayedAssets(data.valuations, assetPreference)
+                    (if (showUnpriced) listed else listed - unpriced.toSet())
                         .let { shown ->
                             // Rows sharing a symbol in any case (USDC on several chains, NVDAx and NVDAX) also name where each one is.
                             fun symbolOf(asset: AssetValuation) = (asset.metadata?.symbol ?: asset.asset.value).uppercase()
@@ -409,6 +414,9 @@ internal fun ColumnScope.ModelPortfolioPages(
                 onSort = { sortMenu = true },
                 onView = { filterMenu = true },
                 hiddenCount = data.hiddenAssets.size,
+                unpricedCount = unpriced.size,
+                unpricedShown = showUnpriced,
+                onUnpriced = { showUnpriced = !showUnpriced },
                 onHidden = { hiddenReview = true },
                 viewMenuContent = {
                     DropdownMenu(filterMenu, { filterMenu = false }) {
