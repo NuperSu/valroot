@@ -8,6 +8,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SecureLockStoreTest {
+    /** The demo keeps its lock with its temporary data, never in the system's secret store. */
+    @Test
+    fun theDemoLockLivesOnlyInItsOwnFolder() {
+        val directory = Files.createTempDirectory("valroot-demo-lock-")
+        val store = SecureLockStore(directory.resolve("lock-verifier"), MemoryVault())
+        store.write("verifier")
+        assertTrue(store.hasLock)
+        assertEquals("verifier", store.read())
+        store.remove()
+        assertFalse(store.hasLock)
+        directory.toFile().deleteRecursively()
+    }
+
     @Test
     fun secureStorageAndUnavailableEntryRemainLocked() {
         val dir = Files.createTempDirectory("valroot-lock-test")

@@ -49,7 +49,17 @@ internal class DesktopHost(
             locked = { privacyLock.locked.value },
         )
     private val sync = DesktopSync(state, prices)
-    private val lockStore = SecureLockStore.forPlatform(DesktopOs.current(), state.directory)
+
+    // The demo's data folder is temporary, so its lock stays in that folder instead of the system's secret store.
+    private val lockStore =
+        if (demo) {
+            SecureLockStore(
+                state.directory.resolve("lock-verifier"),
+                MemoryVault(),
+            )
+        } else {
+            SecureLockStore.forPlatform(DesktopOs.current(), state.directory)
+        }
     private val privacyLock =
         PrivacyLock(
             store = lockStore,

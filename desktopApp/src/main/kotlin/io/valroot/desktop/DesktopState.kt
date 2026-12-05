@@ -77,14 +77,18 @@ internal class DesktopState(
         synchronized(hostLock) {
             syncApp ?: run {
                 val connection = BundledSqliteDatabase(file.toString())
-                syncDb = connection
-                io.valroot.core.storage.ProcessStorageCheck
-                    .open { check ->
-                        PortfolioApplication(connection, System::currentTimeMillis, check)
-                    }.also {
-                        syncApp =
-                            it
+                // A connection whose database fails its check is closed, not kept for the next attempt to replace.
+                val opened =
+                    try {
+                        io.valroot.core.storage.ProcessStorageCheck
+                            .open { check -> PortfolioApplication(connection, System::currentTimeMillis, check) }
+                    } catch (failure: Throwable) {
+                        connection.close()
+                        throw failure
                     }
+                syncDb = connection
+                syncApp = opened
+                opened
             }
         }
 

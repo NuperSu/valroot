@@ -51,6 +51,23 @@ internal interface VerifierVault {
     fun clear()
 }
 
+/** The demo's vault: the verifier lives only as long as the process, like the demo's data. */
+internal class MemoryVault : VerifierVault {
+    private var verifier: String? = null
+    override val marker = "memory"
+    override val name = "Demo storage"
+
+    override fun store(verifier: String) {
+        this.verifier = verifier
+    }
+
+    override fun lookup(): String = checkNotNull(verifier)
+
+    override fun clear() {
+        verifier = null
+    }
+}
+
 /** Linux: the desktop's Secret Service (GNOME Keyring, KWallet) through `secret-tool`. */
 internal class SecretServiceVault(
     private val attributes: List<String>,

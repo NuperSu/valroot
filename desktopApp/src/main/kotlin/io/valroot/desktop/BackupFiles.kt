@@ -95,12 +95,26 @@ internal fun writePrivately(
     val temporary = Files.createTempFile(directory, ".valroot-export-", ".tmp")
     try {
         Files.write(temporary, bytes)
-        try {
-            Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
-        }
+        replaceDurably(temporary, path)
     } finally {
         Files.deleteIfExists(temporary)
+    }
+}
+
+/**
+ * Moves the complete file [temporary] over [path], first forcing its contents to disk so a power loss cannot leave a
+ * truncated file in place of the earlier one.
+ */
+internal fun replaceDurably(
+    temporary: Path,
+    path: Path,
+) {
+    java.nio.channels.FileChannel
+        .open(temporary, java.nio.file.StandardOpenOption.WRITE)
+        .use { it.force(true) }
+    try {
+        Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } catch (_: AtomicMoveNotSupportedException) {
+        Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
     }
 }

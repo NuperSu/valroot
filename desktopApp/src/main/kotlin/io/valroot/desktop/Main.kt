@@ -23,6 +23,8 @@ fun main(args: Array<String>) {
         } else {
             paths.data
         }
+    // The demo's data is temporary: its folder goes when the process ends.
+    if (demo) Runtime.getRuntime().addShutdownHook(Thread { directory.toFile().deleteRecursively() })
 
     fun dimension(
         option: String,

@@ -10,7 +10,6 @@ import io.valroot.ui.host.RestoreHost
 import kotlinx.coroutines.flow.update
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import javax.swing.SwingUtilities
@@ -78,7 +77,7 @@ internal class DesktopBackups(
                     val temp = Files.createTempFile(path.toAbsolutePath().parent, ".valroot-backup-", ".tmp")
                     try {
                         Files.newOutputStream(temp).buffered().use { out -> export { b, o, l -> out.write(b, o, l) } }
-                        Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING)
+                        replaceDurably(temp, path)
                     } finally {
                         Files.deleteIfExists(temp)
                     }
