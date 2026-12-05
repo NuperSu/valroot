@@ -172,7 +172,7 @@ data class ModelCoinDetailActions(
 const val ALERT_CHECK_NOTE = "Checked against CoinGecko's top 250 list about every 5 minutes while Valroot is open."
 
 internal const val ORDER_BOOK_CONSENT_NOTE =
-    "Order books, and chart candles CoinGecko does not have, come from Kraken. Kraken receives the trading pair and your IP address."
+    "Kraken provides order books, and chart candles CoinGecko lacks. Kraken receives the trading pair and your IP address."
 
 @Composable
 private fun DetailMetric(
@@ -228,7 +228,8 @@ fun ColumnScope.ModelCoinDetail(
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         ModelCoinLogo(ModelCoinIdentity(state.ticker, state.coinName, state.logoColor, state.mark, state.coinId.ifEmpty { state.ticker }))
-        Text("  ${state.ticker}", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        // The top bar already shows the ticker; the header adds the coin's name where it has one.
+        if (state.coinName != state.ticker) Text("  ${state.coinName}", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     }
     Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
     // The price leads, then the tabs, so a tab's content starts right under them.
@@ -330,7 +331,7 @@ fun ColumnScope.ModelCoinDetail(
                     }
                 }
             }
-            if (state.breakdownExpanded) MetricRows(state.metrics)
+            // The toggle sits above the figures it shows, so they open under it.
             TextButton(onClick = {
                 actions.onBreakdown(!state.breakdownExpanded)
             }) {
@@ -339,6 +340,7 @@ fun ColumnScope.ModelCoinDetail(
                     color = c.onSurface,
                 )
             }
+            if (state.breakdownExpanded) MetricRows(state.metrics)
         }
         ModelCoinTab.TRANSACTIONS -> {
             MetricRows(state.transactionMetrics)
@@ -440,8 +442,11 @@ fun ColumnScope.ModelCoinDetail(
                 state.orderNotice?.let { Text(it, color = c.error, fontSize = 12.sp) }
                 if (state.orderConsentNeeded) {
                     Text(ORDER_BOOK_CONSENT_NOTE, color = c.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
-                    TextButton(onClick = actions.onOrderConsent, modifier = Modifier.testTag("order-consent")) {
-                        Text("Load Kraken order book", color = c.onSurface, fontWeight = FontWeight.Bold)
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = actions.onOrderConsent,
+                        modifier = Modifier.padding(top = 8.dp).testTag("order-consent"),
+                    ) {
+                        Text("Load order book from Kraken", color = c.onSurface, fontWeight = FontWeight.Bold)
                     }
                 }
                 state.orderUnavailable?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }

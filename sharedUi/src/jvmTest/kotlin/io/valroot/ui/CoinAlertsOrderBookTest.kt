@@ -216,7 +216,7 @@ class CoinAlertsOrderBookTest {
                     onNodeWithTag("detail-Order book").performScrollTo().performClick()
 
                     onNodeWithText(
-                        "Order books, and chart candles CoinGecko does not have, come from Kraken. Kraken receives the trading pair and your IP address.",
+                        "Kraken provides order books, and chart candles CoinGecko lacks. Kraken receives the trading pair and your IP address.",
                     ).assertIsDisplayed()
                     assertEquals(0, requests, "No order book is requested before consent")
                     onNodeWithTag("order-consent").performClick()
