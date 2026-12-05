@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.ui.MinimumTouchTarget
@@ -185,19 +186,28 @@ fun ModelShell(
                     if (wide) SideNavigation(state.page, onPage, state.sidebarFooter)
                     if (rail) RailNavigation(state.page, onPage)
                     Column(Modifier.weight(1f)) {
-                        ModelHeader(
-                            state.title,
-                            state.showBack,
-                            onBack,
-                            onMenu,
-                            onRefresh,
-                            state.menuItems,
-                            state.refreshQueued,
-                            state.refreshing,
-                            onAdd,
-                            onSearch,
-                            state.showRefresh,
-                        )
+                        // On wide windows the bar spans the content column, so its controls line up with the page.
+                        Box(
+                            Modifier
+                                .widthIn(max = if (wide) 1120.dp else Dp.Infinity)
+                                .fillMaxWidth()
+                                .align(Alignment.CenterHorizontally)
+                                .padding(horizontal = if (wide) 20.dp else 0.dp),
+                        ) {
+                            ModelHeader(
+                                state.title,
+                                state.showBack,
+                                onBack,
+                                onMenu,
+                                onRefresh,
+                                state.menuItems,
+                                state.refreshQueued,
+                                state.refreshing,
+                                onAdd,
+                                onSearch,
+                                state.showRefresh,
+                            )
+                        }
                         RefreshablePage(
                             state.pullToRefresh,
                             state.refreshing,
