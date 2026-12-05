@@ -51,7 +51,7 @@ class PriceCompactionTest {
                 assertEquals(was.validAtMillis / bucket, got.validAtMillis / bucket, "period at ${instants[i]}")
             }
 
-            // Recent prices stay as saved, the manual one and its whole day stay, and no other older hour or day keeps more than its first price and a bridging last one.
+            // Recent prices, manual-price buckets and cutoff guard bands stay intact; ordinary buckets are thinned.
             fun rows(
                 where: String,
                 vararg arguments: Long,
@@ -72,7 +72,9 @@ class PriceCompactionTest {
                         "valid_at - valid_at % CASE WHEN valid_at >= CAST(? AS INTEGER) THEN 3600000 " +
                         "WHEN valid_at >= CAST(? AS INTEGER) THEN 14400000 ELSE 86400000 END AS b " +
                         "FROM $SAVED_PRICES WHERE manual=0 AND valid_at < CAST(? AS INTEGER) AND valid_at / 86400000 <> 3 " +
-                        "GROUP BY provider, b HAVING COUNT(*) > 2)",
+                        "GROUP BY provider, b HAVING COUNT(*) > 2 " +
+                        "AND NOT (b < ${now - 7 * DAY} AND b + 4 * 3600000 > ${now - 7 * DAY - DAY - 2 * HOUR}) " +
+                        "AND NOT (b < ${now - 90 * DAY} AND b + 86400000 > ${now - 90 * DAY - DAY - 8 * HOUR}))",
                     listOf((now - 7 * DAY).toString(), (now - 90 * DAY).toString(), (now - 2 * DAY).toString()),
                 )
             assertEquals("0", shared.single().single())
@@ -170,6 +172,44 @@ class PriceCompactionTest {
             instants.indices.forEach { i ->
                 assertEquals(before[i].status, after[i].status, "status at ${instants[i]}")
                 assertEquals(before[i].observation?.providerId, after[i].observation?.providerId, "source at ${instants[i]}")
+            }
+        }
+    }
+
+    /** Fine-period lookups may reach a preferred quote in a coarse bucket just before either cutoff. */
+    @Test fun detailCutoffsPreservePreferredSourceForSingleAndBulkLookups() {
+        for ((age, finer, coarse) in listOf(Triple(7 * DAY, HOUR, 4 * HOUR), Triple(90 * DAY, 4 * HOUR, DAY))) {
+            // An unaligned cutoff also exercises buckets straddling two detail widths with the same start.
+            val compactionNow = now + 37 * MINUTE
+            val cutoff = compactionNow - age
+            val bucket = (cutoff - 20 * MINUTE).floorDiv(coarse) * coarse
+            val preferredAt = cutoff - 20 * MINUTE
+            val queryAt = cutoff + finer
+            BundledSqliteDatabase(":memory:").use { db ->
+                PortfolioApplication(db) { compactionNow }
+                val market = MarketRepository(db)
+                register(market)
+                market.recordChangedProviderPrices(
+                    listOf(
+                        observation(primary, bucket, "100"),
+                        observation(primary, bucket + 10 * MINUTE, "110"),
+                        observation(primary, preferredAt, "105"),
+                        observation(primary, cutoff + 2 * finer, "108"),
+                        observation(fallback, cutoff + finer - 10 * MINUTE, "130"),
+                    ),
+                )
+                val before = market.lookup(btc, usd, queryAt, compactionNow, policy)
+                assertEquals(primary, before.observation!!.providerId)
+                assertEquals(
+                    "105",
+                    before.observation!!
+                        .price.value
+                        .toString(),
+                )
+                val bulkBefore = market.lookupSeries(btc, usd, listOf(queryAt), compactionNow, { policy })
+                market.compactProviderPrices(compactionNow)
+                assertEquals(before, market.lookup(btc, usd, queryAt, compactionNow, policy), "single at $age")
+                assertEquals(bulkBefore, market.lookupSeries(btc, usd, listOf(queryAt), compactionNow, { policy }), "bulk at $age")
             }
         }
     }

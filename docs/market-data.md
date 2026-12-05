@@ -25,7 +25,7 @@ Code: `core/…/market/MarketFeeds.kt` (parsing and cache), `MarketService.refre
 
 ## Price sources
 
-Valroot prefers quotes up to two hours old for current values and up to one day old for history. It uses the first source in the list below whose quote falls in the newest eligible quote's hour or the preceding hour. For values more than 90 days back, the quote must come from the same UTC day as the newest eligible quote. Valroot downloads CoinGecko history once per coin. Saved Kraken or DefiLlama quotes fill gaps when the app was closed.
+Valroot prefers quotes up to two hours old for current values and up to one day old for history. It uses the first source in the list below whose quote falls in the newest eligible quote's hour or the preceding hour for values up to seven days back; from seven to 90 days, it uses the newest four-hour UTC period or the preceding one. For values more than 90 days back, the quote must come from the same UTC day as the newest eligible quote. Valroot downloads CoinGecko history once per coin. Saved Kraken or DefiLlama quotes fill gaps when the app was closed.
 
 1. **CoinGecko**: current prices of linked coins (`/simple/price`) and their history (`/market_chart`, a year of daily prices, then 90 days of hourly ones). The free Demo key reaches back 365 days.
 2. **Kraken**: Bitcoin's hourly and daily prices and the fallback for candles. Candle requests use the order-book permission.
@@ -45,7 +45,8 @@ Manual prices stay in `market_prices`, with their withdrawals. Provider rows fou
 Saved provider prices are thinned once a day before the background history downloads (`MarketService.compactPriceHistory`, `MarketRepository.compactProviderPrices`):
 - Every price from the last two days stays.
 - Older prices keep, per series, the earliest price in each hour back to 7 days, in each four-hour UTC period back to 90 days, then in each UTC day, together with that period's lowest and highest prices, so a dip or spike a saved price caught stays on charts. Saved prices are samples (CoinGecko history gives one per hour), so a move between samples was never saved; candles keep each period's true high and low. A bucket's last price also stays when the next price comes more than a day after the bucket's first, so an instant early in the next day still has a price under a day old.
-- An hour or day in which an asset of the series has a manual price keeps all its provider prices, so the next provider price still ends the override when it did before.
+- Whole buckets intersecting the guard band before the seven-day and 90-day cutoffs keep every point. Each band covers one day of freshness plus two finer periods (two hours or eight hours), so lookups across a cutoff keep their preferred source. Bucket identity includes its width as well as its series and start time.
+- An hour, four-hour period or day in which an asset of the series has a manual price keeps all its provider prices, so the next provider price still ends the override when it did before.
 
 A lookup accepts a price up to a day old (`HISTORY_PRICE_MAX_AGE_MILLIS`), so every instant keeps its fresh or stale status and its source, and resolves to the same hour, four-hour period or day. Overlapping downloads otherwise pile up, because each history request returns points at its own minutes past the hour. After a removal of 20,000 prices or more, the database file is rebuilt (`VACUUM`) and its write-ahead log truncated, so the space returns to the device.
 

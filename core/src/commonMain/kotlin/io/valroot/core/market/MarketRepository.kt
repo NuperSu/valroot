@@ -354,7 +354,9 @@ class MarketRepository(
      * day before that, with each bucket's lowest and highest prices. A bucket's last price also stays when the next price
      * comes more than [HISTORY_PRICE_MAX_AGE_MILLIS] after the bucket's first, so every instant keeps a price as fresh as
      * lookups accept, from the same source and period. Manual prices stay, and so does every provider price in a period
-     * that holds one, where the provider price after it ends the override.
+     * that holds one, where the provider price after it ends the override. Whole coarse buckets intersecting the guard
+     * band before each detail cutoff stay: one freshness window plus two finer periods. This preserves source selection
+     * when a lookup on the finer side reaches back across the cutoff.
      */
     fun compactProviderPrices(nowMillis: Long): Int =
         db.transaction {
@@ -496,14 +498,14 @@ class MarketRepository(
                 fun within(detail: Long) = knownAtMillis < Long.MIN_VALUE + detail || atMillis >= knownAtMillis - detail
                 val period =
                     when {
-                        within(PRICE_DETAIL_HOURLY_MILLIS) -> HOUR_MILLIS
-                        within(PRICE_DETAIL_FOUR_HOURLY_MILLIS) -> FOUR_HOURS_MILLIS
-                        else -> DAY_MILLIS
+                        within(PRICE_DETAIL_HOURLY_MILLIS) -> PRICE_HOUR_MILLIS
+                        within(PRICE_DETAIL_FOUR_HOURLY_MILLIS) -> PRICE_FOUR_HOURS_MILLIS
+                        else -> PRICE_DAY_MILLIS
                     }
                 val newest = fresh.maxOfOrNull { it.validAtMillis.floorDiv(period) }
                 val source =
                     fresh
-                        .filter { newest != null && it.validAtMillis.floorDiv(period) >= newest - if (period < DAY_MILLIS) 1 else 0 }
+                        .filter { newest != null && it.validAtMillis.floorDiv(period) >= newest - if (period < PRICE_DAY_MILLIS) 1 else 0 }
                         .minByOrNull {
                             policy.providerPriority.indexOf(it.providerId).let { rank ->
                                 if (rank <
@@ -781,18 +783,18 @@ class MarketRepository(
 }
 
 /** Saved prices keep every point for this long, which covers current prices and the one-day chart. */
-private const val PRICE_DETAIL_RECENT_MILLIS = 2 * 86_400_000L
+internal const val PRICE_DETAIL_RECENT_MILLIS = 2 * 86_400_000L
 
 /** Older saved prices keep one point per hour back this far, which covers the one-week chart. */
-private const val PRICE_DETAIL_HOURLY_MILLIS = 7 * 86_400_000L
+internal const val PRICE_DETAIL_HOURLY_MILLIS = 7 * 86_400_000L
 
 /** Then one point per four hours back this far (CoinGecko and DefiLlama hourly history), then one per day. */
-private const val PRICE_DETAIL_FOUR_HOURLY_MILLIS = 90 * 86_400_000L
+internal const val PRICE_DETAIL_FOUR_HOURLY_MILLIS = 90 * 86_400_000L
 
 /** The periods thinning keeps a price in: hours, four-hour periods, then UTC days. */
-private const val HOUR_MILLIS = 3_600_000L
-private const val FOUR_HOURS_MILLIS = 4 * HOUR_MILLIS
-private const val DAY_MILLIS = 86_400_000L
+internal const val PRICE_HOUR_MILLIS = 3_600_000L
+internal const val PRICE_FOUR_HOURS_MILLIS = 4 * PRICE_HOUR_MILLIS
+internal const val PRICE_DAY_MILLIS = 86_400_000L
 
 /** Assets per bulk query, well under SQLite's bound-parameter limit. */
 private const val BULK_CHUNK = 500

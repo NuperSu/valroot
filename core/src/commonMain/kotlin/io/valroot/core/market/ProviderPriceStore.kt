@@ -291,7 +291,8 @@ internal class ProviderPriceStore(
      * before that, with the bucket's lowest and highest points (the earliest of equal ones), so a dip or spike a sample
      * caught stays on charts. A bucket's last point also stays when the next point comes more than [maxAgeMillis] after
      * the bucket's first, so an instant before the next point still has a price as fresh as lookups accept. Nothing goes
-     * in a bucket where an asset of the series has a manual price. Returns how many points were removed.
+     * in a bucket where an asset of the series has a manual price. Whole buckets intersecting the freshness window plus
+     * two finer periods before either detail cutoff stay intact. Returns how many points were removed.
      */
     fun compact(
         hourlyFrom: Long,
@@ -303,22 +304,33 @@ internal class ProviderPriceStore(
             "DELETE FROM price_points WHERE id IN (" +
                 "WITH points AS (SELECT id, id >> $TIME_BITS AS series, id & ${MAX_TIME - 1} AS at, " +
                 "CAST(value AS REAL) AS price FROM price_points), " +
-                "spans AS (SELECT *, CASE WHEN at >= CAST(? AS INTEGER) THEN 3600000 " +
-                "WHEN at >= CAST(? AS INTEGER) THEN 14400000 ELSE 86400000 END AS span FROM points), " +
+                "spans AS (SELECT *, CASE WHEN at >= CAST(? AS INTEGER) THEN $PRICE_HOUR_MILLIS " +
+                "WHEN at >= CAST(? AS INTEGER) THEN $PRICE_FOUR_HOURS_MILLIS ELSE $PRICE_DAY_MILLIS END AS span FROM points), " +
                 "buckets AS (SELECT *, at - at % span AS bucket FROM spans), " +
                 "ranked AS (SELECT id, series, at, bucket, span, " +
-                "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY at) AS n, " +
-                "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY at DESC) AS back, " +
-                "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY price, at) AS lowest, " +
-                "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY price DESC, at) AS highest, " +
-                "MIN(at) OVER (PARTITION BY series, bucket) AS first_at, " +
+                "ROW_NUMBER() OVER (PARTITION BY series, span, bucket ORDER BY at) AS n, " +
+                "ROW_NUMBER() OVER (PARTITION BY series, span, bucket ORDER BY at DESC) AS back, " +
+                "ROW_NUMBER() OVER (PARTITION BY series, span, bucket ORDER BY price, at) AS lowest, " +
+                "ROW_NUMBER() OVER (PARTITION BY series, span, bucket ORDER BY price DESC, at) AS highest, " +
+                "MIN(at) OVER (PARTITION BY series, span, bucket) AS first_at, " +
                 "LEAD(at) OVER (PARTITION BY series ORDER BY at) AS next_at FROM buckets) " +
                 "SELECT id FROM ranked r WHERE at < CAST(? AS INTEGER) AND n > 1 AND lowest > 1 AND highest > 1 " +
                 "AND NOT (back = 1 AND (next_at IS NULL OR next_at - first_at > CAST(? AS INTEGER))) " +
+                "AND NOT (r.bucket < CAST(? AS INTEGER) AND r.bucket + r.span > CAST(? AS INTEGER)) " +
+                "AND NOT (r.bucket < CAST(? AS INTEGER) AND r.bucket + r.span > CAST(? AS INTEGER)) " +
                 "AND NOT EXISTS (SELECT 1 FROM price_series_assets m JOIN market_prices p " +
                 "ON p.base_asset=m.asset AND p.quote_asset=m.quote AND p.manual=1 WHERE m.series=r.series " +
                 "AND p.valid_at >= r.bucket AND p.valid_at < r.bucket + r.span))",
-            listOf(hourlyFrom.toString(), fourHourlyFrom.toString(), recentFrom.toString(), maxAgeMillis.toString()),
+            listOf(
+                hourlyFrom.toString(),
+                fourHourlyFrom.toString(),
+                recentFrom.toString(),
+                maxAgeMillis.toString(),
+                hourlyFrom.toString(),
+                (hourlyFrom - maxAgeMillis - 2 * PRICE_HOUR_MILLIS).toString(),
+                fourHourlyFrom.toString(),
+                (fourHourlyFrom - maxAgeMillis - 2 * PRICE_FOUR_HOURS_MILLIS).toString(),
+            ),
         )
         return db
             .query("SELECT changes()")
