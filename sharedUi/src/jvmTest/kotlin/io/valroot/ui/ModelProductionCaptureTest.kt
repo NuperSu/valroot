@@ -105,7 +105,6 @@ class ModelProductionCaptureTest {
                             "Portfolio Diversity",
                             "Gains Reporting",
                             "Asset Location",
-                            "Trade Statistics",
                             "Fees",
                             "Asset Worth",
                         )) {

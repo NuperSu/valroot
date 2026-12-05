@@ -229,6 +229,7 @@ internal fun ColumnScope.ProductSettings(
                 "Auto-sync",
                 preferences.automaticRefresh,
                 description = "Allowed prices hourly and wallets every 30 minutes",
+                tag = "automatic-refresh",
             ) { actions.onAutomatic(it) }
             if (wifiOnlyRefreshSupported) {
                 SettingsSwitchRow(
@@ -506,12 +507,6 @@ internal fun ColumnScope.ProductSettings(
             SettingsMenuRow(SettingsIcon.SECURITY, "Security", "settings-security") { section = "security" }
             SettingsMenuRow(SettingsIcon.DATA, "Devices & Data", "settings-data") { section = "data" }
             SettingsMenuRow(SettingsIcon.SUPPORT, "Support", "settings-support") { section = "support" }
-            SettingsSwitchRow(
-                "Auto-sync",
-                preferences.automaticRefresh,
-                description = "Refresh allowed prices and wallet history automatically",
-                tag = "automatic-refresh",
-            ) { actions.onAutomatic(it) }
         }
     }
 }

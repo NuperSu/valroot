@@ -61,7 +61,7 @@ class AccessibilityTest {
                             assertEyeTogglePublishesState()
 
                             onNodeWithTag("model-INSIGHTS").performClick()
-                            waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("insights-trades").fetchSemanticsNodes().isNotEmpty() }
+                            waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("insights-fees").fetchSemanticsNodes().isNotEmpty() }
                             assertClickableControlsAreNamed("$label insights")
                             assertDestinationsInWindow(width, height, "$label insights")
 

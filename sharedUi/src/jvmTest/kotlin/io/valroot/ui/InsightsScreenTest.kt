@@ -42,7 +42,6 @@ class InsightsScreenTest {
                         "insights-diversity",
                         "insights-gains",
                         "insights-location",
-                        "insights-trades",
                         "insights-fees",
                         "insights-worth",
                     )) {
@@ -51,6 +50,8 @@ class InsightsScreenTest {
                     // Every example holding has a price, so no account value leaves one out.
                     assertTrue(onAllNodesWithTag("insights-location-note").fetchSemanticsNodes().isEmpty())
                     assertTrue(onAllNodesWithText("Decisions").fetchSemanticsNodes().isEmpty())
+                    // The example has no trades in this period, so there is no trade card to show.
+                    assertTrue(onAllNodesWithTag("insights-trades").fetchSemanticsNodes().isEmpty())
                     assertTrue(onAllNodesWithText("Unavailable").fetchSemanticsNodes().isEmpty())
                     onNodeWithTag("insights-range-1Y").performScrollTo().performClick()
                     waitUntil(

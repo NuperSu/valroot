@@ -140,8 +140,9 @@ fun ModelInsights(
     val c = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
         Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp)
+        // The balance and the range that every section below uses; Portfolio shows the value's chart.
         MarketSection("History", "PORTFOLIO VALUE") {
-            MarketCard {
+            MarketCard(Modifier.testTag("insights-history")) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -152,14 +153,11 @@ fun ModelInsights(
                         Text(state.balance, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                     }
                 }
-                state.history?.let {
-                    // A portfolio's value is not traded, so it has no candles: always a line.
-                    ModelInteractiveChart(
-                        it,
-                        ChartStyle.LINE,
-                        Modifier.fillMaxWidth().height(if (wide) 240.dp else 180.dp).testTag("insights-history"),
-                    )
-                } ?: Text(if (state.loading) "Updating history…" else "History unavailable", color = c.onSurfaceVariant)
+                if (state.history ==
+                    null
+                ) {
+                    Text(if (state.loading) "Updating history…" else "History unavailable", color = c.onSurfaceVariant)
+                }
                 state.historyNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
                 RangeRow(state.ranges, state.range) { onAction(ModelInsightsAction.Range(it)) }
             }
@@ -305,16 +303,21 @@ fun ModelInsights(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MarketCard(Modifier.weight(1f).testTag("insights-trades")) {
-                Text("Trade Statistics", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-                Text(state.trades, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text("trades · ${state.tradedAssets} assets · ${state.range}", color = c.onSurfaceVariant, fontSize = 12.sp)
+            // A period without trades has nothing to count, so the card is left out.
+            if (state.trades != "0") {
+                MarketCard(Modifier.weight(1f).testTag("insights-trades")) {
+                    Text("Trade Statistics", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                    Text(state.trades, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text("trades · ${state.tradedAssets} assets · ${state.range}", color = c.onSurfaceVariant, fontSize = 12.sp)
+                }
             }
             MarketCard(Modifier.weight(1f).testTag("insights-fees")) {
-                Text("Fees", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Fees", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                    Text("  ·  ${state.range}", color = c.onSurfaceVariant, fontSize = 12.sp)
+                }
                 Text(state.feesTotal ?: if (state.fees.isEmpty()) "None" else "—", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 state.fees.forEach { Text("${it.amount} · ${it.value}", color = c.onSurfaceVariant, fontSize = 12.sp) }
-                Text(state.range, color = c.onSurfaceVariant, fontSize = 12.sp)
             }
         }
         MarketSection("Asset Worth", "POSITION VALUE · QUANTITY × PRICE") {

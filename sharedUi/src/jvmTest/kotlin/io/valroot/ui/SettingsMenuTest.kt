@@ -46,7 +46,11 @@ class SettingsMenuTest {
                 }
             }
             onNodeWithText("Subscriptions").assertDoesNotExist()
+            // Auto-sync is with the other sync settings, under Connections.
+            onNodeWithTag("automatic-refresh").assertDoesNotExist()
+            onNodeWithTag("settings-connections").performClick()
             onNodeWithTag("automatic-refresh").performClick()
+            onNodeWithTag("settings-back").performClick()
             onNodeWithTag("settings-portfolio").performClick()
             onNodeWithTag("settings-hide-empty").performClick()
             onNodeWithTag("settings-back").performClick()

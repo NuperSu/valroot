@@ -1,12 +1,12 @@
 # Insights
 
-Insights covers one portfolio scope and the range selected in History (1H to ALL). Every section uses the same start and end times as the History chart.
+Insights covers one portfolio scope and the range selected in History (1H to ALL). Every section uses the same start and end times as the History range.
 
 Code: `core/…/application/MoneyWeightedReturn.kt` (rate solver and result types), `AnalyticsService.moneyWeightedReturn` / `insights` (`app.analytics`), and `sharedUi/…/InsightsPresentation.kt`. Tests: `MoneyWeightedReturnTest`, `InsightsScreenTest`.
 
 ## Sections
 
-- **History:** the portfolio value series, shared with Portfolio. A time without a fresh price for every holding is a gap; the line never bridges it with a guess. Portfolio values are drawn as a line only (see market-data.md, Candles).
+- **History:** the balance and the range chips; the portfolio value series behind them is charted on Portfolio. A time without a fresh price for every holding is a gap; the line never bridges it with a guess. Portfolio values are drawn as a line only (see market-data.md, Candles).
   - The current point and account breakdown use saved HyperEVM chain balances, as Portfolio does. Earlier points use confirmed activity. When the reported balance differs from that activity, the value change still runs from the first to the last point, and a note names the assets and the value their reported balances add beyond recorded activity.
 - **Portfolio Performance:** the money-weighted return (internal rate of return) over the range.
   - **Flows:** contributions and withdrawals are transfer movements that enter or leave the scope's accounts, valued with a fresh saved price at their time. Transfers between accounts in the scope cancel out, within one activity or as the two sides of a transfer link (reviewed, or found from a shared on-chain transaction) when both fall in the period.
@@ -22,8 +22,8 @@ Code: `core/…/application/MoneyWeightedReturn.kt` (rate solver and result type
 - **Portfolio Diversity:** current value per coin as a share of priced value. The six largest are shown and the rest are grouped as Other. Holdings without a current price are counted in a note, not in the denominator; the return's note counts coins lacking a price anywhere in the period, so the two counts can differ. Tapping a slice of the donut chooses it: the slice is drawn thicker, the others fade, its legend row is highlighted and the centre shows its name and share; tapping it again or the centre returns to the largest coin. Tapping a legend row opens the coin. Asset Location's donut works the same way for accounts.
 - **Gains Reporting:** per coin, the quantity held now, realized gains from the scoped report, by the chosen cost basis method (FIFO or average cost), and unrealized gains of open lots. Rows cover held coins and those disposed of, except hidden tokens; a sold-out coin leaves only when its realized gain is known to be zero. Held coins come first, largest value first; sold-out coins fold behind "Show N sold-out coins", largest realized result first. Quantities and fee amounts are rounded as in lists. A figure that depends on an invalid classification shows —; costs and proceeds without a recorded amount use the market value at the time. Bitcoin order not yet verified on chain is calculated in timestamp order and shown as normal.
 - **Asset Location:** value per account at the end of the range, from recorded accounts only. Valroot never infers an exchange or wallet brand from an address. "Most used accounts" counts confirmed activities in the range with a movement in each account.
-- **Trade Statistics:** confirmed trades in the range, and the number of assets that appear as trade legs.
-- **Fees:** fee movements in the range per coin at full precision, and their value at the time they were paid. A coin's value and the total are shown only when every fee has a price.
+- **Trade Statistics:** confirmed trades in the range, and the number of assets that appear as trade legs; left out when the range has no trades.
+- **Fees:** with the range in its heading, fee movements in the range per coin at full precision, and their value at the time they were paid. A coin's value and the total are shown only when every fee has a price.
 - **Asset Worth:** one coin's position value (quantity × price, summed over the assets it was held as at that moment, by coin identity) at each History sample; a sample where a part held lacks a price is a gap, and one where none is held is zero. It rises with purchases as well as with price, as its caption says.
 
 Hidden amounts (the eye on Portfolio) mask money and quantities everywhere here; percentages and charts stay visible.
