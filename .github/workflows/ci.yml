@@ -106,7 +106,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             installer: packageDmg
             artifact: desktop-macos
             path: desktopApp/build/compose/binaries/main/dmg/*.dmg
@@ -137,6 +137,10 @@ jobs:
 
       - name: Test and build the installer
         run: ./gradlew --stacktrace -Pvalroot.signing=debug :core:jvmTest :desktopApp:test :desktopApp:${{ matrix.installer }}
+
+      - name: Mount and smoke launch the macOS installer
+        if: runner.os == 'macOS'
+        run: bash .github/scripts/smoke-macos-dmg.sh
 
       - name: Upload test reports on failure
         if: failure()
