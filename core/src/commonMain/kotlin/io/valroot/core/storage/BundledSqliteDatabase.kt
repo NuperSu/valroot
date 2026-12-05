@@ -11,7 +11,9 @@ import kotlinx.atomicfu.locks.synchronized
  * One connection to a SQLite file, on every platform. SQLite itself is bundled with the app (androidx.sqlite's bundled
  * driver), so Android, desktop and iOS run the same SQLite version with the same settings:
  * - write-ahead logging, so readers continue while another connection writes; the last connection to close checkpoints
- *   and removes the `-wal` file, so a closed database is one self-contained file;
+ *   and removes the `-wal` file, so a closed database is one self-contained file. While connections stay open (a phone
+ *   keeps the app's process for days), each one truncates the log to [WAL_SIZE_LIMIT_BYTES] when it starts over, so a
+ *   large transaction such as a price backfill or a full scan does not leave a log of its size on the device;
  * - `synchronous = FULL`, so a committed transaction survives power loss;
  * - a [LOCK_WAIT_MILLIS] wait for another connection's lock (the screen, workers and refreshers each hold their own
  *   connection to the same file) instead of failing at once;
@@ -37,6 +39,7 @@ class BundledSqliteDatabase(
             connection.execSQL("PRAGMA busy_timeout = $LOCK_WAIT_MILLIS")
             if (path != ":memory:") {
                 useWriteAheadLog()
+                connection.prepare("PRAGMA journal_size_limit = $WAL_SIZE_LIMIT_BYTES").use { it.step() }
                 // Every commit reaches storage before it returns: manual entries and reviewed decisions cannot be
                 // downloaded again, so WAL's weaker NORMAL setting (which can lose recent commits on power loss) is not used.
                 connection.execSQL("PRAGMA synchronous = FULL")
@@ -163,6 +166,9 @@ class BundledSqliteDatabase(
     companion object {
         /** How long a statement waits for another connection's lock before failing. */
         const val LOCK_WAIT_MILLIS = 30_000L
+
+        /** The size the write-ahead log is cut back to when it starts over. */
+        const val WAL_SIZE_LIMIT_BYTES = 4L * 1024 * 1024
         private const val RETRY_MILLIS = 100L
     }
 }
