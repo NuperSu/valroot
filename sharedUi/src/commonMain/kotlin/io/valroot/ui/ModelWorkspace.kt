@@ -385,6 +385,7 @@ internal fun ModelWorkspace(
                 listOfNotNull(
                     portfolioValueChange(chart, snapshot.currency, HISTORY_RANGE_LABELS[period] ?: "Selected period", amountsHidden),
                     reportedChangeNote(chart, snapshot.currency, amountsHidden),
+                    portfolioPriceSummary(chart),
                     "It includes money moved in and out as well as price changes, so it is not an investment return.",
                     movementSummary.hiddenIf(amountsHidden),
                     "$unpriced ${if (unpriced == 1) "holding" else "holdings"} without a price ${if (unpriced == 1) "is" else "are"} not in the total."

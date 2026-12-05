@@ -303,6 +303,46 @@ class PhaseTwoProjectionTest {
         )
     }
 
+    /** "What's going on?" names how the largest holdings' prices moved, apart from money moved in or out. */
+    @Test
+    fun priceSummaryNamesTheLargestHoldingsPriceMoves() {
+        val usd = AssetId("USD")
+
+        fun priced(
+            id: String,
+            symbol: String,
+            price: String,
+            value: String,
+        ) = AssetValuation(
+            AssetId(id),
+            AtomicAmount(AssetId(id), ExactInteger.parse("1")),
+            io.valroot.core.market
+                .AssetMetadata(symbol, symbol, 0, 0),
+            PriceStatus.FRESH,
+            ExactDecimal.parse(value),
+            io.valroot.core.market.PriceObservation(
+                "p:$id:$price",
+                io.valroot.core.model
+                    .Price(AssetId(id), usd, ExactDecimal.parse(price)),
+                null,
+                0,
+                0,
+                manual = true,
+            ),
+        )
+        val points =
+            listOf(
+                HistoryPoint(0, listOf(priced("btc", "BTC", "80000", "8000"), priced("eth", "ETH", "2000", "100"))),
+                HistoryPoint(
+                    1,
+                    listOf(priced("btc", "BTC", "40000", "4000"), priced("eth", "ETH", "2200", "110"), priced("new", "NEW", "1", "1")),
+                ),
+            )
+        // Largest first; a holding without a price at the start is left out.
+        assertEquals("Prices: BTC -50.00%, ETH +10.00%", portfolioPriceSummary(points))
+        assertEquals(null, portfolioPriceSummary(points.take(1)))
+    }
+
     /** A holding row shows its unrealized gain against cost, never a balance change from deposits. */
     @Test
     fun holdingRowsShowUnrealizedGainAgainstCost() {
