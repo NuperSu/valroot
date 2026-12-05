@@ -382,6 +382,9 @@ class RewriteAcceptanceTest {
         override val priceRefreshStatus = MutableStateFlow(PriceRefreshPhase.IDLE)
         override val hasLock = false
 
+        // Like Android: background refresh can be limited to unmetered networks.
+        override val wifiOnlyRefreshSupported = true
+
         var preferences = RefreshPreferences()
         var refreshCalls = 0
 

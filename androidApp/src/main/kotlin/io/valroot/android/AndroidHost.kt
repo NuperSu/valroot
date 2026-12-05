@@ -39,6 +39,8 @@ internal class AndroidHost(
     override val hasLock: Boolean get() = privacyLock.hasLock
     override val lockDelayMillis: Long get() = privacyLock.delayMillis
     override val wifiOnlyRefreshSupported: Boolean = true
+    override val alertCheckNote: String =
+        "Checked against CoinGecko's top 250 list about every 15 minutes. Your phone may delay checks to save battery."
     override val logoCacheDirectory: String = activity.cacheDir.resolve("logos").path
     override val defaultDeviceName: String
         get() =

@@ -52,6 +52,8 @@ data class ModelSettingsState(
     val wifiOnly: Boolean,
     val description: String,
     val footer: String? = null,
+    /** This device can limit background refresh to unmetered networks; otherwise the setting is not shown. */
+    val wifiOnlySupported: Boolean = true,
 )
 
 @Composable
@@ -134,16 +136,18 @@ fun ColumnScope.ModelSettings(
             }
             Switch(checked = state.automatic, onCheckedChange = null)
         }
-        HorizontalDivider(color = divider)
-        Row(
-            Modifier.toggleable(value = state.wifiOnly, role = Role.Switch, onValueChange = onWifi),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Unmetered networks only in background", fontWeight = FontWeight.Bold)
-                Text("Manual refresh can use your connection", fontSize = 12.sp, color = muted)
+        if (state.wifiOnlySupported) HorizontalDivider(color = divider)
+        if (state.wifiOnlySupported) {
+            Row(
+                Modifier.toggleable(value = state.wifiOnly, role = Role.Switch, onValueChange = onWifi),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Unmetered networks only in background", fontWeight = FontWeight.Bold)
+                    Text("Manual refresh can use your connection", fontSize = 12.sp, color = muted)
+                }
+                Switch(checked = state.wifiOnly, onCheckedChange = null)
             }
-            Switch(checked = state.wifiOnly, onCheckedChange = null)
         }
     }
     Text(state.description, color = muted, fontSize = 13.sp)

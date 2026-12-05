@@ -63,26 +63,20 @@ internal fun LazyListScope.classicSettingsItems(
                     "scheduling. Unchanged wallets are only checked, not downloaded again.",
                 color = Muted,
             )
-            Row(
-                Modifier
-                    .toggleable(value = preferences.wifiOnly, role = Role.Switch) { enabled ->
-                        val updated = updatePreferences { it.copy(wifiOnly = enabled) }
-                        execute("Refresh settings saved") { host.updateRefreshPreferences(updated) }
-                    }.testTag("wifi-only-refresh"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Unmetered networks only in background", Modifier.weight(1f))
-                Switch(checked = preferences.wifiOnly, onCheckedChange = null)
+            if (host.wifiOnlyRefreshSupported) {
+                Row(
+                    Modifier
+                        .toggleable(value = preferences.wifiOnly, role = Role.Switch) { enabled ->
+                            val updated = updatePreferences { it.copy(wifiOnly = enabled) }
+                            execute("Refresh settings saved") { host.updateRefreshPreferences(updated) }
+                        }.testTag("wifi-only-refresh"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Unmetered networks only in background", Modifier.weight(1f))
+                    Switch(checked = preferences.wifiOnly, onCheckedChange = null)
+                }
+                Text("Background jobs use an unmetered network. Manual refresh uses the current connection.", color = Muted)
             }
-            Text(
-                if (host.wifiOnlyRefreshSupported) {
-                    "Background jobs use an unmetered network. Manual refresh uses the current connection."
-                } else {
-                    "The unmetered-network restriction applies to Android background jobs. Desktop " +
-                        "refresh uses the current connection."
-                },
-                color = Muted,
-            )
             Text(
                 "Pull down to refresh prices across configured portfolios. Wallet history " +
                     "uses the current full scan behavior.",

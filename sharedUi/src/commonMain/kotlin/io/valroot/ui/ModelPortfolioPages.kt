@@ -494,11 +494,9 @@ internal fun ColumnScope.ModelPortfolioPages(
                     preferences.automaticRefresh,
                     preferences.wifiOnly,
                     "Valroot refreshes allowed price sources and checks connected wallets for new history.",
-                    if (wifiOnlyRefreshSupported) {
-                        "Background jobs use an unmetered network. Manual refresh uses the current connection."
-                    } else {
-                        "The unmetered-network restriction applies to Android background jobs. Desktop uses the current connection."
-                    },
+                    "Background jobs use an unmetered network. Manual refresh uses the current connection."
+                        .takeIf { wifiOnlyRefreshSupported },
+                    wifiOnlySupported = wifiOnlyRefreshSupported,
                 ),
                 onAutomatic,
                 onWifi,

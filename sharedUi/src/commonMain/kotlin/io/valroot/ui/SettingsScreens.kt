@@ -230,13 +230,14 @@ internal fun ColumnScope.ProductSettings(
                 preferences.automaticRefresh,
                 description = "Allowed prices hourly and wallets every 30 minutes",
             ) { actions.onAutomatic(it) }
-            SettingsSwitchRow(
-                "Unmetered networks only in background",
-                preferences.wifiOnly,
-                description = "Applies to automatic refresh on Android",
-                enabled = wifiOnlyRefreshSupported,
-                tag = "wifi-only-refresh",
-            ) { actions.onWifi(it) }
+            if (wifiOnlyRefreshSupported) {
+                SettingsSwitchRow(
+                    "Unmetered networks only in background",
+                    preferences.wifiOnly,
+                    description = "Applies to automatic refresh",
+                    tag = "wifi-only-refresh",
+                ) { actions.onWifi(it) }
+            }
             SettingsActionRow("Connections FAQ", tag = "settings-connections-help") { section = "help" }
         }
         "keys" -> {

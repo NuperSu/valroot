@@ -263,6 +263,7 @@ internal fun ColumnScope.ModelCoinBranch(
         }
     ModelCoinDetail(
         ModelCoinDetailState(
+            alertCheckNote = host.alertCheckNote,
             ticker = symbol,
             mark = symbol.take(1),
             logoColor = identity(asset.asset.value, symbol, null).color,

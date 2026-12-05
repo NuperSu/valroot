@@ -239,6 +239,9 @@ interface PlatformActions {
 
     val wifiOnlyRefreshSupported: Boolean get() = false
 
+    /** How often this device checks prices for alerts, shown under a coin's alerts. */
+    val alertCheckNote: String get() = io.valroot.ui.model.ALERT_CHECK_NOTE
+
     fun refreshPreferences(): RefreshPreferences = RefreshPreferences(backgroundRefreshEnabled())
 
     fun updateRefreshPreferences(preferences: RefreshPreferences) {

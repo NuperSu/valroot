@@ -116,6 +116,8 @@ data class ModelCoinDetailState(
     val transactionEmpty: String = "No transactions",
     /** Why new alerts cannot be added; shown in the Alerts tab. */
     val alertsUnavailable: String? = null,
+    /** Footer under the alert list: how often this device checks prices. */
+    val alertCheckNote: String = ALERT_CHECK_NOTE,
     /** Result of the last alert change that failed. */
     val alertNotice: String? = null,
     val orderUnavailable: String? = null,
@@ -166,10 +168,8 @@ data class ModelCoinDetailActions(
     val onOrderRetry: () -> Unit = {},
 )
 
-/** Footer under the alert list: how often prices are checked while Valroot is open. */
-internal const val ALERT_CHECK_NOTE =
-    "Checked against CoinGecko's top 250 list about every 15 minutes on Android and every 5 minutes on desktop while Valroot " +
-        "is open. Your phone may delay checks to save battery."
+/** Footer under the alert list on hosts that check every 5 minutes while Valroot is open. */
+const val ALERT_CHECK_NOTE = "Checked against CoinGecko's top 250 list about every 5 minutes while Valroot is open."
 
 internal const val ORDER_BOOK_CONSENT_NOTE =
     "Order books, and chart candles CoinGecko does not have, come from Kraken. Kraken receives the trading pair and your IP address."
@@ -428,7 +428,7 @@ fun ColumnScope.ModelCoinDetail(
                 }
             }
             Text(
-                ALERT_CHECK_NOTE,
+                state.alertCheckNote,
                 color = c.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
