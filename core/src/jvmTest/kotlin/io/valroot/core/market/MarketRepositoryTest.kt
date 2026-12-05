@@ -180,7 +180,10 @@ class MarketRepositoryTest {
                 provider: ProviderId,
                 at: Long,
             ) = PriceObservation("${provider.value}:$at", Price(token1, usd, ExactDecimal.parse("${at / hour}")), provider, at, at)
-            // Recent: the preferred source stops at hour 10 of day 190; the fallback goes on hourly.
+            // Within a week (hourly periods): the preferred source stops at hour 10 of day 195; the fallback goes on hourly.
+            repository.recordPrice(price(provider1, 195 * day + 10 * hour))
+            (0 until 30).forEach { repository.recordPrice(price(provider2, 195 * day + it * hour + 5 * 60_000L)) }
+            // Between a week and 90 days (four-hour periods): the same pattern on day 190.
             repository.recordPrice(price(provider1, 190 * day + 10 * hour))
             (0 until 30).forEach { repository.recordPrice(price(provider2, 190 * day + it * hour + 5 * 60_000L)) }
             // Old (daily): the preferred source at the start of days 50 and 52, the fallback at 08:00 of days 50 to 52.
@@ -190,16 +193,18 @@ class MarketRepositoryTest {
             fun source(at: Long) = repository.lookup(token1, usd, at, now, policy).observation?.providerId
             val instants =
                 listOf(
-                    190 * day + 10 * hour + 30 * 60_000L,
-                    190 * day + 11 * hour + 50 * 60_000L,
-                    190 * day + 12 * hour + 10 * 60_000L,
-                    190 * day + 20 * hour,
+                    195 * day + 10 * hour + 30 * 60_000L,
+                    195 * day + 11 * hour + 50 * 60_000L,
+                    195 * day + 12 * hour + 10 * 60_000L,
+                    195 * day + 20 * hour,
+                    190 * day + 15 * hour + 50 * 60_000L,
+                    190 * day + 16 * hour + 10 * 60_000L,
                     50 * day + 20 * hour,
                     51 * day + 20 * hour,
                     52 * day + 20 * hour,
                 )
             assertEquals(
-                listOf(provider1, provider1, provider2, provider2, provider1, provider2, provider1),
+                listOf(provider1, provider1, provider2, provider2, provider1, provider2, provider1, provider2, provider1),
                 instants.map(::source),
             )
             assertEquals(
