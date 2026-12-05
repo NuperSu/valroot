@@ -123,6 +123,13 @@ class BitcoinService internal constructor(
         }
     }
 
+    /** Each account whose addresses a completed scan covered was checked now, whether or not it found anything new. */
+    private fun recordChecked(accounts: Collection<io.valroot.core.model.AccountId>) =
+        accounts.toSet().forEach { putSetting("$CHECKED_PREFIX${it.value}", now().toString()) }
+
+    /** When the account's Bitcoin addresses were last checked completely; null when no scan covering them completed. */
+    fun lastCheckedMillis(account: io.valroot.core.model.AccountId): Long? = setting("$CHECKED_PREFIX${account.value}")?.toLongOrNull()
+
     @OptIn(ExperimentalTime::class)
     private fun refreshScan(
         transport: EsploraTransport,
@@ -243,10 +250,9 @@ class BitcoinService internal constructor(
             acceptedScanUnchanged(acceptedScanKey, fingerprint, addresses.keys, verifyBlockPositions, ::summary)
         ) {
             db.transaction {
-                if (accounts == null) {
-                    putSetting("source_last_refresh_skipped", "true")
-                    putSetting("source_last_success", now().toString())
-                }
+                putSetting("source_last_refresh_skipped", "true")
+                if (accounts == null) putSetting("source_last_success", now().toString())
+                recordChecked(addresses.values)
                 db.execute("DELETE FROM application_settings WHERE key='source_error'")
             }
             invalidate()
@@ -461,9 +467,10 @@ class BitcoinService internal constructor(
                     putSetting("utxo_comparison_available", (mismatchCount != null).toString())
                     putSetting("pending_capped", pendingCapped.toString())
                     mismatchCount?.let { putSetting("utxo_mismatch_count", it.toString()) }
-                    putSetting("source_last_refresh_skipped", "false")
                     putSetting("source_last_success", now().toString())
                 }
+                putSetting("source_last_refresh_skipped", "false")
+                recordChecked(addresses.values)
                 bitcoinStage.clearInTransaction()
                 putSetting(acceptedScanKey, acceptedScanJson(fingerprint, acceptedCounts, verifyBlockPositions))
                 db.execute("DELETE FROM application_settings WHERE key='source_error'")
@@ -647,3 +654,6 @@ private fun mempoolIds(contents: String): Set<String> =
                 (id as kotlinx.serialization.json.JsonPrimitive).content
             }
         }.toSet()
+
+/** Setting-key prefix for the time an account's Bitcoin addresses were last checked completely. */
+private const val CHECKED_PREFIX = "bitcoin_checked:"

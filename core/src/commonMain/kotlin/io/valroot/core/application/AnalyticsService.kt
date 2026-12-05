@@ -676,7 +676,9 @@ class AnalyticsService internal constructor(
                     }
                 }
         val exchange = exchangeSync.status(account).takeIf { it.error == null }?.checkedAtMillis
-        return (listOfNotNull(bitcoin, exchange) + chains).maxOrNull()
+        // A check that found nothing new saves no snapshot, so the account's last completed check counts as well.
+        val checked = app.bitcoin.lastCheckedMillis(account)
+        return (listOfNotNull(bitcoin, checked, exchange) + chains).maxOrNull()
     }
 
     private companion object {

@@ -45,6 +45,35 @@ class BitcoinChainAcceptanceTest : BitcoinChainFixture() {
         }
     }
 
+    /** A check that finds nothing new saves no snapshot, yet the account still counts as synced at that check. */
+    @Test
+    fun aCheckWithNothingNewStillMarksTheAccountSynced() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val provider = ChainProvider()
+            initialScan(app, db, provider)
+            val account = AccountId("account")
+            // The account's first own refresh records its scope; the second finds nothing new.
+            app.bitcoin.refresh(provider.transport, accounts = setOf(account))
+            db.execute("UPDATE bitcoin_graph_snapshots SET observed_at='1970-01-02T00:00:00Z'")
+            db.execute("DELETE FROM application_settings WHERE key LIKE 'bitcoin_checked:%'")
+            db.execute("UPDATE application_settings SET value='false' WHERE key='source_last_refresh_skipped'")
+
+            assertEquals(listOf(JobState.COMPLETED), app.bitcoin.refresh(provider.transport, accounts = setOf(account)))
+
+            // The account's own refresh reports its skip, and its last sync is this check, not the old snapshot.
+            assertTrue(app.sources.lastRefreshSkipped())
+            assertEquals(15552000000L, app.bitcoin.lastCheckedMillis(account))
+            assertEquals(
+                15552000000L,
+                app.analytics
+                    .accountOverview()
+                    .single { it.account.id == account }
+                    .lastSyncMillis,
+            )
+        }
+    }
+
     @Test
     fun newTransactionForcesFullScanThatAppliesIt() {
         BundledSqliteDatabase(":memory:").use { db ->
