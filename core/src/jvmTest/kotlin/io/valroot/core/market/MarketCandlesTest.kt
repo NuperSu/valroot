@@ -274,6 +274,48 @@ class MarketCandlesTest {
         }
     }
 
+    /**
+     * Old candles go only where a longer candle of the same source covers their whole period; the longest ones and those
+     * of other sources stay, so no high or low is lost.
+     */
+    @Test fun oldCandlesGoOnlyWhereALongerCandleCoversThem() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            PortfolioApplication(db) { now }
+            val store = CandleStore(db)
+            val hour = 3_600_000L
+            val start = 1_000 * 4 * hour
+
+            fun candles(
+                interval: Long,
+                count: Int,
+            ) = (0 until count).map {
+                val open = start + it * interval
+                MarketCandle(
+                    open,
+                    open + interval,
+                    ExactDecimal.parse("1"),
+                    ExactDecimal.parse("2"),
+                    ExactDecimal.parse("1"),
+                    ExactDecimal.parse("1"),
+                )
+            }
+            val fine = store.series("coingecko", "bitcoin", "USD", halfHour)
+            val coarse = store.series("coingecko", "bitcoin", "USD", 4 * hour)
+            val other = store.series("kraken:XBT/USD", "bitcoin", "USD", 4 * hour)
+            // Twelve hours of 30-minute candles; a 4-hour candle covers only the first four hours.
+            store.save(fine, candles(halfHour, 24))
+            store.save(coarse, candles(4 * hour, 1))
+            store.save(other, candles(4 * hour, 3))
+            store.prune(fine, start + 12 * hour + 1)
+            store.prune(coarse, start + 12 * hour + 1)
+            store.prune(other, start + 12 * hour + 1)
+            assertEquals(start + 4 * hour, store.candles(fine, 0).first().openMillis)
+            assertEquals(16, store.candles(fine, 0).size)
+            assertEquals(1, store.candles(coarse, 0).size)
+            assertEquals(3, store.candles(other, 0).size)
+        }
+    }
+
     /** A 4-hour bucket with a hole in its 30-minute candles is not saved as closed; the provider's own candle fills it. */
     @Test fun aBucketWithAHoleIsNotSavedAsClosed() {
         BundledSqliteDatabase(":memory:").use { db ->

@@ -6,8 +6,9 @@ import io.valroot.core.storage.SqliteDatabase
 /**
  * Closed market candles saved on this device, so a chart asks a provider only for what it has not seen. Each series is
  * one source's candles of one coin in one currency at one length; a row's ID packs its series and close time
- * (`series << 43 | close`), as [ProviderPriceStore] does for prices. Candles can always be fetched again, so these
- * tables stay out of backups ([MarketFeedRepository.LOCAL_TABLES]).
+ * (`series << 43 | close`), as [ProviderPriceStore] does for prices. Providers serve short candles only for recent
+ * periods, so a candle is removed only when a longer saved candle of the same source covers its period ([prune]); the
+ * longer candle's high and low include it. The tables stay out of backups ([MarketFeedRepository.LOCAL_TABLES]).
  */
 internal class CandleStore(
     private val db: SqliteDatabase,
@@ -136,15 +137,32 @@ internal class CandleStore(
             .takeIf { it[0] != null }
             ?.let { (it[0]!!.toLong() - series.low) to (it[1]!!.toLong() - series.low) }
 
-    /** Removes candles of [series] that closed before [beforeMillis]: older than any range shows at its length. */
+    /**
+     * Removes candles of [series] that closed before [beforeMillis], older than any range shows at its length, but only
+     * those whose whole period a saved longer candle of the same source, coin and currency covers. The longest saved
+     * candles are never removed, so no high or low is lost.
+     */
     fun prune(
         series: Series,
         beforeMillis: Long,
     ) {
         if (beforeMillis <= 0) return
+        val low = series.low.toString()
         db.execute(
-            "DELETE FROM $ROWS_TABLE WHERE id >= CAST(? AS INTEGER) AND id < CAST(? AS INTEGER)",
-            listOf(series.low.toString(), (series.low + beforeMillis.coerceAtMost(ProviderPriceStore.MAX_TIME)).toString()),
+            "DELETE FROM $ROWS_TABLE WHERE id >= CAST(? AS INTEGER) AND id < CAST(? AS INTEGER) AND EXISTS (" +
+                "SELECT 1 FROM $SERIES_TABLE f JOIN $SERIES_TABLE s ON s.source=f.source AND s.coin=f.coin " +
+                "AND s.currency=f.currency AND s.interval_millis > f.interval_millis " +
+                "JOIN $ROWS_TABLE c ON c.id >= (s.id << ${ProviderPriceStore.TIME_BITS}) + ($ROWS_TABLE.id - CAST(? AS INTEGER)) " +
+                "AND c.id <= (s.id << ${ProviderPriceStore.TIME_BITS}) + ($ROWS_TABLE.id - CAST(? AS INTEGER)) " +
+                "- f.interval_millis + s.interval_millis " +
+                "WHERE f.id=CAST(? AS INTEGER))",
+            listOf(
+                low,
+                (series.low + beforeMillis.coerceAtMost(ProviderPriceStore.MAX_TIME)).toString(),
+                low,
+                low,
+                series.id.toString(),
+            ),
         )
     }
 
