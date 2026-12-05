@@ -79,7 +79,8 @@ class NotificationWorker(
 /**
  * One check on its own database connection, using the market refresh the core runs when the list is older than ten
  * minutes. Callers hold [AutomaticPriceGate.lock] and have checked that no restore is in progress. Null when no alert or
- * notification setting is on: nothing was checked and nothing was saved.
+ * notification setting is on: nothing was checked and nothing was saved. Returns what to post now: what this check found
+ * and what earlier checks could not post. While the app may not post, they wait for a later check instead.
  */
 internal fun checkPriceAlerts(context: Context): List<NotificationMessage>? =
     BundledSqliteDatabase(context.applicationContext.getDatabasePath("portfolio.sqlite").path).use { db ->
@@ -87,7 +88,15 @@ internal fun checkPriceAlerts(context: Context): List<NotificationMessage>? =
         if (!notifications.active()) {
             null
         } else {
-            notifications.runCheck(MarketFeedRefresher.transport::feed, LocalDate.now().toString(), LocalTime.now().hour)
+            val found = notifications.runCheck(MarketFeedRefresher.transport::feed, LocalDate.now().toString(), LocalTime.now().hour)
+            val pending = (notifications.undisplayed() + found).distinctBy { it.key }
+            if (PriceAlertNotifications.canPost(context)) {
+                notifications.setUndisplayed(emptyList())
+                pending
+            } else {
+                notifications.setUndisplayed(pending)
+                emptyList()
+            }
         }
     }
 
@@ -139,7 +148,7 @@ internal object PriceAlertNotifications {
         return messages.size
     }
 
-    private fun canPost(context: Context): Boolean {
+    fun canPost(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

@@ -14,9 +14,9 @@ import javax.swing.SwingUtilities
  * Shows alerts and updates as system notifications. Linux uses `notify-send` when it is on PATH, which reaches the desktop's
  * notification daemon directly. macOS posts them from Valroot itself ([MacNotifications]); when Valroot does not run as
  * an app bundle, `osascript` posts them as Script Editor instead. Otherwise (Windows, or Linux without `notify-send`) a
- * system tray balloon is used where the platform has a tray, and nothing is shown.
- * [show] never throws, so a failed notification does not fail the check that produced it, and it is safe to call from a
- * background thread.
+ * system tray balloon is used where the platform has a tray; `notify-send` failing (no notification service) falls back to
+ * it too. [show] never throws and returns whether a notification was handed to the system, so the caller can offer it
+ * again later. Call it from a background thread: it waits for the helper process and the tray.
  */
 internal object DesktopNotifications {
     private const val SEND_TIMEOUT_SECONDS = 5L
@@ -29,39 +29,51 @@ internal object DesktopNotifications {
     fun show(
         title: String,
         body: String,
-    ) {
+    ): Boolean =
         runCatching {
             val command = notifySend
-            if (command != null) {
-                sendWithNotifySend(command, title, body)
-            } else if (DesktopOs.current() == DesktopOs.MACOS) {
-                if (!runCatching { MacNotifications.post(title, body) }.getOrDefault(false)) {
-                    // The text reaches the script as arguments, never as script source.
-                    send(listOf("osascript", "-e", "on run argv", "-e", NOTIFY_SCRIPT, "-e", "end run", "--", title, body))
-                }
-            } else if (SystemTray.isSupported()) {
-                SwingUtilities.invokeLater { runCatching { showInTray(title, body) } }
+            when {
+                command != null -> sendWithNotifySend(command, title, body) || tray(title, body)
+                DesktopOs.current() == DesktopOs.MACOS ->
+                    runCatching { MacNotifications.post(title, body) }.getOrDefault(false) ||
+                        // The text reaches the script as arguments, never as script source.
+                        send(listOf("osascript", "-e", "on run argv", "-e", NOTIFY_SCRIPT, "-e", "end run", "--", title, body))
+                else -> tray(title, body)
             }
-        }
+        }.getOrDefault(false)
+
+    /** A tray balloon where the platform has a tray; false when it has none or the balloon fails. */
+    private fun tray(
+        title: String,
+        body: String,
+    ): Boolean {
+        if (!SystemTray.isSupported()) return false
+        var shown = false
+        SwingUtilities.invokeAndWait { shown = runCatching { showInTray(title, body) }.isSuccess }
+        return shown
     }
 
     private fun sendWithNotifySend(
         command: String,
         title: String,
         body: String,
-    ) {
+    ): Boolean =
         // Arguments go straight to the process without a shell. "--" ends option parsing, so text starting with "-" is shown.
         send(listOf(command, "--app-name=Valroot", "--", title, body))
-    }
 
-    private fun send(command: List<String>) {
+    /** Runs [command] and returns whether it exited successfully within the timeout. */
+    internal fun send(command: List<String>): Boolean {
         val process =
             ProcessBuilder(command)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start()
         process.outputStream.close()
-        if (!process.waitFor(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly()
+        if (!process.waitFor(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return false
+        }
+        return process.exitValue() == 0
     }
 
     private fun showInTray(

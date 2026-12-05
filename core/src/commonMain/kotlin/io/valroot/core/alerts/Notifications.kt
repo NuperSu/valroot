@@ -238,6 +238,15 @@ class NotificationRepository(
                 NotificationMessage(row[0]!!, NotificationKind.valueOf(row[1]!!), row[2]!!, row[3]!!, row[4]!!.toLong(), row[5], row[6])
             }
 
+    /** The recorded notification with [key], or null when it was never recorded or has been trimmed. */
+    fun byKey(key: String): NotificationMessage? =
+        db
+            .query("SELECT key, kind, title, body, at_millis, alert_id, coin_id FROM notification_history WHERE key=?", listOf(key))
+            .singleOrNull()
+            ?.let { row ->
+                NotificationMessage(row[0]!!, NotificationKind.valueOf(row[1]!!), row[2]!!, row[3]!!, row[4]!!.toLong(), row[5], row[6])
+            }
+
     /** Keeps the newest [keep] deliveries, so the history stays small. */
     fun trim(keep: Int) =
         db.execute(

@@ -90,6 +90,34 @@ class NotificationService internal constructor(
     fun history(limit: Int = 50): List<NotificationMessage> = notifications.history(limit)
 
     /**
+     * Notifications this device recorded but could not show (no notification service, or notifications turned off),
+     * oldest first. A host shows them again with its next check; each is kept for a day. Device-local, like the device's
+     * own notification settings, so a restored backup does not show another device's leftovers.
+     */
+    fun undisplayed(): List<NotificationMessage> {
+        val since = now() - UNDISPLAYED_MAX_AGE_MILLIS
+        return marketFeeds
+            .deviceSetting(UNDISPLAYED_KEY)
+            .orEmpty()
+            .split('\n')
+            .filter { it.isNotEmpty() }
+            .mapNotNull(notifications::byKey)
+            .filter { it.atMillis >= since }
+    }
+
+    /** Replaces the list of notifications this device has yet to show; see [undisplayed]. */
+    fun setUndisplayed(messages: List<NotificationMessage>) =
+        marketFeeds.putDeviceSetting(
+            UNDISPLAYED_KEY,
+            messages
+                .map { it.key }
+                .distinct()
+                .takeLast(UNDISPLAYED_LIMIT)
+                .joinToString("\n")
+                .ifEmpty { null },
+        )
+
+    /**
      * Evaluates alerts and notification settings against the cached market list, and returns the notifications to show
      * now. Each is recorded before it is returned, in the same transaction as the alert states, so no event is delivered
      * twice, even across restarts or when two processes evaluate at once. [localDay] (for example "2026-11-08") and
@@ -253,3 +281,11 @@ class NotificationService internal constructor(
         return NotificationMessage("daily:$localDay", NotificationKind.DAILY_UPDATE, "Daily portfolio update", body, end)
     }
 }
+
+private const val UNDISPLAYED_KEY = "notifications_undisplayed"
+
+/** How long a notification that could not be shown is offered again: after a day it is no longer news. */
+private const val UNDISPLAYED_MAX_AGE_MILLIS = 86_400_000L
+
+/** At most this many notifications wait to be shown; older ones are dropped first. */
+private const val UNDISPLAYED_LIMIT = 20

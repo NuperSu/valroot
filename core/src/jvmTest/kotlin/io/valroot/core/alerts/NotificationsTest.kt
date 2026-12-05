@@ -76,6 +76,30 @@ class NotificationsTest {
         payload: String,
     ) = app.market.refreshFeeds({ url, _ -> if (url.contains("/coins/markets")) payload else """{"coins":[]}""" })
 
+    /** A notification the device could not show is offered again with the next check, for a day. */
+    @Test fun aNotificationThatCouldNotBeShownIsOfferedAgainForADay() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            var now = start
+            val app = PortfolioApplication(db) { now }
+            app.market.setConsent(true)
+            refresh(app, markets("90000"))
+            app.notifications.saveAlert("bitcoin", AlertCondition.ABOVE, d("100000"))
+            app.notifications.evaluate("2027-01-15", 12)
+            now += 120_000
+            refresh(app, markets("100500"))
+            val fired = app.notifications.evaluate("2027-01-15", 12)
+            assertEquals(1, fired.size)
+            assertTrue(app.notifications.undisplayed().isEmpty())
+
+            app.notifications.setUndisplayed(fired)
+            assertEquals(fired, app.notifications.undisplayed())
+            now += 86_400_000L + 1
+            assertTrue(app.notifications.undisplayed().isEmpty())
+            app.notifications.setUndisplayed(emptyList())
+            assertTrue(app.notifications.undisplayed().isEmpty())
+        }
+    }
+
     @Test fun alertsAreDeliveredOncePerEventAcrossRestarts() {
         val file = Files.createTempFile("valroot-alerts", ".sqlite")
         var now = start

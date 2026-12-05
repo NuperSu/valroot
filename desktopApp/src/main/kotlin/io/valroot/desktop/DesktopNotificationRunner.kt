@@ -58,30 +58,36 @@ internal class DesktopNotificationRunner(
                         emptyList()
                     } else {
                         BundledSqliteDatabase(state.file.toString()).use { connection ->
-                            io.valroot.core.storage.ProcessStorageCheck
-                                .open { check ->
-                                    PortfolioApplication(connection, System::currentTimeMillis, check)
-                                }.notifications
-                                .runCheck(
+                            val notifications =
+                                io.valroot.core.storage.ProcessStorageCheck
+                                    .open { check ->
+                                        PortfolioApplication(connection, System::currentTimeMillis, check)
+                                    }.notifications
+                            val found =
+                                notifications.runCheck(
                                     state.priceTransport::feed,
                                     LocalDate.now().toString(),
                                     LocalTime.now().hour,
                                 )
+                            // What an earlier check could not show is offered again; what fails now waits for the next.
+                            val hide = locked()
+                            val failed =
+                                (notifications.undisplayed() + found).distinctBy { it.key }.filterNot {
+                                    if (hide) {
+                                        DesktopNotifications.show(
+                                            "Valroot",
+                                            "New notification",
+                                        )
+                                    } else {
+                                        DesktopNotifications.show(it.title, it.body)
+                                    }
+                                }
+                            notifications.setUndisplayed(failed)
+                            found
                         }
                     }
                 }
             }.getOrDefault(emptyList())
-        val hide = locked()
-        messages.forEach {
-            if (hide) {
-                DesktopNotifications.show(
-                    "Valroot",
-                    "New notification",
-                )
-            } else {
-                DesktopNotifications.show(it.title, it.body)
-            }
-        }
         state.dataRevision.update { it + 1 }
         SwingUtilities.invokeLater { onResult(messages.size) }
     }
