@@ -357,39 +357,46 @@ fun ColumnScope.ModelCoinDetail(
                 )
             }
             if (state.transactions.isEmpty()) Text(state.transactionEmpty, color = c.onSurfaceVariant)
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                state.transactions.forEach { transaction ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                transaction.kind,
-                                color = c.onSurface,
-                                fontSize = 12.sp,
-                                modifier =
+            // A wide window lists one row per transaction; its details open on click, like a card's.
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth >= COMPACT_TRANSACTIONS_WIDTH) {
+                    TransactionRows(state.transactions, actions.onTransaction)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        state.transactions.forEach { transaction ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        transaction.kind,
+                                        color = c.onSurface,
+                                        fontSize = 12.sp,
+                                        modifier =
+                                            Modifier
+                                                .border(1.dp, c.tertiary, CircleShape)
+                                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                                    )
+                                    Text(transaction.dateAndSource, color = c.onSurfaceVariant, fontSize = 12.sp)
+                                }
+                                Column(
                                     Modifier
-                                        .border(1.dp, c.tertiary, CircleShape)
-                                        .padding(horizontal = 13.dp, vertical = 7.dp),
-                            )
-                            Text(transaction.dateAndSource, color = c.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(c.surface, RoundedCornerShape(14.dp))
-                                .clickable(role = Role.Button) {
-                                    actions.onTransaction(transaction.id)
-                                }.testTag("transaction-card-${transaction.id}")
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            listOf(
-                                listOf("From" to transaction.from, "Amount" to transaction.amount),
-                                listOf("To" to transaction.to, "Fee" to transaction.fee),
-                                listOf("Worth Now" to transaction.worthNow, "Worth Then" to transaction.worthThen),
-                            ).forEach { pair ->
-                                Row(Modifier.fillMaxWidth()) {
-                                    pair.forEach { (label, value) ->
-                                        DetailMetric(ModelMetric(label, value), Modifier.weight(1f))
+                                        .fillMaxWidth()
+                                        .background(c.surface, RoundedCornerShape(14.dp))
+                                        .clickable(role = Role.Button) {
+                                            actions.onTransaction(transaction.id)
+                                        }.testTag("transaction-card-${transaction.id}")
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    listOf(
+                                        listOf("From" to transaction.from, "Amount" to transaction.amount),
+                                        listOf("To" to transaction.to, "Fee" to transaction.fee),
+                                        listOf("Worth Now" to transaction.worthNow, "Worth Then" to transaction.worthThen),
+                                    ).forEach { pair ->
+                                        Row(Modifier.fillMaxWidth()) {
+                                            pair.forEach { (label, value) ->
+                                                DetailMetric(ModelMetric(label, value), Modifier.weight(1f))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -615,4 +622,52 @@ private fun CoinRangeChip(
                 ) { actions.onRange(range) }
                 .padding(horizontal = labelPadding, vertical = 9.dp),
     )
+}
+
+/** From this width transactions are listed as rows, not cards. */
+private val COMPACT_TRANSACTIONS_WIDTH = 720.dp
+
+/** One row per transaction: kind, date and source, account, amount and its worth now; a click opens its details. */
+@Composable
+private fun TransactionRows(
+    transactions: List<ModelTransactionCard>,
+    onOpen: (String) -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp))) {
+        transactions.forEachIndexed { index, transaction ->
+            if (index > 0) androidx.compose.material3.HorizontalDivider(color = c.surfaceVariant)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { onOpen(transaction.id) }
+                    .testTag("transaction-card-${transaction.id}")
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    transaction.kind,
+                    color = c.onSurface,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier =
+                        Modifier
+                            .width(110.dp)
+                            .border(1.dp, c.tertiary, CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+                Text(transaction.dateAndSource, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1.2f))
+                Text(
+                    listOf(transaction.from, transaction.to).filter { it != "—" }.joinToString(" → ").ifEmpty { "—" },
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(transaction.amount, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(transaction.worthNow, fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.weight(0.6f))
+            }
+        }
+    }
 }
