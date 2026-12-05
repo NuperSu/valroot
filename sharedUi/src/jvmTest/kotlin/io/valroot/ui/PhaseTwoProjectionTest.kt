@@ -303,6 +303,27 @@ class PhaseTwoProjectionTest {
         )
     }
 
+    /** A holding row shows its unrealized gain against cost, never a balance change from deposits. */
+    @Test
+    fun holdingRowsShowUnrealizedGainAgainstCost() {
+        val lot = Lot("lot", OwnerId("owner"), account, asset, 0, "0", ExactInteger.parse("1"), Rational.of("100"), false)
+        val report =
+            AccountingReport(
+                AssetId("USD"),
+                listOf(lot),
+                emptyList(),
+                listOf(LotValuation(lot, Rational.of("70"), Rational.of("-30"))),
+            )
+        val view = AccountingView(report, emptyList(), emptyList(), emptyList())
+        val (gain, percent, tone) = holdingGain(view, valuation("70"), reportedBalanceDifference = false)
+        assertEquals("-$30.00", gain)
+        assertEquals("-30.00%", percent)
+        assertEquals(io.valroot.ui.model.ModelChangeTone.NEGATIVE, tone)
+        // Unknown while the report loads, or when the balance differs from recorded activity.
+        assertEquals("—", holdingGain(null, valuation("70"), false).first)
+        assertEquals("—", holdingGain(view, valuation("70"), reportedBalanceDifference = true).first)
+    }
+
     @Test
     fun coinMetricsCoverEveryChainTheCoinIsHeldOn() {
         val base = AssetId("evm:8453/native")

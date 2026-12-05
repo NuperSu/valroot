@@ -48,7 +48,6 @@ import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
 import io.valroot.ui.model.ModelAllocationBar
 import io.valroot.ui.model.ModelAllocationSlice
-import io.valroot.ui.model.ModelChangeTone
 import io.valroot.ui.model.ModelHoldingRow
 import io.valroot.ui.model.ModelInsights
 import io.valroot.ui.model.ModelInsightsAction
@@ -386,40 +385,22 @@ internal fun ColumnScope.ModelPortfolioPages(
                             val amount =
                                 asset.metadata?.let { quantity(asset.amount.atomicUnits, it.decimals) }
                                     ?: "${asset.amount.atomicUnits} atomic units"
-                            // A row's change follows the chart's range for its own asset.
-                            val assetHistory =
-                                chart.map { point ->
-                                    point.copy(
-                                        valuations = point.valuations.filter { it.asset == asset.asset },
-                                        reportedBalanceDifferences =
-                                            point.reportedBalanceDifferences
-                                                .filter {
-                                                    it.asset == asset.asset
-                                                }.toSet(),
-                                    )
-                                }
+                            // A row's change is its unrealized gain: deposits and withdrawals are not gains.
+                            val (gain, gainPercent, gainTone) =
+                                holdingGain(
+                                    accounting?.takeIf { it.report.quoteAsset == data.currency },
+                                    asset,
+                                    data.balances.reportedBalanceDifferences.any { it.asset == asset.asset },
+                                )
                             ModelHoldingRow(
                                 identity(asset.asset.value, symbol, asset.metadata?.name),
                                 "${amount.hiddenIf(amountsHidden)} $symbol${place?.let { " · $it" }.orEmpty()} · ${asset.price?.let {
                                     quotePrice(it.price.value, it.price.quoteAssetId)
                                 } ?: "—"}",
                                 (asset.value?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
-                                portfolioValueDelta(assetHistory, data.currency).hiddenIf(amountsHidden),
-                                portfolioValuePercent(assetHistory),
-                                assetHistory.firstOrNull()?.let(::historyTotal)?.let { first ->
-                                    assetHistory.lastOrNull()?.let(::historyTotal)?.let { last ->
-                                        if (assetHistory.size >=
-                                            2
-                                        ) {
-                                            tone(
-                                                io.valroot.core.model.Rational
-                                                    .fromDecimal(last - first),
-                                            )
-                                        } else {
-                                            null
-                                        }
-                                    }
-                                } ?: io.valroot.ui.model.ModelChangeTone.NEUTRAL,
+                                gain.hiddenIf(amountsHidden),
+                                gainPercent,
+                                gainTone,
                             )
                         },
                     if (assetPreference.sort == AssetSort.VALUE) "Highest Holdings" else "Name",

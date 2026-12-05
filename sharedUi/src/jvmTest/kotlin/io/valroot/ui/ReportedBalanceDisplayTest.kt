@@ -108,8 +108,8 @@ class ReportedBalanceDisplayTest {
                         note,
                     )
                     assertTrue(onAllNodesWithContentDescription("change +", substring = true).fetchSemanticsNodes().isNotEmpty())
-                    // …and BTC's own row still shows its change for the period.
-                    assertTrue(onAllNodesWithText("$73,500.00").fetchSemanticsNodes().isNotEmpty())
+                    // …while BTC's row shows its unrealized gain, not its value change over the period.
+                    assertTrue(onAllNodesWithText("$73,500.00").fetchSemanticsNodes().isEmpty())
                 }
             }
         }
