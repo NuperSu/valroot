@@ -187,9 +187,9 @@ fun ColumnScope.ModelPortfolioHoldings(
         androidx.compose.material3.TextButton(onClick = onUnpriced, modifier = Modifier.testTag("holdings-unpriced-toggle")) {
             Text(
                 if (unpricedShown) {
-                    "Hide holdings without a price"
+                    "Hide holdings without a current price"
                 } else {
-                    "Show $unpricedCount holding${if (unpricedCount == 1) "" else "s"} without a price"
+                    "Show $unpricedCount holding${if (unpricedCount == 1) "" else "s"} without a current price"
                 },
             )
         }

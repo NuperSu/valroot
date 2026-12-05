@@ -366,11 +366,28 @@ internal fun ColumnScope.ModelPortfolioPages(
                         )
                 },
             )
-            // With small holdings hidden, holdings without a price (whose size is unknown) fold behind a toggle too.
+            // With small holdings hidden, holdings without a current price (none, or an old one under one unit) fold behind
+            // a toggle too: their size is unknown, so the small-holdings rule cannot judge them.
             var showUnpriced by remember { mutableStateOf(false) }
             val listed = displayedAssets(data.valuations, assetPreference)
             val unpriced =
-                if (assetPreference.hideSmall) listed.filter { it.value == null && it.amount.atomicUnits.sign > 0 } else emptyList()
+                if (assetPreference.hideSmall) {
+                    listed.filter { holding ->
+                        val value = holding.value
+                        holding.amount.atomicUnits.sign > 0 &&
+                            (
+                                value == null ||
+                                    (
+                                        holding.priceStatus != io.valroot.core.market.PriceStatus.FRESH &&
+                                            value <
+                                            io.valroot.core.model.ExactDecimal
+                                                .parse("1")
+                                    )
+                            )
+                    }
+                } else {
+                    emptyList()
+                }
             ModelPortfolioHoldings(
                 ModelPortfolioHoldingsState(
                     (if (showUnpriced) listed else listed - unpriced.toSet())
