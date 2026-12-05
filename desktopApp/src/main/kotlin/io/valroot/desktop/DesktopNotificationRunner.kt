@@ -97,9 +97,11 @@ internal class DesktopNotificationRunner(
      * Called at launch, when settings change, and after a restore; the schedule is guarded by [DesktopState.hostLock].
      */
     internal fun reconcileChecks(): Boolean {
-        val active = !state.closing.get() && runCatching { app.value.notifications.active() }.getOrDefault(false)
+        // A failed read (a busy database, say) leaves the schedule as it is: it decides nothing about the settings.
+        val read = if (state.closing.get()) Result.success(false) else runCatching { app.value.notifications.active() }
         synchronized(state.hostLock) {
             val running = notificationTask?.isDone == false
+            val active = read.getOrElse { return running }
             if (!active) {
                 notificationTask?.cancel(false)
                 notificationTask = null
@@ -114,8 +116,8 @@ internal class DesktopNotificationRunner(
                         )
                     }.getOrNull()
             }
+            return active
         }
-        return active
     }
 
     fun refreshAutomaticPrices(onResult: (String) -> Unit) {
