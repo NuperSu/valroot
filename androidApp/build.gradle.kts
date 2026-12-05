@@ -85,7 +85,13 @@ android {
         }
     }
     buildTypes {
+        // Native libraries are stored uncompressed, one copy per CPU type, so each type costs about 2.7 MB of app size.
+        // Release builds carry only arm64 (current phones); debug and test builds add x86_64 for the emulator.
+        debug {
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
         release {
+            ndk { abiFilters += "arm64-v8a" }
             // R8 removes Compose's debug overhead; without it the UI runs several times slower than shipped builds.
             isMinifyEnabled = true
             isShrinkResources = true
@@ -95,7 +101,11 @@ android {
         }
     }
     buildFeatures { compose = true }
-    lint { warningsAsErrors = true }
+    lint {
+        warningsAsErrors = true
+        // The release targets phones only; ChromeOS's x86_64 laptops are not supported.
+        disable += "ChromeOsAbiSupport"
+    }
 }
 val releaseSigningFailure =
     releaseSigningProblem?.let {
