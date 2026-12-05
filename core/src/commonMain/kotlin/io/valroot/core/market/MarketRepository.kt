@@ -350,7 +350,8 @@ class MarketRepository(
     /**
      * Thins automatic prices to the detail charts and valuations use and returns how many were removed. Prices from the
      * last [PRICE_DETAIL_RECENT_MILLIS] stay. Older ones keep the earliest price per pair and provider in each hour back to
-     * [PRICE_DETAIL_HOURLY_MILLIS], and in each UTC day before that. A bucket's last price also stays when the next price
+     * [PRICE_DETAIL_HOURLY_MILLIS], in each four-hour UTC period back to [PRICE_DETAIL_FOUR_HOURLY_MILLIS], and in each UTC
+     * day before that. A bucket's last price also stays when the next price
      * comes more than [HISTORY_PRICE_MAX_AGE_MILLIS] after the bucket's first, so every instant keeps a price as fresh as
      * lookups accept, from the same source, hour or day. Manual prices stay, and so does every provider price in an hour
      * or day that holds one, where the provider price after it ends the override.
@@ -359,6 +360,7 @@ class MarketRepository(
         db.transaction {
             providerPrices.compact(
                 nowMillis - PRICE_DETAIL_HOURLY_MILLIS,
+                nowMillis - PRICE_DETAIL_FOUR_HOURLY_MILLIS,
                 nowMillis - PRICE_DETAIL_RECENT_MILLIS,
                 HISTORY_PRICE_MAX_AGE_MILLIS,
             )
@@ -471,8 +473,9 @@ class MarketRepository(
     /**
      * Chooses among the latest manual and per-provider observations exactly as [lookup] documents. With
      * [PricePolicy.preferSource], a source counts as fresh as the newest one when its price falls in the same saved period
-     * or the one before it: hours for instants in the last [PRICE_DETAIL_HOURLY_MILLIS] before [knownAtMillis], days
-     * before that. Thinning keeps a price in every period that had one, so it never changes the chosen source.
+     * or the one before it: hours for instants in the last [PRICE_DETAIL_HOURLY_MILLIS] before [knownAtMillis], four-hour
+     * periods back to [PRICE_DETAIL_FOUR_HOURLY_MILLIS]; before that, only the same UTC day counts. Thinning keeps a price
+     * in every period that had one, so it never changes the chosen source.
      */
     private fun select(
         observations: List<PriceObservation>,
@@ -489,13 +492,18 @@ class MarketRepository(
                 val automatic = observations.filter { !it.manual }
                 val freshest = automatic.minOfOrNull(::staleRank)
                 val fresh = automatic.filter { staleRank(it) == freshest }
-                val hourly =
-                    knownAtMillis < Long.MIN_VALUE + PRICE_DETAIL_HOURLY_MILLIS || atMillis >= knownAtMillis - PRICE_DETAIL_HOURLY_MILLIS
-                val period = if (hourly) HOUR_MILLIS else DAY_MILLIS
+
+                fun within(detail: Long) = knownAtMillis < Long.MIN_VALUE + detail || atMillis >= knownAtMillis - detail
+                val period =
+                    when {
+                        within(PRICE_DETAIL_HOURLY_MILLIS) -> HOUR_MILLIS
+                        within(PRICE_DETAIL_FOUR_HOURLY_MILLIS) -> FOUR_HOURS_MILLIS
+                        else -> DAY_MILLIS
+                    }
                 val newest = fresh.maxOfOrNull { it.validAtMillis.floorDiv(period) }
                 val source =
                     fresh
-                        .filter { newest != null && it.validAtMillis.floorDiv(period) >= newest - if (hourly) 1 else 0 }
+                        .filter { newest != null && it.validAtMillis.floorDiv(period) >= newest - if (period < DAY_MILLIS) 1 else 0 }
                         .minByOrNull {
                             policy.providerPriority.indexOf(it.providerId).let { rank ->
                                 if (rank <
@@ -775,11 +783,15 @@ class MarketRepository(
 /** Saved prices keep every point for this long, which covers current prices and the one-day chart. */
 private const val PRICE_DETAIL_RECENT_MILLIS = 2 * 86_400_000L
 
-/** Older saved prices keep one point per hour back this far (CoinGecko and DefiLlama hourly history), then one per day. */
-private const val PRICE_DETAIL_HOURLY_MILLIS = 90 * 86_400_000L
+/** Older saved prices keep one point per hour back this far, which covers the one-week chart. */
+private const val PRICE_DETAIL_HOURLY_MILLIS = 7 * 86_400_000L
 
-/** The periods thinning keeps a price in: hours, then UTC days. */
+/** Then one point per four hours back this far (CoinGecko and DefiLlama hourly history), then one per day. */
+private const val PRICE_DETAIL_FOUR_HOURLY_MILLIS = 90 * 86_400_000L
+
+/** The periods thinning keeps a price in: hours, four-hour periods, then UTC days. */
 private const val HOUR_MILLIS = 3_600_000L
+private const val FOUR_HOURS_MILLIS = 4 * HOUR_MILLIS
 private const val DAY_MILLIS = 86_400_000L
 
 /** Assets per bulk query, well under SQLite's bound-parameter limit. */

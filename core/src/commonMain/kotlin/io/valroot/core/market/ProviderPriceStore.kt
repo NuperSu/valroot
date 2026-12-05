@@ -287,20 +287,22 @@ internal class ProviderPriceStore(
 
     /**
      * Thins points as [MarketRepository.compactProviderPrices] documents: before [recentFrom], the earliest point per
-     * series in each hour from [hourlyFrom] and in each UTC day before it. A bucket's last point also stays when the next
-     * point comes more than [maxAgeMillis] after the bucket's first, so an instant before the next point still has a
-     * price as fresh as lookups accept. Nothing goes in an hour or day where an asset of the series has a manual price.
-     * Returns how many points were removed.
+     * series in each hour from [hourlyFrom], in each four-hour UTC period from [fourHourlyFrom], and in each UTC day
+     * before that. A bucket's last point also stays when the next point comes more than [maxAgeMillis] after the
+     * bucket's first, so an instant before the next point still has a price as fresh as lookups accept. Nothing goes in
+     * a bucket where an asset of the series has a manual price. Returns how many points were removed.
      */
     fun compact(
         hourlyFrom: Long,
+        fourHourlyFrom: Long,
         recentFrom: Long,
         maxAgeMillis: Long,
     ): Int {
         db.execute(
             "DELETE FROM price_points WHERE id IN (" +
                 "WITH points AS (SELECT id, id >> $TIME_BITS AS series, id & ${MAX_TIME - 1} AS at FROM price_points), " +
-                "spans AS (SELECT *, CASE WHEN at >= CAST(? AS INTEGER) THEN 3600000 ELSE 86400000 END AS span FROM points), " +
+                "spans AS (SELECT *, CASE WHEN at >= CAST(? AS INTEGER) THEN 3600000 " +
+                "WHEN at >= CAST(? AS INTEGER) THEN 14400000 ELSE 86400000 END AS span FROM points), " +
                 "buckets AS (SELECT *, at - at % span AS bucket FROM spans), " +
                 "ranked AS (SELECT id, series, at, bucket, span, " +
                 "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY at) AS n, " +
@@ -312,7 +314,7 @@ internal class ProviderPriceStore(
                 "AND NOT EXISTS (SELECT 1 FROM price_series_assets m JOIN market_prices p " +
                 "ON p.base_asset=m.asset AND p.quote_asset=m.quote AND p.manual=1 WHERE m.series=r.series " +
                 "AND p.valid_at >= r.bucket AND p.valid_at < r.bucket + r.span))",
-            listOf(hourlyFrom.toString(), recentFrom.toString(), maxAgeMillis.toString()),
+            listOf(hourlyFrom.toString(), fourHourlyFrom.toString(), recentFrom.toString(), maxAgeMillis.toString()),
         )
         return db
             .query("SELECT changes()")

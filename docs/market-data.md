@@ -44,10 +44,10 @@ Manual prices stay in `market_prices`, with their withdrawals. Provider rows fou
 
 Saved provider prices are thinned once a day before the background history downloads (`MarketService.compactPriceHistory`, `MarketRepository.compactProviderPrices`):
 - Every price from the last two days stays.
-- Older prices keep one price per series: the earliest in each hour back to 90 days, then the earliest in each UTC day. A bucket's last price also stays when the next price comes more than a day after the bucket's first, so an instant early in the next day still has a price under a day old.
+- Older prices keep one price per series: the earliest in each hour back to 7 days, in each four-hour UTC period back to 90 days, then in each UTC day. A bucket's last price also stays when the next price comes more than a day after the bucket's first, so an instant early in the next day still has a price under a day old.
 - An hour or day in which an asset of the series has a manual price keeps all its provider prices, so the next provider price still ends the override when it did before.
 
-A lookup accepts a price up to a day old (`HISTORY_PRICE_MAX_AGE_MILLIS`), so every instant keeps its fresh or stale status and its source, and resolves to the same hour or day. Overlapping downloads otherwise pile up, because each history request returns points at its own minutes past the hour. After a removal of 20,000 prices or more, the database file is rebuilt (`VACUUM`) and its write-ahead log truncated, so the space returns to the device.
+A lookup accepts a price up to a day old (`HISTORY_PRICE_MAX_AGE_MILLIS`), so every instant keeps its fresh or stale status and its source, and resolves to the same hour, four-hour period or day. Overlapping downloads otherwise pile up, because each history request returns points at its own minutes past the hour. After a removal of 20,000 prices or more, the database file is rebuilt (`VACUUM`) and its write-ahead log truncated, so the space returns to the device.
 
 ## Currencies
 

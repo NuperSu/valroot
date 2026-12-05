@@ -11,8 +11,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Overlapping price downloads are thinned to one price per hour, and per day further back, without changing which
- * source or period a lookup resolves to.
+ * Overlapping price downloads are thinned to one price per hour, per four hours and per day further back, without
+ * changing which source or period a lookup resolves to.
  */
 class PriceCompactionTest {
     private val btc = AssetId("btc")
@@ -42,7 +42,12 @@ class PriceCompactionTest {
                 val got = after[i].observation!!
                 assertEquals(before[i].status, after[i].status, "status at ${instants[i]}")
                 assertEquals(was.providerId, got.providerId, "source at ${instants[i]}")
-                val bucket = if (was.validAtMillis >= now - 90 * DAY) HOUR else DAY
+                val bucket =
+                    when {
+                        was.validAtMillis >= now - 7 * DAY -> HOUR
+                        was.validAtMillis >= now - 90 * DAY -> 4 * HOUR
+                        else -> DAY
+                    }
                 assertEquals(was.validAtMillis / bucket, got.validAtMillis / bucket, "period at ${instants[i]}")
             }
 
@@ -64,10 +69,11 @@ class PriceCompactionTest {
             val shared =
                 db.query(
                     "SELECT COUNT(*) FROM (SELECT provider, " +
-                        "valid_at - valid_at % CASE WHEN valid_at >= CAST(? AS INTEGER) THEN 3600000 ELSE 86400000 END AS b " +
+                        "valid_at - valid_at % CASE WHEN valid_at >= CAST(? AS INTEGER) THEN 3600000 " +
+                        "WHEN valid_at >= CAST(? AS INTEGER) THEN 14400000 ELSE 86400000 END AS b " +
                         "FROM $SAVED_PRICES WHERE manual=0 AND valid_at < CAST(? AS INTEGER) AND valid_at / 86400000 <> 3 " +
                         "GROUP BY provider, b HAVING COUNT(*) > 2)",
-                    listOf((now - 90 * DAY).toString(), (now - 2 * DAY).toString()),
+                    listOf((now - 7 * DAY).toString(), (now - 90 * DAY).toString(), (now - 2 * DAY).toString()),
                 )
             assertEquals("0", shared.single().single())
             assertEquals(0, market.compactProviderPrices(now))
