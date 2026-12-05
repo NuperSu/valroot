@@ -146,6 +146,12 @@ internal fun AppearanceSelector(
                 selected = selected == appearance,
                 onClick = { onSelect(appearance) },
                 label = { Text(appearance.label) },
+                // The selected theme in the app's green, not the chip's default secondary tone.
+                colors =
+                    androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
                 modifier = Modifier.testTag("appearance-${appearance.key}"),
             )
         }

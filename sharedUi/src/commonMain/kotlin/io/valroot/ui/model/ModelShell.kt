@@ -118,6 +118,8 @@ fun ModelTheme(
                     surface = Card,
                     onSurface = White,
                     primary = Green,
+                    // Text and switch thumbs on green: a dark green, not Material's default purple.
+                    onPrimary = Color(0xFF073A2D),
                     surfaceVariant = Pill,
                     onSurfaceVariant = Muted,
                     tertiary = Color(0xFF8057FF),
@@ -158,7 +160,11 @@ fun ModelTheme(
             },
         typography = Typography(bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, letterSpacing = 0.sp)),
     ) {
-        content()
+        val ring = MaterialTheme.colorScheme.primary
+        val indication = remember(ring) { FocusRingIndication(androidx.compose.material3.ripple(), ring) }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication) {
+            content()
+        }
     }
 }
 
