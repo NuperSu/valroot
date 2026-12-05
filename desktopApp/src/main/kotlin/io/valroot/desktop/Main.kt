@@ -63,19 +63,20 @@ fun main(args: Array<String>) {
                 )
             } else {
                 androidx.compose.runtime.DisposableEffect(window) {
+                    // Every Valroot window counts, so focus moving between the main window and a dialog is not leaving
+                    // the app, while leaving from a dialog is.
                     val listener =
-                        object : java.awt.event.WindowFocusListener {
-                            // Focus moving to Valroot's own dialog or file chooser is not leaving the app.
-                            override fun windowLostFocus(event: java.awt.event.WindowEvent) {
-                                if (event.oppositeWindow == null) host.left()
-                            }
-
-                            override fun windowGainedFocus(event: java.awt.event.WindowEvent) {
-                                if (event.oppositeWindow == null) host.returned()
+                        java.awt.event.AWTEventListener { event ->
+                            if (event is java.awt.event.WindowEvent && event.oppositeWindow == null) {
+                                when (event.id) {
+                                    java.awt.event.WindowEvent.WINDOW_LOST_FOCUS -> host.left()
+                                    java.awt.event.WindowEvent.WINDOW_GAINED_FOCUS -> host.returned()
+                                }
                             }
                         }
-                    window.addWindowFocusListener(listener)
-                    onDispose { window.removeWindowFocusListener(listener) }
+                    val toolkit = java.awt.Toolkit.getDefaultToolkit()
+                    toolkit.addAWTEventListener(listener, java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK)
+                    onDispose { toolkit.removeAWTEventListener(listener) }
                 }
                 ValrootApp(host.app.value, host, host.locked.value)
             }

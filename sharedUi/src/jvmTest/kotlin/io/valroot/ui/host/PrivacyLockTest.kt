@@ -137,6 +137,30 @@ class PrivacyLockTest {
         db.close()
     }
 
+    /** Erased data shows as erased even when the lock store fails; a retry then removes the lock. */
+    @Test fun eraseReportsErasedDataWhenOnlyTheLockCouldNotBeRemoved() {
+        val db = BundledSqliteDatabase(":memory:")
+        val app = PortfolioApplication(db) { 1_700_000_000_000 }
+        app.demo.seed()
+        store.verifier =
+            io.valroot.core.backup.LockPassword
+                .create("long enough")
+        store.failing = true
+        val lock = lock(app)
+        var message: String? = null
+        lock.eraseAndRemoveLock { message = it }
+        assertEquals("Local data erased, but Test storage could not remove the privacy lock; retry", message)
+        assertTrue(app.snapshot().activities.isEmpty())
+        assertEquals(1, erased)
+        assertEquals(0, removed)
+        assertTrue(lock.hasLock)
+        store.failing = false
+        lock.eraseAndRemoveLock { message = it }
+        assertEquals("Local data erased and privacy lock removed", message)
+        assertFalse(lock.hasLock)
+        db.close()
+    }
+
     @Test fun aRecreatedLockContinuesOpenAndStillCountsTimeAway() {
         store.verifier =
             io.valroot.core.backup.LockPassword

@@ -9,6 +9,25 @@ import java.nio.file.StandardCopyOption
 
 /** Native file selection for encrypted portable backups, exports and CSV imports. */
 class BackupFiles {
+    companion object {
+        /**
+         * True while a file picker is open. The native picker is a window of another process on some systems, so the
+         * app loses focus to it; the privacy lock then only remembers when instead of locking at once.
+         */
+        @Volatile
+        var choosing: Boolean = false
+            private set
+
+        private fun <T> picking(block: () -> T): T {
+            choosing = true
+            return try {
+                block()
+            } finally {
+                choosing = false
+            }
+        }
+    }
+
     fun save(
         name: String,
         bytes: ByteArray,
@@ -37,7 +56,7 @@ class BackupFiles {
         return try {
             dialog.isMultipleMode = true
             dialog.setFilenameFilter { _, name -> name.substringAfterLast('.').lowercase() in setOf("csv", "xlsx", "zip", "xls") }
-            dialog.isVisible = true
+            picking { dialog.isVisible = true }
             dialog.files.map { it.toPath() }
         } finally {
             dialog.dispose()
@@ -54,7 +73,7 @@ class BackupFiles {
         try {
             if (mode == FileDialog.SAVE) dialog.file = name
             extension?.let { wanted -> dialog.setFilenameFilter { _, file -> file.endsWith(wanted, ignoreCase = true) } }
-            dialog.isVisible = true
+            picking { dialog.isVisible = true }
             val name = dialog.file ?: return null
             return Path.of(dialog.directory, name)
         } finally {

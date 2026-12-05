@@ -170,22 +170,29 @@ class PrivacyLock(
      */
     fun eraseAndRemoveLock(onResult: (String) -> Unit) {
         threads.data {
-            val success =
+            val erased =
                 runCatching {
                     application()?.let { app ->
                         app.backup.wipe()
                         app.settings.setRefreshPreferences(automatic = false, wifiOnly = false)
                         afterErase(app)
                     }
-                    store.remove()
                 }.isSuccess
+            // Data already erased is shown as erased even when the lock cannot be removed; a retry removes the lock.
+            val removed = erased && runCatching { store.remove() }.isSuccess
             threads.main {
-                if (success) {
+                if (erased) onErased()
+                if (removed) {
                     onRemoved()
                     locked.value = false
-                    onErased()
                 }
-                onResult(if (success) "Local data erased and privacy lock removed" else "Could not finish erasing; retry")
+                onResult(
+                    when {
+                        removed -> "Local data erased and privacy lock removed"
+                        erased -> "Local data erased, but $storeName could not remove the privacy lock; retry"
+                        else -> "Could not finish erasing; retry"
+                    },
+                )
             }
         }
     }

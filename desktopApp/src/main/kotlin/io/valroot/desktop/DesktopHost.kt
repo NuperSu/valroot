@@ -326,10 +326,10 @@ internal class DesktopHost(
 
     override fun setLockDelay(millis: Long) = privacyLock.setLockDelay(millis)
 
-    /** The window lost focus: lock now, or remember when, depending on the delay. */
-    fun left() = privacyLock.left()
+    /** Valroot lost focus: lock now, or remember when, depending on the delay; a file picker only remembers when. */
+    fun left() = privacyLock.left(choosing = BackupFiles.choosing)
 
-    /** The window regained focus: lock if it was away at least as long as the delay. */
+    /** Valroot regained focus: lock if it was away at least as long as the delay. */
     fun returned() = privacyLock.returned()
 
     fun close() {
