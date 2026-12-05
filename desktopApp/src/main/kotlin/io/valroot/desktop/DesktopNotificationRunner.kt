@@ -208,8 +208,9 @@ internal class DesktopNotificationRunner(
                         state.dataRevision.update { it + 1 }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 // Saved observations remain available until a later refresh succeeds.
+                DesktopLog.failure("Automatic price refresh", failure)
             } finally {
                 state.priceRefreshStatus.value = PriceRefreshPhase.IDLE
             }

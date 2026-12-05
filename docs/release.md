@@ -44,6 +44,7 @@ Valroot checks alerts against CoinGecko's top-250 list every five minutes while 
 - Valroot stores the portfolio on the device. When enabled, the Bitcoin provider, Alchemy, Helius, Etherscan and Hyperliquid receive the addresses you watch and your IP address. Each exchange receives its API key and your IP address. Kraken and CoinGecko receive price and market requests along with your IP address. Valroot never sends them wallet addresses. Valroot seals API keys with a device key and excludes them from backups.
 - The live SQLite database is plaintext. Use full-disk encryption to protect the file and the privacy lock to cover the screen. After five wrong passwords in a row, the lock starts with a 30-second wait and doubles it after each failed attempt, up to 15 minutes. Restarting the app resets the count. Valroot encrypts backups with a password you choose.
 - Desktop refresh and notification checks run only while the app is open.
+- The desktop app logs failures it recovers from (a refresh, a file picker, opening local data) to `valroot.log` in its cache folder (`~/.cache/valroot` on Linux, `~/Library/Caches/Valroot` on macOS, `%LOCALAPPDATA%\Valroot\Cache` on Windows), two files of up to 1 MB. Entries hold the event, the error type and code locations, never error messages, addresses, amounts or keys.
 
 ## Recovery
 

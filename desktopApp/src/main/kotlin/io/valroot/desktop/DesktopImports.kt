@@ -15,6 +15,7 @@ internal class DesktopImports(
         SwingUtilities.invokeLater {
             val paths =
                 runCatching { BackupFiles().chooseExchangeExports() }.getOrElse {
+                    DesktopLog.failure("Opening the file picker", it)
                     onResult(null, "Could not open the file picker")
                     return@invokeLater
                 }

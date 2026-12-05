@@ -48,7 +48,7 @@ internal class DesktopBackups(
         onResult: (name: String, text: String?) -> Unit,
     ) {
         SwingUtilities.invokeLater {
-            val path = runCatching { files.chooseImport() }.getOrNull()
+            val path = runCatching { files.chooseImport() }.onFailure { DesktopLog.failure("Opening the file picker", it) }.getOrNull()
             if (path == null) {
                 onResult("", null)
                 return@invokeLater
@@ -65,7 +65,14 @@ internal class DesktopBackups(
         onResult: (String) -> Unit,
     ) {
         SwingUtilities.invokeLater {
-            val path = runCatching { files.chooseBackupDestination() }.getOrNull()
+            val path =
+                runCatching { files.chooseBackupDestination() }
+                    .onFailure {
+                        DesktopLog.failure(
+                            "Opening the file picker",
+                            it,
+                        )
+                    }.getOrNull()
             if (path == null) {
                 onResult("Backup was not saved")
                 return@invokeLater
@@ -92,7 +99,7 @@ internal class DesktopBackups(
         onResult: (String) -> Unit,
     ) {
         SwingUtilities.invokeLater {
-            val path = runCatching { files.chooseBackup() }.getOrNull()
+            val path = runCatching { files.chooseBackup() }.onFailure { DesktopLog.failure("Opening the file picker", it) }.getOrNull()
             when {
                 path == null -> onResult("No backup selected")
                 // Some native dialogs ignore the filter.

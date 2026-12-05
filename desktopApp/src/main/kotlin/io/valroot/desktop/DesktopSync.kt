@@ -60,6 +60,7 @@ internal fun discoverWalletStatus(
             )
         }
     }.getOrElse {
+        DesktopLog.failure("Wallet discovery", it)
         SyncStatus(
             SyncPhase.ERROR,
             (it as? BitcoinProviderException)?.reason?.userMessage
@@ -134,6 +135,7 @@ internal class DesktopSync(
                 application.bitcoin.verifyAccountingOrder(bitcoinTransport(application))
                 SyncStatus(SyncPhase.SUCCESS, "Bitcoin order verified. Mixed-source chronology may still require review.")
             }.getOrElse {
+                DesktopLog.failure("Order check", it)
                 SyncStatus(
                     SyncPhase.ERROR,
                     (it as? BitcoinProviderException)?.reason?.userMessage
@@ -272,6 +274,7 @@ internal class DesktopSync(
                 }
                 plan.summary(outcomes, recoverHistory).toSyncStatus()
             }.getOrElse {
+                DesktopLog.failure("Sync", it)
                 SyncStatus(
                     SyncPhase.ERROR,
                     (it as? BitcoinProviderException)?.reason?.userMessage

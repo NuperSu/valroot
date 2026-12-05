@@ -35,9 +35,12 @@ fun main(args: Array<String>) {
             .takeIf { it >= 0 }
             ?.let { args.getOrNull(it + 1)?.toIntOrNull() }
             ?.coerceIn(320, 4096) ?: fallback
+    if (!demo) DesktopLog.start(paths.cache)
     // API secrets in the database are sealed with a key kept outside the data folder; the demo keeps it in memory.
     if (!demo) DeviceSecretKeyFile.use(paths.secretKey)
-    val opened = runCatching { DesktopHost(directory, demo, logoCache = paths.cache) }
+    val opened =
+        runCatching { DesktopHost(directory, demo, logoCache = paths.cache) }
+            .onFailure { if (it !is DataFolderInUse) DesktopLog.failure("Opening local data", it) }
     val host = opened.getOrNull()
     val inUse = opened.exceptionOrNull() is DataFolderInUse
     val appIcon =
@@ -60,7 +63,8 @@ fun main(args: Array<String>) {
                     if (inUse) {
                         DataFolderInUse().message!!
                     } else {
-                        "Could not open local data. Check available storage and database compatibility."
+                        "Could not open local data (${opened.exceptionOrNull()?.let { it::class.simpleName }}). Check available " +
+                            "storage and database compatibility; details are in valroot.log in ${paths.cache}."
                     },
                 )
             } else {
