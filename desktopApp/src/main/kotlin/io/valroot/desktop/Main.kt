@@ -14,7 +14,10 @@ import java.nio.file.Path
 
 fun main(args: Array<String>) {
     val demo = "--demo" in args
-    val paths = DesktopPaths.of(DesktopOs.current(), Path.of(System.getProperty("user.home")))
+    val os = DesktopOs.current()
+    val home = Path.of(System.getProperty("user.home"))
+    val paths = DesktopPaths.of(os, home)
+    val legacy = if (demo) null else legacyWindowsProfile(os, home, paths)
     val directory =
         if (demo) {
             Files.createTempDirectory(
@@ -49,6 +52,7 @@ fun main(args: Array<String>) {
                 .BitmapPainter(appIconImage())
         }.getOrNull()
     application {
+        val showLegacy = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(legacy != null) }
         Window(
             onCloseRequest = {
                 host?.close()
@@ -58,13 +62,23 @@ fun main(args: Array<String>) {
             icon = appIcon,
             state = WindowState(width = dimension("--width", 1100).dp, height = dimension("--height", 800).dp),
         ) {
+            if (showLegacy.value && legacy != null) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showLegacy.value = false },
+                    title = { Text("Restore your Windows portfolio") },
+                    text = { Text(legacyWindowsProfileNotice(legacy, paths.data)) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { showLegacy.value = false }) { Text("Continue") }
+                    },
+                )
+            }
             if (host == null) {
                 Text(
                     if (inUse) {
                         DataFolderInUse().message!!
                     } else {
                         "Could not open local data (${opened.exceptionOrNull()?.let { it::class.simpleName }}). Check available " +
-                            "storage and database compatibility; details are in valroot.log in ${paths.cache}."
+                            "storage and database compatibility; details are in ${DesktopLog.FILE_NAMES} in ${paths.cache}."
                     },
                 )
             } else {

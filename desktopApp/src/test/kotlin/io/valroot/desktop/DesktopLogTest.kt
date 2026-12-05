@@ -11,7 +11,12 @@ class DesktopLogTest {
         val directory = Files.createTempDirectory("valroot-log-")
         DesktopLog.start(directory)
         DesktopLog.failure("Automatic price refresh", IllegalStateException("https://example.test/?x_cg_demo_api_key=CG-secret"))
-        val text = Files.readString(directory.resolve("valroot0.log"))
+        val actual = directory.resolve("valroot0.log")
+        for (name in DesktopLog.FILE_NAMES.split(" and ")) {
+            assertTrue(name.matches(Regex("valroot[01]\\.log")))
+        }
+        assertTrue(actual.fileName.toString() in DesktopLog.FILE_NAMES)
+        val text = Files.readString(actual)
         assertTrue("Automatic price refresh" in text, text)
         assertTrue("java.lang.IllegalStateException" in text, text)
         assertFalse("CG-secret" in text, text)

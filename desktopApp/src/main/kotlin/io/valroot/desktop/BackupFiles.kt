@@ -91,8 +91,7 @@ internal fun writePrivately(
     bytes: ByteArray,
 ) {
     val directory = path.toAbsolutePath().parent
-    // On POSIX systems a temporary file is created readable and writable by its owner only.
-    val temporary = Files.createTempFile(directory, ".valroot-export-", ".tmp")
+    val temporary = createPrivateExport(directory)
     try {
         Files.write(temporary, bytes)
         replaceDurably(temporary, path)
@@ -116,5 +115,45 @@ internal fun replaceDurably(
         Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     } catch (_: AtomicMoveNotSupportedException) {
         Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+/** Applies and checks access controls before portfolio bytes are written; unsupported stores fail closed. */
+internal fun createPrivateExport(directory: Path): Path {
+    val store = Files.getFileStore(directory)
+    val ownerOnly = setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE)
+    val temporary =
+        when {
+            store.supportsFileAttributeView("posix") ->
+                Files.createTempFile(
+                    directory,
+                    ".valroot-export-",
+                    ".tmp",
+                    java.nio.file.attribute.PosixFilePermissions
+                        .asFileAttribute(ownerOnly),
+                )
+            store.supportsFileAttributeView("acl") -> Files.createTempFile(directory, ".valroot-export-", ".tmp")
+            else -> throw java.io.IOException("This destination cannot restrict export access to its owner.")
+        }
+    try {
+        if (store.supportsFileAttributeView("posix")) {
+            check(Files.getPosixFilePermissions(temporary) == ownerOnly) { "Export permissions are not owner-only." }
+        } else {
+            val view = Files.getFileAttributeView(temporary, java.nio.file.attribute.AclFileAttributeView::class.java)
+            val owner = view.owner
+            val entry =
+                java.nio.file.attribute.AclEntry
+                    .newBuilder()
+                    .setType(java.nio.file.attribute.AclEntryType.ALLOW)
+                    .setPrincipal(owner)
+                    .setPermissions(java.util.EnumSet.allOf(java.nio.file.attribute.AclEntryPermission::class.java))
+                    .build()
+            view.acl = listOf(entry)
+            check(view.acl == listOf(entry)) { "Export ACL is not owner-only." }
+        }
+        return temporary
+    } catch (failure: Throwable) {
+        Files.deleteIfExists(temporary)
+        throw failure
     }
 }

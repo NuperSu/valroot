@@ -37,20 +37,21 @@ New source families use the connector registry (`SourceConnector`).
 
 ## Notifications
 
-Valroot checks alerts against CoinGecko's top-250 list every five minutes while the desktop app is open. On Android, it checks about every 15 minutes, subject to battery-related delays. Android lock-screen notifications hide amounts. If the system fails to show a notification, Valroot does not send it again. See [notifications](notifications.md).
+Valroot checks alerts against CoinGecko's top-250 list every five minutes while the desktop app is open. On Android, it checks about every 15 minutes, subject to battery-related delays. Android lock-screen notifications hide amounts. Android keeps pending notifications for up to a day and posts them on a later check when permission and the alert channel allow it. See [notifications](notifications.md).
 
 ## Privacy and storage
 
 - Valroot stores the portfolio on the device. When enabled, the Bitcoin provider, Alchemy, Helius, Etherscan and Hyperliquid receive the addresses you watch and your IP address. Each exchange receives its API key and your IP address. Kraken and CoinGecko receive price and market requests along with your IP address. Valroot never sends them wallet addresses. Valroot seals API keys with a device key and excludes them from backups.
 - The live SQLite database is plaintext. Use full-disk encryption to protect the file and the privacy lock to cover the screen. After five wrong passwords in a row, the lock starts with a 30-second wait and doubles it after each failed attempt, up to 15 minutes. Restarting the app resets the count. Valroot encrypts backups with a password you choose.
 - Desktop refresh and notification checks run only while the app is open.
-- The desktop app logs failures it recovers from (a refresh, a file picker, opening local data) to `valroot.log` in its cache folder (`~/.cache/valroot` on Linux, `~/Library/Caches/Valroot` on macOS, `%LOCALAPPDATA%\Valroot\Cache` on Windows), two files of up to 1 MB. Entries hold the event, the error type and code locations, never error messages, addresses, amounts or keys.
+- The desktop app logs failures it recovers from (a refresh, a file picker, opening local data) to the rotating files `valroot0.log` and `valroot1.log` in its cache folder (`~/.cache/valroot` on Linux, `~/Library/Caches/Valroot` on macOS, `%LOCALAPPDATA%\Valroot\Cache` on Windows), two files of up to 1 MB. Entries hold the event, the error type and code locations, never error messages, addresses, amounts or keys.
 
 ## Recovery
 
 - **Back up:** Settings › Devices & Data › Back up creates an encrypted file. It contains accounts, wallets, transactions, corrections, rules, links, alerts, notification history, CSV import receipts and settings; it does not contain market caches, API keys or the lock password.
 - **Restore.** In Settings › Devices & Data › Restore, Valroot checks the password and validates the file's structure, row counts and foreign keys in a staging database. It then replaces the live database and runs SQLite's full integrity check when opening the restored file. Restore requires the current schema version. If the password is wrong, the schema is incompatible, the file is damaged or the staging file cannot be written or moved into place, the live database stays intact. If Valroot cannot reopen the database after replacement, it reports a successful restore and asks you to reopen the app to load the data.
 - **Updates:** a new version adds the tables and columns it needs when it opens the database; an update stopped part way (the app killed, the disk full) finishes on the next start without losing data.
+- **Windows 1.0.0 preview:** open the preview and create an encrypted backup before installing the new version. Open the new app, restore the backup from Settings › Devices & Data, then re-enter API keys and set up the privacy lock. The preview profile remains in your home folder under `.local/share/valroot`. Its device key is stored separately under `.config/valroot`.
 - **Forgotten lock password:** the lock screen offers to erase this device's data and remove the lock after typed confirmation. Data can then come back only from a backup.
 - **Wrong or partial Bitcoin history:** Accounts › Recover full history fetches the history again from the provider; an interrupted sync resumes without accepting partial data.
 - **Moving to the release key on Android:** back up, uninstall the debug-signed app, install the release APK, restore.

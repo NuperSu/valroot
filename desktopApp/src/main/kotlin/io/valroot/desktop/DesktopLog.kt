@@ -10,11 +10,13 @@ import java.util.logging.Logger
 
 /**
  * Failures the desktop app recovers from without telling the user (a refresh that failed, a picker that did not open),
- * written to `valroot.log` in the cache folder, which keeps two files of up to 1 MB. Only an event name, the error's type
+ * written to `valroot0.log` and `valroot1.log` in the cache folder, which keeps two files of up to 1 MB. Only an event name, the error's type
  * and its stack frames are written: error messages can contain request URLs with API keys, addresses or amounts, so they
  * are left out.
  */
 internal object DesktopLog {
+    const val FILE_NAMES = "valroot0.log and valroot1.log"
+
     private val logger: Logger = Logger.getLogger("io.valroot.desktop").apply { useParentHandlers = false }
 
     /** Starts writing to [directory]; without it (or when it cannot be created) nothing is written. */
