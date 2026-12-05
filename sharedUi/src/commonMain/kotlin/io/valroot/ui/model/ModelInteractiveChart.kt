@@ -68,7 +68,17 @@ data class ChartData(
     }
 
     val known: List<Double> get() = values.filterNotNull()
+
+    /** The range ends lower than it starts. */
+    val falls: Boolean get() = known.size >= 2 && known.last() < known.first()
 }
+
+/** The line colour for [values]: [rising] unless the range ends lower than it starts. */
+fun trendColor(
+    values: List<Double?>,
+    rising: Color,
+    falling: Color,
+): Color = values.filterNotNull().let { if (it.size >= 2 && it.last() < it.first()) falling else rising }
 
 /** One market candle: open, high, low and close prices traded from [start] to [end]; a [forming] one is still open. */
 data class Candle(
@@ -158,6 +168,8 @@ fun ModelInteractiveChart(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val known = data.known
+    // A line over a range that ends lower is drawn in the falling colour, like a falling candle.
+    val line = if (data.falls) falling else tint
     val candles = if (style == ChartStyle.CANDLES) data.candles.orEmpty() else emptyList()
     val knownCandles = candles.filterNotNull()
     val candleMode = knownCandles.isNotEmpty()
@@ -301,17 +313,17 @@ fun ModelInteractiveChart(
                                 lineTo(size.width * start / values.lastIndex, size.height)
                                 close()
                             }
-                        drawPath(area, Brush.verticalGradient(listOf(tint.copy(alpha = .2f), tint.copy(alpha = 0f))))
-                        drawPath(path, tint, style = Stroke(1.6.dp.toPx()))
+                        drawPath(area, Brush.verticalGradient(listOf(line.copy(alpha = .2f), line.copy(alpha = 0f))))
+                        drawPath(path, line, style = Stroke(1.6.dp.toPx()))
                     } else if (end - start == 1) {
-                        drawCircle(tint, 2.dp.toPx(), Offset(size.width * start / values.lastIndex, y(values[start]!!, size.height)))
+                        drawCircle(line, 2.dp.toPx(), Offset(size.width * start / values.lastIndex, y(values[start]!!, size.height)))
                     }
                     start = end + 1
                 }
                 selected?.let { index ->
                     val x = size.width * index / values.lastIndex
                     drawLine(muted, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                    values[index]?.let { drawCircle(tint, 4.dp.toPx(), Offset(x, y(it, size.height))) }
+                    values[index]?.let { drawCircle(line, 4.dp.toPx(), Offset(x, y(it, size.height))) }
                 }
             }
         }

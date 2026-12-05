@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -26,6 +27,7 @@ import io.valroot.ui.model.ChartStyle
 import io.valroot.ui.model.ModelInteractiveChart
 import io.valroot.ui.model.chartPercent
 import io.valroot.ui.model.chartSummary
+import io.valroot.ui.model.trendColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -51,6 +53,16 @@ class InteractiveChartTest {
                     Candle(110.0, 150.0, 105.0, 140.0, 3_600_000L, 7_200_000L, forming = true),
                 ),
         )
+
+    /** A line is drawn in the falling colour when its range ends lower than it starts, ignoring gaps. */
+    @Test
+    fun aFallingRangeUsesTheFallingColour() {
+        assertTrue(!data.falls)
+        assertTrue(data.copy(values = listOf(null, 100.0, 120.0, null, 90.0, null, null, null)).falls)
+        assertEquals(Color.Red, trendColor(listOf(5.0, null, 4.0), Color.Green, Color.Red))
+        assertEquals(Color.Green, trendColor(listOf(5.0, 5.0), Color.Green, Color.Red))
+        assertEquals(Color.Green, trendColor(listOf(null, 3.0), Color.Green, Color.Red))
+    }
 
     @Test fun aScreenReaderHearsTheRangeChangeLowAndHighButNoAmountsWhenHidden() {
         assertEquals("Chart from t0 to t7: from $100 to $140, change +40.00%, low $90, high $140", chartSummary(data))

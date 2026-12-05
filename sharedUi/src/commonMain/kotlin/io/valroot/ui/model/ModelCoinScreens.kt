@@ -492,6 +492,7 @@ private fun DetailChart(
     smooth: Boolean,
 ) {
     val c = MaterialTheme.colorScheme
+    val line = trendColor(points.map { it?.toDouble() }, c.primary, c.error)
     Box(Modifier.fillMaxWidth().height(220.dp)) {
         Canvas(Modifier.fillMaxSize().padding(vertical = 20.dp)) {
             repeat(2) { row ->
@@ -530,8 +531,8 @@ private fun DetailChart(
                             )
                             close()
                         }
-                    drawPath(area, Brush.verticalGradient(listOf(c.primary.copy(alpha = .2f), c.primary.copy(alpha = 0f))))
-                    drawPath(path, c.primary, style = Stroke(1.6.dp.toPx()))
+                    drawPath(area, Brush.verticalGradient(listOf(line.copy(alpha = .2f), line.copy(alpha = 0f))))
+                    drawPath(path, line, style = Stroke(1.6.dp.toPx()))
                 }
                 start = end + 1
             }

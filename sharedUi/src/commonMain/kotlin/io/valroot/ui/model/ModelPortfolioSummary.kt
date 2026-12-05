@@ -238,6 +238,7 @@ fun ModelPortfolioSummary(
             ) {
                 Canvas(Modifier.fillMaxSize().padding(vertical = 20.dp)) {
                     val values = state.chartPoints
+                    val trend = trendColor(values.map { it?.toDouble() }, colors.positive, colors.negative)
                     if (values.size >= 2) {
                         repeat(2) { row ->
                             val y = size.height * row
@@ -274,9 +275,9 @@ fun ModelPortfolioSummary(
                                     }
                                 drawPath(
                                     area,
-                                    Brush.verticalGradient(listOf(colors.positive.copy(alpha = .2f), colors.positive.copy(alpha = 0f))),
+                                    Brush.verticalGradient(listOf(trend.copy(alpha = .2f), trend.copy(alpha = 0f))),
                                 )
-                                drawPath(path, colors.positive, style = Stroke(1.6.dp.toPx()))
+                                drawPath(path, trend, style = Stroke(1.6.dp.toPx()))
                             }
                             start = end + 1
                         }

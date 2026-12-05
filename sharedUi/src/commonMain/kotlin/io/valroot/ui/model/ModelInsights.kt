@@ -490,6 +490,7 @@ internal fun MarketChart(
     smooth: Boolean = false,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val line = trendColor(points.map { it?.toDouble() }, tint, MaterialTheme.colorScheme.error)
     Box(modifier) {
         // Paths and gradient are built once per size and points, and the chart has its own layer, so a scrolling page
         // moves it without drawing it again.
@@ -531,7 +532,7 @@ internal fun MarketChart(
                             start = end + 1
                         }
                     }
-                    val fill = Brush.verticalGradient(listOf(tint.copy(alpha = .2f), tint.copy(alpha = 0f)))
+                    val fill = Brush.verticalGradient(listOf(line.copy(alpha = .2f), line.copy(alpha = 0f)))
                     val stroke = Stroke(1.6.dp.toPx())
                     onDrawBehind {
                         if (labels && points.size >= 2) {
@@ -546,7 +547,7 @@ internal fun MarketChart(
                         }
                         segments.forEach { (path, area) ->
                             drawPath(area, fill)
-                            drawPath(path, tint, style = stroke)
+                            drawPath(path, line, style = stroke)
                         }
                     }
                 },
