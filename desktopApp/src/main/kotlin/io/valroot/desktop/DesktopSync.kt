@@ -262,7 +262,14 @@ internal class DesktopSync(
                 val outcomes =
                     plan.run(connectors, recoverHistory) { state.syncStatus.value = SyncStatus(SyncPhase.SYNCING, it) }
                 // Once a chain has refreshed, new tokens are linked to coins and priced.
-                if (plan.catalogChanged(outcomes)) prices.refreshCatalogAndPrices(application)
+                if (plan.catalogChanged(outcomes)) {
+                    prices.refreshCatalogAndPrices(application) {
+                        if (state.closing.get()) {
+                            throw io.valroot.core.application
+                                .RefreshCancelled("Valroot is closing")
+                        }
+                    }
+                }
                 plan.summary(outcomes, recoverHistory).toSyncStatus()
             }.getOrElse {
                 SyncStatus(

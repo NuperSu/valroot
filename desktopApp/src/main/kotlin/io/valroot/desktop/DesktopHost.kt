@@ -342,11 +342,20 @@ internal class DesktopHost(
         state.executor.execute {
             // The network worker must finish cancellation and release SQLite before either connection closes.
             while (!state.syncQueue.awaitTermination(1_000)) { }
-            state.closeSyncConnection()
-            state.db.close()
-            state.instanceLock.close()
+            // Price, alert and history work stop at their next request; wait for them, then take the price gate so no
+            // price write is still running when the database closes and another instance may open it.
+            state.priceExecutor.awaitTermination(CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)
+            state.historyExecutor.awaitTermination(CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)
+            synchronized(state.priceGate) {
+                state.closeSyncConnection()
+                state.db.close()
+                state.instanceLock.close()
+            }
         }
         state.executor.shutdown()
         state.unlockExecutor.shutdown()
     }
 }
+
+/** How long closing waits for each price or history worker to stop before taking the price gate. */
+private const val CLOSE_WAIT_SECONDS = 20L
