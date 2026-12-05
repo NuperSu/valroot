@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -189,148 +191,161 @@ fun ModelTransactionDialog(
     val c = MaterialTheme.colorScheme
     val selected = state.assets.firstOrNull { it.id == state.selectedAsset }
     Dialog(onDismissRequest = actions.onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            Modifier
-                .onPreviewKeyEvent { event ->
-                    if (event.key == Key.Escape) {
-                        if (event.type == KeyEventType.KeyDown) actions.onClose()
-                        true
-                    } else {
-                        false
-                    }
-                }.fillMaxSize(),
-            color = c.background,
-        ) {
-            Column(Modifier.padding(18.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (state.manual) selected?.name.orEmpty() else "Add to your portfolio",
-                        modifier = Modifier.weight(1f),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                    )
-                    TextButton(
-                        onClick = actions.onClose,
-                        modifier =
-                            Modifier.semantics {
-                                contentDescription = "Close"
-                            },
-                    ) { Text("×", color = c.onSurface, fontSize = 28.sp) }
-                }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    if (!state.manual) {
+        // A phone gets the whole screen; a wide window a centred panel, so the page behind stays in view.
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val wide = maxWidth >= 850.dp
+            Surface(
+                Modifier
+                    .onPreviewKeyEvent { event ->
+                        if (event.key == Key.Escape) {
+                            if (event.type == KeyEventType.KeyDown) actions.onClose()
+                            true
+                        } else {
+                            false
+                        }
+                    }.then(
+                        if (wide) {
+                            Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(0.9f)
+                        } else {
+                            Modifier.fillMaxSize()
+                        },
+                    ),
+                color = c.background,
+                shape = if (wide) RoundedCornerShape(20.dp) else androidx.compose.ui.graphics.RectangleShape,
+            ) {
+                Column(Modifier.padding(18.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "How would you like to add transactions?",
-                            fontSize = 27.sp,
+                            if (state.manual) selected?.name.orEmpty() else "Add to your portfolio",
+                            modifier = Modifier.weight(1f),
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(vertical = 12.dp),
+                            fontSize = 22.sp,
                         )
-                        MethodCard(
-                            "Connect Wallet",
-                            "Track a public Bitcoin, EVM or Solana address, or a Bitcoin wallet",
-                            state.canConnectWallet,
-                            "choose-wallet",
-                            actions.onWallet,
-                        )
-                        MethodCard(
-                            "Connect Exchange Account",
-                            "Connect an exchange account to track transactions",
-                            actions.onExchange != null,
-                            "choose-exchange",
-                            { actions.onExchange?.invoke() },
-                        )
-                        MethodCard(
-                            "Add Manual Transaction",
-                            "Enter a buy, sell, or transfer",
-                            state.canManual,
-                            "choose-manual",
-                            actions.onManual,
-                        )
-                        MethodCard(
-                            "Import CSV File",
-                            "Import transactions from a file",
-                            state.canImport,
-                            "choose-csv",
-                            actions.onImport,
-                        )
-                    } else {
-                        // A searchable list scales to every coin CoinGecko lists; a menu or a row of capsules does not.
-                        var picking by remember { mutableStateOf(false) }
-                        Box(Modifier.testTag("asset-choice")) {
-                            FormCapsule(
-                                "Asset: ${state.assets.find { it.id == state.selectedAsset }?.ticker ?: state.selectedAsset} ▾",
-                                true,
-                            ) { picking = true }
-                        }
-                        if (picking) {
-                            ModelAssetPicker(
-                                state.assets,
-                                actions.searchAssets,
-                                {
-                                    picking = false
-                                    actions.onAsset(it)
+                        TextButton(
+                            onClick = actions.onClose,
+                            modifier =
+                                Modifier.semantics {
+                                    contentDescription = "Close"
                                 },
-                            ) { picking = false }
-                        }
-                        TypeChips(state.types, state.type, actions.onType)
-                        Text("Exchange\n${state.exchange}", fontSize = 14.sp)
-                        HorizontalDivider(color = c.surfaceVariant)
-                        Text("Trading pair\n${state.pair}", fontSize = 14.sp)
-                        controls()
-                        io.valroot.ui.DateTimeField(
-                            "Date & time",
-                            state.dateMillis,
-                            state.nowMillis,
-                            actions.onDate,
-                            Modifier.fillMaxWidth(),
-                        )
-                        if (state.showPrice) {
-                            OutlinedTextField(
-                                state.price,
-                                {
-                                    actions.onField(ModelDraftField.PRICE, it)
-                                },
-                                label = {
-                                    Text(
-                                        state.priceLabel,
-                                    )
-                                },
-                                singleLine = true,
-                                keyboardOptions = enterKeyboard(),
-                                modifier =
-                                    Modifier.fillMaxWidth().testTag(
-                                        "transaction-price",
-                                    ),
-                            )
-                        }
-                        OutlinedTextField(state.amount, {
-                            actions.onField(ModelDraftField.AMOUNT, it)
-                        }, label = {
-                            Text("Amount (${state.type.label})")
-                        }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
-                        if (state.showFee) {
-                            OutlinedTextField(state.fee, {
-                                actions.onField(ModelDraftField.FEE, it)
-                            }, label = {
-                                Text(
-                                    state.feeLabel,
-                                )
-                            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
-                        }
-                        actions.onSupportedManual?.let { open -> TextButton(onClick = open) { Text("Record deposit, payment or reward") } }
-                        OutlinedTextField(state.notes, {
-                            actions.onField(ModelDraftField.NOTES, it)
-                        }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth().tabMovesFocus())
+                        ) { Text("×", color = c.onSurface, fontSize = 28.sp) }
                     }
-                    state.message?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
-                }
-                if (state.manual) {
-                    Button(
-                        onClick = actions.onSave,
-                        enabled = state.canSave && !state.saving,
-                        modifier = Modifier.fillMaxWidth().testTag("preview-save-transaction"),
-                    ) {
-                        Text(state.saveLabel)
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        if (!state.manual) {
+                            Text(
+                                "How would you like to add transactions?",
+                                fontSize = 27.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(vertical = 12.dp),
+                            )
+                            MethodCard(
+                                "Connect Wallet",
+                                "Track a public Bitcoin, EVM or Solana address, or a Bitcoin wallet",
+                                state.canConnectWallet,
+                                "choose-wallet",
+                                actions.onWallet,
+                            )
+                            MethodCard(
+                                "Connect Exchange Account",
+                                "Connect an exchange account to track transactions",
+                                actions.onExchange != null,
+                                "choose-exchange",
+                                { actions.onExchange?.invoke() },
+                            )
+                            MethodCard(
+                                "Add Manual Transaction",
+                                "Enter a buy, sell, or transfer",
+                                state.canManual,
+                                "choose-manual",
+                                actions.onManual,
+                            )
+                            MethodCard(
+                                "Import CSV File",
+                                "Import transactions from a file",
+                                state.canImport,
+                                "choose-csv",
+                                actions.onImport,
+                            )
+                        } else {
+                            // A searchable list scales to every coin CoinGecko lists; a menu or a row of capsules does not.
+                            var picking by remember { mutableStateOf(false) }
+                            Box(Modifier.testTag("asset-choice")) {
+                                FormCapsule(
+                                    "Asset: ${state.assets.find { it.id == state.selectedAsset }?.ticker ?: state.selectedAsset} ▾",
+                                    true,
+                                ) { picking = true }
+                            }
+                            if (picking) {
+                                ModelAssetPicker(
+                                    state.assets,
+                                    actions.searchAssets,
+                                    {
+                                        picking = false
+                                        actions.onAsset(it)
+                                    },
+                                ) { picking = false }
+                            }
+                            TypeChips(state.types, state.type, actions.onType)
+                            Text("Exchange\n${state.exchange}", fontSize = 14.sp)
+                            HorizontalDivider(color = c.surfaceVariant)
+                            Text("Trading pair\n${state.pair}", fontSize = 14.sp)
+                            controls()
+                            io.valroot.ui.DateTimeField(
+                                "Date & time",
+                                state.dateMillis,
+                                state.nowMillis,
+                                actions.onDate,
+                                Modifier.fillMaxWidth(),
+                            )
+                            if (state.showPrice) {
+                                OutlinedTextField(
+                                    state.price,
+                                    {
+                                        actions.onField(ModelDraftField.PRICE, it)
+                                    },
+                                    label = {
+                                        Text(
+                                            state.priceLabel,
+                                        )
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = enterKeyboard(),
+                                    modifier =
+                                        Modifier.fillMaxWidth().testTag(
+                                            "transaction-price",
+                                        ),
+                                )
+                            }
+                            OutlinedTextField(state.amount, {
+                                actions.onField(ModelDraftField.AMOUNT, it)
+                            }, label = {
+                                Text("Amount (${state.type.label})")
+                            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                            if (state.showFee) {
+                                OutlinedTextField(state.fee, {
+                                    actions.onField(ModelDraftField.FEE, it)
+                                }, label = {
+                                    Text(
+                                        state.feeLabel,
+                                    )
+                                }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                            }
+                            actions.onSupportedManual?.let { open ->
+                                TextButton(onClick = open) { Text("Record deposit, payment or reward") }
+                            }
+                            OutlinedTextField(state.notes, {
+                                actions.onField(ModelDraftField.NOTES, it)
+                            }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth().tabMovesFocus())
+                        }
+                        state.message?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
+                    }
+                    if (state.manual) {
+                        Button(
+                            onClick = actions.onSave,
+                            enabled = state.canSave && !state.saving,
+                            modifier = Modifier.fillMaxWidth().testTag("preview-save-transaction"),
+                        ) {
+                            Text(state.saveLabel)
+                        }
                     }
                 }
             }
