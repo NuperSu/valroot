@@ -40,7 +40,7 @@ class HostRefresh(
     private val app: PortfolioApplication,
     private val withoutBitcoin: Boolean = false,
     private val account: io.valroot.core.model.AccountId? = null,
-    private val openDatabase: (() -> io.valroot.core.storage.BundledSqliteDatabase)? = null,
+    private val openDatabase: (() -> io.valroot.core.storage.SqliteDatabase)? = null,
     private val beforeRequest: (source: String) -> Unit = {},
 ) {
     val bitcoinOn: Boolean =
@@ -177,10 +177,12 @@ class HostRefresh(
                     .map { connector ->
                         pool.submit(
                             java.util.concurrent.Callable {
-                                open().use { db ->
-                                    val own =
-                                        PortfolioApplication(db, app::clockMillis, io.valroot.core.storage.StorageCheck.NONE)
-                                    attempt(connector) { connector.refresh(own, options) }
+                                attempt(connector) {
+                                    open().use { db ->
+                                        val own =
+                                            PortfolioApplication(db, app::clockMillis, io.valroot.core.storage.StorageCheck.NONE)
+                                        connector.refresh(own, options)
+                                    }
                                 }
                             },
                         )

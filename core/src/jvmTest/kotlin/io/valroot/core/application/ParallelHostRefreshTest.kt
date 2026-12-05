@@ -7,6 +7,7 @@ import io.valroot.core.connectors.Coverage
 import io.valroot.core.connectors.IntegrationManifest
 import io.valroot.core.evm.EVM_MANIFEST
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.bybit.BYBIT_MANIFEST
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.NetworkId
 import io.valroot.core.model.OwnerId
@@ -18,10 +19,12 @@ import io.valroot.core.ownership.TargetIdentity
 import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.core.storage.SqliteDatabase
 import io.valroot.core.sync.JobState
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -157,6 +160,59 @@ class ParallelHostRefreshTest {
             assertTrue(summary.message.startsWith("Bitcoin: ${BitcoinProviderFailure.TIMEOUT.userMessage}"), summary.message)
             assertTrue("A note from EVM" in summary.message, summary.message)
         }
+
+    @Test fun aConnectionFailureStillReturnsTheSuccessfulSourceForPricing() {
+        for (failure in ConnectionFailure.entries) {
+            withFile { path ->
+                BundledSqliteDatabase(path).use { db ->
+                    val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                    app.snapshot()
+                    val failNext = AtomicBoolean(true)
+                    val plan =
+                        HostRefresh(
+                            app,
+                            openDatabase = {
+                                if (failNext.getAndSet(false)) failingConnection(path, failure) else BundledSqliteDatabase(path)
+                            },
+                        )
+
+                    fun source(id: String) =
+                        connector(id) { own ->
+                            own.settings.setDeviceName("written by a live source")
+                        }
+                    val outcomes = plan.run(listOf(source(EVM_MANIFEST.id), source(BYBIT_MANIFEST.id)), false) {}
+                    assertEquals(listOf(EVM_MANIFEST.id, BYBIT_MANIFEST.id), outcomes.map { it.connector }, failure.name)
+                    assertEquals(setOf(JobState.FAILED, JobState.COMPLETED), outcomes.flatMap { it.jobs }.toSet(), failure.name)
+                    assertTrue(plan.catalogChanged(outcomes), failure.name)
+                    assertEquals("written by a live source", app.settings.general().deviceName)
+                }
+            }
+        }
+    }
+
+    private enum class ConnectionFailure { OPEN, INITIALIZE, CLOSE }
+
+    private fun failingConnection(
+        path: String,
+        failure: ConnectionFailure,
+    ): SqliteDatabase {
+        check(failure != ConnectionFailure.OPEN) { "Could not open database" }
+        val database = BundledSqliteDatabase(path)
+        return object : SqliteDatabase by database {
+            override fun execute(
+                sql: String,
+                arguments: List<String?>,
+            ) {
+                check(failure != ConnectionFailure.INITIALIZE) { "Could not initialize database" }
+                database.execute(sql, arguments)
+            }
+
+            override fun close() {
+                database.close()
+                check(failure != ConnectionFailure.CLOSE) { "Could not close database" }
+            }
+        }
+    }
 
     @Test fun anUnexpectedFailureShowsOnlyAFixedMessage() =
         bothPaths({ listOf(bitcoin(IllegalStateException("disk I/O error at /home/someone/portfolio.sqlite")), evm()) }) { app, refresh ->
