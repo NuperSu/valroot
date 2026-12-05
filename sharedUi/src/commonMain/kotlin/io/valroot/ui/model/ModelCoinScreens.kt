@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -360,7 +361,7 @@ fun ColumnScope.ModelCoinDetail(
             // A wide window lists one row per transaction; its details open on click, like a card's.
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (maxWidth >= COMPACT_TRANSACTIONS_WIDTH) {
-                    TransactionRows(state.transactions, actions.onTransaction)
+                    if (state.transactions.isNotEmpty()) TransactionRows(state.transactions, actions.onTransaction)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         state.transactions.forEach { transaction ->
@@ -634,9 +635,27 @@ private fun TransactionRows(
     onOpen: (String) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
+    val amountLabel = "Amount"
+    val worthLabel = "Worth now"
+    val columnSpacing = Arrangement.spacedBy(12.dp)
+    val kindWidth = 110.dp
+    val dateWeight = 1.2f
+    val accountsWeight = 1f
+    val amountWeight = 1f
+    val worthWeight = 0.6f
     Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp))) {
-        transactions.forEachIndexed { index, transaction ->
-            if (index > 0) androidx.compose.material3.HorizontalDivider(color = c.surfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = columnSpacing,
+        ) {
+            Spacer(Modifier.width(kindWidth))
+            Spacer(Modifier.weight(dateWeight))
+            Spacer(Modifier.weight(accountsWeight))
+            Text(amountLabel, color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(amountWeight))
+            Text(worthLabel, color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(worthWeight))
+        }
+        transactions.forEach { transaction ->
+            androidx.compose.material3.HorizontalDivider(color = c.surfaceVariant)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -644,7 +663,7 @@ private fun TransactionRows(
                     .testTag("transaction-card-${transaction.id}")
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = columnSpacing,
             ) {
                 Text(
                     transaction.kind,
@@ -653,20 +672,36 @@ private fun TransactionRows(
                     maxLines = 1,
                     modifier =
                         Modifier
-                            .width(110.dp)
+                            .width(kindWidth)
                             .border(1.dp, c.tertiary, CircleShape)
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                 )
-                Text(transaction.dateAndSource, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1.2f))
+                Text(transaction.dateAndSource, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(dateWeight))
                 Text(
                     listOf(transaction.from, transaction.to).filter { it != "—" }.joinToString(" → ").ifEmpty { "—" },
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(accountsWeight),
                 )
-                Text(transaction.amount, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text(transaction.worthNow, fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.weight(0.6f))
+                Text(
+                    transaction.amount,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier =
+                        Modifier.weight(amountWeight).clearAndSetSemantics {
+                            contentDescription = "$amountLabel ${transaction.amount}"
+                        },
+                )
+                Text(
+                    transaction.worthNow,
+                    fontSize = 13.sp,
+                    color = c.onSurfaceVariant,
+                    modifier =
+                        Modifier.weight(worthWeight).clearAndSetSemantics {
+                            contentDescription = "$worthLabel ${transaction.worthNow}"
+                        },
+                )
             }
         }
     }

@@ -79,9 +79,10 @@ class ModelPreviewTest {
                         }
                     }
                     if (page == ModelPage.PORTFOLIO) {
-                        onNodeWithTag("coin-BTC").performClick()
-                        onNodeWithText("Owned").assertIsDisplayed()
+                        onNodeWithTag("coin-BTC").performScrollTo().performClick()
                         capture("coin-general")
+                        onNodeWithTag("model-content").performScrollToNode(hasText("Owned"))
+                        onNodeWithText("Owned").assertIsDisplayed()
                         onNodeWithTag("model-content").performScrollToNode(hasText("VALROOT · DESIGN PREVIEW · SAMPLE DATA"))
                         capture("coin-general-bottom")
                         for (tab in listOf("Alerts", "Order book", "Transactions")) {
@@ -95,7 +96,11 @@ class ModelPreviewTest {
                                 onNodeWithTag("coin-BTC").performClick()
                             }
                             if (tab == "Transactions") {
-                                onAllNodesWithText("Worth Then").onLast().performScrollTo()
+                                if (width == 1440) {
+                                    onNodeWithText("Worth now").performScrollTo().assertIsDisplayed()
+                                } else {
+                                    onAllNodesWithText("Worth Then").onLast().performScrollTo().assertIsDisplayed()
+                                }
                                 capture("coin-transactions-scrolled")
                                 onNodeWithTag("model-content").performScrollToNode(hasText("VALROOT · DESIGN PREVIEW · SAMPLE DATA"))
                                 capture("coin-transactions-bottom")
@@ -124,8 +129,8 @@ class ModelPreviewTest {
                         onNodeWithTag("preview-save-transaction").performClick()
                         onNodeWithTag("model-menu").performClick()
                         capture("menu")
-                        onNodeWithText("Settings").performClick()
-                        onNodeWithTag("automatic-refresh").assertIsDisplayed().performClick()
+                        onNode(hasText("Settings") and !hasTestTag("model-SETTINGS")).performClick()
+                        onNodeWithTag("automatic-refresh").performScrollTo().assertIsDisplayed().performClick()
                         capture("settings")
                         onNodeWithTag("model-back").performClick()
                         onNodeWithTag("model-menu").performClick()

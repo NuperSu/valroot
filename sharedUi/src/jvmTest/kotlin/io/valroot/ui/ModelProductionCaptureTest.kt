@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
@@ -83,6 +84,14 @@ class ModelProductionCaptureTest {
                                     timeoutMillis = 10000,
                                 ) { onAllNodesWithTag("transaction-card-demo-pending").fetchSemanticsNodes().isNotEmpty() }
                                 onNodeWithTag("transaction-card-demo-pending").performScrollTo()
+                                if (width == 1440) {
+                                    onNodeWithText("Amount").assertIsDisplayed()
+                                    onNodeWithText("Worth now").assertIsDisplayed()
+                                    onNodeWithContentDescription("Amount 0.08 BTC", useUnmergedTree = true).assertExists()
+                                    onNodeWithContentDescription("Worth now —", useUnmergedTree = true).assertExists()
+                                } else {
+                                    onAllNodesWithText("Worth now").assertCountEquals(0)
+                                }
                                 capture("coin-transaction-cards")
                             }
                         }
