@@ -98,6 +98,8 @@ data class ModelShellState(
     val showRefresh: Boolean = true,
     /** Pulling the page down refreshes prices: on a phone, on the market and portfolio pages; never in Settings or Accounts. */
     val pullToRefresh: Boolean = true,
+    /** Settings is open: the sidebar marks its own Settings entry instead of the page it was opened from. */
+    val settingsOpen: Boolean = false,
 )
 
 /** True in a window too short for more than a few lines, such as a phone in landscape: pages keep their notices brief. */
@@ -183,7 +185,15 @@ fun ModelShell(
                 val rail = !wide && maxHeight < 480.dp && maxWidth > maxHeight
                 val shortWindow = maxHeight < 480.dp
                 Row(Modifier.fillMaxSize()) {
-                    if (wide) SideNavigation(state.page, onPage, state.sidebarFooter)
+                    if (wide) {
+                        SideNavigation(
+                            state.page,
+                            onPage,
+                            state.sidebarFooter,
+                            state.settingsOpen,
+                            if ("Settings" in state.menuItems) ({ onMenu("Settings") }) else null,
+                        )
+                    }
                     if (rail) RailNavigation(state.page, onPage)
                     Column(Modifier.weight(1f)) {
                         // On wide windows the bar spans the content column, so its controls line up with the page.
@@ -471,6 +481,8 @@ private fun SideNavigation(
     page: ModelPage,
     select: (ModelPage) -> Unit,
     footer: String?,
+    settingsOpen: Boolean,
+    onSettings: (() -> Unit)?,
 ) {
     Column(Modifier.width(210.dp).fillMaxHeight().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -481,44 +493,36 @@ private fun SideNavigation(
             modifier = Modifier.padding(bottom = 34.dp),
         )
         ModelPage.entries.forEach { item ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (page == item) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-                    .selectable(selected = page == item, role = Role.Tab) { select(item) }
-                    .testTag("model-${item.name}")
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ModelIcon(
-                    item.name.lowercase(),
-                    Modifier.size(22.dp),
-                    if (page ==
-                        item
-                    ) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-                Text(
-                    item.label,
-                    fontSize = 14.sp,
-                    color =
-                        if (page ==
-                            item
-                        ) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                )
-            }
+            SideNavigationItem(item.label, item.name.lowercase(), !settingsOpen && page == item, "model-${item.name}") { select(item) }
         }
+        onSettings?.let { SideNavigationItem("Settings", "settings", settingsOpen, "model-SETTINGS", it) }
         Spacer(Modifier.weight(1f))
         footer?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
+    }
+}
+
+@Composable
+private fun SideNavigationItem(
+    label: String,
+    icon: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .testTag(tag)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ModelIcon(icon, Modifier.size(22.dp), color)
+        Text(label, fontSize = 14.sp, color = color)
     }
 }
 

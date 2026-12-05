@@ -570,6 +570,7 @@ internal fun ModelWorkspace(
                 dark = dark,
                 showRefresh = !host.pullToRefresh,
                 pullToRefresh = host.pullToRefresh && page != Page.SETTINGS && page != Page.ACCOUNTS,
+                settingsOpen = page == Page.SETTINGS,
             ),
             onPage = {
                 onAsset(null)
