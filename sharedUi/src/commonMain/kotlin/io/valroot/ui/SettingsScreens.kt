@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.GeneralPreferences
 import io.valroot.core.application.LandingPage
@@ -191,6 +192,27 @@ internal fun ColumnScope.ProductSettings(
                         "instead of their recorded value. Their recorded value is kept.",
                 tag = "settings-zero-basis",
             ) { actions.onGeneral(general.copy(zeroBasisRewards = it)) }
+            var methodMenu by remember { mutableStateOf(false) }
+            Box {
+                SettingsValueRow("Cost basis method", general.costBasisMethod.label, tag = "settings-cost-basis") { methodMenu = true }
+                DropdownMenu(methodMenu, { methodMenu = false }) {
+                    CostBasisMethod.entries.forEach { method ->
+                        DropdownMenuItem(
+                            text = { Text(method.label) },
+                            onClick = {
+                                methodMenu = false
+                                actions.onGeneral(general.copy(costBasisMethod = method))
+                            },
+                            modifier = Modifier.testTag("settings-cost-basis-${method.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+            SettingsNote(
+                "FIFO sells your oldest coins first, each at its own cost. Average cost gives every coin of an asset in " +
+                    "one account the same cost. Both give the same total gain; they split it differently between " +
+                    "realized and unrealized.",
+            )
             SettingsActionRow("Classification rules", tag = "settings-rules") { actions.onDialog("rule") }
         }
         "notifications" -> {

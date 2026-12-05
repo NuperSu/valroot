@@ -97,6 +97,8 @@ data class ModelInsightsState(
     val diversityNote: String? = null,
     val gains: List<ModelGainRow> = emptyList(),
     val gainsNote: String? = null,
+    /** The cost basis method the gains use; null while they are calculated. */
+    val gainsMethod: String? = null,
     val location: List<ModelSlice> = emptyList(),
     /** Holdings without a price, which account values and shares leave out. */
     val locationNote: String? = null,
@@ -192,7 +194,10 @@ fun ModelInsights(
                 state.diversityNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
             }
         }
-        MarketSection("Gains Reporting", "FIFO · REALIZED AND UNREALIZED") {
+        MarketSection(
+            "Gains Reporting",
+            listOfNotNull(state.gainsMethod?.uppercase(), "REALIZED AND UNREALIZED").joinToString(" · "),
+        ) {
             MarketCard(Modifier.testTag("insights-gains")) {
                 Row(Modifier.fillMaxWidth()) {
                     listOf("Asset" to 1f, "Owned" to 1.2f, "Realized" to 1.1f, "Unrealized" to 1.1f).forEachIndexed {

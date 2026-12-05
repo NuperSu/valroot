@@ -35,6 +35,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.application.AccountingView
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.AssetSort
@@ -333,6 +334,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                         },
                         "They also leave out ${performance.leftOut} without a past price.".takeIf { performance.leftOut > 0 },
                     ).joinToString(" ").ifEmpty { null },
+                    accounting?.report?.method?.label ?: CostBasisMethod.FIFO.label,
                 )
             }
             val futuresAccounts = remember(data.ownership, selectedPortfolio) { futuresAccounts(data.ownership, selectedPortfolio) }

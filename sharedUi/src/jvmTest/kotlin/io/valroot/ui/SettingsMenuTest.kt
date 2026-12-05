@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.GeneralPreferences
 import io.valroot.core.application.LandingPage
@@ -126,6 +127,10 @@ class SettingsMenuTest {
             onNodeWithTag("settings-portfolio").performClick()
             onNodeWithTag("settings-show-chart").performClick()
             onNodeWithTag("settings-zero-basis").performClick()
+            onNodeWithText("FIFO").assertExists()
+            onNodeWithTag("settings-cost-basis").performClick()
+            onNodeWithTag("settings-cost-basis-average").performClick()
+            onNodeWithText("Average cost").assertExists()
             onNodeWithTag("settings-back").performClick()
             onNodeWithTag("settings-data").performClick()
             onNodeWithText("Pixel").assertExists()
@@ -155,7 +160,14 @@ class SettingsMenuTest {
             onNodeWithTag("help-backups").assertExists()
             assertEquals(listOf("appearance:light", "biometric:true", "lock-delay:900000", "coingecko:CG-abcdefghijklmnop"), calls)
             assertEquals(
-                GeneralPreferences(LandingPage.PORTFOLIO, AssetId("USD"), false, true, "Work phone"),
+                GeneralPreferences(
+                    LandingPage.PORTFOLIO,
+                    AssetId("USD"),
+                    false,
+                    true,
+                    "Work phone",
+                    costBasisMethod = CostBasisMethod.AVERAGE,
+                ),
                 saved.last(),
             )
         }

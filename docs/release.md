@@ -31,7 +31,7 @@ New source families use the connector registry (`SourceConnector`).
 
 ## Accounting
 
-- FIFO per owner, account and asset, in the portfolio currency. Transfers between your own accounts, through reviewed links or links found from a shared on-chain transaction, keep each lot's cost and age; other arrivals and departures count at their market value at the time.
+- FIFO or average cost (Settings › Portfolio) per owner, account and asset, in the portfolio currency. Average cost gives every lot in an account's pool the pool's average unit cost whenever coins leave, and an unknown cost in the pool makes the average unknown. Transfers between your own accounts, through reviewed links or links found from a shared on-chain transaction, keep each lot's cost and age; other arrivals and departures count at their market value at the time.
 - Cost basis and gains stay unknown for unclassified transactions or transactions priced in another currency. You can choose to count rewards with zero cost.
 - Returns are money-weighted ([insights](insights.md)). No tax-jurisdiction rules, reports or filing are provided.
 

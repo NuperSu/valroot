@@ -111,7 +111,7 @@ internal fun AccountingPanel(
     ) {
         Text("Cost basis and gains", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "FIFO uses your explicit treatments. Blank cost or proceeds remain unknown; amounts are exact.",
+            "Gains use your explicit treatments. Blank cost or proceeds remain unknown; amounts are exact.",
             fontSize = 12.sp,
             color = Muted,
         )
@@ -129,7 +129,7 @@ internal fun AccountingPanel(
             fun rounded(value: Rational?) = if (hidden && value != null) HIDDEN_AMOUNT else value.displayAmount()
             if (current.view.missingTreatments.isNotEmpty()) {
                 Text(
-                    "${current.view.missingTreatments.size} activities need treatments; affected assets are excluded from FIFO results.",
+                    "${current.view.missingTreatments.size} activities need treatments; affected assets are excluded from gains.",
                     color = Orange,
                     fontSize = 12.sp,
                 )

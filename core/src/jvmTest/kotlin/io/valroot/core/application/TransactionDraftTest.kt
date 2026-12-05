@@ -1,5 +1,6 @@
 package io.valroot.core.application
 
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.accounting.Treatment
 import io.valroot.core.ledger.ActivityRepository
 import io.valroot.core.ledger.ActivityStatus
@@ -207,6 +208,37 @@ class TransactionDraftTest {
             app.settings.setZeroBasisRewards(false)
             assertNull(report().disposals.single { it.activityId == ActivityId("sell") && !it.fee }.gain)
             assertEquals(TransactionType.REWARD, app.transactions.draft(ActivityId("reward"))?.type)
+        }
+    }
+
+    @Test fun theCostBasisMethodIsASettingReportsFollow() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 10000L }
+            setup(app)
+            app.transactions.saveTransaction(draft("cheap", TransactionType.BUY, "1", "100", time = 2000))
+            app.transactions.saveTransaction(draft("dear", TransactionType.BUY, "1", "300", time = 3000))
+            app.transactions.saveTransaction(draft("sell", TransactionType.SELL, "1", "250", time = 4000))
+
+            fun sale() =
+                app.accounting
+                    .report()
+                    .report.disposals
+                    .single { it.activityId == ActivityId("sell") && !it.fee }
+            assertEquals(CostBasisMethod.FIFO, app.settings.general().costBasisMethod)
+            assertEquals(Rational.of("150"), sale().gain)
+
+            app.settings.setCostBasisMethod(CostBasisMethod.AVERAGE)
+            assertEquals(CostBasisMethod.AVERAGE, app.settings.general().costBasisMethod)
+            assertEquals(
+                CostBasisMethod.AVERAGE,
+                app.accounting
+                    .report()
+                    .report.method,
+            )
+            assertEquals(Rational.of("50"), sale().gain)
+
+            app.settings.setCostBasisMethod(CostBasisMethod.FIFO)
+            assertEquals(Rational.of("150"), sale().gain)
         }
     }
 

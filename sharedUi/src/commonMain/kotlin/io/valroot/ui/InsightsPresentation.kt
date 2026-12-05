@@ -325,6 +325,7 @@ internal fun insightsState(
                 else -> "${summary.missing} holdings without a price are not in the total."
             },
         gains = gains,
+        gainsMethod = report?.report?.method?.label,
         gainsNote =
             when {
                 report == null && accountingError -> "Cost basis $UNAVAILABLE_LOWER"

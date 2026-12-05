@@ -62,7 +62,7 @@ class ActivityUiTest {
                     onNodeWithTag("destination-OVERVIEW").performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasText("Bitcoin"))
                     onNodeWithText("Bitcoin").performClick()
-                    onNodeWithText("View FIFO lots and disposals").performScrollTo().performClick()
+                    onNodeWithText("View lots and disposals").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("View acquisition activity").fetchSemanticsNodes().isNotEmpty() }
                     onAllNodesWithText("View acquisition activity").onFirst().performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Activity details").fetchSemanticsNodes().isNotEmpty() }
@@ -87,7 +87,7 @@ class ActivityUiTest {
                     onNodeWithTag("destination-OVERVIEW").performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasText("Bitcoin"))
                     onNodeWithText("Bitcoin").performClick()
-                    onNodeWithText("View FIFO lots and disposals").performScrollTo().performClick()
+                    onNodeWithText("View lots and disposals").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("View disposal activity").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("View disposal activity").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Activity details").fetchSemanticsNodes().isNotEmpty() }

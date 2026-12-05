@@ -47,6 +47,8 @@ fun ModelPortfolioStats(
     stats: List<ModelStat>,
     wide: Boolean,
     note: String? = null,
+    /** The cost basis method, such as "FIFO". */
+    method: String = "FIFO",
 ) {
     val c = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
@@ -55,7 +57,7 @@ fun ModelPortfolioStats(
         val cardWidth = 168.dp * fontScale
         val columns = ((maxWidth + gap) / (cardWidth + gap)).toInt().coerceIn(1, if (wide) 4 else 2)
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-            MarketHeading("Performance", "COST BASIS AND GAINS · FIFO")
+            MarketHeading("Performance", "COST BASIS AND GAINS · ${method.uppercase()}")
             stats.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { stat ->

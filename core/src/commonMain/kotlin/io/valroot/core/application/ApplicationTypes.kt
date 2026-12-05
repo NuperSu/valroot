@@ -1,6 +1,7 @@
 package io.valroot.core.application
 
 import io.valroot.core.accounting.AccountingReport
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.holdings.BalanceCoverage
 import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.holdings.BalanceView
@@ -250,6 +251,7 @@ data class GeneralPreferences(
     val hideAmounts: Boolean = false,
     /** Charts draw candles instead of a line. */
     val candleCharts: Boolean = false,
+    val costBasisMethod: CostBasisMethod = CostBasisMethod.FIFO,
 )
 
 /** The default public Esplora endpoint. */

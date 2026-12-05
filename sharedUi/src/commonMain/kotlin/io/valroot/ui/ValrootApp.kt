@@ -381,6 +381,7 @@ internal fun Product(
             if (updated.secondaryCurrency != previous.secondaryCurrency) app.settings.setSecondaryCurrency(updated.secondaryCurrency)
             if (updated.showPortfolioChart != previous.showPortfolioChart) app.settings.setShowPortfolioChart(updated.showPortfolioChart)
             if (updated.zeroBasisRewards != previous.zeroBasisRewards) app.settings.setZeroBasisRewards(updated.zeroBasisRewards)
+            if (updated.costBasisMethod != previous.costBasisMethod) app.settings.setCostBasisMethod(updated.costBasisMethod)
             if (updated.deviceName != previous.deviceName) app.settings.setDeviceName(updated.deviceName)
             if (updated.hideAmounts != previous.hideAmounts) app.settings.setHideAmounts(updated.hideAmounts)
             if (updated.candleCharts != previous.candleCharts) app.settings.setCandleCharts(updated.candleCharts)

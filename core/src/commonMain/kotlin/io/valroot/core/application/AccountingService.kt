@@ -78,7 +78,8 @@ class AccountingService internal constructor(
         val orderingUncertain = mutableListOf<ActivityId>()
         val currencyMismatch = mutableListOf<ActivityId>()
         val quote = app.assets.portfolioCurrency(portfolio)
-        val zeroBasisRewards = app.settings.general().zeroBasisRewards
+        val general = app.settings.general()
+        val zeroBasisRewards = general.zeroBasisRewards
         val estimated = mutableListOf<ActivityId>()
         val owners = catalog.accounts.associate { it.id to it.ownerId }
         val automatic = mutableListOf<ActivityId>()
@@ -363,6 +364,7 @@ class AccountingService internal constructor(
                         quote,
                         unitPrices = unitPrices,
                         replayOrder = replayOrder,
+                        method = general.costBasisMethod,
                     )
                 // Provisional order still produces figures; [orderingUncertain] records the affected activities.
                 val report = calculated
@@ -375,6 +377,7 @@ class AccountingService internal constructor(
                 reports.flatMap { it.lots }.filter { it.account in selected },
                 reports.flatMap { it.disposals }.filter { it.account in selected },
                 reports.flatMap { it.valuations }.filter { it.lot.account in selected },
+                general.costBasisMethod,
             ),
             missing.distinct(),
             invalid.distinct(),

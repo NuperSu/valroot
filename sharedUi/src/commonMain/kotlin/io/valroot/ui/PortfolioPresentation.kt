@@ -1,5 +1,6 @@
 package io.valroot.ui
 
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.application.AccountingView
 import io.valroot.core.application.HistoryPoint
 import io.valroot.core.holdings.BalanceKey
@@ -10,6 +11,14 @@ import io.valroot.core.model.Rational
 import io.valroot.ui.model.ChartData
 import io.valroot.ui.model.ModelChangeTone
 import kotlin.math.roundToLong
+
+/** The method's name as Settings and gains headings show it. */
+internal val CostBasisMethod.label: String
+    get() =
+        when (this) {
+            CostBasisMethod.FIFO -> "FIFO"
+            CostBasisMethod.AVERAGE -> "Average cost"
+        }
 
 /** Chart tooltips work with floating-point values; amounts are rounded to cents only for display. */
 internal fun Double.asMoney(currency: AssetId): String =
@@ -54,7 +63,7 @@ internal fun tone(value: Rational?): ModelChangeTone =
     }
 
 /**
- * Portfolio-wide FIFO results. Each figure sums the lots and disposals whose value is known; [leftOut] counts priced
+ * Portfolio-wide cost basis results. Each figure sums the lots and disposals whose value is known; [leftOut] counts priced
  * lots and disposals whose basis is unknown (no historical price when acquired). Missing classifications leave figures
  * unavailable. Open cost basis and unrealized gain leave out the [differing] holdings (account and coin) whose reported
  * balance disagrees with history, since their open lots do not describe what is held.

@@ -130,9 +130,26 @@ data class AccountingReport(
     val lots: List<Lot>,
     val disposals: List<DisposalReport>,
     val valuations: List<LotValuation>,
+    val method: CostBasisMethod = CostBasisMethod.FIFO,
 )
 
-/** FIFO is scoped by owner, account and asset. Transfer preserves original lot age and basis. */
+/** How a disposal or transfer picks the cost of the coins that leave. */
+enum class CostBasisMethod {
+    /** The oldest lots go first, each with its own cost. */
+    FIFO,
+
+    /**
+     * Every coin of one asset in one account costs the same: whenever coins leave, each lot in that pool first takes
+     * the pool's average unit cost, so a lot of unknown cost makes the whole pool's cost unknown. Lots still leave
+     * oldest first, which keeps their dates and acquisitions for display; the report's open lots carry the average too.
+     */
+    AVERAGE,
+}
+
+/**
+ * Lots are scoped by owner, account and asset, and [CostBasisMethod] decides their cost when coins leave. Transfer
+ * preserves original lot age and basis.
+ */
 object FifoAccounting {
     /** Replay order by time, then the action's ordering key. */
     val timeOrder: Comparator<AccountingAction> = compareBy({ it.at }, { it.order }, { it.activityId.value })
@@ -167,6 +184,7 @@ object FifoAccounting {
         quoteAsset: AssetId,
         unitPrices: Map<AssetId, QuoteValue?> = emptyMap(),
         replayOrder: Comparator<AccountingAction> = timeOrder,
+        method: CostBasisMethod = CostBasisMethod.FIFO,
     ): AccountingReport {
         require(
             unitPrices.values.filterNotNull().all {
@@ -196,6 +214,15 @@ object FifoAccounting {
             pool.add(if (position < 0) -position - 1 else position, lot)
         }
 
+        /** Gives every lot in [pool] the pool's average unit cost, or an unknown cost when any lot's is unknown. */
+        fun average(pool: MutableList<Lot>) {
+            if (pool.size < 2) return
+            val known = pool.all { it.basis != null }
+            val quantity = Rational.units(pool.fold(ExactInteger.ZERO) { sum, lot -> sum + lot.quantity })
+            val unitCost = if (known) pool.fold(Rational.ZERO) { sum, lot -> sum + lot.basis!! } / quantity else null
+            pool.indices.forEach { i -> pool[i] = pool[i].copy(basis = unitCost?.times(Rational.units(pool[i].quantity))) }
+        }
+
         fun take(
             account: AccountId,
             asset: AssetId,
@@ -204,6 +231,7 @@ object FifoAccounting {
             var remaining = amount
             val chunks = mutableListOf<Pair<Lot?, Pair<ExactInteger, Rational?>>>()
             val pool = pools[account to asset]
+            if (pool != null && method == CostBasisMethod.AVERAGE) average(pool)
             while (pool != null && pool.isNotEmpty() && remaining.sign != 0) {
                 val lot = pool.first()
                 val qty = if (lot.quantity <= remaining) lot.quantity else remaining
@@ -327,6 +355,7 @@ object FifoAccounting {
                 }
             }
         }
+        if (method == CostBasisMethod.AVERAGE) pools.values.forEach(::average)
         val ordered = pools.values.flatten().sortedWith(lotOrder)
         return AccountingReport(
             quoteAsset,
@@ -336,6 +365,7 @@ object FifoAccounting {
                 val value = unitPrices[lot.asset]?.amount?.times(Rational.units(lot.quantity))
                 LotValuation(lot, value, if (value != null && lot.basis != null) value - lot.basis else null)
             },
+            method,
         )
     }
 }

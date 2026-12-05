@@ -76,8 +76,8 @@ internal fun AssetAccountingDetails(
         }
     }
     when {
-        error -> Text("FIFO details could not be loaded. Your saved data is unchanged.", color = MaterialTheme.colorScheme.error)
-        view == null -> Text("Loading FIFO details…", color = Muted)
+        error -> Text("Cost basis details could not be loaded. Your saved data is unchanged.", color = MaterialTheme.colorScheme.error)
+        view == null -> Text("Loading cost basis details…", color = Muted)
         else ->
             AssetAccountingContent(
                 requireNotNull(view),
@@ -118,7 +118,7 @@ internal fun AssetAccountingContent(
 
     Column(Modifier.fillMaxWidth().testTag("asset-accounting"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider()
-        Text("FIFO cost basis", fontWeight = FontWeight.SemiBold)
+        Text("${view.report.method.label} cost basis", fontWeight = FontWeight.SemiBold)
         Text(
             "Confirmed, classified activity in the current portfolio scope. Unknown basis and proceeds stay unknown.",
             color = Muted,

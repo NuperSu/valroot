@@ -1,5 +1,6 @@
 package io.valroot.core.application
 
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.holdings.BalanceCoverage
 import io.valroot.core.market.PriceStatus
 import io.valroot.core.model.ActivityId
@@ -105,11 +106,21 @@ class PortfolioApplicationTest {
             app.settings.setZeroBasisRewards(true)
             app.settings.setDeviceName("  My Pixel  ")
             app.settings.setHideAmounts(true)
+            app.settings.setCostBasisMethod(CostBasisMethod.AVERAGE)
             assertFails { app.settings.setSecondaryCurrency(AssetId("JPY")) }
             assertFails { app.settings.setSecondaryCurrency(AssetId("EUR")) }
             assertFails { app.settings.setDeviceName("two\nlines") }
             assertFails { app.settings.setDeviceName("x".repeat(41)) }
-            val expected = GeneralPreferences(LandingPage.INSIGHTS, AssetId("USD"), false, true, "My Pixel", hideAmounts = true)
+            val expected =
+                GeneralPreferences(
+                    LandingPage.INSIGHTS,
+                    AssetId("USD"),
+                    false,
+                    true,
+                    "My Pixel",
+                    hideAmounts = true,
+                    costBasisMethod = CostBasisMethod.AVERAGE,
+                )
             assertEquals(expected, PortfolioApplication(db) { 1000L }.settings.general())
             val backup = app.backup.export("fixture-password".toCharArray())
             BundledSqliteDatabase(":memory:").use { staging ->

@@ -1,5 +1,6 @@
 package io.valroot.core.application
 
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.model.AssetId
 
 /** User preferences: onboarding, appearance, refresh and lock settings, the dashboard and general preferences. */
@@ -68,6 +69,7 @@ class SettingsService internal constructor(
             secondaryCurrency = setting("secondary_currency")?.takeIf { it in DISPLAY_CURRENCIES }?.let(::AssetId),
             showPortfolioChart = setting("show_portfolio_chart") != "false",
             zeroBasisRewards = setting("zero_basis_rewards") == "true",
+            costBasisMethod = if (setting("cost_basis_method") == "average") CostBasisMethod.AVERAGE else CostBasisMethod.FIFO,
             deviceName = setting("device_name"),
             hideAmounts = setting("hide_amounts") == "true",
             candleCharts = setting("chart_style") == "candles",
@@ -98,6 +100,10 @@ class SettingsService internal constructor(
      * recorded value. The recorded value is kept, so turning this off restores it; reports replay with the current choice.
      */
     fun setZeroBasisRewards(enabled: Boolean) = putSetting("zero_basis_rewards", enabled.toString())
+
+    /** How gains pick the cost of coins that leave; reports replay the whole history with the current choice. */
+    fun setCostBasisMethod(method: CostBasisMethod) =
+        putSetting("cost_basis_method", if (method == CostBasisMethod.AVERAGE) "average" else "fifo")
 
     /** Null or blank restores the host's default device name. */
     fun setDeviceName(name: String?) {

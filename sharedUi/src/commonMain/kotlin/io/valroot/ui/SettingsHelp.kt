@@ -90,7 +90,8 @@ internal val helpTopics =
             listOf(
                 "Totals use the latest saved price. Coins without a current price are left out of totals and counted " +
                     "in a note.",
-                "Cost basis and gains use first in, first out. Coins that arrive without a recorded cost count as bought " +
+                "Cost basis and gains use first in, first out, or the average cost of each coin in an account when chosen in " +
+                    "Settings › Portfolio. Coins that arrive without a recorded cost count as bought " +
                     "at their market value then, and coins sent elsewhere as sold at their market value; a transfer " +
                     "between your own accounts keeps the original cost. Valroot is not tax advice.",
             ),

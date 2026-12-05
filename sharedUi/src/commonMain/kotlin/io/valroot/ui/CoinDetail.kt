@@ -235,7 +235,7 @@ internal fun AssetDialog(
                                     onClick = { showAccounting = !showAccounting },
                                     modifier = Modifier.testTag("load-asset-accounting"),
                                 ) {
-                                    Text(if (showAccounting) "Hide FIFO lots and disposals" else "View FIFO lots and disposals")
+                                    Text(if (showAccounting) "Hide lots and disposals" else "View lots and disposals")
                                 }
                                 if (showAccounting) AssetAccountingDetails(app, host, asset, data, portfolio, revision, disposalActivity)
                             }
