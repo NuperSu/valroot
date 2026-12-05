@@ -8,11 +8,13 @@ import android.os.Bundle
 class ReliabilityInstrumentation : Instrumentation() {
     private var livePrices = false
     private var benchmark = false
+    private var priceAlertDelivery = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         livePrices = arguments?.getString("live_prices") == "true"
         benchmark = arguments?.getString("benchmark") == "chart"
+        priceAlertDelivery = arguments?.getString("price_alert_delivery") == "true"
         start()
     }
 
@@ -29,7 +31,8 @@ class ReliabilityInstrumentation : Instrumentation() {
                 applicationChecks(targetContext) +
                 backupChecks(targetContext) +
                 securityChecks(targetContext) +
-                if (livePrices) livePriceChecks(targetContext) else emptyList()
+                (if (livePrices) livePriceChecks(targetContext) else emptyList()) +
+                (if (priceAlertDelivery) listOf("android_alert_delivery" to { checkPriceAlertDelivery(targetContext) }) else emptyList())
         checks.forEach { (name, check) ->
             try {
                 check()

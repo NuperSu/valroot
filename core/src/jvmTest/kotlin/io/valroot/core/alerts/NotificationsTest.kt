@@ -100,6 +100,81 @@ class NotificationsTest {
         }
     }
 
+    @Test fun queuedDeliverySurvivesBlockedAndFailedBatchesAndRestart() {
+        val file = Files.createTempFile("valroot-pending-alerts", ".sqlite")
+        try {
+            BundledSqliteDatabase(file.toString()).use { db ->
+                val app = PortfolioApplication(db) { start }
+                app.notifications.setPreferences(NotificationPreferences(dailyUpdate = true))
+                repeat(4) { app.notifications.evaluate("day-$it", 12, queueForDevice = true) }
+                assertEquals(4, app.notifications.undisplayed().size)
+                var calls = 0
+                assertEquals(1, app.notifications.dispatchUndisplayed { ++calls == 1 })
+                assertEquals(listOf("daily:day-1", "daily:day-2", "daily:day-3"), app.notifications.undisplayed().map { it.key })
+                calls = 0
+                assertFails {
+                    app.notifications.dispatchUndisplayed {
+                        if (++calls == 2) error("platform failure")
+                        true
+                    }
+                }
+                assertEquals(2, app.notifications.undisplayed().size)
+            }
+            BundledSqliteDatabase(file.toString()).use { db ->
+                val app = PortfolioApplication(db) { start }
+                val posted = mutableListOf<String>()
+                assertEquals(
+                    2,
+                    app.notifications.dispatchUndisplayed {
+                        posted += it.key
+                        true
+                    },
+                )
+                assertEquals(listOf("daily:day-2", "daily:day-3"), posted)
+                assertTrue(app.notifications.undisplayed().isEmpty())
+                assertTrue(app.notifications.evaluate("day-2", 12, queueForDevice = true).isEmpty())
+            }
+        } finally {
+            Files.deleteIfExists(file)
+        }
+    }
+
+    @Test fun queuedDeliveryKeepsOnlyTwentyMessagesForOneDay() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            var now = start
+            val app = PortfolioApplication(db) { now }
+            app.notifications.setPreferences(NotificationPreferences(dailyUpdate = true))
+            repeat(25) { app.notifications.evaluate("day-$it", 12, queueForDevice = true) }
+            assertEquals((5..24).map { "daily:day-$it" }, app.notifications.undisplayed().map { it.key })
+            now += 86_400_000L + 1
+            assertEquals(0, app.notifications.dispatchUndisplayed { error("expired message") })
+        }
+    }
+
+    @Test fun queueHistoryAndAlertStateRollBackTogether() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            var now = start
+            val app = PortfolioApplication(db) { now }
+            app.market.setConsent(true)
+            refresh(app, markets("90000"))
+            val original = app.notifications.saveAlert("bitcoin", AlertCondition.ABOVE, d("100000"))
+            now += 120_000
+            refresh(app, markets("100500"))
+            assertFails {
+                db.transaction {
+                    app.notifications.evaluate("day", 12, queueForDevice = true)
+                    error("rollback")
+                }
+            }
+            assertEquals(original, app.notifications.alerts().single())
+            assertTrue(app.notifications.history().isEmpty())
+            assertTrue(app.notifications.undisplayed().isEmpty())
+            val fired = app.notifications.evaluate("day", 12, queueForDevice = true)
+            assertEquals(1, fired.size)
+            assertEquals(fired, app.notifications.undisplayed())
+        }
+    }
+
     @Test fun alertsAreDeliveredOncePerEventAcrossRestarts() {
         val file = Files.createTempFile("valroot-alerts", ".sqlite")
         var now = start

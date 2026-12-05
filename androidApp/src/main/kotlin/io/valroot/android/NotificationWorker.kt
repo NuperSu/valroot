@@ -39,9 +39,8 @@ class NotificationWorker(
                 if (AutomaticPriceGate.paused) {
                     Result.retry()
                 } else {
-                    val messages = checkPriceAlerts(applicationContext)
-                    if (messages != null) {
-                        PriceAlertNotifications.post(applicationContext, messages)
+                    val posted = checkPriceAlerts(applicationContext)
+                    if (posted != null) {
                         RefreshWorker.dataRevision.update { it + 1 }
                     }
                     Result.success()
@@ -79,24 +78,22 @@ class NotificationWorker(
 /**
  * One check on its own database connection, using the market refresh the core runs when the list is older than ten
  * minutes. Callers hold [AutomaticPriceGate.lock] and have checked that no restore is in progress. Null when no alert or
- * notification setting is on: nothing was checked and nothing was saved. Returns what to post now: what this check found
- * and what earlier checks could not post. While the app may not post, they wait for a later check instead.
+ * notification setting is on and there are no pending deliveries. Evaluation queues messages transactionally before
+ * dispatch; each successful platform post is acknowledged separately on this connection.
  */
-internal fun checkPriceAlerts(context: Context): List<NotificationMessage>? =
+internal fun checkPriceAlerts(context: Context): Int? =
     BundledSqliteDatabase(context.applicationContext.getDatabasePath("portfolio.sqlite").path).use { db ->
         val notifications = io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(db, System::currentTimeMillis, check) }.notifications
-        if (!notifications.active()) {
+        if (!notifications.active() && notifications.undisplayed().isEmpty()) {
             null
         } else {
-            val found = notifications.runCheck(MarketFeedRefresher.transport::feed, LocalDate.now().toString(), LocalTime.now().hour)
-            val pending = (notifications.undisplayed() + found).distinctBy { it.key }
-            if (PriceAlertNotifications.canPost(context)) {
-                notifications.setUndisplayed(emptyList())
-                pending
-            } else {
-                notifications.setUndisplayed(pending)
-                emptyList()
-            }
+            notifications.runCheck(
+                MarketFeedRefresher.transport::feed,
+                LocalDate.now().toString(),
+                LocalTime.now().hour,
+                queueForDevice = true,
+            )
+            notifications.dispatchUndisplayed { PriceAlertNotifications.post(context, listOf(it)) == 1 }
         }
     }
 
@@ -143,7 +140,8 @@ internal object PriceAlertNotifications {
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setPublicVersion(hidden)
                     .build()
-            manager.notify(message.key.hashCode(), notification)
+            if (!canPost(context)) return 0
+            manager.notify(message.key, 0, notification)
         }
         return messages.size
     }
@@ -154,6 +152,8 @@ internal object PriceAlertNotifications {
         ) {
             return false
         }
-        return context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        return manager.areNotificationsEnabled() &&
+            manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 }

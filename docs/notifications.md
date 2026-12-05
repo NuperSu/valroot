@@ -27,7 +27,11 @@ All are off by default.
 
 ## Delivery
 
-Each notification has a unique key (for example the alert and snapshot, or the coin and day). The key and the alert states are written in one transaction before the host shows anything, so restarts, retries and two processes checking at once never deliver the same event twice. A notification lost by the operating system after it is recorded is not re-sent. Settings › Notifications lists the last 20; 500 are kept.
+Each notification has a unique key (for example the alert and snapshot, or the coin and day). History and alert states are written in one transaction, so the same event is recorded once across restarts and concurrent checks. Settings › Notifications lists the last 20; 500 are kept.
+
+On Android, that transaction also queues the key for device delivery. Foreground and background checks dispatch the same queue, acknowledging each message only after Android accepts its notification. App permission, app notification settings and the price-alert channel must permit posting. Blocked or failed posts remain pending for a later check, up to one day and 20 messages; this queue is device-local and does not transfer with backups. The full event key is the Android notification tag, so a retry after a crash between posting and acknowledgement replaces the same notification. Android accepting a post does not guarantee the user sees it.
+
+Desktop records events before showing them. A notification lost by the operating system after recording is not re-sent.
 
 ## Timing limits
 

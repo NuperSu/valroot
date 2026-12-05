@@ -117,15 +117,30 @@ class NotificationService internal constructor(
                 .ifEmpty { null },
         )
 
+    /** Acknowledges each pending message only after the host accepts it. A blocked post stops the batch. */
+    fun dispatchUndisplayed(post: (NotificationMessage) -> Boolean): Int {
+        var posted = 0
+        for (message in undisplayed()) {
+            if (!post(message)) break
+            db.transaction {
+                setUndisplayed(undisplayed().filterNot { it.key == message.key })
+            }
+            posted++
+        }
+        return posted
+    }
+
     /**
      * Evaluates alerts and notification settings against the cached market list, and returns the notifications to show
-     * now. Each is recorded before it is returned, in the same transaction as the alert states, so no event is delivered
-     * twice, even across restarts or when two processes evaluate at once. [localDay] (for example "2026-11-08") and
+     * now. Each is recorded before it is returned, in the same transaction as the alert states, so no event is
+     * recorded twice, even across restarts or when two processes evaluate at once. With [queueForDevice], pending
+     * device delivery is saved in that transaction too. [localDay] (for example "2026-11-08") and
      * [localHour] come from the device clock: the daily update is sent once per local day, from 9:00.
      */
     fun evaluate(
         localDay: String,
         localHour: Int,
+        queueForDevice: Boolean = false,
     ): List<NotificationMessage> {
         val nowMillis = now()
         val code =
@@ -230,6 +245,7 @@ class NotificationService internal constructor(
                 }
             }
             daily?.let(::deliver)
+            if (queueForDevice && delivered.isNotEmpty()) setUndisplayed(undisplayed() + delivered)
             if (delivered.isNotEmpty()) notifications.trim(NOTIFICATION_HISTORY_SIZE)
             delivered
         }
@@ -245,10 +261,11 @@ class NotificationService internal constructor(
         localDay: String,
         localHour: Int,
         marketMaxAgeMillis: Long = NOTIFICATION_MARKET_AGE_MILLIS,
+        queueForDevice: Boolean = false,
     ): List<NotificationMessage> {
         if (!active()) return emptyList()
         if (app.market.consent()) runCatching { app.market.refreshFeeds(marketTransport, marketMaxAgeMillis) }
-        return evaluate(localDay, localHour)
+        return evaluate(localDay, localHour, queueForDevice)
     }
 
     /** The day's portfolio summary; amounts are left out while amounts are hidden, as notifications show on the lock screen. */

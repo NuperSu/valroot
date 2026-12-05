@@ -163,8 +163,7 @@ internal object MarketFeedRefresher {
             val posted =
                 synchronized(AutomaticPriceGate.lock) {
                     if (AutomaticPriceGate.paused || closing()) return@synchronized 0
-                    val messages = runCatching { checkPriceAlerts(app) }.getOrNull() ?: return@synchronized 0
-                    val count = runCatching { PriceAlertNotifications.post(app, messages) }.getOrDefault(0)
+                    val count = runCatching { checkPriceAlerts(app) }.getOrNull() ?: return@synchronized 0
                     RefreshWorker.dataRevision.update { it + 1 }
                     count
                 }
