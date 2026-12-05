@@ -351,10 +351,10 @@ class MarketRepository(
      * Thins automatic prices to the detail charts and valuations use and returns how many were removed. Prices from the
      * last [PRICE_DETAIL_RECENT_MILLIS] stay. Older ones keep the earliest price per pair and provider in each hour back to
      * [PRICE_DETAIL_HOURLY_MILLIS], in each four-hour UTC period back to [PRICE_DETAIL_FOUR_HOURLY_MILLIS], and in each UTC
-     * day before that. A bucket's last price also stays when the next price
+     * day before that, with each bucket's lowest and highest prices. A bucket's last price also stays when the next price
      * comes more than [HISTORY_PRICE_MAX_AGE_MILLIS] after the bucket's first, so every instant keeps a price as fresh as
-     * lookups accept, from the same source, hour or day. Manual prices stay, and so does every provider price in an hour
-     * or day that holds one, where the provider price after it ends the override.
+     * lookups accept, from the same source and period. Manual prices stay, and so does every provider price in a period
+     * that holds one, where the provider price after it ends the override.
      */
     fun compactProviderPrices(nowMillis: Long): Int =
         db.transaction {

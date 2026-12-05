@@ -288,9 +288,10 @@ internal class ProviderPriceStore(
     /**
      * Thins points as [MarketRepository.compactProviderPrices] documents: before [recentFrom], the earliest point per
      * series in each hour from [hourlyFrom], in each four-hour UTC period from [fourHourlyFrom], and in each UTC day
-     * before that. A bucket's last point also stays when the next point comes more than [maxAgeMillis] after the
-     * bucket's first, so an instant before the next point still has a price as fresh as lookups accept. Nothing goes in
-     * a bucket where an asset of the series has a manual price. Returns how many points were removed.
+     * before that, with the bucket's lowest and highest points (the earliest of equal ones), so a dip or spike a sample
+     * caught stays on charts. A bucket's last point also stays when the next point comes more than [maxAgeMillis] after
+     * the bucket's first, so an instant before the next point still has a price as fresh as lookups accept. Nothing goes
+     * in a bucket where an asset of the series has a manual price. Returns how many points were removed.
      */
     fun compact(
         hourlyFrom: Long,
@@ -300,16 +301,19 @@ internal class ProviderPriceStore(
     ): Int {
         db.execute(
             "DELETE FROM price_points WHERE id IN (" +
-                "WITH points AS (SELECT id, id >> $TIME_BITS AS series, id & ${MAX_TIME - 1} AS at FROM price_points), " +
+                "WITH points AS (SELECT id, id >> $TIME_BITS AS series, id & ${MAX_TIME - 1} AS at, " +
+                "CAST(value AS REAL) AS price FROM price_points), " +
                 "spans AS (SELECT *, CASE WHEN at >= CAST(? AS INTEGER) THEN 3600000 " +
                 "WHEN at >= CAST(? AS INTEGER) THEN 14400000 ELSE 86400000 END AS span FROM points), " +
                 "buckets AS (SELECT *, at - at % span AS bucket FROM spans), " +
                 "ranked AS (SELECT id, series, at, bucket, span, " +
                 "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY at) AS n, " +
                 "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY at DESC) AS back, " +
+                "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY price, at) AS lowest, " +
+                "ROW_NUMBER() OVER (PARTITION BY series, bucket ORDER BY price DESC, at) AS highest, " +
                 "MIN(at) OVER (PARTITION BY series, bucket) AS first_at, " +
                 "LEAD(at) OVER (PARTITION BY series ORDER BY at) AS next_at FROM buckets) " +
-                "SELECT id FROM ranked r WHERE at < CAST(? AS INTEGER) AND n > 1 " +
+                "SELECT id FROM ranked r WHERE at < CAST(? AS INTEGER) AND n > 1 AND lowest > 1 AND highest > 1 " +
                 "AND NOT (back = 1 AND (next_at IS NULL OR next_at - first_at > CAST(? AS INTEGER))) " +
                 "AND NOT EXISTS (SELECT 1 FROM price_series_assets m JOIN market_prices p " +
                 "ON p.base_asset=m.asset AND p.quote_asset=m.quote AND p.manual=1 WHERE m.series=r.series " +

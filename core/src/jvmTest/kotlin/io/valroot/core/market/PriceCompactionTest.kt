@@ -109,6 +109,44 @@ class PriceCompactionTest {
         }
     }
 
+    /** A dip or spike a sample caught stays after thinning, in four-hour periods and in days; ordinary samples go. */
+    @Test fun eachPeriodKeepsItsLowestAndHighestPrices() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            PortfolioApplication(db) { now }
+            val market = MarketRepository(db)
+            register(market)
+            val fourHourly = now - 30 * DAY - now % DAY
+            val daily = 10 * DAY
+
+            fun hourly(start: Long) = (0 until 24).map { observation(primary, start + it * HOUR, "100") }
+            market.recordChangedProviderPrices(
+                hourly(fourHourly).toMutableList().apply {
+                    this[1] = observation(primary, fourHourly + HOUR, "80")
+                    this[2] = observation(primary, fourHourly + 2 * HOUR, "120")
+                } +
+                    hourly(daily).toMutableList().apply {
+                        this[13] = observation(primary, daily + 13 * HOUR, "60")
+                        this[20] = observation(primary, daily + 20 * HOUR, "150")
+                    },
+            )
+            market.compactProviderPrices(now)
+
+            fun kept(
+                from: Long,
+                to: Long,
+            ) = db
+                .query(
+                    "SELECT valid_at, value FROM $SAVED_PRICES WHERE valid_at >= CAST(? AS INTEGER) AND valid_at < CAST(? AS INTEGER) " +
+                        "ORDER BY valid_at",
+                    listOf(from.toString(), to.toString()),
+                ).map { it[0]!!.toLong() - from to it[1] }
+            assertEquals(listOf(0L to "100", HOUR to "80", 2 * HOUR to "120"), kept(fourHourly, fourHourly + 4 * HOUR))
+            assertEquals(listOf(0L to "100"), kept(fourHourly + 4 * HOUR, fourHourly + 8 * HOUR))
+            // No price follows the day within a day, so its last one also stays to bridge the gap.
+            assertEquals(listOf(0L to "100", 13 * HOUR to "60", 20 * HOUR to "150", 23 * HOUR to "100"), kept(daily, daily + DAY))
+        }
+    }
+
     /** Irregular times: every instant keeps its status and source after thinning. */
     @Test fun irregularPricesKeepEveryInstantsStatus() {
         BundledSqliteDatabase(":memory:").use { db ->
