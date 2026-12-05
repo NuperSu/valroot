@@ -1,6 +1,7 @@
 package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -72,6 +73,7 @@ class ConnectionActionsTest {
                     ),
                 )
                 var requested: AccountId? = null
+                var finish: ((String) -> Unit)? = null
                 val host =
                     object : PlatformActions by delegate {
                         override fun refreshAccount(
@@ -79,7 +81,7 @@ class ConnectionActionsTest {
                             onResult: (String) -> Unit,
                         ) {
                             requested = account
-                            onResult("Synced")
+                            finish = onResult
                         }
                     }
                 runDesktopComposeUiTest(width = 600, height = 800) {
@@ -97,6 +99,15 @@ class ConnectionActionsTest {
                     onNodeWithTag("connection-sync-${account.value}").performClick()
                     assertEquals(account, requested)
                     assertEquals(0, delegate.refreshRequests)
+                    // The row shows that it is syncing, then the result and its sync button again.
+                    onNodeWithTag("connection-syncing-${account.value}").assertExists()
+                    runOnUiThread { finish!!("Checked for new activity; none found.") }
+                    waitForIdle()
+                    onNodeWithTag(
+                        "connection-result-${account.value}",
+                        useUnmergedTree = true,
+                    ).assertTextEquals("Checked for new activity; none found.")
+                    onNodeWithTag("connection-sync-${account.value}").assertExists()
                 }
             }
         }

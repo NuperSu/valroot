@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,11 +97,20 @@ internal fun AccountsWorkspace(
         }
     }
     if (compact) {
-        ConnectionList(accounts, sync.phase == SyncPhase.SYNCING, { selected = it }) { id ->
+        // The connection being synced from its row, and each row's last result, shown under it.
+        var syncingId by remember { mutableStateOf<String?>(null) }
+        val results = remember { mutableStateMapOf<String, String>() }
+        ConnectionList(accounts, sync.phase == SyncPhase.SYNCING, syncingId, results, { selected = it }) { id ->
+            syncingId = id
+            results.remove(id)
             host.refreshAccount(
                 io.valroot.core.model
                     .AccountId(id),
-            ) { onChanged() }
+            ) { message ->
+                results[id] = message
+                if (syncingId == id) syncingId = null
+                onChanged()
+            }
         }
     } else {
         Column {
@@ -335,6 +347,8 @@ internal fun AccountsWorkspace(
 private fun ConnectionList(
     accounts: List<AccountOverview>?,
     syncing: Boolean,
+    syncingId: String?,
+    results: Map<String, String>,
     onOpen: (String) -> Unit,
     onSync: (String) -> Unit,
 ) {
@@ -407,6 +421,14 @@ private fun ConnectionList(
                                 )
                             }
                         }
+                        results[summary.account.id.value]?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 14.sp,
+                                modifier = Modifier.testTag("connection-result-${summary.account.id.value}"),
+                            )
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                             Text(
                                 kind,
@@ -426,7 +448,16 @@ private fun ConnectionList(
                             )
                         }
                     }
-                    if (summary.sources.isNotEmpty() && !archived) {
+                    if (summary.account.id.value == syncingId) {
+                        CircularProgressIndicator(
+                            Modifier
+                                .padding(horizontal = 18.dp)
+                                .size(22.dp)
+                                .semantics { contentDescription = "Syncing" }
+                                .testTag("connection-syncing-${summary.account.id.value}"),
+                            strokeWidth = 2.dp,
+                        )
+                    } else if (summary.sources.isNotEmpty() && !archived) {
                         TextButton(
                             onClick = { onSync(summary.account.id.value) },
                             enabled = !syncing,
