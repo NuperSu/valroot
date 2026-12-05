@@ -56,9 +56,9 @@ internal fun returnState(
     val leftOut =
         result.leftOutAssets.takeIf { it > 0 }?.let { count ->
             if (count == 1) {
-                "1 asset lacks a saved price at some point in this period, so it is left out of the report."
+                "The return leaves out 1 asset that lacks a saved price at some point in this period."
             } else {
-                "$count assets lack a saved price at some point in this period, so they are left out of the report."
+                "The return leaves out $count assets that lack a saved price at some point in this period."
             }
         }
     val incomplete =

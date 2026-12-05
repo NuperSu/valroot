@@ -331,7 +331,10 @@ internal fun ColumnScope.ModelPortfolioPages(
                         "Figures needing a missing classification show —.".takeIf {
                             performance.total == null || performance.basis == null
                         },
-                        "They also leave out ${performance.leftOut} without a past price.".takeIf { performance.leftOut > 0 },
+                        (
+                            "Cost basis and gains leave out ${performance.leftOut} " +
+                                "${if (performance.leftOut == 1) "holding" else "holdings"} without a past price."
+                        ).takeIf { performance.leftOut > 0 },
                     ).joinToString(" ").ifEmpty { null },
                     accounting?.report?.method?.label ?: CostBasisMethod.FIFO.label,
                 )
