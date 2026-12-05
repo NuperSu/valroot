@@ -113,6 +113,8 @@ internal fun insightsState(
     shortHistory: Boolean = false,
     /** The coin each linked asset is, so a coin held through several assets is one entry ([coinKey]). */
     coins: Map<AssetId, String> = emptyMap(),
+    /** "Hide small holdings" is on: coins worth less than one unit with little realized result fold away. */
+    hideSmall: Boolean = false,
 ): ModelInsightsState {
     val currency = data.currency
     val summary = pricingSummary(data.valuations)
@@ -140,6 +142,7 @@ internal fun insightsState(
 
     fun total(values: List<Rational?>): Rational? =
         if (uncertain || values.any { it == null }) null else values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
+    val exchanges = exchangePlaces(data)
     // Hidden tokens stay out, as they do everywhere else.
     val hiddenTokens = data.hiddenAssets.map { it.asset }.toSet()
     val gainAssets =
@@ -194,6 +197,17 @@ internal fun insightsState(
                     } else {
                         group?.value?.toString()?.toDoubleOrNull() ?: 0.0
                     }
+                val one = Rational.of("1")
+                val worth = group?.value
+                val small =
+                    hideSmall &&
+                        !soldOut &&
+                        worth != null &&
+                        worth.coefficient.sign > 0 &&
+                        worth < ExactDecimal.parse("1") &&
+                        realized != null &&
+                        realized > Rational.ZERO - one &&
+                        realized < one
                 ModelGainRow(
                     id,
                     symbol,
@@ -202,9 +216,22 @@ internal fun insightsState(
                     (unrealized?.signed(currency) ?: "—").hiddenIf(hidden),
                     tone(unrealized),
                     closed = soldOut,
+                    realizedTone = tone(realized),
+                    place = (held.firstOrNull()?.asset ?: assets.first()).let { holdingPlace(it, exchanges) },
+                    small = small,
                 ) to size
             }.sortedWith(compareBy<Pair<ModelGainRow, Double>> { it.first.closed }.thenByDescending { it.second })
             .map { it.first }
+            .let { rows ->
+                // Only rows that share a symbol say where they are held.
+                val repeated =
+                    rows
+                        .groupingBy { it.asset.uppercase() }
+                        .eachCount()
+                        .filterValues { it > 1 }
+                        .keys
+                rows.map { if (it.asset.uppercase() in repeated) it else it.copy(place = null) }
+            }
     val unpricedHoldings =
         insights
             ?.analytics

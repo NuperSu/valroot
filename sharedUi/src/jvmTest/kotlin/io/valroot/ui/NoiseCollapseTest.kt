@@ -151,4 +151,33 @@ class NoiseCollapseTest {
             onNodeWithText("SOLDCOIN").assertExists()
         }
     }
+
+    /** Small holdings fold behind their own toggle, and rows sharing a symbol say where each is held. */
+    @Test fun smallHoldingsFoldAndRepeatedSymbolsNameTheirPlace() {
+        val rows =
+            listOf(
+                io.valroot.ui.model
+                    .ModelGainRow("btc", "BTC", "0.1", "+$1.00", "+$5.00"),
+                io.valroot.ui.model
+                    .ModelGainRow("usdc-base", "USDC", "10", "$0.00", "$0.00", place = "Base"),
+                io.valroot.ui.model
+                    .ModelGainRow("usdc-op", "USDC", "0.0001", "$0.00", "$0.00", place = "OP Mainnet", small = true),
+            )
+        runDesktopComposeUiTest(width = 400, height = 1600) {
+            setContent {
+                androidx.compose.foundation.layout.Column {
+                    io.valroot.ui.model
+                        .ModelInsights(
+                            io.valroot.ui.model
+                                .ModelInsightsState(gains = rows),
+                            false,
+                        ) {}
+                }
+            }
+            onNodeWithText("Base").assertIsDisplayed()
+            assertTrue(onAllNodesWithText("OP Mainnet").fetchSemanticsNodes().isEmpty())
+            onNodeWithTag("gains-small-toggle").performClick()
+            onNodeWithText("OP Mainnet").assertExists()
+        }
+    }
 }

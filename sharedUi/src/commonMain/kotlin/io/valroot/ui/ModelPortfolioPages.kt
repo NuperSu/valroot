@@ -460,6 +460,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     accountingError = accountingError,
                     shortHistory = !chartLoading && !chartError && chart.map { it.atMillis }.distinct().size < 2,
                     coins = coinLinks,
+                    hideSmall = assetPreference.hideSmall,
                 ),
                 wide,
             ) { action ->

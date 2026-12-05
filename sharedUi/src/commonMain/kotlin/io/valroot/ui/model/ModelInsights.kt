@@ -76,6 +76,11 @@ data class ModelGainRow(
     val unrealizedTone: ModelChangeTone = ModelChangeTone.NEUTRAL,
     /** Sold out: nothing of it is held, only its realized result remains. */
     val closed: Boolean = false,
+    val realizedTone: ModelChangeTone = ModelChangeTone.NEUTRAL,
+    /** Where it is held, for rows that share a symbol (USDC on two networks). */
+    val place: String? = null,
+    /** Worth less than one unit of the currency with a realized result under one, while small holdings are hidden. */
+    val small: Boolean = false,
 )
 
 data class ModelFeeRow(
@@ -212,10 +217,12 @@ fun ModelInsights(
                     }
                 }
                 if (state.gains.isEmpty()) Text("No holdings or disposals", color = c.onSurfaceVariant, fontSize = 12.sp)
-                // Coins still held come first; sold-out ones fold behind a toggle so the table stays short.
+                // Coins still held come first; sold-out and small ones fold behind toggles so the table stays short.
                 var showClosed by remember { mutableStateOf(false) }
+                var showSmall by remember { mutableStateOf(false) }
                 val closed = state.gains.count { it.closed }
-                state.gains.filter { showClosed || !it.closed }.forEach { row ->
+                val small = state.gains.count { it.small && !it.closed }
+                state.gains.filter { (showClosed || !it.closed) && (showSmall || !it.small || it.closed) }.forEach { row ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -225,7 +232,18 @@ fun ModelInsights(
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(row.asset, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(row.asset, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            row.place?.let {
+                                Text(
+                                    it,
+                                    color = c.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                         Text(
                             row.owned,
                             fontSize = 12.sp,
@@ -234,19 +252,25 @@ fun ModelInsights(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(row.realized, fontSize = 12.sp, modifier = Modifier.weight(1.1f), textAlign = TextAlign.End)
                         Text(
-                            row.unrealized,
-                            color =
-                                when (row.unrealizedTone) {
-                                    ModelChangeTone.POSITIVE -> c.primary
-                                    ModelChangeTone.NEGATIVE -> c.error
-                                    ModelChangeTone.NEUTRAL -> c.onSurface
-                                },
+                            row.realized,
+                            color = toneColor(row.realizedTone),
                             fontSize = 12.sp,
                             modifier = Modifier.weight(1.1f),
                             textAlign = TextAlign.End,
                         )
+                        Text(
+                            row.unrealized,
+                            color = toneColor(row.unrealizedTone),
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1.1f),
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                }
+                if (small > 0) {
+                    TextButton(onClick = { showSmall = !showSmall }, modifier = Modifier.testTag("gains-small-toggle")) {
+                        Text(if (showSmall) "Hide small holdings" else "Show $small small holding${if (small == 1) "" else "s"}")
                     }
                 }
                 if (closed > 0) {
@@ -556,3 +580,12 @@ internal fun MarketChart(
         }
     }
 }
+
+/** Green for a gain, red for a loss, plain for none or unknown. */
+@Composable
+private fun toneColor(tone: ModelChangeTone) =
+    when (tone) {
+        ModelChangeTone.POSITIVE -> MaterialTheme.colorScheme.primary
+        ModelChangeTone.NEGATIVE -> MaterialTheme.colorScheme.error
+        ModelChangeTone.NEUTRAL -> MaterialTheme.colorScheme.onSurface
+    }
