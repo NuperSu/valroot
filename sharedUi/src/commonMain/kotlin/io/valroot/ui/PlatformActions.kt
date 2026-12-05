@@ -95,7 +95,10 @@ data class UnlockResult(
     val message: String? = null,
 )
 
-/** Local application work uses dispatcher; hosts run provider requests on a separate worker. */
+/**
+ * Local application work uses [dispatcher]. Provider requests run elsewhere: hosts run refreshes on their own workers,
+ * and the UI calls blocking provider checks (exchange keys, endpoints) on an I/O dispatcher.
+ */
 interface PlatformActions {
     val dispatcher: CoroutineDispatcher
     val dataRevision: StateFlow<Long>
@@ -217,7 +220,8 @@ interface PlatformActions {
 
     /**
      * Asks an exchange what an API key may do and whose account it reads, before the key is saved. Throws
-     * [IllegalStateException] with a short message when the exchange cannot be reached or rejects the key.
+     * [IllegalStateException] with a short message when the exchange cannot be reached or rejects the key. Blocking network
+     * request; call it on an I/O dispatcher, not [dispatcher].
      */
     fun exchangeKeyInfo(
         kind: io.valroot.core.exchange.ExchangeKind,
@@ -227,7 +231,8 @@ interface PlatformActions {
 
     /**
      * Asks an exchange read by address (Hyperliquid) whether [address] names an account that can be tracked. Throws
-     * [IllegalArgumentException] when it cannot, and [IllegalStateException] when the exchange cannot be reached.
+     * [IllegalArgumentException] when it cannot, and [IllegalStateException] when the exchange cannot be reached. Blocking
+     * network request; call it on an I/O dispatcher, not [dispatcher].
      */
     fun exchangeAddressInfo(
         kind: io.valroot.core.exchange.ExchangeKind,

@@ -189,8 +189,9 @@ internal fun ExchangeConnectDialog(
         val title = label.trim()
         scope.launch {
             try {
+                // A key or address check is a provider request: it must not hold up the data thread.
                 val info =
-                    withContext(host.dispatcher) {
+                    withContext(kotlinx.coroutines.Dispatchers.IO) {
                         if (byAddress) {
                             host.exchangeAddressInfo(
                                 kind,
@@ -483,7 +484,7 @@ private fun ExchangeKeyDialog(
             error = null
             scope.launch {
                 try {
-                    val info = withContext(host.dispatcher) { host.exchangeKeyInfo(kind, key.trim(), secret.trim()) }
+                    val info = withContext(kotlinx.coroutines.Dispatchers.IO) { host.exchangeKeyInfo(kind, key.trim(), secret.trim()) }
                     val uid =
                         withContext(host.dispatcher) {
                             app.exchanges
