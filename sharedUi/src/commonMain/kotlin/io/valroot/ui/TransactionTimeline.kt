@@ -126,13 +126,12 @@ internal fun transactionTimeline(
                 }
             }
         }
-        return if (quantity ==
-            Rational.ZERO
-        ) {
-            "—"
-        } else {
-            (sum / quantity).asMoney(data.currency) +
-                if (eligible < count) " · $eligible/$count priced" else ""
+        val trades = if (buy) "buy" else "sell"
+        return when {
+            count == 0 -> "No ${trades}s"
+            quantity == Rational.ZERO -> "No priced ${trades}s"
+            eligible < count -> (sum / quantity).asMoney(data.currency) + " · from $eligible of $count ${trades}s"
+            else -> (sum / quantity).asMoney(data.currency)
         }
     }
     val cards =

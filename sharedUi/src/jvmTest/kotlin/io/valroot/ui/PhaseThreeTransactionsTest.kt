@@ -213,7 +213,7 @@ class PhaseThreeTransactionsTest {
             imported("dust", listOf(btc to "-10000000", usdt to "-1000000", third to "30000000"))
             app.reload()
             val withDust = transactionTimeline(app, app.snapshot(), ActivityFilter(asset = btc), "All")
-            assertEquals("$150.00 · 1/2 priced", withDust.metrics[1].value)
+            assertEquals("$150.00 · from 1 of 2 sells", withDust.metrics[1].value)
         }
     }
 
