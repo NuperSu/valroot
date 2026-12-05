@@ -142,35 +142,20 @@ class MarketFeedsTest {
         }
     }
 
-    @Test fun logosUseCoingeckoSmallImagesAndStayOnTheDevice() {
+    @Test fun logosUseCoingeckoSmallImagesOnly() {
         val btc = CoingeckoMarkets.parseMarkets(markets).first()
         assertTrue(btc.image!!.startsWith("https://coin-images.coingecko.com/coins/images/1/small/bitcoin.png"))
         assertNotNull(CoingeckoMarkets.parseTrending(trending, "usd", null).first().image)
         assertNull(CoingeckoMarkets.logoUrl("https://evil.example/coins/images/1/small/x.png"))
         assertNull(CoingeckoMarkets.logoUrl("http://coin-images.coingecko.com/coins/images/1/small/x.png"))
+    }
+
+    /** Logos live in the host's cache folder; a database from a build that kept them in a table drops it. */
+    @Test fun anEarlierLogoTableIsDropped() {
         BundledSqliteDatabase(":memory:").use { db ->
-            var now = 1_800_000_000_000L
-            val app = PortfolioApplication(db) { now }
-            app.market.setConsent(true)
-            app.market.refreshFeeds({ url, _ -> if (url.contains("/coins/markets")) markets else trending })
-            val url =
-                app
-                    .market
-                    .overview()
-                    .markets!!
-                    .items
-                    .first()
-                    .image!!
-            assertFails { app.market.saveLogo("https://evil.example/x.png", byteArrayOf(1)) }
-            app.market.saveLogo(url, byteArrayOf(1, 2, 3))
-            assertTrue(app.market.cachedLogo(url)!!.contentEquals(byteArrayOf(1, 2, 3)))
-            val backup = app.backup.export("fixture-password".toCharArray())
-            BundledSqliteDatabase(":memory:").use { staging ->
-                app.backup.restoreToStaging(staging, backup, "fixture-password".toCharArray())
-                assertNull(PortfolioApplication(staging) { now }.market.cachedLogo(url))
-            }
-            now += 31L * 86_400_000L
-            assertNull(app.market.cachedLogo(url))
+            db.execute("CREATE TABLE market_logo_cache (url TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, data TEXT NOT NULL)")
+            PortfolioApplication(db) { 1_800_000_000_000L }
+            assertTrue(db.query("SELECT name FROM sqlite_master WHERE name='market_logo_cache'").isEmpty())
         }
     }
 }

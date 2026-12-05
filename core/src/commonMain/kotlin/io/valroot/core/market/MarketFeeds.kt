@@ -202,9 +202,8 @@ class MarketFeedRepository(
     companion object {
         const val FEED_TABLE = "market_feed_cache"
         const val DEVICE_TABLE = "device_settings"
-        const val LOGO_TABLE = "market_logo_cache"
         const val MAX_LOGO_BYTES = 256 * 1024
-        val LOCAL_TABLES = listOf(FEED_TABLE, DEVICE_TABLE, LOGO_TABLE, CandleStore.SERIES_TABLE, CandleStore.ROWS_TABLE)
+        val LOCAL_TABLES = listOf(FEED_TABLE, DEVICE_TABLE, CandleStore.SERIES_TABLE, CandleStore.ROWS_TABLE)
     }
 
     init {
@@ -213,42 +212,9 @@ class MarketFeedRepository(
                 "payload TEXT NOT NULL, PRIMARY KEY(feed, currency))",
         )
         db.execute("CREATE TABLE IF NOT EXISTS $DEVICE_TABLE (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        db.execute("CREATE TABLE IF NOT EXISTS $LOGO_TABLE (url TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, data TEXT NOT NULL)")
+        // Logos are files in the host's cache folder; this removes a logo table that existing databases may hold.
+        db.execute("DROP TABLE IF EXISTS market_logo_cache")
         CandleStore(db).create()
-    }
-
-    /** Cached logo bytes; logos older than [maxAgeMillis] count as missing so they are fetched again. */
-    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
-    fun logo(
-        url: String,
-        nowMillis: Long,
-        maxAgeMillis: Long = 30L * 86_400_000L,
-    ): ByteArray? =
-        db
-            .query("SELECT fetched_at, data FROM $LOGO_TABLE WHERE url=?", listOf(url))
-            .singleOrNull()
-            ?.takeIf { nowMillis - it[0]!!.toLong() < maxAgeMillis }
-            ?.let {
-                kotlin.io.encoding.Base64
-                    .decode(it[1]!!)
-            }
-
-    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
-    fun saveLogo(
-        url: String,
-        bytes: ByteArray,
-        nowMillis: Long,
-    ) {
-        require(bytes.size <= MAX_LOGO_BYTES)
-        db.execute(
-            "INSERT OR REPLACE INTO $LOGO_TABLE VALUES (?, ?, ?)",
-            listOf(
-                url,
-                nowMillis.toString(),
-                kotlin.io.encoding.Base64
-                    .encode(bytes),
-            ),
-        )
     }
 
     fun deviceSetting(key: String): String? = db.query("SELECT value FROM $DEVICE_TABLE WHERE key=?", listOf(key)).singleOrNull()?.single()

@@ -26,13 +26,16 @@ class DesktopPlatformTest {
         val linux = DesktopPaths.of(DesktopOs.LINUX, home) { null }
         assertEquals(home.resolve(".local/share/valroot"), linux.data)
         assertEquals(home.resolve(".config/valroot/device-secret.key"), linux.secretKey)
+        assertEquals(home.resolve(".cache/valroot"), linux.cache)
         val mac = DesktopPaths.of(DesktopOs.MACOS, home) { null }
         assertEquals(home.resolve("Library/Application Support/Valroot/Data"), mac.data)
         assertEquals(home.resolve("Library/Application Support/Valroot/Secrets/device-secret.key"), mac.secretKey)
+        assertEquals(home.resolve("Library/Caches/Valroot"), mac.cache)
         val local = Path.of("/c/Users/someone/AppData/Local")
         val windows = DesktopPaths.of(DesktopOs.WINDOWS, home) { if (it == "LOCALAPPDATA") local.toString() else null }
         assertEquals(local.resolve("Valroot/Data"), windows.data)
         assertEquals(local.resolve("Valroot/Secrets/device-secret.key"), windows.secretKey)
+        assertEquals(local.resolve("Valroot/Cache"), windows.cache)
         assertEquals(home.resolve("AppData/Local/Valroot/Data"), DesktopPaths.of(DesktopOs.WINDOWS, home) { null }.data)
         for (paths in listOf(linux, mac, windows)) assertFalse(paths.secretKey.startsWith(paths.data))
     }

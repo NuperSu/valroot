@@ -88,7 +88,7 @@ Coin charts can show candles: the open, high, low and close prices traded in eac
 
 - **Source:** each coin's logo is the `image` URL from the market list, or `small` from trending, converted to CoinGecko's small size. Only `https://coin-images.coingecko.com` and `https://assets.coingecko.com` image URLs are accepted.
 - **When they load:** logos load only after market-data consent, at most four downloads at a time, without redirects, up to 256 KiB each.
-- **Caching:** logos are cached in `market_logo_cache` (excluded from backups) and refetched after 30 days. A logo that fails is not retried until the next launch.
+- **Caching:** logos are files in the host's cache folder, one per URL named by its SHA-256, outside the database and backups: Android's app cache (`logos/`), `~/.cache/valroot/logos` on Linux, `~/Library/Caches/Valroot/logos` on macOS and `%LOCALAPPDATA%\Valroot\Cache\logos` on Windows (`FileLogoStore`). They are refetched after 30 days, or after the system clears the cache. A logo that fails is not retried until the next launch.
 - **Where they appear:** the same logo is used on Main, Portfolio holdings and coin pages, because coins share one asset ID. Coins without a logo URL show a coloured mark with their initial.
 
 ## Alerts and order books

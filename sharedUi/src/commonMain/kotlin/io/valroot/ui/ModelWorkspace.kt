@@ -529,7 +529,7 @@ internal fun ModelWorkspace(
             AppearanceTheme.SYSTEM -> isSystemInDarkTheme()
         }
     val title = selectedAsset?.metadata?.symbol ?: if (selectedAsset != null) selectedAsset.asset.value else page.label
-    val logoLoader = remember(app, host) { CoinLogoLoader(app, host.dispatcher) }
+    val logoLoader = remember(host) { CoinLogoLoader(logoStore(host.logoCacheDirectory)) }
     // Logos load only from feeds fetched with market data consent; each coin's page and rows share one image, and linked
     // EVM assets use their coin's logo.
     val logoUrls =

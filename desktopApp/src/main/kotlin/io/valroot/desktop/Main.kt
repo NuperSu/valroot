@@ -35,7 +35,7 @@ fun main(args: Array<String>) {
             ?.coerceIn(320, 4096) ?: fallback
     // API secrets in the database are sealed with a key kept outside the data folder; the demo keeps it in memory.
     if (!demo) DeviceSecretKeyFile.use(paths.secretKey)
-    val opened = runCatching { DesktopHost(directory, demo) }
+    val opened = runCatching { DesktopHost(directory, demo, logoCache = paths.cache) }
     val host = opened.getOrNull()
     val inUse = opened.exceptionOrNull() is DataFolderInUse
     val appIcon =

@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit
 internal class DesktopHost(
     private val directory: Path,
     demo: Boolean,
+    private val logoCache: Path? = null,
     private val automaticPriceTransport: (
         () -> Unit,
     ) -> (String) -> String = { before -> KrakenPriceTransport(beforeRequest = before)::get },
@@ -64,6 +65,7 @@ internal class DesktopHost(
     private var refreshTask: ScheduledFuture<*>? = null
 
     override val dispatcher: CoroutineDispatcher = state.executor.asCoroutineDispatcher()
+    override val logoCacheDirectory: String? = logoCache?.resolve("logos")?.toString()
     override val dataRevision = state.dataRevision
     override val syncStatus = state.syncStatus
     override val priceRefreshStatus = state.priceRefreshStatus

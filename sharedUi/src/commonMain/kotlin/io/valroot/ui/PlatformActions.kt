@@ -108,6 +108,12 @@ interface PlatformActions {
      */
     val openedBackup: StateFlow<String?> get() = noOpenedBackup
 
+    /**
+     * A folder for coin logo files that survives restarts and that the operating system may clear, such as Android's
+     * cache directory. Without one, logos are fetched again on each launch.
+     */
+    val logoCacheDirectory: String? get() = null
+
     /** Drops [openedBackup] when its restore dialog closes without restoring. */
     fun forgetOpenedBackup() {}
 

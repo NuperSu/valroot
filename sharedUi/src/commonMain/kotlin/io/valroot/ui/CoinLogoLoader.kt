@@ -1,11 +1,9 @@
 package io.valroot.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
-import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.market.CoingeckoMarkets
 import io.valroot.ui.model.CoinLogoSource
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Semaphore
@@ -23,13 +21,35 @@ internal expect fun downloadLogo(
     maxBytes: Int,
 ): ByteArray?
 
+/** Logo bytes kept on the device between launches, by URL. */
+internal interface LogoStore {
+    fun read(url: String): ByteArray?
+
+    fun write(
+        url: String,
+        bytes: ByteArray,
+    )
+}
+
+/** Keeps nothing: logos are fetched again on each launch. */
+internal object NoLogoStore : LogoStore {
+    override fun read(url: String): ByteArray? = null
+
+    override fun write(
+        url: String,
+        bytes: ByteArray,
+    ) = Unit
+}
+
+/** Logo files in the host's cache [directory]; without one, [NoLogoStore]. */
+internal expect fun logoStore(directory: String?): LogoStore
+
 /**
- * Loads CoinGecko logos from memory, then the device cache, then the network. A logo that failed is not retried until
- * the app restarts, so a missing image never causes repeated requests.
+ * Loads CoinGecko logos from memory, then the device's cache folder, then the network. A logo that failed is not
+ * retried until the app restarts, so a missing image never causes repeated requests.
  */
 internal class CoinLogoLoader(
-    private val app: PortfolioApplication,
-    private val database: CoroutineDispatcher,
+    private val store: LogoStore,
     private val download: (String, Int) -> ByteArray? = ::downloadLogo,
 ) {
     private val memory = mutableMapOf<String, ImageBitmap>()
@@ -43,13 +63,13 @@ internal class CoinLogoLoader(
         cached(url)?.let { return it }
         if (kotlinx.atomicfu.locks.synchronized(lock) { url in failed } || CoingeckoMarkets.logoUrl(url) != url) return null
         return try {
-            val saved = withContext(database) { app.market.cachedLogo(url) }
+            val saved = withContext(Dispatchers.IO) { store.read(url) }
             val bytes =
                 saved ?: downloads.withPermit {
                     withContext(Dispatchers.IO) { download(url, io.valroot.core.market.MarketFeedRepository.MAX_LOGO_BYTES) }
                 }
             val image = bytes?.let(::decodeLogo)
-            if (image != null && saved == null) runCatching { withContext(database) { app.market.saveLogo(url, bytes) } }
+            if (image != null && saved == null) runCatching { withContext(Dispatchers.IO) { store.write(url, bytes) } }
             kotlinx.atomicfu.locks.synchronized(lock) { if (image == null) failed += url else memory[url] = image }
             image
         } catch (cancelled: CancellationException) {

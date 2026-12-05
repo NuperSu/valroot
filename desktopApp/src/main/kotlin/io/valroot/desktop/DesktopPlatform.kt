@@ -21,16 +21,18 @@ internal enum class DesktopOs {
 }
 
 /**
- * Where the desktop app keeps its data folder and the key that seals API secrets. The key is outside the data folder,
+ * Where the desktop app keeps its data folder, the key that seals API secrets and its cache of downloaded coin logos. The key is outside the data folder,
  * so copying the data folder alone does not copy it:
- * - Linux: `~/.local/share/valroot` and `~/.config/valroot/device-secret.key`;
- * - macOS: `~/Library/Application Support/Valroot/Data` and `…/Valroot/Secrets/device-secret.key`;
- * - Windows: `%LOCALAPPDATA%\Valroot\Data` and `%LOCALAPPDATA%\Valroot\Secrets\device-secret.key`, which stay on this
- *   computer (a roaming profile does not copy them).
+ * - Linux: `~/.local/share/valroot`, `~/.config/valroot/device-secret.key` and `~/.cache/valroot`;
+ * - macOS: `~/Library/Application Support/Valroot/Data`, `…/Valroot/Secrets/device-secret.key` and
+ *   `~/Library/Caches/Valroot`;
+ * - Windows: `%LOCALAPPDATA%\Valroot\Data`, `%LOCALAPPDATA%\Valroot\Secrets\device-secret.key` and
+ *   `%LOCALAPPDATA%\Valroot\Cache`, which stay on this computer (a roaming profile does not copy them).
  */
 internal data class DesktopPaths(
     val data: Path,
     val secretKey: Path,
+    val cache: Path,
 ) {
     companion object {
         fun of(
@@ -43,17 +45,22 @@ internal data class DesktopPaths(
                     DesktopPaths(
                         dataDirectory(home.resolve(".local").resolve("share")),
                         deviceSecretKeyFile(home),
+                        home.resolve(".cache").resolve("valroot"),
                     )
                 DesktopOs.MACOS -> {
                     val root = home.resolve("Library").resolve("Application Support").resolve("Valroot")
-                    DesktopPaths(root.resolve("Data"), root.resolve("Secrets").resolve(SECRET_KEY_FILE))
+                    DesktopPaths(
+                        root.resolve("Data"),
+                        root.resolve("Secrets").resolve(SECRET_KEY_FILE),
+                        home.resolve("Library").resolve("Caches").resolve("Valroot"),
+                    )
                 }
                 DesktopOs.WINDOWS -> {
                     val local =
                         environment("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
                             ?: home.resolve("AppData").resolve("Local")
                     val root = local.resolve("Valroot")
-                    DesktopPaths(root.resolve("Data"), root.resolve("Secrets").resolve(SECRET_KEY_FILE))
+                    DesktopPaths(root.resolve("Data"), root.resolve("Secrets").resolve(SECRET_KEY_FILE), root.resolve("Cache"))
                 }
             }
 

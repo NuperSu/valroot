@@ -23,6 +23,8 @@ internal actual fun downloadLogo(
     maxBytes: Int,
 ): ByteArray? = null
 
+internal actual fun logoStore(directory: String?): LogoStore = NoLogoStore
+
 /** A chart axis label in the device's language and time zone: the date over long spans, else the date and time. */
 internal actual fun dateTime(millis: Long): String =
     NSDateFormatter()

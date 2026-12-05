@@ -53,18 +53,6 @@ class MarketService internal constructor(
         )
     }
 
-    /** A cached CoinGecko logo, or null when it was never fetched or is over 30 days old. */
-    fun cachedLogo(url: String): ByteArray? = marketFeeds.logo(url, now())
-
-    /** Logos are cached only for CoinGecko image URLs and only after market data consent. */
-    fun saveLogo(
-        url: String,
-        bytes: ByteArray,
-    ) {
-        require(consent() && CoingeckoMarkets.logoUrl(url) == url)
-        marketFeeds.saveLogo(url, bytes, now())
-    }
-
     /**
      * Coins in CoinGecko's cached catalog whose symbol or name matches [query], best first: an exact symbol, then a
      * symbol or name starting with the query, then one containing it; ties go to the higher market-cap rank in the

@@ -39,6 +39,7 @@ internal class AndroidHost(
     override val hasLock: Boolean get() = privacyLock.hasLock
     override val lockDelayMillis: Long get() = privacyLock.delayMillis
     override val wifiOnlyRefreshSupported: Boolean = true
+    override val logoCacheDirectory: String = activity.cacheDir.resolve("logos").path
     override val defaultDeviceName: String
         get() =
             android.provider.Settings.Global.getString(activity.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
