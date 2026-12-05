@@ -2,7 +2,6 @@ package io.valroot.ui.model
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -107,7 +105,7 @@ fun ModelMain(
             if (state.topCoins.isEmpty()) {
                 MarketEmpty(state.topCoinsEmptyMessage)
             } else {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModelScrollRow(wide, tag = "market-top-scroll") {
                     state.topCoins.forEach { coin ->
                         MarketCard(
                             Modifier
@@ -139,7 +137,7 @@ fun ModelMain(
             if (state.trending.isEmpty()) {
                 MarketEmpty(state.trendingEmptyMessage)
             } else {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModelScrollRow(wide, tag = "market-trending-scroll") {
                     state.trending.forEach { coin ->
                         MarketCard(
                             Modifier
