@@ -117,4 +117,54 @@ class AverageCostTest {
         val report = average(listOf(buy("b1", 1, "1", "10"), buy("b2", 2, "1", "30")))
         assertEquals(listOf(q("20"), q("20")), report.lots.map { it.basis })
     }
+
+    @Test fun unknownAveragePersistsAfterItsOriginalLotLeavesAndResetsWhenEmpty() {
+        val report =
+            average(
+                listOf(
+                    buy("unknown", 1, "1", null),
+                    buy("known", 2, "2", "20"),
+                    sell("first", 3, "1", "20"),
+                    buy("added", 4, "1", "50"),
+                    sell("empty", 5, "3", "90"),
+                    buy("fresh", 6, "2", "14"),
+                    sell("fresh-sale", 7, "1", "10"),
+                ),
+            )
+        assertEquals(listOf(null, null, q("7")), report.disposals.map { it.basis })
+        assertEquals(
+            listOf("unknown:o"),
+            report.disposals
+                .first()
+                .consumed
+                .map { it.lotId },
+        )
+        assertEquals("fresh:o", report.lots.single().id)
+        assertEquals(q("7"), report.lots.single().basis)
+    }
+
+    @Test fun transfersAllocateAverageCostAcrossRoundedPartsAndRecipientInventory() {
+        val token = AssetId("token")
+        val report =
+            average(
+                listOf(
+                    buy("small", 1, "5", "10"),
+                    buy("large", 2, "25", "20"),
+                    AccountingAction.Acquisition(ActivityId("recipient"), 3, "o", b, token, n("1"), v("8")),
+                    AccountingAction.Transfer(ActivityId("transfer"), 4, "o", a, b, token, n("2"), btc, n("20")),
+                    AccountingAction.Disposal(ActivityId("sale"), 5, "o", b, token, n("1"), v("12")),
+                ),
+            )
+        // The first five outgoing units round away, carrying their cost into the next transfer part.
+        assertEquals(q("28") / q("3"), report.disposals.single().basis)
+        assertEquals(
+            listOf("transfer:o:1"),
+            report.disposals
+                .single()
+                .consumed
+                .map { it.lotId },
+        )
+        assertEquals(q("10"), report.lots.single { it.account == a }.basis)
+        assertEquals(q("56") / q("3"), report.lots.filter { it.account == b }.fold(Rational.ZERO) { sum, lot -> sum + lot.basis!! })
+    }
 }
