@@ -385,6 +385,7 @@ internal fun ModelWorkspace(
                 listOfNotNull(
                     portfolioValueChange(chart, snapshot.currency, HISTORY_RANGE_LABELS[period] ?: "Selected period", amountsHidden),
                     reportedChangeNote(chart, snapshot.currency, amountsHidden),
+                    portfolioHistoryCoverage(chart).note,
                     portfolioPriceSummary(chart),
                     "It includes money moved in and out as well as price changes, so it is not an investment return.",
                     movementSummary.hiddenIf(amountsHidden),
@@ -507,10 +508,9 @@ internal fun ModelWorkspace(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 prices.mapNotNull { it.price }.distinctBy { it.id }.sortedByDescending { it.validAtMillis }.forEach { observation ->
                     Text("${quotePrice(observation.price.value, observation.price.quoteAssetId)} per unit")
-                    val valid = kotlin.time.Instant.fromEpochMilliseconds(observation.validAtMillis)
-                    val observedAt = kotlin.time.Instant.fromEpochMilliseconds(observation.observedAtMillis)
-                    Text("${observation.providerId?.value ?: "Manual"} · valid $valid")
-                    Text("Observed $observedAt · ${observation.id}")
+                    val source = if (observation.manual) "Saved override" else observation.providerId?.value?.let(::providerName)
+                    Text("${source ?: "Source unavailable"} · ${dateTime(observation.validAtMillis)}")
+                    Text("Observed ${dateTime(observation.observedAtMillis)}")
                 }
                 if (prices.none { it.price != null }) Text("No eligible saved observations in this range.")
             }
@@ -632,6 +632,7 @@ internal fun ModelWorkspace(
                     onAsset = onAsset,
                     onTransaction = onTransaction,
                     changeCoin = ::changeCoin,
+                    onPriceSourceChanged = { onAssetChanged("Provider prices selected") },
                     updateEditor = ::updateEditor,
                     saveAlert = ::saveAlert,
                     setAlertEnabled = ::setAlertEnabled,

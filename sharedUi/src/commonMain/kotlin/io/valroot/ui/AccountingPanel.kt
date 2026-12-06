@@ -33,8 +33,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.valroot.core.accounting.AccountingReport
 import io.valroot.core.accounting.QuoteValue
 import io.valroot.core.accounting.Treatment
 import io.valroot.core.application.AccountingView
@@ -42,8 +45,8 @@ import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
+import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
-import io.valroot.core.model.AtomicAmount
 import io.valroot.core.model.EventId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
@@ -61,6 +64,8 @@ private data class AccountingData(
     val owners: Map<AccountId, OwnerId>,
     val activityTotal: Int,
     val decimals: Map<AssetId, Int>,
+    val symbols: Map<AssetId, String>,
+    val accounts: Map<AccountId, String>,
 )
 
 @Composable
@@ -69,6 +74,7 @@ internal fun AccountingPanel(
     host: PlatformActions,
     portfolio: PortfolioId?,
     revision: Int,
+    onActivity: (EffectiveActivity) -> Unit,
     onSaved: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -79,6 +85,14 @@ internal fun AccountingPanel(
     var activityPage by remember(portfolio, revision) { mutableIntStateOf(0) }
     var lotPage by remember(portfolio, revision) { mutableIntStateOf(0) }
     var disposalPage by remember(portfolio, revision) { mutableIntStateOf(0) }
+
+    fun openActivity(id: ActivityId) {
+        scope.launch {
+            catchingFailures { withContext(host.dispatcher) { app.accounting.effectiveActivity(id, portfolio) } }
+                .getOrNull()
+                ?.let(onActivity) ?: run { notice = "This activity could not be opened." }
+        }
+    }
     LaunchedEffect(portfolio, revision, activityPage) {
         catchingFailures {
             withContext(host.dispatcher) {
@@ -94,6 +108,8 @@ internal fun AccountingPanel(
                         .mapNotNull { value ->
                             value.metadata?.let { value.asset to it.decimals }
                         }.toMap(),
+                    snapshot.valuations.mapNotNull { value -> value.metadata?.let { value.asset to it.symbol } }.toMap(),
+                    snapshot.ownership.accounts.associate { it.id to it.label },
                 )
             }
         }.fold({
@@ -126,7 +142,14 @@ internal fun AccountingPanel(
 
             fun shown(value: Any?) = if (hidden && value != null) HIDDEN_AMOUNT else value?.toString() ?: "unknown"
 
-            fun rounded(value: Rational?) = if (hidden && value != null) HIDDEN_AMOUNT else value.displayAmount()
+            fun rounded(value: Rational?) = accountingMoney(value, report.quoteAsset, hidden)
+
+            fun quantity(
+                asset: AssetId,
+                units: ExactInteger,
+            ) = accountingQuantity(asset, units, current.decimals[asset], current.symbols[asset], hidden)
+
+            fun account(id: AccountId) = current.accounts[id] ?: "Unnamed account"
             if (current.view.missingTreatments.isNotEmpty()) {
                 Text(
                     "${current.view.missingTreatments.size} activities need treatments; affected assets are excluded from gains.",
@@ -153,15 +176,16 @@ internal fun AccountingPanel(
             if (report.lots.isEmpty()) Text("No classified open lots.", color = Muted, fontSize = 12.sp)
             report.lots.drop(lotPage * 10).take(10).forEach { lot ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val quantity =
-                        current.decimals[lot.asset]?.let { AtomicAmount(lot.asset, lot.quantity).decimal(it).toString() }
-                            ?: "${lot.quantity} atomic units"
-                    Text("${lot.asset.value} · ${quantity.hiddenIf(hidden)}", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                    Text(
-                        "Account ${lot.account.value} · basis ${rounded(lot.basis)} ${report.quoteAsset.value}",
-                        fontSize = 12.sp,
-                    )
-                    Text("Lot ${lot.id} · exact basis ${shown(lot.basis)}", color = Muted, fontSize = 10.sp)
+                    Text(quantity(lot.asset, lot.quantity), fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("${account(lot.account)} · acquired ${date(lot.acquiredAt)}", fontSize = 12.sp)
+                    Text("Acquisition cost ${rounded(lot.basis)}", fontSize = 12.sp)
+                    lot.acquisitionActivityId?.let { id ->
+                        TextButton(onClick = { openActivity(id) }) { Text("View acquisition activity") }
+                    }
+                    AccountingEvidence {
+                        Text("Lot ${lot.id} · account ${lot.account.value} · asset ${lot.asset.value}", fontSize = 11.sp)
+                        Text("Quantity ${shown(lot.quantity)} atomic · exact basis ${shown(lot.basis)}", fontSize = 11.sp)
+                    }
                 }
             }
             if (report.lots.size > 10) AccountingPages(lotPage, report.lots.size, 10) { lotPage = it }
@@ -170,30 +194,44 @@ internal fun AccountingPanel(
             if (report.disposals.isEmpty()) Text("No classified disposals.", color = Muted, fontSize = 12.sp)
             report.disposals.drop(disposalPage * 10).take(10).forEach { disposal ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val quantity =
-                        current.decimals[disposal.asset]?.let { AtomicAmount(disposal.asset, disposal.quantity).decimal(it).toString() }
-                            ?: "${disposal.quantity} atomic units"
-                    Text("${disposal.asset.value} · ${quantity.hiddenIf(hidden)}", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text(quantity(disposal.asset, disposal.quantity), fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text(account(disposal.account), fontSize = 12.sp)
                     Text(
-                        "Proceeds ${rounded(disposal.proceeds)} · basis ${rounded(disposal.basis)} · " +
-                            "gain ${rounded(disposal.gain)} ${report.quoteAsset.value}",
+                        "Proceeds ${rounded(disposal.proceeds)} · cost basis ${rounded(disposal.basis)} · gain ${rounded(disposal.gain)}",
                         fontSize = 12.sp,
                     )
-                    Text(
-                        "Exact proceeds ${shown(disposal.proceeds)} · basis ${shown(disposal.basis)} · gain ${shown(disposal.gain)}",
-                        color = Muted,
-                        fontSize = 10.sp,
-                    )
-                    Text(
-                        "Activity ${disposal.activityId.value} · account ${disposal.account.value}",
-                        color = Muted,
-                        fontSize = 10.sp,
-                    )
+                    TextButton(onClick = { openActivity(disposal.activityId) }) { Text("View disposal activity") }
                     disposal.consumed.forEach { part ->
+                        val lot = report.lots.firstOrNull { it.id == part.lotId }
+                        val acquisition = current.activities.firstOrNull { it.activity.id == part.acquisitionActivityId }
+                        val related =
+                            lot?.let { "${account(it.account)} · acquired ${date(it.acquiredAt)}" }
+                                ?: acquisition?.let { "acquisition on ${date(it.activity.occurredAtEpochMillis)}" }
+                                ?: "acquisition lot (date unavailable)"
                         Text(
-                            "Consumed ${shown(part.quantity)} atomic from ${part.lotId ?: "unknown lot"} · basis ${shown(part.basis)}",
+                            "${quantity(disposal.asset, part.quantity)} from $related · cost basis ${rounded(part.basis)}",
+                            fontSize = 12.sp,
+                        )
+                    }
+                    AccountingEvidence {
+                        Text(
+                            "Activity ${disposal.activityId.value} · account ${disposal.account.value} · asset ${disposal.asset.value}",
                             fontSize = 11.sp,
                         )
+                        Text(
+                            "Quantity ${shown(
+                                disposal.quantity,
+                            )} atomic · exact proceeds ${shown(
+                                disposal.proceeds,
+                            )} · basis ${shown(disposal.basis)} · gain ${shown(disposal.gain)}",
+                            fontSize = 11.sp,
+                        )
+                        disposal.consumed.forEach { part ->
+                            Text(
+                                "Lot ${part.lotId ?: "unknown"} · ${shown(part.quantity)} atomic · exact basis ${shown(part.basis)}",
+                                fontSize = 11.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -223,7 +261,13 @@ internal fun AccountingPanel(
                         fontWeight = FontWeight.Medium,
                         fontSize = 13.sp,
                     )
-                    Text("${item.activity.id.value} · $status", color = Muted, fontSize = 11.sp)
+                    Text(status, color = Muted, fontSize = 11.sp)
+                    item.activity.movements.forEach { movement ->
+                        Text(
+                            "${quantity(movement.amount.assetId, movement.amount.atomicUnits)} · ${account(movement.accountId)}",
+                            fontSize = 12.sp,
+                        )
+                    }
                     TextButton(onClick = {
                         scope.launch {
                             catchingFailures { withContext(host.dispatcher) { app.accounting.treatments(item.activity.id) } }
@@ -256,10 +300,20 @@ internal fun AccountingPanel(
         if (current !=
             null
         ) {
-            TreatmentDialog(item, saved, current.owners, current.view.report.quoteAsset, error, close = {
-                editing = null
-                error = null
-            }) { treatments ->
+            TreatmentDialog(
+                item,
+                saved,
+                current.owners,
+                current.view.report,
+                current.decimals,
+                current.symbols,
+                current.accounts,
+                error,
+                close = {
+                    editing = null
+                    error = null
+                },
+            ) { treatments ->
                 scope.launch {
                     catchingFailures { withContext(host.dispatcher) { app.accounting.saveTreatments(item.activity.id, treatments) } }
                         .fold({
@@ -277,12 +331,17 @@ private fun TreatmentDialog(
     item: EffectiveActivity,
     saved: List<Treatment>,
     owners: Map<AccountId, OwnerId>,
-    quote: AssetId,
+    report: AccountingReport,
+    decimals: Map<AssetId, Int>,
+    symbols: Map<AssetId, String>,
+    accounts: Map<AccountId, String>,
     saveError: String?,
     close: () -> Unit,
     save: (List<Treatment>) -> Unit,
 ) {
+    val quote = report.quoteAsset
     val movements = item.activity.movements
+    val amountVisibility = if (LocalAmountsHidden.current) PasswordVisualTransformation() else VisualTransformation.None
     var modes by remember(item.activity.id) {
         mutableStateOf(
             movements.associate {
@@ -302,13 +361,13 @@ private fun TreatmentDialog(
             when (treatment) {
                 is Treatment.Acquire -> {
                     m[treatment.movement] = "Acquire"
-                    treatment.cost?.let { v[treatment.movement] = it.amount.toString() }
+                    treatment.cost?.let { v[treatment.movement] = it.amount.accountingExactInput() }
                 }
                 is Treatment.Dispose -> {
                     m[treatment.movement] = "Dispose"
                     treatment.proceeds?.let {
                         v[treatment.movement] =
-                            it.amount.toString()
+                            it.amount.accountingExactInput()
                     }
                 }
                 is Treatment.InternalTransfer -> {
@@ -329,7 +388,7 @@ private fun TreatmentDialog(
                 Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(item.activity.id.value, fontSize = 11.sp)
+                Text(item.label ?: activityName(item.activity) ?: "Activity", fontWeight = FontWeight.Medium)
                 Text(
                     "Enter total ${quote.value} cost or proceeds. Leave blank if unknown. Fractions such as 1/3 are supported.",
                     fontSize = 12.sp,
@@ -338,24 +397,84 @@ private fun TreatmentDialog(
                     val pairedBy = partners.entries.firstOrNull { it.value == movement.id && modes[it.key] == "Transfer" }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            "${"${movement.amount.atomicUnits}".hiddenIf(
+                            accountingQuantity(
+                                movement.amount.assetId,
+                                movement.amount.atomicUnits,
+                                decimals[movement.amount.assetId],
+                                symbols[movement.amount.assetId],
                                 LocalAmountsHidden.current,
-                            )} atomic ${movement.amount.assetId.value}",
+                            ),
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp,
                         )
-                        Text("Account ${movement.accountId.value} · movement ${movement.id.value}", fontSize = 11.sp)
+                        Text(accounts[movement.accountId] ?: "Unnamed account", fontSize = 12.sp)
+                        report.lots
+                            .filter { lot ->
+                                lot.asset == movement.amount.assetId &&
+                                    lot.account == movement.accountId &&
+                                    lot.acquisitionActivityId == item.activity.id
+                            }.forEach { lot ->
+                                Text(
+                                    "Acquisition lot · ${date(
+                                        lot.acquiredAt,
+                                    )} · cost ${accountingMoney(lot.basis, quote, LocalAmountsHidden.current)}",
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        report.disposals
+                            .filter { disposal ->
+                                disposal.activityId == item.activity.id &&
+                                    disposal.asset == movement.amount.assetId &&
+                                    disposal.account == movement.accountId
+                            }.flatMap { it.consumed }
+                            .forEach { part ->
+                                val quantity =
+                                    accountingQuantity(
+                                        movement.amount.assetId,
+                                        part.quantity,
+                                        decimals[movement.amount.assetId],
+                                        symbols[movement.amount.assetId],
+                                        LocalAmountsHidden.current,
+                                    )
+                                val cost = accountingMoney(part.basis, quote, LocalAmountsHidden.current)
+                                Text(
+                                    "Related acquisition lot · $quantity · cost $cost",
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        AccountingEvidence {
+                            Text(
+                                "Activity ${item.activity.id.value} · account ${movement.accountId.value} · movement ${movement.id.value}",
+                                fontSize = 11.sp,
+                            )
+                            Text(
+                                "Asset ${movement.amount.assetId.value} · ${movement.amount.atomicUnits.toString().hiddenIf(
+                                    LocalAmountsHidden.current,
+                                )} atomic",
+                                fontSize = 11.sp,
+                            )
+                        }
                         if (pairedBy != null) {
-                            Text("Incoming side of transfer from ${pairedBy.key.value}", fontSize = 11.sp)
+                            Text("Incoming side of internal transfer", fontSize = 11.sp)
                         } else if (movement.amount.atomicUnits.sign > 0) {
                             Text("Acquisition", fontSize = 12.sp)
-                            OutlinedTextField(values[movement.id].orEmpty(), {
-                                values = values + (movement.id to it)
-                            }, label = {
-                                Text(
-                                    "Total cost (${quote.value}), optional",
-                                )
-                            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(
+                                values[movement.id].orEmpty(),
+                                {
+                                    values = values + (movement.id to it)
+                                },
+                                label = {
+                                    Text(
+                                        "Total cost (${quote.value}), optional",
+                                    )
+                                },
+                                singleLine = true,
+                                visualTransformation = amountVisibility,
+                                keyboardOptions = enterKeyboard(),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(),
+                            )
                         } else if (movement.amount.atomicUnits.sign < 0) {
                             val candidates =
                                 movements.filter { other ->
@@ -383,15 +502,26 @@ private fun TreatmentDialog(
                                 Box {
                                     OutlinedButton(onClick = { expanded = true }) {
                                         Text(
-                                            partners[movement.id]?.value ?: "Select incoming movement",
+                                            movements.firstOrNull { it.id == partners[movement.id] }?.let {
+                                                accounts[it.accountId]
+                                                    ?: "Unnamed account"
+                                            }
+                                                ?: "Select receiving account",
                                         )
                                     }
                                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                                         candidates.forEach { candidate ->
                                             DropdownMenuItem(text = {
-                                                Text(
-                                                    "${candidate.accountId.value} · ${candidate.id.value}",
-                                                )
+                                                val name = accounts[candidate.accountId] ?: "Unnamed account"
+                                                val quantity =
+                                                    accountingQuantity(
+                                                        candidate.amount.assetId,
+                                                        candidate.amount.atomicUnits,
+                                                        decimals[candidate.amount.assetId],
+                                                        symbols[candidate.amount.assetId],
+                                                        LocalAmountsHidden.current,
+                                                    )
+                                                Text("$name · $quantity")
                                             }, onClick = {
                                                 partners =
                                                     partners + (movement.id to candidate.id)
@@ -401,13 +531,23 @@ private fun TreatmentDialog(
                                     }
                                 }
                             } else {
-                                OutlinedTextField(values[movement.id].orEmpty(), {
-                                    values = values + (movement.id to it)
-                                }, label = {
-                                    Text(
-                                        "Total proceeds (${quote.value}), optional",
-                                    )
-                                }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(
+                                    values[movement.id].orEmpty(),
+                                    {
+                                        values = values + (movement.id to it)
+                                    },
+                                    label = {
+                                        Text(
+                                            "Total proceeds (${quote.value}), optional",
+                                        )
+                                    },
+                                    singleLine = true,
+                                    visualTransformation = amountVisibility,
+                                    keyboardOptions = enterKeyboard(),
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth(),
+                                )
                             }
                         } else {
                             Text(

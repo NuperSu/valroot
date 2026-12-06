@@ -95,9 +95,8 @@ class AccountsUiTest {
                         onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty()
                     }
                     openAdvancedTools()
-                    onNodeWithTag("destination-OVERVIEW").performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Manage accounts"))
-                    onNodeWithTag("manage-accounts").assertIsDisplayed().performClick()
+                    onNodeWithTag("workspace-menu").performClick()
+                    onAllNodesWithText("Accounts").onLast().performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasText("Watch-only accounts"))
                     onNodeWithText("Watch-only accounts").assertIsDisplayed()
                     val archiveTag = "archive-account-${account.id.value}"

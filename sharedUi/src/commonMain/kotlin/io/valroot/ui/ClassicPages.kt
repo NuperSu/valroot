@@ -34,6 +34,7 @@ import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
+import io.valroot.core.reconcile.EffectiveActivity
 
 /** Classic Overview page: portfolio selector, balance, and assets. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -128,6 +129,7 @@ internal fun LazyListScope.classicReportsItems(
     host: PlatformActions,
     data: PortfolioSnapshot,
     hostRevision: Long,
+    onActivity: (EffectiveActivity) -> Unit,
     execute: (String, () -> Unit) -> Unit,
 ) {
     // Value, chart, return and allocation are on Insights; these tools hold the records behind them.
@@ -145,6 +147,7 @@ internal fun LazyListScope.classicReportsItems(
             host,
             selectedPortfolio,
             revision + hostRevision.toInt(),
+            onActivity,
         ) { onRevision() }
     }
     item {

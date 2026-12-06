@@ -187,13 +187,13 @@ internal fun AssetDialog(
                             asset.price?.let { observation ->
                                 val provider =
                                     if (observation.manual) {
-                                        "Manual observation"
+                                        "saved override"
                                     } else {
                                         observation.providerId?.value
-                                            ?: "Saved observation"
+                                            ?: "Source unavailable"
                                     }
                                 Text(
-                                    provider +
+                                    "Valuation quote · " + provider +
                                         " · observed ${Instant.fromEpochMilliseconds(
                                             observation.observedAtMillis,
                                         )}",
@@ -227,9 +227,9 @@ internal fun AssetDialog(
                                 OutlinedButton(
                                     onClick = useProviderPrices,
                                     modifier = Modifier.testTag("use-provider-prices"),
-                                ) { Text("Use provider prices from now") }
+                                ) { Text("Use provider prices from today") }
                             }
-                            Button(onClick = price) { Text("Set a manual price") }
+                            OutlinedButton(onClick = price) { Text("Price settings and history") }
                             if (tracked) {
                                 OutlinedButton(
                                     onClick = { showAccounting = !showAccounting },
@@ -252,7 +252,7 @@ internal fun AssetDialog(
                         }
                         "Alerts" -> {
                             Text("Price alerts", style = MaterialTheme.typography.titleLarge)
-                            Text("Price alerts are not available yet. Saved prices and manual observations are available in General.")
+                            Text("Price alerts are not available yet. Saved prices are available in General.")
                         }
                         "Order book" -> {
                             Text("Order book", style = MaterialTheme.typography.titleLarge)

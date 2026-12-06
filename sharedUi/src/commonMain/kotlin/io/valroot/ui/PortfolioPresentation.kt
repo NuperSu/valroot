@@ -26,6 +26,29 @@ internal fun Double.asMoney(currency: AssetId): String =
 
 internal fun Rational.asMoney(currency: AssetId): String = money(ExactDecimal.parse(displayAmount()), currency)
 
+internal data class PortfolioHistoryCoverage(
+    val available: Int,
+    val total: Int,
+    val partial: Int,
+) {
+    val compact: Boolean get() = available < total - available
+
+    val note: String?
+        get() {
+            if (available == 0) return "No saved portfolio values in this range."
+            if (available == 1) return "Only one chart point has a saved value."
+            return listOfNotNull(
+                "$available of $total chart points have a saved value.".takeIf { available < total },
+                "Some chart points exclude holdings without fresh prices.".takeIf { partial > 0 },
+            ).joinToString(" ").ifEmpty { null }
+        }
+}
+
+internal fun portfolioHistoryCoverage(points: List<HistoryPoint>): PortfolioHistoryCoverage {
+    val available = points.filter { historyTotal(it) != null }
+    return PortfolioHistoryCoverage(available.size, points.size, available.count { historyUnpriced(it) > 0 })
+}
+
 /** The portfolio value series with its sample times, ready for the interactive chart. */
 internal fun portfolioChartData(
     points: List<HistoryPoint>,

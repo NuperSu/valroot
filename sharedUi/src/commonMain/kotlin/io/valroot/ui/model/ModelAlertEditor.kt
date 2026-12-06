@@ -40,6 +40,7 @@ data class ModelAlertEditorState(
     val threshold: String,
     val error: String? = null,
     val saving: Boolean = false,
+    val observedAt: String? = null,
 )
 
 private fun AlertCondition.label(): String =
@@ -66,7 +67,9 @@ fun ModelAlertEditor(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    state.currentPrice?.let { "Current price: $it" } ?: "No current price. This coin is not on CoinGecko's top 250 list.",
+                    state.currentPrice?.let {
+                        "CoinGecko market reference: $it" + (state.observedAt?.let { at -> " · observed $at" } ?: " · time unavailable")
+                    } ?: "CoinGecko market reference unavailable. No quote is saved for this coin and currency.",
                     color = c.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                 )

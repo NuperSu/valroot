@@ -204,6 +204,7 @@ internal fun ModelLayout(
                 if (destination == Page.ACTIVITY && selectedAsset != null) {
                     presenter.dispatch(ProductEvent.AssetActivity(selectedAsset.asset))
                 } else {
+                    setSelectedAsset(null)
                     setPage(destination)
                 }
                 setAdvancedMode(true)

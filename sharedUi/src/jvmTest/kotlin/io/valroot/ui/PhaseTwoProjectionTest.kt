@@ -295,6 +295,30 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun sparseHistoryCoverageCountsMissingAndPartialChartPoints() {
+        val priced = valuation("100")
+        val unpriced = valuation(null)
+        val points =
+            listOf(
+                HistoryPoint(0, listOf(priced)),
+                HistoryPoint(1, emptyList()),
+                HistoryPoint(2, listOf(unpriced)),
+                HistoryPoint(3, emptyList()),
+                HistoryPoint(4, listOf(priced, unpriced)),
+            )
+        val coverage = portfolioHistoryCoverage(points)
+        assertEquals(2, coverage.available)
+        assertEquals(1, coverage.partial)
+        assertTrue(coverage.compact)
+        assertEquals(
+            "2 of 5 chart points have a saved value. Some chart points exclude holdings without fresh prices.",
+            coverage.note,
+        )
+        assertEquals("No saved portfolio values in this range.", portfolioHistoryCoverage(points.subList(1, 4)).note)
+        assertEquals(null, portfolioHistoryCoverage(points.take(1) + points.take(1)).note)
+    }
+
+    @Test
     fun incompletePerpetualEndpointsCannotProduceAHeadlineChange() {
         val first = HistoryPoint(0, listOf(valuation("100")))
         val last = HistoryPoint(1, listOf(valuation("150")), historicalPerpPnlEstimated = true)

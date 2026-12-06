@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.PortfolioApplication
@@ -42,14 +41,16 @@ class PriceUiTest {
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 360, height = 800) {
                     setContent { ValrootApp(app, host) }
-                    openAdvancedTools()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("destination-OVERVIEW").performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Bitcoin"))
-                    onNodeWithText("Bitcoin").performClick()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("coin-BTC").performScrollTo().performClick()
                     onNodeWithTag("use-provider-prices").performScrollTo().performClick()
+                    onNodeWithText("Use provider prices").performClick()
                     waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("Provider prices selected; manual history retained").fetchSemanticsNodes().isNotEmpty()
+                        app
+                            .snapshot()
+                            .valuations
+                            .single()
+                            .price == null
                     }
                     assertEquals(
                         null,
@@ -75,14 +76,11 @@ class PriceUiTest {
                 clock += 3 * 3_600_000L
                 runDesktopComposeUiTest(width = 360, height = 800) {
                     setContent { ValrootApp(app, host) }
-                    openAdvancedTools()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("destination-OVERVIEW").performClick()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("1 asset uses stale prices").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("page-content").performScrollToNode(hasText("1 asset uses stale prices"))
-                    onNodeWithText("1 asset uses stale prices").assertIsDisplayed()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Stale · manual quote"))
-                    onNodeWithText("Stale · manual quote").assertIsDisplayed()
+                    onNodeWithText("1 asset uses stale prices").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("coin-BTC").performScrollTo().performClick()
+                    onNodeWithText("Valuation quote · saved override", substring = true).assertIsDisplayed()
                 }
             }
         }
@@ -96,6 +94,8 @@ class PriceUiTest {
                 val data = app.snapshot()
                 runDesktopComposeUiTest(width = 360, height = 800) {
                     setContent { WorkflowDialog("price", data, app, host, {}, { _, operation -> operation() }, {}, { _, _ -> }) }
+                    onNodeWithText("Enter a price yourself").assertDoesNotExist()
+                    onNodeWithText("Save this price").assertDoesNotExist()
                     assertEquals(false, app.prices.automaticConsent())
                     onNodeWithTag("automatic-price-consent").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { app.prices.automaticConsent() }
@@ -173,7 +173,7 @@ class PriceUiTest {
                     onNodeWithTag("market-data-consent").performScrollTo().performClick()
                     assertFalse(app.market.consent())
                     assertFalse(app.prices.sourceConsent())
-                    onNodeWithText("Allow manual CoinGecko history").performScrollTo().assertIsDisplayed()
+                    onNodeWithText("Allow on-demand CoinGecko history").performScrollTo().assertIsDisplayed()
                     onNodeWithTag("price-source-consent").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
                         onNode(hasText("Fetch price history") and isEnabled()).isDisplayed()

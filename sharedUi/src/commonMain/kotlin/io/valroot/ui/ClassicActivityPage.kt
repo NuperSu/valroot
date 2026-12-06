@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.PortfolioSnapshot
@@ -28,7 +29,7 @@ import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
 import io.valroot.core.reconcile.EffectiveActivity
 
-/** Classic Activity page: filters, search, and paged activity rows. */
+/** History toolbar and paged activity rows. */
 @OptIn(ExperimentalLayoutApi::class)
 internal fun LazyListScope.classicActivityItems(
     search: String,
@@ -73,37 +74,44 @@ internal fun LazyListScope.classicActivityItems(
                 shape = RoundedCornerShape(14.dp),
             )
             Button(
-                onClick = { setDialog("activity") },
-                enabled = data.ownership.accounts.isNotEmpty(),
+                onClick = { setDialog("add") },
+                modifier = Modifier.testTag("history-add"),
             ) { Text("+ Add") }
         }
     }
     item {
-        FilterKinds(kind) {
-            setKind(it)
-            updateOffset { 0 }
-        }
-    }
-    item {
-        AccountSelector(data, selectedAccount) {
-            setSelectedAccount(it)
-            updateOffset { 0 }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterActivityKind(kind) {
+                setKind(it)
+                updateOffset { 0 }
+            }
+            AccountSelector(data, selectedAccount) {
+                setSelectedAccount(it)
+                updateOffset { 0 }
+            }
+            FilterActivityStatus(activityStatus) {
+                setActivityStatus(it)
+                updateOffset { 0 }
+            }
+            FilterActivityNetwork(data.activityNetworks, activityNetwork) {
+                setActivityNetwork(it)
+                updateOffset { 0 }
+            }
         }
     }
     presenter.state.activityAsset?.let { asset ->
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Asset: ${asset.value}", modifier = Modifier.weight(1f))
+                val name =
+                    data.valuations
+                        .find { it.asset == asset }
+                        ?.metadata
+                        ?.name ?: asset.value
+                Text("Asset: $name", modifier = Modifier.weight(1f))
                 TextButton(
                     onClick = { presenter.dispatch(ProductEvent.ClearActivityAsset) },
                 ) { Text("Clear asset") }
             }
-        }
-    }
-    item {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterActivityStatus(activityStatus) { setActivityStatus(it) }
-            FilterActivityNetwork(data.activityNetworks, activityNetwork) { setActivityNetwork(it) }
         }
     }
     if (snapshotFilter != presenter.state.requestedFilter()) {
@@ -133,6 +141,7 @@ internal fun LazyListScope.classicActivityItems(
                 )
             }
         } else {
+            if (!compact) item { ActivityColumnHeadings() }
             items(data.activities, key = { it.activity.id.value }) {
                 ActivityRow(it, data, compact, activityAccounts) {
                     setSelectedActivity(it)

@@ -4,18 +4,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.filter
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -43,25 +39,18 @@ class LayoutUiTest {
                     setContent { ValrootApp(app, host) }
                     openAdvancedTools()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("destination-OVERVIEW").performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasTestTag("hide-empty-assets"))
-                    waitUntil(conditionDescription = "hide empty control enabled", timeoutMillis = 10_000) {
-                        onAllNodes(hasTestTag("hide-empty-assets") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-                    }
-                    onNodeWithTag("hide-empty-assets").performScrollTo().assertIsEnabled()
-                    onNodeWithTag("hide-empty-assets").performClick()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    val holdingsView = onNodeWithContentDescription("Change holdings view")
+                    holdingsView.performScrollTo().performClick()
+                    onNodeWithText("Hide empty holdings").performClick()
                     waitForIdle()
                     waitUntil(
                         conditionDescription = "hide empty preference persisted",
                         timeoutMillis = 10_000,
                     ) { !app.settings.assetList().hideEmpty }
                     assertEquals(false, PortfolioApplication(db) { System.currentTimeMillis() }.settings.assetList().hideEmpty)
-                    onNodeWithTag("page-content").performScrollToNode(hasTestTag("hide-small-assets"))
-                    waitUntil(conditionDescription = "hide small control enabled", timeoutMillis = 10_000) {
-                        onAllNodes(hasTestTag("hide-small-assets") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-                    }
-                    onNodeWithTag("hide-small-assets").performScrollTo().assertIsEnabled()
-                    onNodeWithTag("hide-small-assets").performClick()
+                    holdingsView.performScrollTo().performClick()
+                    onNodeWithText("Hide holdings under", substring = true).performClick()
                     waitForIdle()
                     // Small holdings are hidden by default, so the click shows them, and that choice is kept.
                     waitUntil(
@@ -88,11 +77,10 @@ class LayoutUiTest {
                             onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
                     }
                     openAdvancedTools()
-                    onNodeWithTag("destination-HOME").performClick()
-                    onNodeWithTag("main-market").assertIsDisplayed()
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Advanced tools").onLast().performClick()
-                    onNodeWithTag("more-ACTIVITY").performClick()
+                    onNodeWithTag("model-MAIN").performClick()
+                    onNodeWithText("Saved prices").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("portfolio-history").performScrollTo().performClick()
                     onNodeWithText("Search activity").assertIsDisplayed()
                     val searchBounds = onNodeWithText("Search activity").fetchSemanticsNode().boundsInRoot
                     assertTrue(searchBounds.left >= 0f && searchBounds.right <= 360f && searchBounds.bottom <= 800f)
@@ -152,13 +140,8 @@ class LayoutUiTest {
                     onAllNodesWithText("Settings").onLast().performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasText("Make it yours"))
                     onNodeWithText("Make it yours").performScrollTo().assertIsDisplayed()
-                    onAllNodesWithText("Portfolio")
-                        .filter(hasClickAction())
-                        .onFirst()
-                        .performScrollTo()
-                        .performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("PRICED VALUE"))
-                    onNodeWithText("PRICED VALUE").assertIsDisplayed()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("portfolio-empty").performScrollTo().assertIsDisplayed()
                 }
             }
         }
@@ -175,18 +158,17 @@ class LayoutUiTest {
                     setContent { ValrootApp(app, host) }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
                     openAdvancedTools()
-                    onNodeWithTag("compact-navigation").assertIsDisplayed()
-                    onNodeWithTag("destination-OVERVIEW").performClick()
-                    onNodeWithTag("add-action").performClick()
+                    onNodeWithTag("model-MAIN").assertIsDisplayed()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("add-transaction").performClick()
                     onNodeWithText("Add to your portfolio").assertIsDisplayed()
-                    onNodeWithTag("source-choice-bitcoin-address").performScrollTo().assertIsDisplayed()
-                    onNodeWithTag("source-choice-bitcoin-public-wallet").performScrollTo().assertIsDisplayed()
-                    onNodeWithTag("source-choice-manual-activity").performScrollTo().assertIsDisplayed()
-                    onNodeWithText("Close").performClick()
-                    onNodeWithTag("destination-OVERVIEW").performClick()
-                    onNodeWithText("PRICED VALUE").performScrollTo().assertIsDisplayed()
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Advanced tools").onLast().performClick()
+                    onNodeWithTag("choose-wallet").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("choose-exchange").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("choose-manual").performScrollTo().assertIsDisplayed()
+                    onNodeWithContentDescription("Close").performClick()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("portfolio-history").performScrollTo().assertIsDisplayed()
+                    openAdvancedTools()
                     onNodeWithTag("more-SETTINGS").performClick()
                     for (key in listOf("light", "dark", "system")) {
                         val tag = "appearance-$key"
@@ -198,8 +180,8 @@ class LayoutUiTest {
                         onNodeWithTag("page-content").performScrollToNode(hasTestTag(tag))
                         onNodeWithTag(tag).performScrollTo().assertIsSelected()
                     }
-                    onNodeWithTag("destination-HOME").performClick()
-                    onNodeWithText("Market").assertIsDisplayed()
+                    onNodeWithTag("model-MAIN").performClick()
+                    onNodeWithText("Saved prices").performScrollTo().assertIsDisplayed()
                 }
             }
         }

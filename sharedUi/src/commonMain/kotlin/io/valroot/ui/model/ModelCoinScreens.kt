@@ -133,6 +133,8 @@ data class ModelCoinDetailState(
     val canAddTransaction: Boolean = true,
     val canAddAlert: Boolean = false,
     val changeTone: ModelChangeTone = ModelChangeTone.POSITIVE,
+    val changeSource: String? = null,
+    val hasHolding: Boolean = true,
     val bidHeader: String = "Bid",
     val askHeader: String = "Ask",
     val coinName: String = ticker,
@@ -236,6 +238,7 @@ fun ColumnScope.ModelCoinDetail(
     // The price leads, then the tabs, so a tab's content starts right under them.
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(state.price, fontSize = 36.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("coin-unit-price"))
+        Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
         val changeColor =
             when (state.changeTone) {
                 ModelChangeTone.POSITIVE -> c.primary
@@ -243,7 +246,7 @@ fun ColumnScope.ModelCoinDetail(
                 else -> c.onSurfaceVariant
             }
         Text(
-            state.change,
+            listOfNotNull(state.change, state.changeSource).joinToString(" · "),
             color = changeColor,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -254,7 +257,6 @@ fun ColumnScope.ModelCoinDetail(
                         RoundedCornerShape(4.dp),
                     ).padding(horizontal = 5.dp, vertical = 3.dp),
         )
-        Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ModelCoinTab.entries.forEach { tab ->
@@ -332,16 +334,20 @@ fun ColumnScope.ModelCoinDetail(
                     }
                 }
             }
-            // The toggle sits above the figures it shows, so they open under it.
-            TextButton(onClick = {
-                actions.onBreakdown(!state.breakdownExpanded)
-            }) {
-                Text(
-                    if (state.breakdownExpanded) "Hide cost & gains breakdown  ⌃" else "Show cost & gains breakdown  ⌄",
-                    color = c.onSurface,
-                )
+            if (state.hasHolding) {
+                // The toggle sits above the figures it shows, so they open under it.
+                TextButton(onClick = {
+                    actions.onBreakdown(!state.breakdownExpanded)
+                }) {
+                    Text(
+                        if (state.breakdownExpanded) "Hide cost & gains breakdown  ⌃" else "Show cost & gains breakdown  ⌄",
+                        color = c.onSurface,
+                    )
+                }
+                if (state.breakdownExpanded) MetricRows(state.metrics)
+            } else if (state.metrics.isNotEmpty()) {
+                MetricRows(state.metrics)
             }
-            if (state.breakdownExpanded) MetricRows(state.metrics)
         }
         ModelCoinTab.TRANSACTIONS -> {
             MetricRows(state.transactionMetrics)

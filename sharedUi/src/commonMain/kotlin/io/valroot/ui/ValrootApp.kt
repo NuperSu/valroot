@@ -523,7 +523,7 @@ internal fun Product(
         }
     val modelMode = !advancedMode && page in setOf(Page.HOME, Page.OVERVIEW, Page.REPORTS, Page.ACCOUNTS, Page.SETTINGS)
     val settingsSection = rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(page) { if (page != Page.SETTINGS) settingsSection.value = "" }
+    LaunchedEffect(page, advancedMode) { if (page != Page.SETTINGS && !advancedMode) settingsSection.value = "" }
     val canGoBack = advancedMode || selectedAsset != null || page == Page.ACCOUNTS || page == Page.SETTINGS
     val modalOpen =
         dialog != null ||
@@ -551,6 +551,7 @@ internal fun Product(
         }
     }
     BackHandler(enabled = canGoBack && !modalOpen, onBack = ::goBack)
+    val workspaceUiState = rememberSaveableStateHolder()
     CompositionLocalProvider(LocalAmountsHidden provides generalPreferences.hideAmounts) {
         BoxWithConstraints(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).onPreviewKeyEvent { event ->
@@ -565,82 +566,98 @@ internal fun Product(
             val compact = maxWidth < 700.dp
             val wide = maxWidth >= 1120.dp
             if (modelMode) {
-                ModelLayout(
-                    workspaceState = modelWorkspaceState,
-                    page = page,
-                    setPage = { page = it },
-                    settingsSection = settingsSection,
-                    selectedPortfolio = selectedPortfolio,
-                    setSelectedPortfolio = { selectedPortfolio = it },
-                    selectedAsset = selectedAsset,
-                    setSelectedAsset = { selectedAsset = it },
-                    period = period,
-                    setPeriod = { period = it },
-                    setSelectedActivity = { selectedActivity = it },
-                    setDialog = { dialog = it },
-                    message = message,
-                    setMessage = { message = it },
-                    preferences = preferences,
-                    updatePreferences = { change -> change(preferences).also { preferences = it } },
-                    setModelManual = { modelManual = it },
-                    setModelAdd = { modelAdd = it },
-                    setModelEditingId = { modelEditingId = it },
-                    setModelHistory = { modelHistory = it },
-                    setConnectChooser = { connectChooser = it },
-                    setManualAsset = { manualAsset = it },
-                    lockDelay = lockDelay,
-                    setLockDelay = { lockDelay = it },
-                    hasCoingeckoKey = hasCoingeckoKey,
-                    setHasCoingeckoKey = { hasCoingeckoKey = it },
-                    hasHeliusKey = hasHeliusKey,
-                    setHasHeliusKey = { hasHeliusKey = it },
-                    hasAlchemyKey = hasAlchemyKey,
-                    setHasAlchemyKey = { hasAlchemyKey = it },
-                    hasOneInchKey = hasOneInchKey,
-                    setHasOneInchKey = { hasOneInchKey = it },
-                    hasEtherscanKey = hasEtherscanKey,
-                    setHasEtherscanKey = { hasEtherscanKey = it },
-                    biometric = biometric,
-                    setBiometric = { biometric = it },
-                    marketFavorites = marketFavorites,
-                    toggleMarketFavorite = { asset ->
-                        (if (asset in marketFavorites) marketFavorites - asset else marketFavorites + asset).also { marketFavorites = it }
-                    },
-                    setAdvancedMode = { advancedMode = it },
-                    setAdvancedOrigin = { advancedOrigin = it },
-                    modelReturnPage = modelReturnPage,
-                    setModelReturnPage = { modelReturnPage = it },
-                    chart = chart,
-                    revision = revision,
-                    onRevision = { revision++ },
-                    app = app,
-                    host = host,
-                    presenter = presenter,
-                    dashboardRevision = dashboardRevision,
-                    snapshot = snapshot,
-                    snapshotFilter = snapshotFilter,
-                    appearance = appearance,
-                    assetPreference = assetPreference,
-                    generalPreferences = generalPreferences,
-                    pricePhase = pricePhase,
-                    marketRefreshing = marketRefreshing,
-                    syncStatus = syncStatus,
-                    snackbar = snackbar,
-                    execute = { success, action -> execute(success, action) },
-                    saveGeneral = ::saveGeneral,
-                    updateGeneral = { change -> saveGeneral(change(generalPreferences)) },
-                    onAssetPreference = ::saveAssetPreference,
-                    refreshMarkets = { maxAgeMillis, quiet -> refreshMarkets(maxAgeMillis, quiet) },
-                    refreshPrices = { refreshPrices(it) },
-                    showPriceRefreshDetails = ::showPriceRefreshDetails,
-                    onAutomaticSwitch = ::onAutomaticSwitch,
-                    onAppearance = onAppearance,
-                    onSetup = onSetup,
-                )
+                workspaceUiState.SaveableStateProvider("workspace") {
+                    ModelLayout(
+                        workspaceState = modelWorkspaceState,
+                        page = page,
+                        setPage = { page = it },
+                        settingsSection = settingsSection,
+                        selectedPortfolio = selectedPortfolio,
+                        setSelectedPortfolio = { selectedPortfolio = it },
+                        selectedAsset = selectedAsset,
+                        setSelectedAsset = { selectedAsset = it },
+                        period = period,
+                        setPeriod = { period = it },
+                        setSelectedActivity = { selectedActivity = it },
+                        setDialog = { dialog = it },
+                        message = message,
+                        setMessage = { message = it },
+                        preferences = preferences,
+                        updatePreferences = { change -> change(preferences).also { preferences = it } },
+                        setModelManual = { modelManual = it },
+                        setModelAdd = { modelAdd = it },
+                        setModelEditingId = { modelEditingId = it },
+                        setModelHistory = { modelHistory = it },
+                        setConnectChooser = { connectChooser = it },
+                        setManualAsset = { manualAsset = it },
+                        lockDelay = lockDelay,
+                        setLockDelay = { lockDelay = it },
+                        hasCoingeckoKey = hasCoingeckoKey,
+                        setHasCoingeckoKey = { hasCoingeckoKey = it },
+                        hasHeliusKey = hasHeliusKey,
+                        setHasHeliusKey = { hasHeliusKey = it },
+                        hasAlchemyKey = hasAlchemyKey,
+                        setHasAlchemyKey = { hasAlchemyKey = it },
+                        hasOneInchKey = hasOneInchKey,
+                        setHasOneInchKey = { hasOneInchKey = it },
+                        hasEtherscanKey = hasEtherscanKey,
+                        setHasEtherscanKey = { hasEtherscanKey = it },
+                        biometric = biometric,
+                        setBiometric = { biometric = it },
+                        marketFavorites = marketFavorites,
+                        toggleMarketFavorite = { asset ->
+                            val updated = if (asset in marketFavorites) marketFavorites - asset else marketFavorites + asset
+                            updated.also { marketFavorites = it }
+                        },
+                        setAdvancedMode = { advancedMode = it },
+                        setAdvancedOrigin = { advancedOrigin = it },
+                        modelReturnPage = modelReturnPage,
+                        setModelReturnPage = { modelReturnPage = it },
+                        chart = chart,
+                        revision = revision,
+                        onRevision = { revision++ },
+                        app = app,
+                        host = host,
+                        presenter = presenter,
+                        dashboardRevision = dashboardRevision,
+                        snapshot = snapshot,
+                        snapshotFilter = snapshotFilter,
+                        appearance = appearance,
+                        assetPreference = assetPreference,
+                        generalPreferences = generalPreferences,
+                        pricePhase = pricePhase,
+                        marketRefreshing = marketRefreshing,
+                        syncStatus = syncStatus,
+                        snackbar = snackbar,
+                        execute = { success, action -> execute(success, action) },
+                        saveGeneral = ::saveGeneral,
+                        updateGeneral = { change -> saveGeneral(change(generalPreferences)) },
+                        onAssetPreference = ::saveAssetPreference,
+                        refreshMarkets = { maxAgeMillis, quiet -> refreshMarkets(maxAgeMillis, quiet) },
+                        refreshPrices = { refreshPrices(it) },
+                        showPriceRefreshDetails = ::showPriceRefreshDetails,
+                        onAutomaticSwitch = ::onAutomaticSwitch,
+                        onAppearance = onAppearance,
+                        onSetup = onSetup,
+                    )
+                }
             } else {
                 ClassicLayout(
                     page = page,
                     setPage = { page = it },
+                    onPrimaryPage = {
+                        if (it == Page.SETTINGS) {
+                            modelReturnPage =
+                                advancedOrigin.firstOrNull()?.takeIf { origin ->
+                                    origin in listOf(Page.HOME.name, Page.OVERVIEW.name, Page.REPORTS.name)
+                                } ?: Page.OVERVIEW.name
+                            settingsSection.value = ""
+                        }
+                        advancedMode = false
+                        advancedOrigin = emptyList()
+                        selectedAsset = null
+                        page = it
+                    },
                     selectedPortfolio = selectedPortfolio,
                     setSelectedAsset = { selectedAsset = it },
                     period = period,
@@ -653,7 +670,6 @@ internal fun Product(
                     setDialog = { dialog = it },
                     message = message,
                     preferences = preferences,
-                    advancedMode = advancedMode,
                     menuOpen = menuOpen,
                     setMenuOpen = { menuOpen = it },
                     setSnackbarHeight = { snackbarHeight = it },

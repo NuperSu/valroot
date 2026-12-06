@@ -72,7 +72,7 @@ class PhaseTwoControlsTest {
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("✧  What's going on?").performScrollTo().performClick()
+                    onNodeWithText("Explain value change").performScrollTo().performClick()
                     onNodeWithText("Portfolio value").assertIsDisplayed()
                     onNodeWithText("Close").performClick()
                     onNodeWithText("Highest Holdings").performScrollTo().performClick()

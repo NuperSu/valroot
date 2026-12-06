@@ -113,11 +113,11 @@ internal fun LazyListScope.classicSettingsItems(
                 fontSize = 12.sp,
             )
             Text(
-                "Current: ${data.currency.value}. Add a manual quote for each asset and currency you use.",
+                "Current: ${data.currency.value}. Provider quotes value assets in the selected currency.",
                 color = Muted,
                 fontSize = 13.sp,
             )
-            TextButton(onClick = { setDialog("price") }) { Text("Manage manual prices →") }
+            TextButton(onClick = { setDialog("price") }) { Text("Price sources and history →") }
         }
     }
     item {

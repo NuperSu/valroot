@@ -67,10 +67,6 @@ class OnboardingHandoffUiTest {
                         onNodeWithText(if (choice.workflow == SourceWorkflow.BITCOIN_PUBLIC_WALLET) "Cancel" else "Close")
                             .performScrollTo()
                             .performClick()
-                        openAdvancedTools()
-                        onNodeWithTag("workspace-menu").performClick()
-                        onAllNodesWithText("Settings").onLast().performClick()
-                        onNodeWithTag("destination-HOME").performClick()
                         onNodeWithText(title).assertDoesNotExist()
                         assertOfflineAndEmpty(app, host)
                     }

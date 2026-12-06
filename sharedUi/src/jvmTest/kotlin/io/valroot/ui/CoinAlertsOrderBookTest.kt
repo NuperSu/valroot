@@ -19,6 +19,8 @@ import io.valroot.core.market.OrderLevel
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.ui.model.ModelAlertEditor
+import io.valroot.ui.model.ModelAlertEditorState
 import io.valroot.ui.model.ModelAlertRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,6 +59,32 @@ class CoinAlertsOrderBookTest {
             ),
         observedAtMillis = observedAtMillis,
     )
+
+    @Test fun alertReferenceNamesProviderAndObservationTime() {
+        runDesktopComposeUiTest(width = 800, height = 600) {
+            setContent {
+                ModelAlertEditor(
+                    ModelAlertEditorState(null, "USD", "$90,000", AlertCondition.ABOVE, "", observedAt = "Dec 7, 12:00"),
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                )
+            }
+            onNodeWithText("CoinGecko market reference: $90,000 · observed Dec 7, 12:00").assertIsDisplayed()
+            onNodeWithText("Current price: $90,000").assertDoesNotExist()
+        }
+    }
+
+    @Test fun alertReferenceExplainsMissingQuote() {
+        runDesktopComposeUiTest(width = 800, height = 600) {
+            setContent {
+                ModelAlertEditor(ModelAlertEditorState(null, "USD", null, AlertCondition.ABOVE, ""), {}, {}, {}, {}, {})
+            }
+            onNodeWithText("CoinGecko market reference unavailable. No quote is saved for this coin and currency.").assertIsDisplayed()
+        }
+    }
 
     @Test fun exactValuesDropTrailingZerosButKeepOneDigit() {
         assertEquals("90,000.1", exactText(ExactDecimal.parse("90000.10")))

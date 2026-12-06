@@ -106,10 +106,7 @@ internal fun FilterActivityNetwork(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = {
-            expanded =
-                true
-        }) {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.testTag("activity-account-filter")) {
             Text(
                 data.ownership.accounts
                     .find { it.id == selected }
@@ -125,12 +122,44 @@ internal fun FilterActivityNetwork(
                 onSelect(null)
                 expanded = false
             })
-            data.ownership.accounts.filter { "valroot:archived" !in it.tags }.forEach { a ->
-                DropdownMenuItem({ Text(a.label) }, {
-                    onSelect(a.id)
-                    expanded =
-                        false
-                })
+            data.ownership.accounts.filter { "valroot:archived" !in it.tags }.forEach { account ->
+                DropdownMenuItem(
+                    { Text(account.label) },
+                    {
+                        onSelect(account.id)
+                        expanded = false
+                    },
+                    modifier = Modifier.testTag("activity-account-${account.id.value}"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FilterActivityKind(
+    selected: ActivityKind?,
+    onSelect: (ActivityKind?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.testTag("activity-kind-filter")) {
+            Text("Type: ${selected?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "All"}")
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+            DropdownMenuItem(text = { Text("All types") }, onClick = {
+                onSelect(null)
+                expanded = false
+            })
+            ActivityKind.entries.forEach { kind ->
+                DropdownMenuItem(
+                    text = { Text(kind.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                    onClick = {
+                        onSelect(kind)
+                        expanded = false
+                    },
+                    modifier = Modifier.testTag("kind-${kind.name}"),
+                )
             }
         }
     }

@@ -100,6 +100,8 @@ data class ModelShellState(
     val pullToRefresh: Boolean = true,
     /** Settings is open: the sidebar marks its own Settings entry instead of the page it was opened from. */
     val settingsOpen: Boolean = false,
+    /** Lazy tool pages own their scrolling. */
+    val scrollContent: Boolean = true,
 )
 
 /** True in a window too short for more than a few lines, such as a phone in landscape: pages keep their notices brief. */
@@ -180,6 +182,7 @@ fun ModelShell(
     statusContent: @Composable () -> Unit = {},
     /** Opens coin search; null where the page has none. */
     onSearch: (() -> Unit)? = null,
+    toolActions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.(wide: Boolean, short: Boolean) -> Unit,
 ) {
     ModelTheme(state.dark) {
@@ -222,6 +225,7 @@ fun ModelShell(
                                 onAdd,
                                 onSearch,
                                 state.showRefresh,
+                                toolActions,
                             )
                         }
                         RefreshablePage(
@@ -237,8 +241,15 @@ fun ModelShell(
                                             .widthIn(max = if (wide) 1120.dp else 680.dp)
                                             .fillMaxWidth()
                                             .align(Alignment.TopCenter)
-                                            .verticalScroll(rememberScrollState())
-                                            .testTag("model-content")
+                                            .then(
+                                                if (state.scrollContent) {
+                                                    Modifier.verticalScroll(
+                                                        rememberScrollState(),
+                                                    )
+                                                } else {
+                                                    Modifier.fillMaxHeight()
+                                                },
+                                            ).testTag("model-content")
                                             .padding(horizontal = if (wide) 32.dp else 16.dp)
                                             .padding(top = 12.dp, bottom = 24.dp),
                                         verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -290,6 +301,7 @@ private fun ModelHeader(
     onAdd: (() -> Unit)?,
     onSearch: (() -> Unit)?,
     showRefresh: Boolean,
+    toolActions: @Composable () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     // The title is centred on the whole bar when it fits, so it stays in place whether or not a page adds controls; a
@@ -307,7 +319,7 @@ private fun ModelHeader(
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            ModelHeaderEnd(refresh, refreshQueued, refreshing, onAdd, onSearch, showRefresh)
+            ModelHeaderEnd(refresh, refreshQueued, refreshing, onAdd, onSearch, showRefresh, toolActions)
         },
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
@@ -398,11 +410,13 @@ private fun ModelHeaderEnd(
     onAdd: (() -> Unit)?,
     onSearch: (() -> Unit)?,
     showRefresh: Boolean,
+    toolActions: @Composable () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (onSearch != null) SearchButton(onSearch)
         if (onAdd != null) AddButton(onAdd)
         if (showRefresh) RefreshButton(refresh, refreshQueued, refreshing)
+        toolActions()
     }
 }
 

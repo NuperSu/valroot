@@ -52,8 +52,8 @@ class AdaptiveLayoutUiTest {
                         onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty()
                     }
                     openAdvancedTools()
-                    onNodeWithTag("compact-navigation").assertIsDisplayed()
-                    onNodeWithTag("workspace-rail").assertDoesNotExist()
+                    onNodeWithTag("model-MAIN").assertIsDisplayed()
+                    onNodeWithTag("model-SETTINGS").assertDoesNotExist()
                     onNodeWithTag("workspace-menu").performClick()
                     onAllNodesWithText("Advanced tools").onLast().performClick()
                     onNodeWithTag("more-ACTIVITY").performClick()
@@ -63,9 +63,13 @@ class AdaptiveLayoutUiTest {
                     }
                     for (width in listOf(700, 1120, 360)) {
                         runOnIdle { viewportWidth = width }
-                        onNodeWithTag(if (width < 700) "compact-navigation" else "workspace-rail").assertIsDisplayed()
-                        onNodeWithTag(if (width < 700) "workspace-rail" else "compact-navigation").assertDoesNotExist()
-                        onNodeWithText("Activity").assertIsDisplayed()
+                        onNodeWithTag("model-MAIN").assertIsDisplayed()
+                        if (width >= 850) {
+                            onNodeWithTag("model-SETTINGS").assertIsDisplayed()
+                        } else {
+                            onNodeWithTag("model-SETTINGS").assertDoesNotExist()
+                        }
+                        onNodeWithText("History").assertIsDisplayed()
                         onNodeWithText("demo-deposit").assertIsDisplayed()
                         onNodeWithTag("page-content").performScrollToNode(hasText("1 activities", substring = true))
                         onNodeWithText("1 activities", substring = true).assertIsDisplayed()
@@ -74,12 +78,15 @@ class AdaptiveLayoutUiTest {
                     onNodeWithTag("workspace-menu").performClick()
                     onAllNodesWithText("Advanced tools").onLast().performClick()
                     onNodeWithTag("more-ACCOUNTS").performClick()
+                    onNodeWithTag("page-content").performScrollToNode(hasText("Watch-only accounts"))
                     onNodeWithText("Watch-only accounts").assertIsDisplayed()
                     runOnIdle { viewportWidth = 700 }
                     onNodeWithTag("workspace-menu").assertIsDisplayed()
+                    onNodeWithTag("page-content").performScrollToNode(hasText("Watch-only accounts"))
                     onNodeWithText("Watch-only accounts").assertIsDisplayed()
                     runOnIdle { viewportWidth = 360 }
                     onNodeWithTag("workspace-menu").assertIsDisplayed()
+                    onNodeWithTag("page-content").performScrollToNode(hasText("Watch-only accounts"))
                     onNodeWithText("Watch-only accounts").assertIsDisplayed()
                 }
             }
@@ -103,8 +110,8 @@ class AdaptiveLayoutUiTest {
                         onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty()
                     }
                     openAdvancedTools()
-                    for (destination in compactDestinations) {
-                        val node = onNodeWithTag("destination-${destination.name}")
+                    for (destination in listOf("model-MAIN", "model-PORTFOLIO", "model-INSIGHTS")) {
+                        val node = onNodeWithTag(destination)
                         node.assertIsDisplayed()
                         val bounds = node.fetchSemanticsNode().boundsInRoot
                         assertTrue(bounds.left >= 0f && bounds.right <= 640f && bounds.top >= 0f && bounds.bottom <= 360f)
@@ -131,10 +138,9 @@ class AdaptiveLayoutUiTest {
                     onNodeWithText("↓  Export all active activity CSV").assertIsDisplayed().performClick()
                     waitUntil(timeoutMillis = 10_000) { host.exportedName != null }
                     assertTrue(host.exportedName == "valroot-activities.csv")
-                    onNodeWithTag("destination-HOME").performClick()
-                    onNodeWithTag("destination-HOME").assertIsSelected()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Market"))
-                    onNodeWithText("Market").assertIsDisplayed()
+                    onNodeWithTag("model-MAIN").performClick()
+                    onNodeWithTag("model-MAIN").assertIsSelected()
+                    onNodeWithText("Saved prices").performScrollTo().assertIsDisplayed()
                 }
             }
         }

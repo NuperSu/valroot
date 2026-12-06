@@ -2,20 +2,17 @@ package io.valroot.ui.model
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -24,6 +21,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +61,9 @@ data class ModelPortfolioSummaryState(
     val changeLabel: String? = null,
     /** What the change owes to balances recorded activity does not account for, already formatted. */
     val changeNote: String? = null,
+    val changeIncludesMovements: Boolean = false,
+    val historyCoverage: String? = null,
+    val compactChart: Boolean = false,
     /** The total in the secondary currency from Settings, already formatted. */
     val secondaryBalance: String? = null,
     val showChart: Boolean = true,
@@ -110,25 +111,6 @@ fun ModelPortfolioSummary(
             ModelChangeTone.NEUTRAL -> colors.muted
         }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            "✧  What's going on?",
-            color = colors.muted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier =
-                Modifier
-                    .then(
-                        if (onExplain !=
-                            null
-                        ) {
-                            Modifier.clickable(role = Role.Button, onClick = onExplain)
-                        } else {
-                            Modifier
-                        },
-                    ).clip(CircleShape)
-                    .border(1.dp, colors.capsule, CircleShape)
-                    .padding(horizontal = 13.dp, vertical = 9.dp),
-        )
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             // One line that shrinks to fit, so a long balance or enlarged text never wraps into itself.
             BasicText(
@@ -187,18 +169,25 @@ fun ModelPortfolioSummary(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(state.change, color = changeColor, fontSize = 17.sp)
-            Text(
-                state.percentChange,
-                color = changeColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier =
-                    Modifier
-                        .clip(
-                            RoundedCornerShape(3.dp),
-                        ).background(changeColor.copy(alpha = .17f))
-                        .padding(horizontal = 3.dp, vertical = 1.dp),
-            )
+            if (state.percentChange != "—") {
+                Text(
+                    state.percentChange,
+                    color = changeColor,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(changeColor.copy(alpha = .17f))
+                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                )
+            }
+        }
+        if (state.changeIncludesMovements) {
+            Text("Includes money moved in and out.", color = colors.muted, fontSize = 12.sp)
+        }
+        state.historyCoverage?.let {
+            Text(it, color = colors.muted, fontSize = 12.sp, modifier = Modifier.testTag("portfolio-history-coverage"))
         }
         state.changeNote?.let {
             Text(
@@ -208,14 +197,18 @@ fun ModelPortfolioSummary(
                 modifier = Modifier.alpha(if (state.loading) .4f else 1f).testTag("portfolio-change-note"),
             )
         }
-        Spacer(Modifier.height(12.dp))
+        if (onExplain != null) {
+            TextButton(onClick = onExplain) { Text("Explain value change") }
+        }
         if (state.showChart && state.chart != null) {
             // A portfolio's value is not traded, so it has no candles: always a line.
             ModelInteractiveChart(
                 state.chart,
                 ChartStyle.LINE,
                 Modifier.testTag("portfolio-chart").alpha(if (state.loading) .4f else 1f).fillMaxWidth().height(
-                    if (wide) {
+                    if (state.compactChart) {
+                        110.dp
+                    } else if (wide) {
                         280.dp
                     } else if (short) {
                         100.dp
@@ -227,7 +220,7 @@ fun ModelPortfolioSummary(
                 falling = colors.negative,
                 smooth = state.smoothChart,
             )
-        } else if (state.showChart) {
+        } else if (state.showChart && state.chartPoints.count { it != null } >= 2) {
             Box(
                 Modifier.testTag("portfolio-chart").fillMaxWidth().height(
                     if (wide) {

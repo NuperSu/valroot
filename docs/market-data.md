@@ -31,9 +31,9 @@ Valroot prefers quotes up to two hours old for current values and up to one day 
 2. **Kraken**: Bitcoin's hourly and daily prices and the fallback for candles. Candle requests use the order-book permission.
 3. **DefiLlama**: US dollar prices of linked coins (EVM tokens, exchange coins), current and back to each coin's first movement. It fills coins CoinGecko does not price and history older than CoinGecko's year.
 
-Auto-sync schedules wallet history and refreshes enabled price sources hourly. Market data and Kraken Bitcoin prices have separate permissions in the Prices dialog. A third permission enables manual CoinGecko history for Bitcoin and any held asset with a CoinGecko mapping. The same dialog saves a price entered by hand.
+Auto-sync schedules wallet history and refreshes enabled price sources hourly. Market data and Kraken Bitcoin prices have separate permissions in the Prices dialog. A third permission enables on-demand CoinGecko history for Bitcoin and any held asset with a CoinGecko mapping.
 
-A manual price newer than the chosen provider price still replaces it (`PricePolicy.preferSource` in `Market.kt`, `PriceService.policy`).
+A saved manual quote newer than the chosen provider quote takes precedence. The coin page labels these quotes as saved overrides. **Use provider prices from today** ends the saved override at the current time, preserving earlier valuations. Prices recorded on transactions remain part of those transactions.
 
 Provider prices are stored compactly (`ProviderPriceStore`):
 - Each series is one provider's prices of one coin in one quote currency. Assets linked to the same coin (USDC on several chains, for example) share its series, so a coin's prices are saved once (`MarketRepository.shareProviderSeries`).

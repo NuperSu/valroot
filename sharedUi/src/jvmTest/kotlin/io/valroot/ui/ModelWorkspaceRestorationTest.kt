@@ -5,17 +5,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -49,6 +48,7 @@ class ModelWorkspaceRestorationTest {
                 RestorationHost().use { recreatedHost ->
                     var app = PortfolioApplication(db) { 1_800_000_000_000L }
                     app.settings.updateOnboarding(OnboardingAction.Skip)
+                    app.demo.seed()
                     var platform = host
                     val visible = mutableStateOf(true)
                     var registry = SaveableStateRegistry(null) { true }
@@ -226,7 +226,7 @@ class ModelWorkspaceRestorationTest {
                     openAdvancedTools()
                     onNodeWithTag("more-ACTIVITY").performClick()
                     onNodeWithText("Search activity").performTextInput("demo-deposit")
-                    onNodeWithText("Back").performClick()
+                    onNodeWithTag("model-back").performClick()
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("coin-BTC").performScrollTo().performClick()
@@ -236,6 +236,50 @@ class ModelWorkspaceRestorationTest {
                     openAdvancedTools()
                     onNodeWithTag("more-ACTIVITY").performClick()
                     onNodeWithText("demo-deposit").assertIsDisplayed()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun historyUsesModernShellAndSidebarReturnsToModernPortfolio() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.demo.seed()
+                runDesktopComposeUiTest(width = 1200, height = 900) {
+                    setContent { ValrootApp(app, host) }
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("portfolio-history").performScrollTo().performClick()
+                    onNodeWithTag("model-back").assertIsDisplayed()
+                    onNodeWithText("Search activity").assertIsDisplayed()
+                    onNodeWithText("Account", useUnmergedTree = true).assertIsDisplayed()
+                    onNodeWithText("Status", useUnmergedTree = true).assertIsDisplayed()
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("coin-BTC").performScrollTo().assertIsDisplayed()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun leavingHistoryReturnsToItsSettingsSection() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                runDesktopComposeUiTest(width = 411, height = 914) {
+                    setContent { ValrootApp(app, host) }
+                    openSettings()
+                    openSettingsRow("settings-data")
+                    openSettingsRow("settings-history")
+                    onNodeWithText("Search activity").assertIsDisplayed()
+                    onNodeWithTag("model-back").performClick()
+                    onNodeWithTag("settings-history").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("model-back").performClick()
+                    onNodeWithTag("settings-data").performScrollTo().assertIsDisplayed()
                 }
             }
         }
@@ -390,11 +434,15 @@ class ModelWorkspaceRestorationTest {
                     }
                     openAdvancedTools()
                     onNodeWithTag("more-ACTIVITY").performClick()
-                    onNode(hasText("Deposit") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
-                        .performScrollTo()
-                        .performClick()
-                    onNodeWithText("All accounts").performScrollTo().performClick()
-                    onNodeWithText("Example wallet").performClick()
+                    onNodeWithTag("activity-kind-filter").performScrollTo().performClick()
+                    onNodeWithTag("kind-DEPOSIT").performClick()
+                    onNodeWithTag("activity-account-filter").performScrollTo().performClick()
+                    val account =
+                        app
+                            .snapshot()
+                            .ownership.accounts
+                            .single()
+                    onNodeWithTag("activity-account-${account.id.value}").performClick()
                     onNodeWithTag("activity-status-filter").performScrollTo().performClick()
                     onNodeWithTag("status-PENDING").performClick()
                     var saved = emptyMap<String, List<Any?>>()
@@ -407,10 +455,8 @@ class ModelWorkspaceRestorationTest {
                         visible.value = true
                     }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("activity-status-filter").fetchSemanticsNodes().isNotEmpty() }
-                    onNode(hasText("Deposit") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
-                        .performScrollTo()
-                        .assertIsSelected()
-                    onNodeWithText("Example wallet").performScrollTo().assertIsDisplayed()
+                    onNodeWithText("Type: Deposit").performScrollTo().assertIsDisplayed()
+                    onNode(hasTestTag("activity-account-filter") and hasText("Example wallet")).performScrollTo().assertIsDisplayed()
                     onNodeWithText("Status: Pending ▾").performScrollTo().assertIsDisplayed()
                 }
             }

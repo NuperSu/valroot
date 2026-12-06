@@ -179,6 +179,7 @@ internal fun AccountsWorkspace(
             }
             TextButton(onClick = { importing = true }, modifier = Modifier.testTag("accounts-import-history")) { Text("Import history") }
             TextButton(onClick = onHistory, modifier = Modifier.testTag("accounts-refresh-history")) { Text("Refresh wallet history") }
+            TextButton(onClick = { onAdvanced(Page.ACTIVITY) }) { Text("History") }
             TextButton(onClick = { onAdvanced(Page.ACCOUNTS) }) { Text("Account and sync tools") }
         }
     }

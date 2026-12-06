@@ -7,22 +7,18 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import io.valroot.core.application.PortfolioApplication
@@ -67,82 +63,41 @@ class RewriteAcceptanceTest {
                                 File(folder, "${width}x$height-$fontScale-$page.png"),
                             )
                         }
-                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
-                        openAdvancedTools()
-                        onNodeWithTag("destination-HOME").performClick()
-                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("main-market").fetchSemanticsNodes().isNotEmpty() }
-                        onNodeWithText("Saved coins").assertIsDisplayed()
-                        onNodeWithText("PRICED VALUE").assertDoesNotExist()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty() }
                         capture("main")
-                        onAllNodesWithContentDescription("to favorites", substring = true).onFirst().performClick()
-                        // Favorites are saved on the database dispatcher, not the UI thread.
-                        waitUntil(timeoutMillis = 10_000) { app.market.favorites() == setOf(AssetId("bitcoin:btc")) }
-                        assertEquals(app.market.favorites(), PortfolioApplication(db) { System.currentTimeMillis() }.market.favorites())
-                        onNodeWithTag("page-content").performScrollToNode(hasText("Global market rankings are unavailable."))
-                        onNodeWithText("Global market rankings are unavailable.").performScrollTo().assertIsDisplayed()
-                        capture("main-discover")
-                        onNodeWithTag("page-content").performScrollToNode(hasText("Top losers"))
-                        capture("main-discover-bottom")
-                        onNodeWithTag("destination-OVERVIEW").performClick()
-                        onNodeWithText("PRICED VALUE").assertIsDisplayed()
+                        for (heading in listOf("Favorites", "Trending", "Top Gainers", "Top Losers")) {
+                            onNodeWithTag("model-content").performScrollToNode(hasText(heading))
+                            capture("main-${heading.lowercase().replace(' ', '-')}")
+                        }
+                        onNodeWithTag("model-PORTFOLIO").performClick()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
                         capture("portfolio")
-                        onNodeWithTag("add-action").performClick()
-                        capture("add-method")
-                        onNodeWithText("Bitcoin public wallet").performTouchInput { swipeUp() }
-                        capture("add-method-bottom")
-                        onNodeWithTag("source-choice-manual-activity").performScrollTo().performClick()
-                        capture("manual-transaction")
-                        onNodeWithText("Label (optional)").performScrollTo()
-                        capture("manual-scrolled")
-                        onNodeWithText("Record locally").performScrollTo()
-                        capture("manual-bottom")
-                        onNodeWithText("Close").performScrollTo().performClick()
-                        onNodeWithTag("page-content").performScrollToNode(hasText("Bitcoin"))
-                        capture("portfolio-assets")
-                        onNodeWithText("Bitcoin").performClick()
-                        onNodeWithTag("detail-General").assertIsDisplayed()
+                        onNodeWithTag("coin-BTC").performScrollTo().performClick()
+                        waitUntil(
+                            timeoutMillis = 10_000,
+                        ) { onAllNodesWithTag("coin-price-history-ready").fetchSemanticsNodes().isNotEmpty() }
                         capture("coin-general")
-                        onNodeWithTag("detail-Transactions").performScrollTo().performClick()
-                        onNodeWithTag("detail-add-transaction").performScrollTo().assertIsDisplayed()
-                        capture("coin-transactions")
-                        onNodeWithText("Open in Activity").performScrollTo()
-                        capture("coin-transactions-scrolled")
-                        onNodeWithTag("detail-add-transaction").performScrollTo().performClick()
-                        capture("coin-manual-transaction")
-                        onNodeWithText("Close").performScrollTo().performClick()
-                        onNodeWithText("Bitcoin").performClick()
-                        onNodeWithTag("detail-Alerts").performScrollTo().performClick()
-                        onNodeWithText(
-                            "Price alerts are not available yet. Saved prices and manual observations are available in General.",
-                        ).performScrollTo()
-                            .assertIsDisplayed()
-                        capture("coin-alerts")
-                        onNodeWithTag("detail-Order book").performScrollTo().performClick()
-                        capture("coin-order-book")
-                        onNodeWithText("Close").performScrollTo().performClick()
-                        onNodeWithTag("destination-REPORTS").performClick()
+                        for (tab in listOf("Transactions", "Alerts", "Order book")) {
+                            onNodeWithTag("detail-$tab").performScrollTo().performClick()
+                            capture("coin-${tab.lowercase().replace(' ', '-')}")
+                        }
+                        onNodeWithTag("model-back").performClick()
+                        onNodeWithTag("add-transaction").performClick()
+                        capture("add-method")
+                        onNodeWithTag("choose-manual").performScrollTo().performClick()
+                        capture("manual-buy")
+                        onNodeWithText("Sell").performScrollTo().performClick()
+                        capture("manual-sell")
+                        onNodeWithContentDescription("Close").performClick()
+                        onNodeWithTag("model-INSIGHTS").performClick()
                         capture("insights")
-                        onNodeWithTag("page-content").performScrollToNode(hasText("↓  Export all active activity CSV"))
-                        capture("insights-export")
-                        onNodeWithText("↓  Export all active activity CSV").performClick()
-                        waitUntil(timeoutMillis = 10_000) { host.exportedName != null }
-                        assertEquals("valroot-activities.csv", host.exportedName)
-                        assertTrue(host.exported!!.isNotEmpty())
-                        onNodeWithTag("workspace-menu").performClick()
-                        capture("menu")
-                        onNodeWithText("Accounts").performClick()
-                        onNodeWithTag("page-content").performScrollToNode(hasText("Watch-only accounts"))
-                        onNodeWithText("Watch-only accounts").assertIsDisplayed()
+                        onNodeWithTag("model-content").performScrollToNode(hasText("Portfolio Performance"))
+                        capture("insights-performance")
+                        openConnections()
                         capture("accounts")
-                        onNodeWithTag("workspace-menu").performClick()
-                        onAllNodesWithText("Settings").onLast().performClick()
-                        onNodeWithTag("automatic-refresh").performScrollTo().performClick()
-                        onNodeWithTag("automatic-refresh-confirm").performClick()
-                        onNodeWithTag("wifi-only-refresh").performScrollTo().performClick()
-                        waitUntil(timeoutMillis = 10_000) { host.preferences == RefreshPreferences(true, true) }
+                        onNodeWithTag("model-back").performClick()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("settings-connections").fetchSemanticsNodes().isNotEmpty() }
                         capture("settings")
-                        onNodeWithTag("page-content").performScrollToNode(hasTestTag("appearance-dark"))
-                        capture("settings-appearance")
                     }
                 }
             }
@@ -159,12 +114,10 @@ class RewriteAcceptanceTest {
                 val before = app.snapshot().activityTotal
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
-                    openAdvancedTools()
-                    onNodeWithTag("destination-HOME").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("main-market").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("destination-OVERVIEW").performClick()
-                    onNodeWithTag("add-action").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("portfolio-history").performScrollTo().performClick()
+                    onNodeWithTag("history-add").performClick()
                     onNodeWithTag("source-choice-manual-activity").performScrollTo().performClick()
                     onNodeWithText("Record locally").performScrollTo().performClick()
                     onNodeWithText("Enter a BTC amount above zero with up to 8 decimal places.").performScrollTo().assertIsDisplayed()
@@ -209,25 +162,21 @@ class RewriteAcceptanceTest {
                         true,
                     ),
                 )
+                app.market.setFavorites(setOf(AssetId("bitcoin:btc")))
                 assertTrue(app.snapshot().valuations.isEmpty())
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
-                    openAdvancedTools()
-                    onNodeWithTag("destination-HOME").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("market-bitcoin:btc").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("market-bitcoin:btc").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(
+                        timeoutMillis = 10_000,
+                    ) { onAllNodesWithTag("market-favorites-bitcoin:btc").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("market-favorites-bitcoin:btc").performClick()
                     onNodeWithText("Market data only · no tracked holding").assertIsDisplayed()
                     onNodeWithText("Owned").assertDoesNotExist()
                     onNodeWithText("Total gains").assertDoesNotExist()
-                    onNodeWithText("BTC/USD · fresh").performScrollTo().assertIsDisplayed()
+                    onNodeWithText("Market quote · saved override", substring = true).performScrollTo().assertIsDisplayed()
                     onNodeWithTag("detail-Transactions").performScrollTo().performClick()
-                    waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("No transactions match this asset and filter.").fetchSemanticsNodes().isNotEmpty()
-                    }
-                    onNodeWithText("No transactions match this asset and filter.").performScrollTo().assertIsDisplayed()
-                    onNodeWithTag("detail-add-transaction").performScrollTo().performClick()
-                    onNodeWithText("Create manual account").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("detail-Transactions").assertIsDisplayed()
                     assertTrue(
                         app
                             .snapshot()
@@ -254,12 +203,11 @@ class RewriteAcceptanceTest {
                 )
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
-                    openAdvancedTools()
-                    onNodeWithTag("destination-HOME").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("main-market").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("destination-OVERVIEW").performClick()
-                    onNodeWithTag("add-action").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty() }
+                    openSettings()
+                    openSettingsRow("settings-data")
+                    openSettingsRow("settings-history")
+                    onNodeWithTag("history-add").performClick()
                     onNodeWithTag("source-choice-manual-activity").performScrollTo().performClick()
                     onNodeWithText("Account name").assertExists()
                     onNodeWithText("Manual account").assertIsDisplayed()
@@ -326,11 +274,9 @@ class RewriteAcceptanceTest {
                 app.prices.setAutomaticPortfolioConsent(false)
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
-                    openAdvancedTools()
-                    onNodeWithTag("destination-HOME").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("main-market").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("↻").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("model-refresh").performClick()
                     waitUntil(timeoutMillis = 10_000) { host.refreshCalls == 1 }
                     onNodeWithTag("automatic-portfolio-price-consent").assertDoesNotExist()
                     assertEquals(listOf(AssetId("USD")), app.prices.automaticCurrencies())
@@ -349,24 +295,22 @@ class RewriteAcceptanceTest {
                 val before = app.snapshot().valuations
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
-                    openAdvancedTools()
-                    onNodeWithTag("destination-HOME").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("main-market").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("↻").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("model-refresh").performClick()
                     onNodeWithTag("automatic-price-consent").assertExists()
                     assertEquals(0, host.refreshCalls)
                     onNodeWithTag("automatic-price-consent").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { app.prices.automaticConsent() }
                     onNodeWithText("Close").performScrollTo().performClick()
-                    onNodeWithText("↻").performClick()
+                    onNodeWithTag("model-refresh").performClick()
                     waitUntil(timeoutMillis = 10_000) { host.refreshCalls == 1 }
-                    onNodeWithText("Queued").assertIsNotEnabled()
+                    onNodeWithTag("model-refresh").assertIsNotEnabled()
                     runOnIdle { host.priceRefreshStatus.value = PriceRefreshPhase.RUNNING }
-                    onNodeWithText("Refreshing…").assertIsNotEnabled()
+                    onNodeWithTag("model-refresh").assertIsNotEnabled()
                     assertEquals(1, host.refreshCalls)
                     runOnIdle { host.priceRefreshStatus.value = PriceRefreshPhase.IDLE }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("↻").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-refresh").fetchSemanticsNodes().isNotEmpty() }
                     assertEquals(before, app.snapshot().valuations)
                 }
             }

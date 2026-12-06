@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +57,78 @@ internal fun ActivityRow(
     val a = item.activity
     val amounts = activityRowAmounts(a, accounts)
     val hidden = LocalAmountsHidden.current
+    if (!compact) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(date(a.occurredAtEpochMillis), Modifier.width(96.dp), style = MaterialTheme.typography.bodySmall)
+            Text(
+                a.movements
+                    .map { it.accountId }
+                    .distinct()
+                    .mapNotNull { id ->
+                        data.ownership.accounts
+                            .find { it.id == id }
+                            ?.label
+                    }.joinToString(" · ")
+                    .ifEmpty { "—" },
+                Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                item.label ?: activityName(a) ?: a.kind.name
+                    .lowercase()
+                    .replaceFirstChar { it.uppercase() },
+                Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Column(Modifier.weight(1.2f), horizontalAlignment = Alignment.End) {
+                amounts.quantities.forEach { (asset, quantity) ->
+                    Text(
+                        (
+                            "${if (quantity.sign > 0) "+" else ""}" +
+                                (
+                                    data.valuations.find { it.asset == asset }?.metadata?.let {
+                                        "${formatUnits(quantity, it.decimals)} ${it.symbol}"
+                                    } ?: "$quantity atomic units (${asset.value})"
+                                )
+                        ).hiddenIf(hidden),
+                        textAlign = TextAlign.End,
+                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (quantity.sign > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            Text(
+                a.status.name
+                    .lowercase()
+                    .replaceFirstChar { it.uppercase() },
+                Modifier.width(88.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color =
+                    if (a.status ==
+                        ActivityStatus.CONFIRMED
+                    ) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+            )
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -83,7 +157,7 @@ internal fun ActivityRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                date(a.occurredAtEpochMillis) + if (!compact) " · ${a.sources.size} source records" else "",
+                date(a.occurredAtEpochMillis),
                 color = Muted,
                 fontSize = 10.sp,
             )
@@ -116,5 +190,16 @@ internal fun ActivityRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun ActivityColumnHeadings() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Date", Modifier.width(96.dp), color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text("Account", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text("Type", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text("Amount", Modifier.weight(1.2f), color = Muted, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
+        Text("Status", Modifier.width(88.dp), color = Muted, style = MaterialTheme.typography.labelSmall)
     }
 }

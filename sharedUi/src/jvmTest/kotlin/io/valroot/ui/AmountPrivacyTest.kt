@@ -45,7 +45,7 @@ class AmountPrivacyTest {
                                     ?.joinToString()
                             }
                     assertTrue(dollars.all { it.contains("·") || it.contains("<$") }, dollars.toString())
-                    onNodeWithText("✧  What's going on?").performScrollTo().performClick()
+                    onNodeWithText("Explain value change").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Portfolio value").fetchSemanticsNodes().isNotEmpty() }
                     val explanation =
                         onAllNodesWithText("not an investment return", substring = true)

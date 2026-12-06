@@ -2,6 +2,8 @@ package io.valroot.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -165,8 +167,24 @@ internal fun ColumnScope.ModelPortfolioPages(
             }
         }
         Page.OVERVIEW -> {
-            PortfolioSelector(data, selectedPortfolio, onNewPortfolio, onPortfolio)
-            if (!data.hasActiveAccounts) EmptyPortfolio(onAdd)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    PortfolioSelector(data, selectedPortfolio, onNewPortfolio, onPortfolio)
+                }
+                if (data.hasActiveAccounts) {
+                    TextButton(onClick = { onAdvanced(Page.ACTIVITY) }, modifier = Modifier.testTag("portfolio-history")) {
+                        Text("Transaction history")
+                    }
+                }
+            }
+            if (!data.hasActiveAccounts) {
+                EmptyPortfolio(onAdd)
+                return
+            }
             val summary = pricingSummary(data.valuations)
             // The secondary total is shown only when it covers the same holdings as the main total.
             val secondary =
@@ -203,6 +221,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                 }
             val labels = HISTORY_RANGE_LABELS
             val delta = historyComparisonDelta(chart)
+            val coverage = remember(chart) { portfolioHistoryCoverage(chart) }
             ModelPortfolioSummary(
                 ModelPortfolioSummaryState(
                     balance = (summary.total?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
@@ -226,6 +245,9 @@ internal fun ColumnScope.ModelPortfolioPages(
                         ),
                     changeLabel = "Value change · ${labels[period] ?: "Selected period"}",
                     changeNote = reportedChangeNote(chart, data.currency, amountsHidden),
+                    changeIncludesMovements = delta != null,
+                    historyCoverage = coverage.note.takeUnless { chartLoading || chartError },
+                    compactChart = coverage.compact,
                     percentChange = portfolioValuePercent(chart),
                     selectedRange = labels[period] ?: "",
                     chartPoints = points,
@@ -257,7 +279,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                             chart,
                             data.currency,
                             amountsHidden,
-                        ) { portfolioChartData(chart, data.currency, amountsHidden) },
+                        ) { portfolioChartData(chart, data.currency, amountsHidden).takeIf { coverage.available >= 2 } },
                     loading = chartLoading,
                 ),
                 wide,
@@ -275,7 +297,6 @@ internal fun ColumnScope.ModelPortfolioPages(
                     }
                 },
             )
-            // Contributions and withdrawals are explained under "What's going on?"; only live status stays here.
             listOfNotNull(
                 if (chartLoading) {
                     "Updating history…"
