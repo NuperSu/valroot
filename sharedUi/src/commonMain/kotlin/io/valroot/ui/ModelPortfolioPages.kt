@@ -202,17 +202,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     }
                 }
             val labels = HISTORY_RANGE_LABELS
-            val firstTotal = chart.firstOrNull()?.let(::historyTotal)
-            val lastTotal = chart.lastOrNull()?.let(::historyTotal)
-            val delta =
-                if (chart.size >= 2 &&
-                    firstTotal != null &&
-                    lastTotal != null
-                ) {
-                    lastTotal - firstTotal
-                } else {
-                    null
-                }
+            val delta = historyComparisonDelta(chart)
             ModelPortfolioSummary(
                 ModelPortfolioSummaryState(
                     balance = (summary.total?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),

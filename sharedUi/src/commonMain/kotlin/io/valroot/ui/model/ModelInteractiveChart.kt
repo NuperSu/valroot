@@ -77,6 +77,21 @@ data class ChartData(
     val falls: Boolean get() = known.size >= 2 && known.last() < known.first()
 }
 
+/** The contiguous line segment containing [index], bounded by gaps and explicit breaks. */
+internal fun ChartData.segmentAt(index: Int): IntRange? {
+    if (values.getOrNull(index) == null) return null
+    var start = index
+    while (start > 0 && start !in breakBefore && values[start - 1] != null) start--
+    var end = index
+    while (end < values.lastIndex && end + 1 !in breakBefore && values[end + 1] != null) end++
+    return start..end
+}
+
+internal fun ChartData.segmentFalls(index: Int): Boolean = segmentAt(index)?.let { values[it.last]!! < values[it.first]!! } ?: false
+
+internal fun ChartData.segmentPercent(index: Int): String? =
+    segmentAt(index)?.takeIf { it.first != it.last }?.let { chartPercent(values[it.first], values[index]!!) }
+
 /** The line colour for [values]: [rising] unless the range ends lower than it starts. */
 fun trendColor(
     values: List<Double?>,
@@ -158,7 +173,7 @@ internal fun chartSummary(
 
 /**
  * A line or candle chart that shows the value under the pointer: hover with a mouse, or touch and drag. The tooltip
- * gives the value, its change since the first value in range, and the time. Candles are drawn only from [ChartData.candles];
+ * gives the value, its change since the first value in its segment, and the time. Candles are drawn only from [ChartData.candles];
  * without them the chart draws its line.
  */
 @Composable
@@ -172,8 +187,8 @@ fun ModelInteractiveChart(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val known = data.known
-    // A line over a range that ends lower is drawn in the falling colour, like a falling candle.
-    val line = if (data.falls) falling else tint
+
+    fun lineColor(index: Int) = if (data.segmentFalls(index)) falling else tint
     val candles = if (style == ChartStyle.CANDLES) data.candles.orEmpty() else emptyList()
     val knownCandles = candles.filterNotNull()
     val candleMode = knownCandles.isNotEmpty()
@@ -297,6 +312,7 @@ fun ModelInteractiveChart(
                     while (start < values.size && values[start] == null) start++
                     var end = start
                     while (end < values.size && values[end] != null && (end == start || end !in data.breakBefore)) end++
+                    val line = lineColor(start)
                     if (end - start >= 2) {
                         val path = Path()
                         for (i in start until end) {
@@ -327,7 +343,7 @@ fun ModelInteractiveChart(
                 selected?.let { index ->
                     val x = size.width * index / values.lastIndex
                     drawLine(muted, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                    values[index]?.let { drawCircle(line, 4.dp.toPx(), Offset(x, y(it, size.height))) }
+                    values[index]?.let { drawCircle(lineColor(index), 4.dp.toPx(), Offset(x, y(it, size.height))) }
                 }
             }
         }
@@ -354,7 +370,7 @@ fun ModelInteractiveChart(
                         listOfNotNull(
                             listOfNotNull(
                                 label(value),
-                                percent(value).takeIf { data.breakBefore.none { it <= index } },
+                                data.segmentPercent(index),
                             ).joinToString(" · "),
                             data.formatTime(data.times[index]),
                             data.pointNotes[index],

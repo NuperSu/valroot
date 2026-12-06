@@ -295,6 +295,26 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun incompletePerpetualEndpointsCannotProduceAHeadlineChange() {
+        val first = HistoryPoint(0, listOf(valuation("100")))
+        val last = HistoryPoint(1, listOf(valuation("150")), historicalPerpPnlEstimated = true)
+        val currency = AssetId("USD")
+        assertEquals("$50.00", portfolioValueDelta(listOf(first, last), currency))
+        assertEquals("50.00%", portfolioValuePercent(listOf(first, last)))
+        listOf(
+            listOf(first.copy(historicalPerpPnlIncomplete = true), last),
+            listOf(first, last.copy(historicalPerpPnlIncomplete = true)),
+            listOf(first.copy(historicalPerpPnlIncomplete = true), last.copy(historicalPerpPnlIncomplete = true)),
+        ).forEach { points ->
+            assertEquals(null, historyComparisonDelta(points))
+            assertEquals("—", portfolioValueDelta(points, currency))
+            assertEquals("—", portfolioValuePercent(points))
+            assertEquals("Value change · 1D · —", portfolioValueChange(points, currency, "1D"))
+            assertEquals("Value change · 1D · —", portfolioValueChange(points, currency, "1D", amountsHidden = true))
+        }
+    }
+
+    @Test
     fun historicalPerpetualPnlNoteExplainsEstimatesAndOmissions() {
         val ledger = HistoryPoint(0, listOf(valuation("100")))
         assertEquals(null, historicalPerpPnlNote(listOf(ledger)))

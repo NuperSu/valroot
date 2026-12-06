@@ -182,7 +182,10 @@ fun ModelPortfolioSummary(
             Text(it, color = colors.muted, fontSize = 15.sp, modifier = Modifier.testTag("portfolio-secondary-balance"))
         }
         state.changeLabel?.let { Text(it, color = colors.muted, fontSize = 12.sp) }
-        Row(Modifier.alpha(if (state.loading) .4f else 1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(
+            Modifier.alpha(if (state.loading) .4f else 1f).testTag("portfolio-value-change"),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
             Text(state.change, color = changeColor, fontSize = 17.sp)
             Text(
                 state.percentChange,

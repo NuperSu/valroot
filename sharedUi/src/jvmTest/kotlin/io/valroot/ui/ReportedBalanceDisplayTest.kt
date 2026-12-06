@@ -1,6 +1,9 @@
 package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -104,10 +107,20 @@ class ReportedBalanceDisplayTest {
                         note.startsWith(
                             "Includes +$40.00 from ",
                         ) &&
-                            note.endsWith(" balances that recorded activity does not account for."),
+                            " balances that recorded activity does not account for." in note &&
+                            note.endsWith(" Current reported value is shown separately from recorded history."),
                         note,
                     )
-                    assertTrue(onAllNodesWithContentDescription("change +", substring = true).fetchSemanticsNodes().isNotEmpty())
+                    assertTrue(
+                        onAllNodes(hasAnyAncestor(hasTestTag("portfolio-value-change")) and hasText("+$", substring = true))
+                            .fetchSemanticsNodes()
+                            .isNotEmpty(),
+                    )
+                    assertTrue(
+                        onAllNodesWithContentDescription("values shown in separate segments", substring = true)
+                            .fetchSemanticsNodes()
+                            .isNotEmpty(),
+                    )
                     // …while BTC's row shows its unrealized gain, not its value change over the period.
                     assertTrue(onAllNodesWithText("$73,500.00").fetchSemanticsNodes().isEmpty())
                 }

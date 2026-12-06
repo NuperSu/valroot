@@ -67,15 +67,8 @@ internal fun BalanceHero(
         )
         if (pricing.stale > 0) Text(stalePriceMessage(pricing.stale), color = Muted, fontSize = 12.sp)
         if (chartLoading && points.isNotEmpty()) Text("Updating history…", color = Muted, fontSize = 12.sp)
-        val firstValue = points.firstOrNull()?.let(::historyTotal)
-        val lastValue = points.lastOrNull()?.let(::historyTotal)
         Text(
-            "Value change · " +
-                if (points.size >= 2 && firstValue != null && lastValue != null) {
-                    money(lastValue - firstValue, data.currency).hiddenIf(LocalAmountsHidden.current)
-                } else {
-                    "—"
-                },
+            "Value change · " + portfolioValueDelta(points, data.currency).hiddenIf(LocalAmountsHidden.current),
             color = Muted,
             fontSize = 12.sp,
         )

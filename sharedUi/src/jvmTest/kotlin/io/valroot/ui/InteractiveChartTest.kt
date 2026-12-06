@@ -27,6 +27,8 @@ import io.valroot.ui.model.ChartStyle
 import io.valroot.ui.model.ModelInteractiveChart
 import io.valroot.ui.model.chartPercent
 import io.valroot.ui.model.chartSummary
+import io.valroot.ui.model.segmentFalls
+import io.valroot.ui.model.segmentPercent
 import io.valroot.ui.model.trendColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,6 +64,26 @@ class InteractiveChartTest {
         assertEquals(Color.Red, trendColor(listOf(5.0, null, 4.0), Color.Green, Color.Red))
         assertEquals(Color.Green, trendColor(listOf(5.0, 5.0), Color.Green, Color.Red))
         assertEquals(Color.Green, trendColor(listOf(null, 3.0), Color.Green, Color.Red))
+    }
+
+    @Test fun lineSegmentsUseTheirOwnTrendAndTooltipBaseline() {
+        val segments =
+            ChartData(
+                listOf(100.0, 110.0, 80.0, 90.0, null, 200.0, 180.0, 500.0),
+                (0L..7L).toList(),
+                { it.toString() },
+                { it.toString() },
+                breakBefore = setOf(2, 7),
+            )
+        assertEquals(false, segments.segmentFalls(0))
+        assertEquals(false, segments.segmentFalls(3))
+        assertEquals(true, segments.segmentFalls(5))
+        assertEquals(false, segments.segmentFalls(7))
+        assertEquals("+10.00%", segments.segmentPercent(1))
+        assertEquals("+12.50%", segments.segmentPercent(3))
+        assertEquals("-10.00%", segments.segmentPercent(6))
+        assertEquals(null, segments.segmentPercent(4))
+        assertEquals(null, segments.segmentPercent(7))
     }
 
     @Test fun aScreenReaderHearsTheRangeChangeLowAndHighButNoAmountsWhenHidden() {
@@ -132,7 +154,7 @@ class InteractiveChartTest {
                 )
             }
             waitForIdle()
-            onNodeWithText("$140 · +40.00%").assertExists()
+            onNodeWithText("$140 · +55.56%").assertExists()
             onNodeWithText("O ", substring = true).assertDoesNotExist()
         }
     }
@@ -152,7 +174,7 @@ class InteractiveChartTest {
                 )
             }
             waitForIdle()
-            onNodeWithText("$140 · +40.00%").assertExists()
+            onNodeWithText("$140 · +55.56%").assertExists()
             onNodeWithText("t7").assertExists()
             onNodeWithTag("interactive-chart").performMouseInput { exit() }
             waitForIdle()
@@ -212,7 +234,7 @@ class InteractiveChartTest {
             }
             waitForIdle()
             assertEquals(0, scroll.value)
-            onNodeWithText("$140 · +40.00%").assertExists()
+            onNodeWithText("$140 · +55.56%").assertExists()
             onNodeWithTag("interactive-chart").performTouchInput { up() }
         }
     }

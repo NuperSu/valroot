@@ -47,14 +47,25 @@ internal fun portfolioValueChange(
         if (delta == "—") "—" else delta.hiddenIf(amountsHidden) + if (percent == "—") "" else " ($percent)"
 }
 
+/** Endpoint changes require complete perpetual P&L at both boundaries. */
+internal fun historyComparisonDelta(points: List<HistoryPoint>): ExactDecimal? {
+    if (points.size < 2) return null
+    val first = points.first()
+    val last = points.last()
+    if (first.historicalPerpPnlIncomplete || last.historicalPerpPnlIncomplete) return null
+    val from = historyTotal(first) ?: return null
+    val to = historyTotal(last) ?: return null
+    return to - from
+}
+
 internal fun portfolioValuePercent(points: List<HistoryPoint>): String {
-    val first = points.firstOrNull()?.let(::historyTotal) ?: return "—"
-    val last = points.lastOrNull()?.let(::historyTotal) ?: return "—"
-    if (points.size < 2 || first.coefficient.sign <= 0) return "—"
+    val delta = historyComparisonDelta(points) ?: return "—"
+    val first = historyTotal(points.first()) ?: return "—"
+    if (first.coefficient.sign <= 0) return "—"
     val change =
         (
             io.valroot.core.model.Rational
-                .fromDecimal(last - first) /
+                .fromDecimal(delta) /
                 io.valroot.core.model.Rational
                     .fromDecimal(first)
         ) *
@@ -97,11 +108,7 @@ internal fun changeToneOf(label: String): io.valroot.ui.model.ModelChangeTone {
 internal fun portfolioValueDelta(
     points: List<HistoryPoint>,
     currency: AssetId,
-): String {
-    val first = points.firstOrNull()?.let(::historyTotal) ?: return "—"
-    val last = points.lastOrNull()?.let(::historyTotal) ?: return "—"
-    return if (points.size >= 2) money(last - first, currency) else "—"
-}
+): String = historyComparisonDelta(points)?.let { money(it, currency) } ?: "—"
 
 /**
  * What the change across [points] owes to balances a provider reports and recorded activity does not add up to, named
