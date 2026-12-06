@@ -82,6 +82,9 @@ internal fun HistoryInspector(
             } else {
                 "Value unavailable"
             }
+        if (selected == points.lastIndex && hasReportedCurrentPoint(points)) {
+            Text(REPORTED_CURRENT_POINT_NOTE, color = tint, fontSize = 12.sp)
+        }
         val unpriced = historyUnpriced(point)
         val partial =
             if (unpriced == 1) {

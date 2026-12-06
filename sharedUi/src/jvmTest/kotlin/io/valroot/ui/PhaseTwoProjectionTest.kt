@@ -249,10 +249,49 @@ class PhaseTwoProjectionTest {
         assertEquals("Value change · 1D · $55.00 (50.00%)", portfolioValueChange(points, AssetId("USD"), "1D"))
         assertEquals("Value change · 1D · ***** (50.00%)", portfolioValueChange(points, AssetId("USD"), "1D", amountsHidden = true))
         assertEquals(
-            "Includes +$30.00 from HYPE balances that recorded activity does not account for.",
+            "Includes +$30.00 from HYPE balances that recorded activity does not account for. " +
+                "Current reported value is shown separately from recorded history.",
             reportedChangeNote(points, AssetId("USD"), amountsHidden = false),
         )
         assertTrue(reportedChangeNote(points, AssetId("USD"), amountsHidden = true)!!.contains("*"))
+    }
+
+    @Test
+    fun reportedCurrentBalanceIsSeparateWithoutRemovingHistoryOrCurrentValue() {
+        val historical = HistoryPoint(0, listOf(valuation("100")))
+        val recent = HistoryPoint(500, listOf(valuation("98")))
+        val current =
+            HistoryPoint(
+                1000,
+                listOf(valuation("40")),
+                setOf(
+                    io.valroot.core.holdings
+                        .BalanceKey(account, asset),
+                ),
+                recordedValuations = listOf(valuation("97")),
+            )
+        val chart = requireNotNull(portfolioChartData(listOf(historical, recent, current), AssetId("USD"), false))
+        assertEquals(listOf(100.0, 98.0, 40.0), chart.values)
+        assertEquals(listOf(0L, 500L, 1000L), chart.times)
+        assertEquals(setOf(2), chart.breakBefore)
+        assertEquals(REPORTED_CURRENT_POINT_NOTE, chart.pointNotes[2])
+        val note = reportedChangeNote(listOf(historical, recent, current), AssetId("USD"), false)
+        assertTrue(requireNotNull(note).contains("-$57.00"))
+
+        val consistent =
+            requireNotNull(
+                portfolioChartData(
+                    listOf(historical, recent, current.copy(reportedBalanceDifferences = emptySet())),
+                    AssetId("USD"),
+                    false,
+                ),
+            )
+        assertEquals(chart.values, consistent.values)
+        assertEquals(emptySet(), consistent.breakBefore)
+        assertEquals(emptyMap(), consistent.pointNotes)
+        val noCurrentValue = current.copy(valuations = listOf(valuation(null)))
+        assertTrue(hasReportedCurrentPoint(listOf(noCurrentValue)))
+        assertEquals(false, hasReportedCurrentPoint(listOf(noCurrentValue.copy(recordedValuations = emptyList()))))
     }
 
     @Test

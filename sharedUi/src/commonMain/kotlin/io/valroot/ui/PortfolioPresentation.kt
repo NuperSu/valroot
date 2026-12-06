@@ -34,12 +34,15 @@ internal fun portfolioChartData(
 ): ChartData? {
     if (points.size < 2) return null
     val span = points.last().atMillis - points.first().atMillis
+    val hasReportedEndpoint = hasReportedCurrentPoint(points)
     return ChartData(
         points.map { point -> historyTotal(point)?.toString()?.toDoubleOrNull()?.takeIf(Double::isFinite) },
         points.map { it.atMillis },
         { it.asMoney(currency) },
         { chartTime(it, span) },
         hideValues,
+        breakBefore = if (hasReportedEndpoint) setOf(points.lastIndex) else emptySet(),
+        pointNotes = if (hasReportedEndpoint) mapOf(points.lastIndex to REPORTED_CURRENT_POINT_NOTE) else emptyMap(),
     )
 }
 

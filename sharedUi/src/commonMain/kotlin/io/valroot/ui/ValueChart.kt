@@ -78,6 +78,7 @@ internal fun ValueChart(
                 } else {
                     val x = size.width * index / (values.size - 1).coerceAtLeast(1)
                     val y = (size.height * (0.9 - 0.8 * ((v - min) / range))).toFloat()
+                    if (index == points.lastIndex && hasReportedCurrentPoint(points)) pen = false
                     if (pen) path.lineTo(x, y) else path.moveTo(x, y)
                     pen = true
                     drawCircle(stroke, 2.5f, Offset(x, y))

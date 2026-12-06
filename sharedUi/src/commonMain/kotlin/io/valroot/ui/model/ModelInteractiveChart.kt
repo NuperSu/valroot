@@ -62,6 +62,10 @@ data class ChartData(
     val hideValues: Boolean = false,
     /** Market candles for the same range, with a null slot at a gap. Without candles the chart draws its line. */
     val candles: List<Candle?>? = null,
+    /** Start a separate line segment at these samples without discarding their values or times. */
+    val breakBefore: Set<Int> = emptySet(),
+    /** Context shown alongside the selected sample. */
+    val pointNotes: Map<Int, String> = emptyMap(),
 ) {
     init {
         require(values.size == times.size)
@@ -146,7 +150,7 @@ internal fun chartSummary(
         to = data.formatTime(data.times[points.last()])
     }
     val range = "Chart from ${data.formatTime(from)} to $to"
-    val change = "change ${chartPercent(first, last)}"
+    val change = if (data.breakBefore.isEmpty()) "change ${chartPercent(first, last)}" else "reported current balance shown separately"
     if (data.hideValues) return "$range: $change"
     return "$range: from ${data.formatValue(first)} to ${data.formatValue(last)}, $change, " +
         "low ${data.formatValue(low)}, high ${data.formatValue(high)}"
@@ -292,7 +296,7 @@ fun ModelInteractiveChart(
                 while (start < values.size) {
                     while (start < values.size && values[start] == null) start++
                     var end = start
-                    while (end < values.size && values[end] != null) end++
+                    while (end < values.size && values[end] != null && (end == start || end !in data.breakBefore)) end++
                     if (end - start >= 2) {
                         val path = Path()
                         for (i in start until end) {
@@ -318,7 +322,7 @@ fun ModelInteractiveChart(
                     } else if (end - start == 1) {
                         drawCircle(line, 2.dp.toPx(), Offset(size.width * start / values.lastIndex, y(values[start]!!, size.height)))
                     }
-                    start = end + 1
+                    start = if (end < values.size && values[end] != null) end else end + 1
                 }
                 selected?.let { index ->
                     val x = size.width * index / values.lastIndex
@@ -347,7 +351,14 @@ fun ModelInteractiveChart(
                     if (value == null) {
                         listOf("No value", data.formatTime(data.times[index]))
                     } else {
-                        listOf(listOfNotNull(label(value), percent(value)).joinToString(" · "), data.formatTime(data.times[index]))
+                        listOfNotNull(
+                            listOfNotNull(
+                                label(value),
+                                percent(value).takeIf { data.breakBefore.none { it <= index } },
+                            ).joinToString(" · "),
+                            data.formatTime(data.times[index]),
+                            data.pointNotes[index],
+                        )
                     }
                 }
             val fraction =

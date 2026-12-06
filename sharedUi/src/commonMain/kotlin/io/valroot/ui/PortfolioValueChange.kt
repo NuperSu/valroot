@@ -9,6 +9,16 @@ import io.valroot.core.model.ExactDecimal
 /** History range chips by the period they select: days back, or -1 for an hour, -2 for the year to date, 0 for all. */
 internal val HISTORY_RANGE_LABELS = mapOf(-1 to "1H", 1 to "1D", 7 to "1W", 30 to "1M", 90 to "3M", -2 to "YTD", 365 to "1Y", 0 to "ALL")
 
+internal const val REPORTED_CURRENT_POINT_NOTE = "Reported current balance · separate from recorded history"
+
+/** A priced balance difference makes the current sample a different quantity basis from recorded history. */
+internal fun hasReportedCurrentPoint(points: List<HistoryPoint>): Boolean {
+    val point = points.lastOrNull() ?: return false
+    val differingAssets = point.reportedBalanceDifferences.map { it.asset }.toSet()
+    return (point.valuations.asSequence() + point.recordedValuations.asSequence())
+        .any { it.asset in differingAssets && it.value != null && it.priceStatus == PriceStatus.FRESH }
+}
+
 internal fun historyBoundariesDiffer(points: List<HistoryPoint>): Boolean =
     points.firstOrNull()?.reportedBalanceDifferences?.isNotEmpty() == true ||
         points.lastOrNull()?.reportedBalanceDifferences?.isNotEmpty() == true
@@ -95,7 +105,9 @@ internal fun reportedChangeNote(
     val first = points.first()
     val last = points.last()
     val excess = reportedExcess(last) - reportedExcess(first)
-    if (excess.coefficient.sign == 0) return null
+    if (excess.coefficient.sign == 0) {
+        return if (hasReportedCurrentPoint(points)) "Current reported value is shown separately from recorded history." else null
+    }
     val names =
         listOf(first, last)
             .flatMap { point ->
@@ -112,7 +124,8 @@ internal fun reportedChangeNote(
                 .fromDecimal(excess),
             currency,
         ).hiddenIf(amountsHidden)
-    return "Includes $amount from ${names.joinedNames()} balances that recorded activity does not account for."
+    return "Includes $amount from ${names.joinedNames()} balances that recorded activity does not account for." +
+        if (hasReportedCurrentPoint(points)) " Current reported value is shown separately from recorded history." else ""
 }
 
 /** The value [point]'s reported balances add beyond the quantities recorded activity adds up to. */
