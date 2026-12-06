@@ -2,6 +2,7 @@ package io.valroot.core.application
 
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.bitcoin.bitcoinMainnetAddress
+import io.valroot.core.exchange.hyperliquid.HyperliquidFundingHistory
 import io.valroot.core.exchange.hyperliquid.HyperliquidHistoricalValuation
 import io.valroot.core.holdings.BalanceCoverage
 import io.valroot.core.holdings.BalanceKey
@@ -100,7 +101,7 @@ class AnalyticsService internal constructor(
                 emptyMap()
             }
         val balances =
-            historicalBalances(times, inScope).map { ledgerBalance ->
+            historicalBalances(times, if (displayReported) selected else emptySet(), inScope).map { ledgerBalance ->
                 val balance = perps[ledgerBalance.atMillis]?.apply(ledgerBalance) ?: ledgerBalance
                 val view = if (displayReported) displayBalance(balance, knownAt) else balance
                 view.scoped(inScope) to balance
@@ -155,10 +156,17 @@ class AnalyticsService internal constructor(
 
     private fun historicalBalances(
         times: List<Long>,
+        fundingScope: Set<AccountId> = emptySet(),
         included: (BalanceKey) -> Boolean,
     ): List<BalanceView> =
-        context.boundedLedger.withActivities { pages, _, _ ->
-            holdings.historicalSeries(pages.flatten().map { it.activity }, times, BalanceCoverage.UNKNOWN, included)
+        context.boundedLedger.withActivities { pages, _, effective ->
+            val funding =
+                if (fundingScope.isNotEmpty()) {
+                    HyperliquidFundingHistory(context).adjustments(times, fundingScope) { effective(it)?.activity }
+                } else {
+                    emptySequence()
+                }
+            holdings.historicalSeries(pages.flatten().map { it.activity }, times, BalanceCoverage.UNKNOWN, funding, included)
         }
 
     /** Earliest confirmed activity in the selected account scope, for historical chart bounds. */

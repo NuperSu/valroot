@@ -20,6 +20,12 @@ data class BalanceKey(
     val asset: AssetId,
 )
 
+internal data class TimedBalanceChange(
+    val atMillis: Long,
+    val key: BalanceKey,
+    val units: ExactInteger,
+)
+
 data class BalanceView(
     val quantities: Map<BalanceKey, ExactInteger>,
     val coverage: BalanceCoverage,
@@ -179,18 +185,27 @@ class HoldingsRepository(
         activities: Sequence<Activity>,
         times: List<Long>,
         coverage: BalanceCoverage,
+        adjustments: Sequence<TimedBalanceChange> = emptySequence(),
         included: (BalanceKey) -> Boolean,
     ): List<BalanceView> {
         if (times.isEmpty()) return emptyList()
         val instants = times.distinct().sorted()
         val deltas = List(instants.size) { mutableMapOf<BalanceKey, ExactInteger>() }
+
+        fun deltaAt(atMillis: Long): MutableMap<BalanceKey, ExactInteger> {
+            val index = instants.binarySearch(atMillis).let { if (it < 0) -it - 1 else it }
+            return deltas[index]
+        }
         activities.filter { it.status == ActivityStatus.CONFIRMED && it.occurredAtEpochMillis <= instants.last() }.forEach { activity ->
-            val index = instants.binarySearch(activity.occurredAtEpochMillis).let { if (it < 0) -it - 1 else it }
-            val delta = deltas[index]
+            val delta = deltaAt(activity.occurredAtEpochMillis)
             activity.movements.forEach { movement ->
                 val key = BalanceKey(movement.accountId, movement.amount.assetId)
                 if (included(key)) delta[key] = (delta[key] ?: ExactInteger.ZERO) + movement.amount.atomicUnits
             }
+        }
+        adjustments.filter { it.atMillis <= instants.last() && included(it.key) }.forEach { adjustment ->
+            val delta = deltaAt(adjustment.atMillis)
+            delta[adjustment.key] = (delta[adjustment.key] ?: ExactInteger.ZERO) + adjustment.units
         }
         val amounts = mutableMapOf<BalanceKey, ExactInteger>()
         val results =

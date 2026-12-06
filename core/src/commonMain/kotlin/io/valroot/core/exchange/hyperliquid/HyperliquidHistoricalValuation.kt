@@ -93,43 +93,51 @@ internal class HyperliquidHistoricalValuation(
                 .firstOrNull { it.source == FuturesSource.API }
                 ?.snapshot
         val actual = futures?.positions.orEmpty().filter { it.product == FuturesProduct.perpDex("") }
-        val earliestEvidence = fills.minOfOrNull { it.atMillis }
+        val cursors = context.exchangeSync.cursors(account)
+        val rawHistoryMissing =
+            HyperliquidPerpSync.BACKFILL_TO in cursors ||
+                (fills.isEmpty() && cursors[HyperliquidPerpSync.ROWS] != "1")
         val openWithoutFills = actual.any { position -> fills.none { it.coin == position.instrument } }
         val historyTimes = times.filterNot(current)
-        val positions = HyperliquidPositionHistory.positions(fills, historyTimes)
-        val instruments = positions.values.flatMap { it.keys }.toSet()
-        val prices = HyperliquidPerpPrices(context.db).prices(instruments, historyTimes)
         val stream = context.exchangeSync.streams(account)[HyperliquidDecoder.FILLS]
         val gap = context.exchangeSync.streamEnds(account)[HyperliquidDecoder.FILLS]?.takeIf { it.reason == StreamEndReason.GAP }
+        val positions = HyperliquidPositionHistory.positions(fills, historyTimes, gap?.let { it.fromMillis..it.toMillis })
+        val instruments = positions.values.flatMap { it.keys }.toSet()
+        val prices = HyperliquidPerpPrices(context.db).prices(instruments, historyTimes)
         val report =
             if (times.any(current)) context.holdings.latestReported(Hyperliquid.BALANCE_PROVIDER, times.max())[key] else null
 
         return times.distinct().mapNotNull { at ->
             if (bounds.none { (from, until) -> at >= from && (until == null || at < until) }) return@mapNotNull null
             if (current(at)) {
-                // Compare the current reported balance against its ledger plus the exact P&L reported in the same sync.
-                if (report == null || futures?.complete != true || report.atMillis != futures.takenAtMillis || report.atMillis > at) {
+                if (report == null && futures?.complete == true && actual.isEmpty() && futures.takenAtMillis <= at) {
                     return@mapNotNull null
                 }
-                if (actual.any { it.unrealized == null }) return@mapNotNull null
+                // Compare the current reported balance against its ledger plus the exact P&L reported in the same sync.
+                if (report == null || futures?.complete != true || report.atMillis != futures.takenAtMillis || report.atMillis > at) {
+                    return@mapNotNull AccountSample(at, key, null)
+                }
+                if (actual.any { it.unrealized == null }) return@mapNotNull AccountSample(at, key, null)
+                val amount = actual.fold(Rational.ZERO) { sum, position -> sum + Rational.fromDecimal(requireNotNull(position.unrealized)) }
+                return@mapNotNull AccountSample(at, key, amount.atomicUnits(decimals))
+            }
+            // A complete position snapshot anchors this instant, including an explicitly flat account.
+            if (futures?.complete == true && futures.takenAtMillis == at && actual.all { it.unrealized != null }) {
                 val amount = actual.fold(Rational.ZERO) { sum, position -> sum + Rational.fromDecimal(requireNotNull(position.unrealized)) }
                 return@mapNotNull AccountSample(at, key, amount.atomicUnits(decimals))
             }
             val open = positions[at].orEmpty()
-            if (openWithoutFills ||
-                (gap != null && at in gap.fromMillis..gap.toMillis) ||
-                (
-                    earliestEvidence != null &&
-                        at < earliestEvidence &&
-                        fills.any {
-                            it.atMillis == earliestEvidence && it.startPosition?.coefficient?.sign != 0
-                        }
-                )
+            if (stream == null ||
+                stream.toMillis < at ||
+                (!stream.complete && at < stream.fromMillis) ||
+                rawHistoryMissing ||
+                openWithoutFills ||
+                (gap != null && at >= gap.fromMillis && (at <= gap.toMillis || fills.isEmpty())) ||
+                open.values.any { it.entry == null }
             ) {
                 return@mapNotNull AccountSample(at, key, null)
             }
             if (open.isEmpty()) return@mapNotNull null
-            if (stream == null || stream.toMillis < at) return@mapNotNull AccountSample(at, key, null)
             var total = Rational.ZERO
             for ((instrument, position) in open) {
                 val price = prices[instrument]?.get(at) ?: return@mapNotNull AccountSample(at, key, null)

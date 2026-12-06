@@ -105,4 +105,34 @@ class HyperliquidPositionHistoryTest {
         assertNull(samples.getValue(1).getValue("BTC").entry)
         assertNull(samples.getValue(2).getValue("BTC").entry)
     }
+
+    @Test
+    fun eachInstrumentHasItsOwnMissingOpening() {
+        val samples =
+            HyperliquidPositionHistory.positions(
+                listOf(fill("1", 1, "0", "1", "100"), fill("2", 100, "5", "1", "100", coin = "ETH")),
+                listOf(50),
+            )
+        assertNull(samples.getValue(50).getValue("ETH").entry)
+    }
+
+    @Test
+    fun gapInvalidatesPositionsUntilZeroOrReversalAfterItsEnd() {
+        val samples =
+            HyperliquidPositionHistory.positions(
+                listOf(
+                    fill("1", 1, "0", "1", "100"),
+                    fill("2", 20, "0", "1", "110"),
+                    fill("3", 60, "1", "2", "90", false),
+                    fill("4", 70, "-1", "1", "90"),
+                ),
+                listOf(10, 30, 55, 60, 70),
+                0L..50L,
+            )
+        assertNull(samples.getValue(10).getValue("BTC").entry)
+        assertNull(samples.getValue(30).getValue("BTC").entry)
+        assertNull(samples.getValue(55).getValue("BTC").entry)
+        assertEquals(Rational.of("90"), samples.getValue(60).getValue("BTC").entry)
+        assertTrue(samples.getValue(70).isEmpty())
+    }
 }

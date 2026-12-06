@@ -106,7 +106,7 @@ class HyperliquidTransport(
             try {
                 openConnection(Hyperliquid.URL)
             } catch (_: Exception) {
-                throw IllegalStateException("Could not reach Hyperliquid.")
+                throw HyperliquidException(-1, "Could not reach Hyperliquid.")
             }
         try {
             connection.requestMethod = "POST"
@@ -125,13 +125,13 @@ class HyperliquidTransport(
                 }
                 code in 200..299 -> return read(connection.inputStream)
                 code in 300..399 -> throw IllegalStateException("Hyperliquid answered from an unexpected place.")
-                code in 400..499 -> throw IllegalStateException("Hyperliquid refused the request.")
+                code in 400..499 -> throw HyperliquidException(code, "Hyperliquid refused the request.")
                 else -> throw HyperliquidException(code, "Hyperliquid is unavailable.")
             }
         } catch (_: SocketTimeoutException) {
             throw HyperliquidException(-1, "Hyperliquid did not respond in time.")
         } catch (_: IOException) {
-            throw IllegalStateException("Could not reach Hyperliquid.")
+            throw HyperliquidException(-1, "Could not reach Hyperliquid.")
         } finally {
             connection.disconnect()
         }

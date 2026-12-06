@@ -151,6 +151,27 @@ internal class CandleStore(
             .takeIf { it[0] != null }
             ?.let { (it[0]!!.toLong() - series.low) to (it[1]!!.toLong() - series.low) }
 
+    /** Open time of the first missing candle between saved closes in the requested interval. */
+    fun firstInteriorGap(
+        series: Series,
+        fromMillis: Long,
+        untilMillis: Long,
+    ): Long? {
+        if (fromMillis >= untilMillis) return null
+        return db
+            .query(
+                "SELECT c.id FROM $ROWS_TABLE c WHERE c.id>=CAST(? AS INTEGER) AND c.id<CAST(? AS INTEGER) " +
+                    "AND NOT EXISTS (SELECT 1 FROM $ROWS_TABLE n WHERE n.id=c.id+CAST(? AS INTEGER)) ORDER BY c.id LIMIT 1",
+                listOf(
+                    (series.low + fromMillis).toString(),
+                    (series.low + untilMillis).toString(),
+                    series.intervalMillis.toString(),
+                ),
+            ).singleOrNull()
+            ?.single()
+            ?.let { it.toLong() - series.low }
+    }
+
     /**
      * Removes candles of [series] that closed before [beforeMillis], older than any range shows at its length, but only
      * those whose whole period a saved longer candle of the same source, coin and currency covers. The longest saved

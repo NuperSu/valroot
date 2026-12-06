@@ -56,6 +56,20 @@ internal object HyperliquidPooled {
         val period: Int = 0,
     )
 
+    internal class FundingDay(
+        val key: String,
+        val events: List<Event>,
+    ) {
+        val lastPayment get() = events.last().atMillis
+        val total get() = events.fold(ZERO) { sum, event -> sum + event.perp }
+    }
+
+    fun fundingDays(events: List<Event>): List<FundingDay> =
+        events
+            .filter { it.row.stream == HyperliquidPerps.FUNDING }
+            .groupBy { it.period to it.atMillis.floorDiv(DAY_MILLIS) }
+            .map { (periodAndDay, payments) -> FundingDay(fundingKey(periodAndDay.second, periodAndDay.first), payments) }
+
     /** The pooled periods as of [mode]'s observation at [now]. An unknown mode leaves the periods as recorded. */
     fun periods(
         previous: ExchangeSnapshot?,

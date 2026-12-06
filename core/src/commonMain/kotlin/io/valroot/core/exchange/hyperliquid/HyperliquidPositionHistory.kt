@@ -14,10 +14,11 @@ internal object HyperliquidPositionHistory {
         fun pnl(price: ExactDecimal): Rational? = entry?.let { (Rational.fromDecimal(price) - it) * Rational.fromDecimal(size) }
     }
 
-    /** Samples after all fills at each requested millisecond; an absent market is flat. */
+    /** Samples after all fills; unknown entries also retain evidence of missing position history. */
     fun positions(
         fills: List<HyperliquidFill>,
         times: List<Long>,
+        gap: LongRange? = null,
     ): Map<Long, Map<String, Position>> {
         val groups =
             fills
@@ -27,17 +28,38 @@ internal object HyperliquidPositionHistory {
                 .entries
                 .sortedBy { it.key }
         val current = mutableMapOf<String, Position>()
+        // Each market has its own opening: another market's earlier fill proves nothing about it.
+        val markets = groups.asSequence().flatMap { it.value.asSequence() }.groupBy { it.coin }
+        for ((coin, market) in markets) {
+            val (first, ordered) = order(market.takeWhile { it.atMillis == market.first().atMillis }, ZERO)
+            val start = first.first().startPosition
+            if (!ordered || start?.coefficient?.sign != 0 || !first.first().valid()) {
+                current[coin] = Position(start ?: ZERO, null)
+            }
+        }
+        var gapStarted = false
+
+        fun invalidateGap() {
+            for (coin in markets.keys) {
+                current[coin] = Position(current[coin]?.size ?: ZERO, null)
+            }
+            gapStarted = true
+        }
         val result = mutableMapOf<Long, Map<String, Position>>()
         var next = 0
         for (time in times.distinct().sorted()) {
             while (next < groups.size && groups[next].key <= time) {
+                if (gap != null && !gapStarted && groups[next].key >= gap.first) invalidateGap()
                 for ((coin, group) in groups[next].value.groupBy { it.coin }) {
                     val prior = current[coin]
                     val ordered = order(group, prior?.size ?: ZERO)
                     var position = prior
                     for (fill in ordered.first) position = apply(position, fill)
-                    if (!ordered.second) position = position?.copy(entry = null)
-                    if (position == null || (position.size.coefficient.sign == 0 && ordered.second)) {
+                    val inGap = gap != null && groups[next].key in gap
+                    if (!ordered.second || inGap) position = position?.copy(entry = null)
+                    val last = ordered.first.last()
+                    val flat = position?.size?.coefficient?.sign == 0 && last.startPosition != null && last.valid()
+                    if (position == null || (flat && ordered.second && !inGap)) {
                         current.remove(coin)
                     } else {
                         current[coin] = position
@@ -45,6 +67,7 @@ internal object HyperliquidPositionHistory {
                 }
                 next++
             }
+            if (gap != null && !gapStarted && time >= gap.first) invalidateGap()
             result[time] = current.toMap()
         }
         return result
@@ -61,7 +84,7 @@ internal object HyperliquidPositionHistory {
         val end = start + delta
         val entry =
             when {
-                fill.sz.coefficient.sign <= 0 || fill.px.coefficient.sign <= 0 || fill.side !in listOf("B", "A") -> null
+                !fill.valid() -> null
                 fill.startPosition == null -> null
                 end.coefficient.sign == 0 -> null
                 start.coefficient.sign == 0 || start.coefficient.sign != end.coefficient.sign -> Rational.fromDecimal(fill.px)
@@ -71,6 +94,8 @@ internal object HyperliquidPositionHistory {
             }
         return Position(end, entry)
     }
+
+    private fun HyperliquidFill.valid(): Boolean = sz.coefficient.sign > 0 && px.coefficient.sign > 0 && (side == "B" || side == "A")
 
     private fun absolute(value: ExactDecimal): Rational =
         Rational.fromDecimal(if (value.coefficient.sign < 0) ExactDecimal(-value.coefficient, value.scale) else value)

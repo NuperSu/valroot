@@ -1,6 +1,7 @@
 package io.valroot.core.exchange.hyperliquid
 
 import io.valroot.core.application.RefreshCancelled
+import io.valroot.core.exchange.ExchangeApiException
 import io.valroot.core.exchange.RequestBudget
 import io.valroot.core.market.CandleStore
 import io.valroot.core.market.MarketCandle
@@ -46,34 +47,51 @@ internal class HyperliquidPerpPrices(
         now: Long,
         budget: RequestBudget<HyperliquidRequest>,
     ) {
-        var requests = 0
-        for (coin in instruments.distinct().filter { ':' !in it && !HyperliquidPerps.isSpot(it) }) {
-            for (tier in TIERS) {
-                if (budget.spent || requests >= MAX_REQUESTS) return
-                val series = store.series(SOURCE, coin, CURRENCY, tier.millis)
-                val end = now / tier.millis * tier.millis
-                if (series.fetchedAt >= end) continue
-                val desired = maxOf(0, earliest - tier.millis, end - tier.millis * tier.retained)
-                val span = store.span(series)
-                val from =
-                    if (series.coveredFrom != null && series.coveredFrom <= desired) {
-                        maxOf(desired, span?.second ?: series.fetchedAt)
-                    } else {
-                        desired
+        val jobs =
+            instruments
+                .distinct()
+                .filter { ':' !in it && !HyperliquidPerps.isSpot(it) }
+                .flatMap { coin ->
+                    TIERS.mapIndexed { priority, tier ->
+                        Fetch(coin, tier, priority, store.series(SOURCE, coin, CURRENCY, tier.millis))
                     }
-                try {
-                    requests++
-                    val payload = budget.send(Hyperliquid.candles(coin, tier.name, from, now))
-                    val candles = parse(payload, coin, tier.millis, now)
-                    store.save(series, candles, end, from)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: RefreshCancelled) {
-                    throw e
-                } catch (_: Exception) {
-                    // Price history is optional; account records and funding remain available independently.
-                    return
+                }.sortedWith(compareBy<Fetch> { it.series.fetchedAt }.thenBy { it.priority }.thenBy { it.coin })
+        var requests = 0
+        val refused = mutableSetOf<String>()
+        for ((coin, tier, _, series) in jobs) {
+            if (budget.spent || requests >= MAX_REQUESTS) return
+            if (coin in refused) continue
+            val end = now / tier.millis * tier.millis
+            if (series.fetchedAt >= end) continue
+            val desired = maxOf(0, earliest - tier.millis, end - tier.millis * tier.retained)
+            val span = store.span(series)
+            val from =
+                if (series.coveredFrom != null && series.coveredFrom <= desired) {
+                    // Replay a bounded recent window for delayed or omitted provider candles.
+                    val recent = maxOf(desired, minOf(span?.second ?: series.fetchedAt, series.fetchedAt) - tier.millis * OVERLAP)
+                    val earlier =
+                        if (span != null && end / DAY_MILLIS > series.fetchedAt / DAY_MILLIS) {
+                            store.firstInteriorGap(series, maxOf(desired, span.first), span.second)
+                        } else {
+                            null
+                        }
+                    minOf(recent, earlier ?: recent)
+                } else {
+                    desired
                 }
+            try {
+                requests++
+                val payload = budget.send(Hyperliquid.candles(coin, tier.name, from, now))
+                val candles = parse(payload, coin, tier.millis, now)
+                store.save(series, candles, end, from)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RefreshCancelled) {
+                throw e
+            } catch (e: Exception) {
+                if (e is ExchangeApiException && e.stopsRefresh) return
+                // A contract refusal leaves other instruments eligible for optional enrichment.
+                refused += coin
             }
         }
     }
@@ -82,6 +100,15 @@ internal class HyperliquidPerpPrices(
         internal const val SOURCE = "hyperliquid-perp-trade"
         private const val CURRENCY = "usdc"
         private const val MAX_REQUESTS = 25
+        private const val OVERLAP = 12L
+        private const val DAY_MILLIS = 86_400_000L
+
+        private data class Fetch(
+            val coin: String,
+            val tier: Tier,
+            val priority: Int,
+            val series: CandleStore.Series,
+        )
 
         private data class Tier(
             val name: String,
