@@ -69,6 +69,20 @@ internal class CandleStore(
         return Series(id, intervalMillis, row[1]!!.toLong(), row[2]?.toLong())
     }
 
+    /** Looks up a saved series without creating tables or rows, including during analytics reads. */
+    fun findSeries(
+        source: String,
+        coin: String,
+        currency: String,
+        intervalMillis: Long,
+    ): Series? =
+        db
+            .query(
+                "SELECT id, fetched_at, covered_from FROM $SERIES_TABLE WHERE source=? AND coin=? AND currency=? AND interval_millis=CAST(? AS INTEGER)",
+                listOf(source, coin, currency.lowercase(), intervalMillis.toString()),
+            ).singleOrNull()
+            ?.let { Series(it[0]!!.toLong(), intervalMillis, it[1]!!.toLong(), it[2]?.toLong()) }
+
     /**
      * Saves closed [candles] of [series] (a later save of the same close time replaces it). For a fetch, notes its time
      * [fetchedAt] and how far back it asked ([fromMillis]).

@@ -35,14 +35,32 @@ internal fun portfolioChartData(
     if (points.size < 2) return null
     val span = points.last().atMillis - points.first().atMillis
     val hasReportedEndpoint = hasReportedCurrentPoint(points)
+    val breaks =
+        buildSet {
+            points.zipWithNext().forEachIndexed { index, (previous, current) ->
+                if (previous.historicalPerpPnlIncomplete != current.historicalPerpPnlIncomplete) {
+                    add(index + 1)
+                }
+            }
+            if (hasReportedEndpoint) add(points.lastIndex)
+        }
     return ChartData(
         points.map { point -> historyTotal(point)?.toString()?.toDoubleOrNull()?.takeIf(Double::isFinite) },
         points.map { it.atMillis },
         { it.asMoney(currency) },
         { chartTime(it, span) },
         hideValues,
-        breakBefore = if (hasReportedEndpoint) setOf(points.lastIndex) else emptySet(),
-        pointNotes = if (hasReportedEndpoint) mapOf(points.lastIndex to REPORTED_CURRENT_POINT_NOTE) else emptyMap(),
+        breakBefore = breaks,
+        pointNotes =
+            buildMap {
+                points.forEachIndexed { index, point ->
+                    when {
+                        point.historicalPerpPnlIncomplete -> put(index, "Historical perpetual P&L is incomplete")
+                        point.historicalPerpPnlEstimated -> put(index, "Includes estimated perpetual P&L")
+                    }
+                }
+                if (hasReportedEndpoint) put(points.lastIndex, REPORTED_CURRENT_POINT_NOTE)
+            },
     )
 }
 

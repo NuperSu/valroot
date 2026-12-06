@@ -294,6 +294,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                 } else {
                     null
                 },
+                historicalPerpPnlNote(chart),
                 if (summary.stale > 0) stalePriceMessage(summary.stale) else null,
                 if (summary.missing > 0) "${summary.missing} unpriced asset${if (summary.missing == 1) "" else "s"} excluded" else null,
             ).takeIf { it.isNotEmpty() }?.let { notes ->

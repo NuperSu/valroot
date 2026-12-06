@@ -78,6 +78,10 @@ data class HistoryPoint(
     val reportedBalanceDifferences: Set<BalanceKey> = emptySet(),
     /** The [reportedBalanceDifferences] assets valued at the quantities recorded activity adds up to, at the same prices. */
     val recordedValuations: List<AssetValuation> = emptyList(),
+    /** Historical perpetual P&L uses the last closed trade candle as an estimate of the market mark. */
+    val historicalPerpPnlEstimated: Boolean = false,
+    /** At least one historical perpetual balance could not be valued from the saved evidence. */
+    val historicalPerpPnlIncomplete: Boolean = false,
 )
 
 data class AccountAnalytics(

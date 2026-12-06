@@ -295,6 +295,42 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun historicalPerpetualPnlNoteExplainsEstimatesAndOmissions() {
+        val ledger = HistoryPoint(0, listOf(valuation("100")))
+        assertEquals(null, historicalPerpPnlNote(listOf(ledger)))
+        assertEquals(
+            "Hyperliquid historical unrealized P&L is estimated using perpetual candle closes.",
+            historicalPerpPnlNote(listOf(ledger.copy(historicalPerpPnlEstimated = true))),
+        )
+        assertEquals(
+            "Some Hyperliquid historical unrealized P&L is missing because fill or price history is incomplete.",
+            historicalPerpPnlNote(listOf(ledger.copy(historicalPerpPnlIncomplete = true))),
+        )
+        assertEquals(
+            "Hyperliquid historical unrealized P&L is estimated using perpetual candle closes. " +
+                "Some Hyperliquid historical unrealized P&L is missing because fill or price history is incomplete.",
+            historicalPerpPnlNote(
+                listOf(
+                    ledger.copy(historicalPerpPnlEstimated = true),
+                    ledger.copy(atMillis = 1, historicalPerpPnlIncomplete = true),
+                ),
+            ),
+        )
+        val series =
+            requireNotNull(
+                portfolioChartData(
+                    listOf(
+                        ledger.copy(historicalPerpPnlEstimated = true),
+                        ledger.copy(atMillis = 1, historicalPerpPnlIncomplete = true),
+                    ),
+                    AssetId("USD"),
+                    false,
+                ),
+            )
+        assertEquals(setOf(1), series.breakBefore)
+    }
+
+    @Test
     fun unitPricePercentPreservesTinyExactPricesAndMissingEvidence() {
         assertEquals(
             "Price change · 1H · +100.00%",

@@ -11,6 +11,17 @@ internal val HISTORY_RANGE_LABELS = mapOf(-1 to "1H", 1 to "1D", 7 to "1W", 30 t
 
 internal const val REPORTED_CURRENT_POINT_NOTE = "Reported current balance · separate from recorded history"
 
+/** Explains estimated or omitted Hyperliquid perpetual unrealized P&L represented in the sampled history. */
+internal fun historicalPerpPnlNote(points: List<HistoryPoint>): String? {
+    val estimated = points.any { it.historicalPerpPnlEstimated }
+    val incomplete = points.any { it.historicalPerpPnlIncomplete }
+    if (!estimated && !incomplete) return null
+    return buildList {
+        if (estimated) add("Hyperliquid historical unrealized P&L is estimated using perpetual candle closes.")
+        if (incomplete) add("Some Hyperliquid historical unrealized P&L is missing because fill or price history is incomplete.")
+    }.joinToString(" ")
+}
+
 /** A priced balance difference makes the current sample a different quantity basis from recorded history. */
 internal fun hasReportedCurrentPoint(points: List<HistoryPoint>): Boolean {
     val point = points.lastOrNull() ?: return false

@@ -73,6 +73,7 @@ class HyperliquidTransport(
                 "userFillsByTime" to "\"tid\":",
                 "userFunding" to "\"fundingRate\":",
                 "historicalOrders" to "\"statusTimestamp\":",
+                "candleSnapshot" to "\"T\":",
             )
     }
 
@@ -85,8 +86,11 @@ class HyperliquidTransport(
         }
         pacer.await(weight(request.type), beforeRequest)
         val answer = send(request)
-        // Answers that list items cost one more unit of weight per 20 items.
-        ITEM_MARKERS[request.type]?.let { marker -> pacer.charge((answer.split(marker).size - 1 + 19) / 20) }
+        // Candle answers add one unit per 60 candles; account-history answers add one per 20 items.
+        ITEM_MARKERS[request.type]?.let { marker ->
+            val perWeight = if (request.type == "candleSnapshot") 60 else 20
+            pacer.charge((answer.split(marker).size - 1 + perWeight - 1) / perWeight)
+        }
         return answer
     }
 

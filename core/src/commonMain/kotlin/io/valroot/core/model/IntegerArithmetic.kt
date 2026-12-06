@@ -51,7 +51,7 @@ internal object DecimalStringArithmetic {
         return divideExact(n, divisor).toString() to divideExact(d, divisor).toString()
     }
 
-    private fun divRem(
+    internal fun divRem(
         a: ExactInteger,
         b: ExactInteger,
     ): Pair<ExactInteger, ExactInteger> {

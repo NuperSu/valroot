@@ -2,6 +2,7 @@ package io.valroot.core.application
 
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.bitcoin.bitcoinMainnetAddress
+import io.valroot.core.exchange.hyperliquid.HyperliquidHistoricalValuation
 import io.valroot.core.holdings.BalanceCoverage
 import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.holdings.BalanceView
@@ -92,8 +93,15 @@ class AnalyticsService internal constructor(
         val quote = app.assets.portfolioCurrency(portfolio)
         val knownAt = now()
         val inScope: (BalanceKey) -> Boolean = { it.account in selected && included(it) }
+        val perps =
+            if (displayReported) {
+                HyperliquidHistoricalValuation(context).samples(times, selected) { isCurrent(it, knownAt) }
+            } else {
+                emptyMap()
+            }
         val balances =
-            historicalBalances(times, inScope).map { balance ->
+            historicalBalances(times, inScope).map { ledgerBalance ->
+                val balance = perps[ledgerBalance.atMillis]?.apply(ledgerBalance) ?: ledgerBalance
                 val view = if (displayReported) displayBalance(balance, knownAt) else balance
                 view.scoped(inScope) to balance
             }
@@ -139,6 +147,8 @@ class AnalyticsService internal constructor(
                 } else {
                     valuations(recorded.scoped { it.account in selected && included(it) && it.asset in differing })
                 },
+                historicalPerpPnlEstimated = perps[at]?.estimated == true,
+                historicalPerpPnlIncomplete = perps[at]?.incomplete == true,
             )
         }
     }

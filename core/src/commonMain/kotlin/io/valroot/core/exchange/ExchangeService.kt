@@ -30,6 +30,10 @@ private val COIN_ID = Regex("[a-z0-9][a-z0-9-]{0,99}")
 class ExchangeService internal constructor(
     ctx: AppContext,
 ) : AppService(ctx) {
+    internal val hyperliquidPerpPrices get() =
+        io.valroot.core.exchange.hyperliquid
+            .HyperliquidPerpPrices(db)
+
     /**
      * The coin each of an exchange's [symbols] is, as its shared exchange asset. Symbols matched before keep their coin;
      * new ones are matched by [io.valroot.core.exchange.ExchangeAssets.resolve] and saved. A symbol that cannot be matched

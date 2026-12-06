@@ -335,7 +335,11 @@ internal fun insightsState(
         range = range,
         ranges = ranges,
         history = portfolioChartData(chart, currency, hidden),
-        historyNote = reportedChangeNote(chart, currency, hidden),
+        historyNote =
+            listOfNotNull(
+                reportedChangeNote(chart, currency, hidden),
+                historicalPerpPnlNote(chart),
+            ).joinToString(" ").ifEmpty { null },
         performance =
             if (historyError) {
                 ModelReturnState(status = "Historical values could not be loaded for this period.")

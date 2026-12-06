@@ -150,7 +150,7 @@ internal fun chartSummary(
         to = data.formatTime(data.times[points.last()])
     }
     val range = "Chart from ${data.formatTime(from)} to $to"
-    val change = if (data.breakBefore.isEmpty()) "change ${chartPercent(first, last)}" else "reported current balance shown separately"
+    val change = if (data.breakBefore.isEmpty()) "change ${chartPercent(first, last)}" else "values shown in separate segments"
     if (data.hideValues) return "$range: $change"
     return "$range: from ${data.formatValue(first)} to ${data.formatValue(last)}, $change, " +
         "low ${data.formatValue(low)}, high ${data.formatValue(high)}"

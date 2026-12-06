@@ -52,6 +52,14 @@ class Rational(
 
     override fun toString() = "$numerator/$denominator"
 
+    /** Converts to atomic units once, truncating toward zero. */
+    internal fun atomicUnits(scale: Int): ExactInteger {
+        val negative = numerator.sign < 0
+        val magnitude = if (negative) -numerator else numerator
+        val units = DecimalStringArithmetic.divRem(magnitude.timesPowerOfTen(scale), denominator).first
+        return if (negative) -units else units
+    }
+
     companion object {
         val ZERO = of("0")
 

@@ -148,6 +148,20 @@ class HyperliquidConnector(
             reported[HyperliquidDecoder.USDC] = (reported[HyperliquidDecoder.USDC] ?: ExactDecimal.parse("0")) + perpUsdc
         }
         app.exchanges.recordReportedBalances(ExchangeKind.HYPERLIQUID, account, now, reported, Hyperliquid.BALANCE_PROVIDER)
+        if (!pooledPeriods.isNullOrEmpty() && !budget.spent) {
+            val perpFills =
+                app.futures
+                    .records(listOf(account), io.valroot.core.futures.FuturesRecordKind.FILL)
+                    .map { it.second }
+                    .filter { it.venue == ExchangeKind.HYPERLIQUID && ':' !in it.instrument }
+            val openInstruments = HyperliquidPerps.snapshot(perpPayload, now, emptyList()).positions.map { it.instrument }
+            app.exchanges.hyperliquidPerpPrices.refresh(
+                openInstruments + perpFills.map { it.instrument },
+                perpFills.minOfOrNull { it.atMillis } ?: now,
+                now,
+                budget,
+            )
+        }
         return !fillsDone || !ledgerDone || !perpsDone
     }
 

@@ -94,22 +94,35 @@ internal object HyperliquidPooled {
         val events =
             rows
                 .mapNotNull { event(it, address) }
-                .sortedWith(compareBy({ it.atMillis }, { it.row.stream }, { it.row.key }))
-        val bounds =
-            periods.map { period ->
-                val start =
-                    if (period.inferStart) {
-                        inferredStart(events.takeWhile { it.atMillis <= period.fromMillis }) ?: period.fromMillis
-                    } else {
-                        period.fromMillis
-                    }
-                start to period.untilMillis
-            }
+                .sortedWith(EVENT_ORDER)
+        val bounds = bounds(events, periods)
         return events.mapNotNull { event ->
             val period = bounds.indexOfFirst { (from, until) -> event.atMillis >= from && (until == null || event.atMillis < until) }
             event.copy(period = period).takeIf { !event.standardOnly && event.movements.isNotEmpty() && period >= 0 }
         }
     }
+
+    fun resolvedPeriods(
+        rows: List<ExchangeRow>,
+        address: String,
+        periods: List<ExchangePooledPeriod>,
+    ): List<Pair<Long, Long?>> = bounds(rows.mapNotNull { event(it, address) }.sortedWith(EVENT_ORDER), periods)
+
+    private fun bounds(
+        events: List<Event>,
+        periods: List<ExchangePooledPeriod>,
+    ): List<Pair<Long, Long?>> =
+        periods.map { period ->
+            val start =
+                if (period.inferStart) {
+                    inferredStart(events.takeWhile { it.atMillis <= period.fromMillis }) ?: period.fromMillis
+                } else {
+                    period.fromMillis
+                }
+            start to period.untilMillis
+        }
+
+    private val EVENT_ORDER = compareBy<Event>({ it.atMillis }, { it.row.stream }, { it.row.key })
 
     private fun inferredStart(events: List<Event>): Long? {
         val lastStandard = events.lastOrNull { it.standardOnly }?.atMillis

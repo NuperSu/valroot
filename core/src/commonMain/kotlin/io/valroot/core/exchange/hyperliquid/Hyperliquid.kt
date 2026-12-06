@@ -172,6 +172,7 @@ object Hyperliquid {
             "userFunding",
             "frontendOpenOrders",
             "historicalOrders",
+            "candleSnapshot",
         )
 
     /** Most fills one `userFillsByTime` answer holds. */
@@ -208,6 +209,29 @@ object Hyperliquid {
             }
         }.toString(),
     )
+
+    /** Public perpetual trade candles; provider close timestamps are inclusive. */
+    fun candles(
+        coin: String,
+        interval: String,
+        from: Long,
+        to: Long,
+    ): HyperliquidRequest =
+        HyperliquidRequest(
+            "candleSnapshot",
+            buildJsonObject {
+                put("type", "candleSnapshot")
+                put(
+                    "req",
+                    buildJsonObject {
+                        put("coin", coin)
+                        put("interval", interval)
+                        put("startTime", from)
+                        put("endTime", to)
+                    },
+                )
+            }.toString(),
+        )
 
     fun role(user: String) = request("userRole", mapOf("user" to evmAddress(user)))
 
