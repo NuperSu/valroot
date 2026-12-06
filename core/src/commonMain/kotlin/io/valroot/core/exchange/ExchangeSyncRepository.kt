@@ -218,6 +218,18 @@ class ExchangeSyncRepository(
         return imports.annotateBybitFills(account, aliased)
     }
 
+    /** Raw rows of one stream containing [text], without loading or annotating the account's other history. */
+    fun rowsContaining(
+        account: AccountId,
+        stream: String,
+        text: String,
+    ): List<ExchangeRow> =
+        db
+            .query(
+                "SELECT stream, key, at, payload, source FROM exchange_rows WHERE account=? AND stream=? AND instr(payload, ?) > 0",
+                listOf(account.value, stream, text),
+            ).map { ExchangeRow(it[0]!!, it[1]!!, it[2]!!.toLong(), it[3]!!, it[4]!!) }
+
     fun saveRow(
         account: AccountId,
         row: ExchangeRow,

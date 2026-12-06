@@ -5,6 +5,7 @@ import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.SourceRefreshOptions
 import io.valroot.core.exchange.ExchangeAssets
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.ExchangeRow
 import io.valroot.core.exchange.HistoryCoverage
 import io.valroot.core.exchange.StreamEndReason
 import io.valroot.core.exchange.imports.FuturesFlow
@@ -66,10 +67,11 @@ class HyperliquidConnectorTest {
             time: Long,
             oid: Long = tid,
             start: String = "0",
+            direction: String = "Buy",
         ) {
             fills +=
                 time to
-                """{"coin":"$coin","px":"$px","sz":"$sz","side":"$side","time":$time,"startPosition":"$start","dir":"Buy","closedPnl":"0",
+                """{"coin":"$coin","px":"$px","sz":"$sz","side":"$side","time":$time,"startPosition":"$start","dir":"$direction","closedPnl":"0",
                 |"hash":"0x${tid.toString(16).padStart(64, '0')}","oid":$oid,"crossed":true,"fee":"$fee","tid":$tid,"feeToken":"$feeToken"}
                 """.trimMargin().replace("\n", "")
         }
@@ -195,6 +197,62 @@ class HyperliquidConnectorTest {
         info: FakeInfo,
         limit: Int = HyperliquidConnector.MAX_REQUESTS,
     ) = HyperliquidConnector(limit) { _, request -> info.post(request) }.refresh(app, SourceRefreshOptions())
+
+    @Test fun dustConversionsWithReusedTradeIdsAreRecoveredWithoutReplacingSavedTrades() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val old = now - 100_000_000L
+            val recent = old + 10_000
+            val info =
+                FakeInfo().apply {
+                    abstraction = "unifiedAccount"
+                    fill("@107", 0, "A", "20", "0.001", "0", "USDC", old, direction = "Spot Dust Conversion")
+                    fill("@107", 0, "A", "20", "0.002", "0", "USDC", old, direction = "Spot Dust Conversion")
+                    fill("@107", 0, "A", "20", "0.003", "0", "USDC", recent, direction = "Spot Dust Conversion")
+                }
+            val ordinary =
+                FakeInfo().apply { fill("@107", 1, "B", "20", "0.006", "0", "USDC", old - 1) }.fills.single()
+            val stream = HyperliquidDecoder.FILLS
+            app.exchanges.saveRows(
+                ExchangeKind.HYPERLIQUID,
+                account,
+                address,
+                listOf(
+                    ExchangeRow(stream, "@107:1:B", ordinary.first, ordinary.second, ""),
+                    ExchangeRow(stream, "@107:0:A", recent, info.fills.last().second, ""),
+                ),
+                HyperliquidDecoder.VERSION,
+            )
+            app.exchanges.saveCursor(account, "hyperliquid:fills:through", (now + 1).toString())
+            val interrupted =
+                HyperliquidConnector { _, request ->
+                    check(request.type != "userFillsByTime") { "History is unavailable" }
+                    info.post(request)
+                }.refresh(app, SourceRefreshOptions())
+            assertEquals(listOf(JobState.FAILED), interrupted.jobs)
+            assertEquals(setOf("@107:1:B", "@107:0:A"), app.exchanges.rowKeys(account, stream))
+
+            assertEquals(listOf(JobState.COMPLETED), refresh(app, info).jobs)
+            val keys = app.exchanges.rowKeys(account, stream)
+            assertEquals(4, keys.size)
+            assertEquals(2, keys.count { it.startsWith("@107:0:A:dust:$old:") })
+            assertTrue("@107:1:B" in keys)
+            assertTrue("@107:0:A" in keys)
+            assertEquals(4, tradesByOrder(app).size)
+            val quantity =
+                tradesByOrder(app)
+                    .flatMap { it.movements }
+                    .filter { it.amount.assetId == ExchangeAssets.asset("hyperliquid") }
+                    .fold(ExactInteger.ZERO) { sum, move -> sum + move.amount.atomicUnits }
+            assertEquals(ExactInteger.ZERO, quantity)
+
+            info.requests.clear()
+            assertEquals(listOf(JobState.COMPLETED), refresh(app, info).jobs)
+            assertEquals(keys, app.exchanges.rowKeys(account, stream))
+            val read = info.requests.single { it.type == "userFillsByTime" }
+            assertTrue(Hyperliquid.row(read.body)["startTime"].toString().toLong() > recent)
+        }
+    }
 
     /** A standard-mode account: spot trades, spot transfers and spot↔perp transfers, with perp-only records ignored. */
     private fun standardAccount() =

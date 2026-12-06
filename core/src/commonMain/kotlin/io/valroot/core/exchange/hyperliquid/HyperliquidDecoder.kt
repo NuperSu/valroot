@@ -139,7 +139,7 @@ object HyperliquidDecoder : ExchangeHistory {
             val sources = setOf(SourceRecordId(row.source))
             when (row.stream) {
                 FILLS -> {
-                    val fill = Hyperliquid.parseFills("[${row.payload}]").single()
+                    val fill = Hyperliquid.parseFills("[${row.payload}]").single().copy(savedKey = row.key)
                     val (base, quote) =
                         snapshot.pairs[fill.coin] ?: run {
                             ledger.failures += "Hyperliquid market ${fill.coin} is not listed, so its trade is left out"

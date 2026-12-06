@@ -4,6 +4,7 @@ import io.valroot.core.evm.evmAddress
 import io.valroot.core.exchange.ExchangeApiException
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.parseBounded
+import io.valroot.core.storage.sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -117,12 +118,27 @@ data class HyperliquidFill(
     val raw: String,
     /** The account's position in the fill's base token before it, which chains fills of one moment in execution order. */
     val startPosition: ExactDecimal? = null,
+    val dustConversion: Boolean = false,
+    internal val savedKey: String? = null,
 ) {
     /** Spot markets are named `BASE/QUOTE` or `@<index>`; perpetuals never contain `/` or start with `@`. */
     val spot: Boolean get() = coin.startsWith("@") || '/' in coin
 
-    /** The saved record's key: market, trade ID and side, since a self-trade gives both sides one trade ID. */
-    val key: String get() = "$coin:$tid:$side"
+    /** Market, trade ID and side identify an ordinary fill, even in a self-trade. */
+    internal val tradeKey: String get() = "$coin:$tid:$side"
+
+    /** Spot dust conversions reuse IDs. Time and the fill's amounts distinguish the conversions. */
+    val key: String =
+        savedKey ?: if (spot && dustConversion) {
+            val evidence =
+                listOf(px, sz, fee, startPosition).joinToString("|") { amount ->
+                    val text = amount?.toString().orEmpty()
+                    if ('.' in text) text.trimEnd('0').trimEnd('.') else text
+                }
+            "$tradeKey:dust:$atMillis:${sha256("$evidence|$feeToken").take(24)}"
+        } else {
+            tradeKey
+        }
 
     val buy: Boolean get() = side == "B"
 }
@@ -369,6 +385,7 @@ object Hyperliquid {
                 o.text("hash"),
                 o.toString(),
                 runCatching { decimal(o.text("startPosition")) }.getOrNull(),
+                o.text("dir") == "Spot Dust Conversion",
             )
         }
 

@@ -84,6 +84,7 @@ class HyperliquidConnector(
         ) = app.exchanges.savePage(ExchangeKind.HYPERLIQUID, account, uid, rows, HyperliquidDecoder.VERSION, state, cursors)
         val perpSync = HyperliquidPerpSync(app, account, uid, budget, now)
         perpSync.prepareBackfill()
+        val legacyDustKeys = prepareDustFillRead(app, account)
         options.onProgress("Hyperliquid · trades")
         val fillsDone =
             readForward(app, account, HyperliquidDecoder.FILLS, now, budget, ::save, countsFills = true) { from, to ->
@@ -93,7 +94,12 @@ class HyperliquidConnector(
                 fills.map { fill ->
                     PageItem(
                         fill.atMillis,
-                        if (fill.spot) ExchangeRow(HyperliquidDecoder.FILLS, fill.key, fill.atMillis, fill.raw, "") else null,
+                        if (fill.spot) {
+                            val key = legacyDustKeys[fill.key] ?: fill.key
+                            ExchangeRow(HyperliquidDecoder.FILLS, key, fill.atMillis, fill.raw, "")
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -145,6 +151,29 @@ class HyperliquidConnector(
         return !fillsDone || !ledgerDone || !perpsDone
     }
 
+    /** Re-read available fills once, keeping retained records, gaps and the activity IDs of saved conversions. */
+    private fun prepareDustFillRead(
+        app: PortfolioApplication,
+        account: AccountId,
+    ): Map<String, String> {
+        val stream = HyperliquidDecoder.FILLS
+        val legacy =
+            app.exchanges
+                .savedRowsContaining(account, stream, "\"Spot Dust Conversion\"")
+                .mapNotNull { row ->
+                    val fill = Hyperliquid.parseFills("[${row.payload}]").single()
+                    (fill.key to row.key).takeIf { fill.spot && fill.dustConversion && row.key == fill.tradeKey }
+                }.toMap()
+        if (legacy.isNotEmpty() && app.exchanges.cursors(account)[DUST_FILL_READING] == null) {
+            app.exchanges.saveStreamEndAndCursors(
+                account,
+                null,
+                mapOf(throughKey(stream) to "0", countKey(stream) to "0", DUST_FILL_READING to "1"),
+            )
+        }
+        return legacy
+    }
+
     /**
      * Reads [stream] forward from where it stopped (less [OVERLAP_MILLIS], for records indexed late) up to [end], saving
      * each page's records. Returns false when the budget ran out first.
@@ -159,8 +188,8 @@ class HyperliquidConnector(
         countsFills: Boolean,
         page: (from: Long, to: Long) -> List<PageItem>,
     ): Boolean {
-        val throughKey = "hyperliquid:$stream:through"
-        val countKey = "hyperliquid:$stream:pass-count"
+        val throughKey = throughKey(stream)
+        val countKey = countKey(stream)
         val cursors = app.exchanges.cursors(account)
         val through = cursors[throughKey]?.toLongOrNull() ?: 0L
         var state = app.exchanges.streams(account)[stream]
@@ -217,6 +246,10 @@ class HyperliquidConnector(
         return true
     }
 
+    private fun throughKey(stream: String) = "hyperliquid:$stream:through"
+
+    private fun countKey(stream: String) = "hyperliquid:$stream:pass-count"
+
     /** Records that [stream] misses records before [atMillis], which no later read can recover. */
     private fun gap(
         app: PortfolioApplication,
@@ -230,6 +263,8 @@ class HyperliquidConnector(
     )
 
     companion object {
+        private const val DUST_FILL_READING = "hyperliquid:spot-dust-reading"
+
         /** Requests per account and refresh; a first refresh of a busy account continues with the next refresh. */
         const val MAX_REQUESTS = 200
 

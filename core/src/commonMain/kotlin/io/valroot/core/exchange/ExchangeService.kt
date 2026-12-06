@@ -646,6 +646,12 @@ class ExchangeService internal constructor(
     /** The saved records of an exchange account. */
     internal fun savedRows(account: AccountId): List<io.valroot.core.exchange.ExchangeRow> = exchangeSync.rows(account)
 
+    internal fun savedRowsContaining(
+        account: AccountId,
+        stream: String,
+        text: String,
+    ): List<io.valroot.core.exchange.ExchangeRow> = exchangeSync.rowsContaining(account, stream, text)
+
     /** Saves one record in the caller's transaction. */
     internal fun saveRowInTransaction(
         account: AccountId,

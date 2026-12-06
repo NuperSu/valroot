@@ -231,7 +231,7 @@ The mode read now says nothing about what an older ledger entry meant, so it onl
 
 ## From records to activities
 
-Activity IDs are `hyperliquid:<address>:fill:<market>:<trade ID>:<side>` and `hyperliquid:<address>:ledger:<key>`. The account is the address's spot balance:
+Regular fills use `hyperliquid:<address>:fill:<market>:<trade ID>:<side>`, and ledger updates use `hyperliquid:<address>:ledger:<key>`. Spot dust conversions can reuse a trade ID. Valroot identifies each conversion by its time and fill amounts, retaining the activity ID of any already saved conversion. The first sync of an affected account rereads the fills still available and keeps existing records. The account is the address's spot balance:
 
 - **Spot fills** are trades of the market's base and quote token (`PURR/USDC` or `@<universe index>`, resolved through `spotMeta`), at exactly price × size. The fee is a movement in its fee token; a negative fee (rebate) is a reward. For fills sharing a base token and millisecond, Valroot looks for a sequence consistent with the reported `startPosition` values. A fee affects the base position only when charged in the base token. For complete standard-mode history, Valroot works back from the spot snapshot through all recorded movements to establish a starting position. When the evidence leaves more than one order possible, the accounting report records the fills as provisional and reconciliation uses the net movement at that millisecond.
 - **Spot transfers and sends** that debit or credit the address's spot balance are transfers out or in; the sender's `fee` (in `feeToken`, USDC when not named) and `nativeTokenFee` (HYPE) are fees.
