@@ -40,7 +40,7 @@ internal class AndroidHost(
     override val lockDelayMillis: Long get() = privacyLock.delayMillis
     override val wifiOnlyRefreshSupported: Boolean = true
     override val alertCheckNote: String =
-        "Checked against CoinGecko's top 250 list about every 15 minutes. Your phone may delay checks to save battery."
+        "Price checks use CoinGecko’s top 250 when Valroot opens and in the background, at best every 15 minutes. Android may delay checks."
     override val logoCacheDirectory: String = activity.cacheDir.resolve("logos").path
     override val defaultDeviceName: String
         get() =
@@ -108,7 +108,9 @@ internal class AndroidHost(
         onResult: (String) -> Unit,
     ) = backups.saveBackup(password, onResult)
 
-    override val openedBackup: kotlinx.coroutines.flow.StateFlow<String?> get() = state.openedBackup
+    override val openedBackup: kotlinx.coroutines.flow.StateFlow<io.valroot.ui.BackupSelection?> get() = state.openedBackup
+
+    override fun selectRestoreBackup(onResult: (String?) -> Unit) = backups.selectRestoreBackup(onResult)
 
     override fun forgetOpenedBackup() = backups.forgetOpenedBackup()
 
@@ -134,9 +136,10 @@ internal class AndroidHost(
     val pendingBackup: android.net.Uri? get() = state.openedBackupUri
 
     override fun restoreBackup(
+        selection: io.valroot.ui.BackupSelection,
         password: String,
         onResult: (String) -> Unit,
-    ) = backups.restoreBackup(password, onResult)
+    ) = backups.restoreBackup(selection, password, onResult)
 
     override fun verifyAccountingOrder(onResult: (String) -> Unit) = sync.verifyAccountingOrder(onResult)
 

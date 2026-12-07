@@ -167,9 +167,16 @@ internal class DesktopHost(
     ) = backups.saveBackup(password, onResult)
 
     override fun restoreBackup(
+        selection: io.valroot.ui.BackupSelection,
         password: String,
         onResult: (String) -> Unit,
-    ) = backups.restoreBackup(password, onResult)
+    ) = backups.restoreBackup(selection, password, onResult)
+
+    override val openedBackup: kotlinx.coroutines.flow.StateFlow<io.valroot.ui.BackupSelection?> get() = backups.openedBackup
+
+    override fun selectRestoreBackup(onResult: (String?) -> Unit) = backups.selectRestoreBackup(onResult)
+
+    override fun forgetOpenedBackup() = backups.forgetOpenedBackup()
 
     override val backupWork: kotlinx.coroutines.flow.StateFlow<String?> get() = state.backupWork
 

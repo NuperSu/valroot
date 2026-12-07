@@ -118,7 +118,7 @@ class RewriteAcceptanceTest {
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     onNodeWithTag("portfolio-history").performScrollTo().performClick()
                     onNodeWithTag("history-add").performClick()
-                    onNodeWithTag("source-choice-manual-activity").performScrollTo().performClick()
+                    onNodeWithTag("choose-manual").performScrollTo().performClick()
                     onNodeWithText("Record locally").performScrollTo().performClick()
                     onNodeWithText("Enter a BTC amount above zero with up to 8 decimal places.").performScrollTo().assertIsDisplayed()
                     assertEquals(before, app.snapshot().activityTotal)
@@ -208,7 +208,7 @@ class RewriteAcceptanceTest {
                     openSettingsRow("settings-data")
                     openSettingsRow("settings-history")
                     onNodeWithTag("history-add").performClick()
-                    onNodeWithTag("source-choice-manual-activity").performScrollTo().performClick()
+                    onNodeWithTag("choose-manual").performScrollTo().performClick()
                     onNodeWithText("Account name").assertExists()
                     onNodeWithText("Manual account").assertIsDisplayed()
                     onNodeWithText("Create manual account").performScrollTo().performClick()
@@ -364,6 +364,7 @@ class RewriteAcceptanceTest {
         ) = onResult("Not used")
 
         override fun restoreBackup(
+            selection: BackupSelection,
             password: String,
             onResult: (String) -> Unit,
         ) = onResult("Not used")

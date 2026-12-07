@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -33,7 +34,26 @@ class ExchangeImportEntryTest {
         }
     }
 
-    @Test fun walletAndTraditionalChoosersUseEvmForHyperliquid() {
+    @Test fun addOpensExchangeExportsAndReturnsToTheChooser() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            TestHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                runDesktopComposeUiTest(width = 560, height = 900) {
+                    setContent { ValrootApp(app, host) }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("add-transaction").performClick()
+                    onNodeWithTag("choose-exchange-import").performScrollTo().performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("exchange-import-files").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithText("Close").performClick()
+                    onNodeWithTag("choose-exchange-import").assertIsEnabled()
+                }
+            }
+        }
+    }
+
+    @Test fun walletChooserUsesEvmForHyperliquid() {
         runDesktopComposeUiTest(width = 800, height = 1400) {
             setContent {
                 WalletKindDialog({}, {}, {}, onExchange = {}, onSolana = {})
@@ -42,13 +62,6 @@ class ExchangeImportEntryTest {
             assertTrue(onAllNodesWithTag("connect-kind-hyperliquid").fetchSemanticsNodes().isEmpty())
             // Exchange accounts have their own choice, so Connect Wallet does not repeat them.
             assertTrue(onAllNodesWithTag("connect-kind-bybit").fetchSemanticsNodes().isEmpty())
-        }
-        runDesktopComposeUiTest(width = 800, height = 1400) {
-            setContent {
-                SupportedSourceDialog({}, {}, {}, onEvm = {}, onExchange = {})
-            }
-            onNodeWithTag("source-choice-evm").performScrollTo().assertIsEnabled()
-            assertTrue(onAllNodesWithTag("source-choice-hyperliquid").fetchSemanticsNodes().isEmpty())
         }
     }
 

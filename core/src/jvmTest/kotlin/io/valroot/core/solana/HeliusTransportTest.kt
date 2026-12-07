@@ -86,7 +86,7 @@ class HeliusTransportTest {
         }
         assertFailsWith<IllegalArgumentException> { transport().post("not json") }
         val missing = assertFailsWith<IllegalStateException> { transport(apiKey = null).post(Helius.slotBody()) }
-        assertTrue(missing.message!!.contains("Settings › API Keys"))
+        assertTrue(missing.message!!.contains("Settings › Provider access"))
         assertFailsWith<IllegalStateException> { transport(apiKey = "bad key?&x=1").post(Helius.slotBody()) }
     }
 

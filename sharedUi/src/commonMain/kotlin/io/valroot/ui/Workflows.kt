@@ -107,7 +107,6 @@ internal fun WorkflowDialog(
     val transferConflictsState = remember { mutableStateOf<List<TransferLinkConflict>>(emptyList()) }
     val transfersLoadedState = remember { mutableStateOf(false) }
     val selectedAccountsState = remember { mutableStateOf(emptySet<AccountId>()) }
-    val acceptedBackupState = rememberSaveable { mutableStateOf(false) }
     val acceptedRecoveryState = rememberSaveable { mutableStateOf(false) }
     val syncStatus = host.syncStatus.collectAsState()
     val priceRefreshStatus = host.priceRefreshStatus.collectAsState()
@@ -257,7 +256,6 @@ internal fun WorkflowDialog(
                     host = host,
                     passwordState = passwordState,
                     confirmationState = confirmationState,
-                    acceptedBackupState = acceptedBackupState,
                     errorState = errorState,
                     notify = notify,
                     close = close,

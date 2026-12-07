@@ -299,7 +299,8 @@ internal fun EvmChainPicker(
     onToggle: (Long) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    Text("Chains", style = MaterialTheme.typography.titleSmall)
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    Text("Networks", style = MaterialTheme.typography.titleSmall)
     Text(
         "Valroot also adds the chains this address has used, on the first refresh and then weekly.",
         style = MaterialTheme.typography.bodySmall,
@@ -315,6 +316,7 @@ internal fun EvmChainPicker(
             modifier = Modifier.fillMaxWidth().testTag("evm-chain-search"),
         )
     }
+    TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
     val needle = query.trim()
     val listed =
         choices.filter { it.name.contains(needle, ignoreCase = true) || it.chainId.toString().startsWith(needle) }
@@ -337,7 +339,9 @@ internal fun EvmChainPicker(
                 Checkbox(checked = checked, onCheckedChange = null, enabled = enabled && !locking)
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text(choice.name)
-                    Text("Chain ID $id", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (advanced) {
+                        Text("Chain ID $id", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (locking) Text("Tracked", style = MaterialTheme.typography.bodySmall)
             }
@@ -538,23 +542,6 @@ internal fun EvmConnectDialog(
         )
         canonical?.let { Text("Address: ${eip55(it)}", style = MaterialTheme.typography.bodySmall) }
         Text("Public address only. Never enter a private key or recovery phrase.")
-        when (keyPresent) {
-            true -> Text("Alchemy key: added on this device.", modifier = Modifier.testTag("evm-key-status"))
-            false -> {
-                Text(
-                    "EVM chain history needs an Alchemy key. Hyperliquid is checked without a key. " +
-                        "Add an Alchemy key here or in Settings → API Keys.",
-                    modifier = Modifier.testTag("evm-key-status"),
-                )
-                OutlinedButton(enabled = editable, onClick = { keyDialog = true }, modifier = Modifier.testTag("evm-key-add")) {
-                    Text("Add Alchemy key")
-                }
-            }
-            null -> Unit
-        }
-        EvmChainPicker(choices, selected, locked = emptySet(), enabled = editable) { id ->
-            selected = if (id in selected) selected - id else selected + id
-        }
         TransactionChoice(
             "Portfolio",
             listOf("" to "All portfolios") + data.ownership.portfolios.map { it.id.value to it.label },
@@ -565,6 +552,24 @@ internal fun EvmConnectDialog(
         }
         if (owners.isNotEmpty()) {
             TransactionChoice("Owner", owners.map { it.id.value to it.label }, ownerChoice?.value.orEmpty()) { owner = it }
+        }
+        Text("Connection", style = MaterialTheme.typography.titleMedium)
+        when (keyPresent) {
+            true -> Text("Alchemy key: added on this device.", modifier = Modifier.testTag("evm-key-status"))
+            false -> {
+                Text(
+                    "EVM chain history needs an Alchemy key. Hyperliquid is checked without a key. " +
+                        "Add an Alchemy key here or in Settings › Provider access.",
+                    modifier = Modifier.testTag("evm-key-status"),
+                )
+                OutlinedButton(enabled = editable, onClick = { keyDialog = true }, modifier = Modifier.testTag("evm-key-add")) {
+                    Text("Add Alchemy key")
+                }
+            }
+            null -> Unit
+        }
+        EvmChainPicker(choices, selected, locked = emptySet(), enabled = editable) { id ->
+            selected = if (id in selected) selected - id else selected + id
         }
         Text(
             "Connecting allows Hyperliquid to check this address and read its spot activity. " +
@@ -591,7 +596,7 @@ internal fun EvmConnectDialog(
             Text(
                 when {
                     saving -> "Saving…"
-                    !requested -> "Track address"
+                    !requested -> "Connect address"
                     failed -> "Retry refresh"
                     else -> "Refreshing…"
                 },

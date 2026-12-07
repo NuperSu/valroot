@@ -270,7 +270,7 @@ internal fun ColumnScope.ModelCoinBranch(
         }
     ModelCoinDetail(
         ModelCoinDetailState(
-            alertCheckNote = host.alertCheckNote,
+            alertCheckNote = priceCheckSummary(host, coinLoad?.lastPriceCheckMillis),
             ticker = symbol,
             mark = symbol.take(1),
             logoColor = identity(asset.asset.value, symbol, null).color,

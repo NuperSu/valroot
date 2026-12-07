@@ -176,7 +176,7 @@ data class ModelCoinDetailActions(
 )
 
 /** Footer under the alert list on hosts that check every 5 minutes while Valroot is open. */
-const val ALERT_CHECK_NOTE = "Checked against CoinGecko's top 250 list about every 5 minutes while Valroot is open."
+const val ALERT_CHECK_NOTE = "Price checks use CoinGecko’s top 250 about every 5 minutes while Valroot is open."
 
 internal const val ORDER_BOOK_CONSENT_NOTE =
     "This shared Kraken setting enables order books and chart candles CoinGecko lacks. Kraken receives the trading pair and your IP address."

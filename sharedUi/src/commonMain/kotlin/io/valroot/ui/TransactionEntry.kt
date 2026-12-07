@@ -81,6 +81,7 @@ internal fun TransactionEntry(
     onSaved: () -> Unit,
     onAccountCreated: () -> Unit,
     onExchange: (() -> Unit)? = null,
+    onExchangeImport: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val assets = (data.valuations + data.marketCoins.map { it.detailValuation() }).distinctBy { it.asset }
@@ -277,6 +278,7 @@ internal fun TransactionEntry(
             nowMillis = nowMillis,
             feeLabel = "Fee amount (${ticker(feeAsset)})",
             canImport = true,
+            editing = initialDraft != null,
         ),
         ModelTransactionDialogActions(
             { if (!saving) onClose() },
@@ -331,6 +333,7 @@ internal fun TransactionEntry(
                 }
             },
             onExchange = onExchange,
+            onExchangeImport = onExchangeImport,
             onDate = { atMillis = it },
             searchAssets = { query ->
                 val (found, links) = withContext(host.dispatcher) { app.market.searchCoins(query) to app.market.coinLinks() }
@@ -348,6 +351,27 @@ internal fun TransactionEntry(
                 }
             },
         ),
+        detailsControls = {
+            OutlinedTextField(counterparty, {
+                counterparty = it
+            }, label = {
+                Text("External counterparty (optional)")
+            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+            if (type != "FEE") TransactionChoice("Fee asset", options.map { it.id to it.ticker }, feeAsset) { feeAsset = it }
+            if (fee.isNotBlank() &&
+                feeAsset != selected &&
+                feeAsset != quote
+            ) {
+                OutlinedTextField(
+                    feePrice,
+                    { feePrice = it },
+                    label = { Text("Evidenced fee unit price ($quote)") },
+                    singleLine = true,
+                    keyboardOptions = enterKeyboard(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
     ) {
         TransactionChoice("Account", accounts.map { it.id.value to it.label } + ("" to "New local account…"), account) { account = it }
         if (account.isEmpty()) {
@@ -404,25 +428,6 @@ internal fun TransactionEntry(
                         it == "in"
                 }
             }
-        }
-        OutlinedTextField(counterparty, {
-            counterparty = it
-        }, label = {
-            Text("External counterparty (optional)")
-        }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
-        if (type != "FEE") TransactionChoice("Fee asset", options.map { it.id to it.ticker }, feeAsset) { feeAsset = it }
-        if (fee.isNotBlank() &&
-            feeAsset != selected &&
-            feeAsset != quote
-        ) {
-            OutlinedTextField(
-                feePrice,
-                { feePrice = it },
-                label = { Text("Evidenced fee unit price ($quote)") },
-                singleLine = true,
-                keyboardOptions = enterKeyboard(),
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
     if (review) {

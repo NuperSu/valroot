@@ -41,7 +41,6 @@ class OnboardingHandoffUiTest {
                 OfflineHost().use { host ->
                     val app = PortfolioApplication(db) { 1L }
                     app.settings.updateOnboarding(OnboardingAction.Next)
-                    app.settings.updateOnboarding(OnboardingAction.Next)
                     app.settings.updateOnboarding(OnboardingAction.ToggleSource(choice.id))
                     app.settings.updateOnboarding(OnboardingAction.Next)
                     runDesktopComposeUiTest(width = 1000, height = 900) {
@@ -83,6 +82,8 @@ class OnboardingHandoffUiTest {
             BundledSqliteDatabase(path).use { db ->
                 OfflineHost().use { host ->
                     val app = PortfolioApplication(db) { 1L }
+                    app.settings.updateOnboarding(OnboardingAction.ToggleGoal(OnboardingGoal.BALANCES))
+                    app.settings.updateOnboarding(OnboardingAction.ToggleSource("bitcoin-public-wallet"))
                     runDesktopComposeUiTest(width = 1000, height = 900) {
                         setContent { ValrootApp(app, host) }
                         waitUntil(timeoutMillis = 10_000) {
@@ -90,18 +91,8 @@ class OnboardingHandoffUiTest {
                         }
                         onNodeWithText("Continue").performScrollTo().performClick()
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Choose your interests").fetchSemanticsNodes().isNotEmpty()
-                        }
-                        onNodeWithTag("onboarding-goal-BALANCES").performScrollTo().performClick()
-                        waitUntil(timeoutMillis = 10_000) { OnboardingGoal.BALANCES in app.settings.onboarding()!!.goals }
-                        onNodeWithTag("onboarding").performScrollToNode(hasText("Continue"))
-                        onNodeWithText("Continue").performClick()
-                        waitUntil(timeoutMillis = 10_000) {
                             onAllNodesWithText("Explore supported sources").fetchSemanticsNodes().isNotEmpty()
                         }
-                        onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-source-bitcoin-public-wallet"))
-                        onNodeWithTag("onboarding-source-bitcoin-public-wallet").performClick()
-                        waitUntil(timeoutMillis = 10_000) { "bitcoin-public-wallet" in app.settings.onboarding()!!.sourceIds }
                         onNodeWithTag("onboarding").performScrollToNode(hasText("Guided conversation"))
                         onNodeWithText("Guided conversation").performClick()
                         waitUntil(timeoutMillis = 10_000) { app.settings.onboarding()!!.presentation == OnboardingPresentation.ASSISTED }
@@ -132,8 +123,6 @@ class OnboardingHandoffUiTest {
                             onAllNodesWithText("How would you like to start tracking?").fetchSemanticsNodes().isNotEmpty()
                         }
                         onNodeWithText("Guided conversation").assertIsSelected()
-                        onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-source-bitcoin-public-wallet"))
-                        onNodeWithTag("onboarding-source-bitcoin-public-wallet").assertIsSelected()
                         assertEquals(setOf(OnboardingGoal.BALANCES), app.settings.onboarding()!!.goals)
                         assertEquals(OnboardingStep.SOURCES, app.settings.onboarding()!!.step)
                         assertFalse(app.settings.onboarding()!!.skipped)
@@ -215,6 +204,7 @@ class OnboardingHandoffUiTest {
         ): Unit = unexpected()
 
         override fun restoreBackup(
+            selection: BackupSelection,
             password: String,
             onResult: (String) -> Unit,
         ): Unit = unexpected()

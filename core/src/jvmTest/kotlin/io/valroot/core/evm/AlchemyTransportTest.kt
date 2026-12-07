@@ -118,11 +118,11 @@ class AlchemyTransportTest {
             Response(200)
         }
         val missing = assertFailsWith<IllegalStateException> { transport(apiKey = null, open = open).post(transfers, body) }
-        assertEquals("Add a free Alchemy API key in Settings › API Keys.", missing.message)
+        assertEquals("Add a free Alchemy API key in Settings › Provider access.", missing.message)
         assertFailsWith<IllegalStateException> { transport(apiKey = "", open = open).post(transfers, body) }
 
         val invalid = assertFailsWith<IllegalStateException> { transport(apiKey = "short", open = open).post(transfers, body) }
-        assertEquals("The Alchemy API key is not valid. Replace it in Settings › API Keys.", invalid.message)
+        assertEquals("The Alchemy API key is not valid. Replace it in Settings › Provider access.", invalid.message)
         assertFailsWith<IllegalStateException> { transport(apiKey = "$key/../other", open = open).post(transfers, body) }
         assertTrue(opened.isEmpty())
     }

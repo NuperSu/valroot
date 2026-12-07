@@ -49,7 +49,7 @@ internal class AndroidState(
     val openFailed = mutableStateOf(false)
 
     /** A backup handed to the app ("Open with"): its name for the restore dialog, and the document. Main thread only. */
-    val openedBackup = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val openedBackup = kotlinx.coroutines.flow.MutableStateFlow<io.valroot.ui.BackupSelection?>(null)
     var openedBackupUri: android.net.Uri? = null
 
     /** What a running backup save or restore is doing, for the progress dialog. */

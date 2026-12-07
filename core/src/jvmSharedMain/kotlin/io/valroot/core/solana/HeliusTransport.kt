@@ -64,9 +64,9 @@ class HeliusTransport(
     private companion object {
         val sharedPacer = HeliusPacer()
         val API_KEY = Regex("[A-Za-z0-9-]{20,100}")
-        const val MISSING_KEY_MESSAGE = "Add a free Helius API key in Settings › API Keys."
-        const val INVALID_KEY_MESSAGE = "The Helius API key is not valid. Replace it in Settings › API Keys."
-        const val REJECTED_KEY_MESSAGE = "Helius rejected the API key. Replace it in Settings › API Keys."
+        const val MISSING_KEY_MESSAGE = "Add a free Helius API key in Settings › Provider access."
+        const val INVALID_KEY_MESSAGE = "The Helius API key is not valid. Replace it in Settings › Provider access."
+        const val REJECTED_KEY_MESSAGE = "Helius rejected the API key. Replace it in Settings › Provider access."
         const val MAX_REQUEST_BYTES = 256 * 1024
         const val MAX_RESPONSE_BYTES = 32 * 1024 * 1024
         const val MAX_RETRY_AFTER_MILLIS = 60_000L

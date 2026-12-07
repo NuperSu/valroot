@@ -69,42 +69,39 @@ internal class AndroidBackups(
         }
     }
 
-    /**
-     * Restores the opened backup, or asks for one. Called on the main thread by the restore dialog, which closes next, so
-     * the opened backup is taken now.
-     */
     fun restoreBackup(
+        selection: io.valroot.ui.BackupSelection,
         password: String,
         onResult: (String) -> Unit,
     ) {
         val opened = state.openedBackupUri
-        forgetOpenedBackup()
-        if (opened != null) {
+        if (opened == null || selection != state.openedBackup.value) {
+            onResult("Select a backup and confirm the replacement again.")
+        } else {
             restoreBackup(opened, password, onResult)
-            return
         }
-        state.main.post { chooseBackup(password, onResult) }
     }
 
-    /**
-     * Asks for the backup to restore with [password]. The picker lists every file, so another file says what to choose
-     * and opens the picker again, keeping the password and confirmation already given. Main thread.
-     */
-    private fun chooseBackup(
-        password: String,
-        onResult: (String) -> Unit,
-    ) {
-        state.files.chooseSource(BACKUP_TYPES) { uri ->
-            when {
-                uri == null -> onResult("No backup selected")
-                !isBackupName(state.files.displayName(uri)) ->
-                    state.main.post {
-                        android.widget.Toast
-                            .makeText(state.activity, "Choose a Valroot backup (a .valroot file)", android.widget.Toast.LENGTH_LONG)
-                            .show()
-                        chooseBackup(password, onResult)
+    private var selectionGeneration = 0
+
+    fun selectRestoreBackup(onResult: (String?) -> Unit) {
+        val generation = ++selectionGeneration
+        state.main.post {
+            if (state.closed || generation != selectionGeneration) return@post
+            state.files.chooseSource(BACKUP_TYPES) { uri ->
+                if (!state.closed && generation == selectionGeneration) {
+                    val name = uri?.let(state.files::displayName)
+                    when {
+                        uri == null -> onResult(null)
+                        name == null -> onResult("Could not read the backup file name. Choose another file.")
+                        !isBackupName(name) -> onResult("Choose a Valroot backup (a .valroot file)")
+                        else -> {
+                            state.openedBackupUri = uri
+                            state.openedBackup.value = io.valroot.ui.BackupSelection(name, generation)
+                            onResult(null)
+                        }
                     }
-                else -> restoreBackup(uri, password, onResult)
+                }
             }
         }
     }
@@ -118,11 +115,13 @@ internal class AndroidBackups(
                 .show()
             return
         }
+        selectionGeneration++
         state.openedBackupUri = uri
-        state.openedBackup.value = name ?: "the opened backup"
+        state.openedBackup.value = io.valroot.ui.BackupSelection(name ?: "Selected backup (file name unavailable)", selectionGeneration)
     }
 
     fun forgetOpenedBackup() {
+        selectionGeneration++
         state.openedBackupUri = null
         state.openedBackup.value = null
     }

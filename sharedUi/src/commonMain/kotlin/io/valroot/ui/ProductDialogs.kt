@@ -107,6 +107,8 @@ internal fun ProductDialogs(
     // Whether the open CSV import was chosen from Add, so closing it returns there.
     var csvFromAdd by androidx.compose.runtime.saveable
         .rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var exchangeImportFromAdd by androidx.compose.runtime.saveable
+        .rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if ((connectChooser || exchangeChooser) && snapshot != null) {
         WalletKindDialog(
             onBitcoin = {
@@ -227,7 +229,14 @@ internal fun ProductDialogs(
                 modelManual,
                 manualAsset,
                 modelEditingDraft.takeIf { modelEditingId != null },
-                onManual = { setModelManual(true) },
+                onManual = {
+                    if (modelMode) {
+                        setModelManual(true)
+                    } else {
+                        setModelAdd(false)
+                        setDialog("activity")
+                    }
+                },
                 onClose = { setModelAdd(false) },
                 onWallet = {
                     setModelAdd(false)
@@ -241,6 +250,11 @@ internal fun ProductDialogs(
                     setModelAdd(false)
                     csvFromAdd = true
                     setCsvImport(true)
+                },
+                onExchangeImport = {
+                    setModelAdd(false)
+                    exchangeImportFromAdd = true
+                    setDialog("exchange-import")
                 },
                 onSaved = {
                     setModelAdd(false)
@@ -303,7 +317,13 @@ internal fun ProductDialogs(
             ),
             app,
             host,
-            { setDialog(null) },
+            {
+                setDialog(null)
+                if (dialog == "exchange-import" && exchangeImportFromAdd) {
+                    exchangeImportFromAdd = false
+                    setModelAdd(true)
+                }
+            },
             { success, action -> execute(success, action) },
             {
                 setMessage(it)

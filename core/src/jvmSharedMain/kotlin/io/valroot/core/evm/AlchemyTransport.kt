@@ -59,8 +59,8 @@ class AlchemyTransport(
             setOf(Alchemy.transfersUrl(), Alchemy.tokensUrl()) + Alchemy.NETWORKS.map { Alchemy.rpcUrl(it.chainId) }
         val API_KEY = Regex("[A-Za-z0-9_-]{16,100}")
         const val KEY_PLACEHOLDER = "{key}"
-        const val MISSING_KEY_MESSAGE = "Add a free Alchemy API key in Settings › API Keys."
-        const val INVALID_KEY_MESSAGE = "The Alchemy API key is not valid. Replace it in Settings › API Keys."
+        const val MISSING_KEY_MESSAGE = "Add a free Alchemy API key in Settings › Provider access."
+        const val INVALID_KEY_MESSAGE = "The Alchemy API key is not valid. Replace it in Settings › Provider access."
         const val REJECTED_KEY_MESSAGE =
             "Alchemy rejected the API key, or this network is not enabled for it in the Alchemy dashboard."
         const val MAX_REQUEST_BYTES = 1024 * 1024

@@ -52,6 +52,7 @@ class WalletUiTest {
                         ) = Unit
 
                         override fun restoreBackup(
+                            selection: BackupSelection,
                             password: String,
                             onResult: (String) -> Unit,
                         ) = Unit

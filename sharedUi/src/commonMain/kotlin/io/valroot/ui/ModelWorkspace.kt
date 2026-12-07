@@ -90,6 +90,7 @@ internal fun ModelWorkspace(
     onSyncAttention: () -> Unit = onSyncDetails,
     /** The main page Settings or Accounts was opened from, whose tab stays selected there. */
     returnPage: Page? = null,
+    settingsTitle: String? = null,
     onAutomatic: (Boolean) -> Unit,
     onWifi: (Boolean) -> Unit,
     onManual: (AssetValuation?) -> Unit,
@@ -559,7 +560,9 @@ internal fun ModelWorkspace(
             AppearanceTheme.LIGHT -> false
             AppearanceTheme.SYSTEM -> isSystemInDarkTheme()
         }
-    val title = selectedAsset?.metadata?.symbol ?: if (selectedAsset != null) selectedAsset.asset.value else page.label
+    val title =
+        selectedAsset?.let { it.metadata?.symbol ?: it.asset.value }
+            ?: settingsTitle.takeIf { page == Page.SETTINGS } ?: page.label
     val logoLoader = remember(host) { CoinLogoLoader(logoStore(host.logoCacheDirectory)) }
     // Logos load only from feeds fetched with market data consent; each coin's page and rows share one image, and linked
     // EVM assets use their coin's logo.

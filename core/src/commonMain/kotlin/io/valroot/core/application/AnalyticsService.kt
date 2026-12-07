@@ -663,7 +663,7 @@ class AnalyticsService internal constructor(
                 ?.let { return it }
         }
         if (targets.any { it.identity.networkId.value == "eip155" } && app.evm.consent() && app.evm.alchemyApiKey() == null) {
-            return "Needs an Alchemy API key (Settings › API Keys) to read its history."
+            return "Needs an Alchemy API key (Settings › Provider access) to read its history."
         }
         return null
     }

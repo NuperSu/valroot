@@ -32,8 +32,8 @@ class OneInchTransport(
 
     fun get(path: String): String {
         require(path.matches(HISTORY) || path.matches(TRACE)) { "Unsupported 1inch request" }
-        val key = apiKey()?.takeIf { it.isNotEmpty() } ?: throw IllegalStateException("Add a 1inch API key in Settings › API Keys.")
-        check(key.matches(API_KEY)) { "The 1inch API key is not valid. Replace it in Settings › API Keys." }
+        val key = apiKey()?.takeIf { it.isNotEmpty() } ?: throw IllegalStateException("Add a 1inch API key in Settings › Provider access.")
+        check(key.matches(API_KEY)) { "The 1inch API key is not valid. Replace it in Settings › Provider access." }
         synchronized(lock) {
             lastRequestAt?.let { previous ->
                 val remaining = MIN_INTERVAL_MILLIS - (clock() - previous)
@@ -56,7 +56,7 @@ class OneInchTransport(
             connection.instanceFollowRedirects = false
             when (connection.responseCode) {
                 429 -> throw IllegalStateException("1inch's request limit was reached. Try again shortly.")
-                401, 403 -> throw IllegalStateException("1inch rejected the API key. Replace it in Settings › API Keys.")
+                401, 403 -> throw IllegalStateException("1inch rejected the API key. Replace it in Settings › Provider access.")
                 !in 200..299 -> throw IllegalStateException("1inch is unavailable.")
             }
             return connection.inputStream.use { input ->

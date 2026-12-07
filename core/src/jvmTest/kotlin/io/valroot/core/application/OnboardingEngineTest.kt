@@ -42,7 +42,6 @@ class OnboardingEngineTest {
             app.settings.updateOnboarding(OnboardingAction.SetPresentation(OnboardingPresentation.ASSISTED))
             app.settings.updateOnboarding(OnboardingAction.Next)
             app.settings.updateOnboarding(OnboardingAction.ToggleGoal(OnboardingGoal.LONG_TERM_HOLDER))
-            app.settings.updateOnboarding(OnboardingAction.Next)
             app.settings.updateOnboarding(OnboardingAction.ToggleSource("bitcoin-public-wallet"))
             val skipped = app.settings.updateOnboarding(OnboardingAction.Skip)
             app = PortfolioApplication(db) { 1000L }
@@ -53,12 +52,23 @@ class OnboardingEngineTest {
             assertEquals(setOf(OnboardingGoal.LONG_TERM_HOLDER), resumed.goals)
             assertEquals(setOf("bitcoin-public-wallet"), resumed.sourceIds)
             assertEquals(OnboardingPresentation.ASSISTED, resumed.presentation)
-            assertEquals(OnboardingStep.GOALS, app.settings.updateOnboarding(OnboardingAction.Back).step)
+            assertEquals(OnboardingStep.WELCOME, app.settings.updateOnboarding(OnboardingAction.Back).step)
             assertEquals(
                 OnboardingState(presentation = OnboardingPresentation.ASSISTED),
                 app.settings.updateOnboarding(OnboardingAction.Restart),
             )
         }
+    }
+
+    @Test
+    fun newSetupSkipsInterestsAndSavedInterestStepCanResume() {
+        val initial = OnboardingState()
+        assertEquals(OnboardingStep.SOURCES, OnboardingReducer.reduce(initial, OnboardingAction.Next).step)
+        val saved = OnboardingState(step = OnboardingStep.GOALS, goals = setOf(OnboardingGoal.BALANCES), skipped = true)
+        val resumed = OnboardingReducer.reduce(saved, OnboardingAction.Resume)
+        assertEquals(OnboardingStep.GOALS, resumed.step)
+        assertEquals(saved.goals, resumed.goals)
+        assertEquals(OnboardingStep.SOURCES, OnboardingReducer.reduce(resumed, OnboardingAction.Next).step)
     }
 
     @Test

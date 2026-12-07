@@ -15,10 +15,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,22 +78,33 @@ internal fun ColumnScope.SecurityWorkflow(
     host: PlatformActions,
     passwordState: MutableState<String>,
     confirmationState: MutableState<String>,
-    acceptedBackupState: MutableState<Boolean>,
     errorState: MutableState<String?>,
     notify: (String) -> Unit,
     close: () -> Unit,
 ) {
     val lasting = LocalLastingNotices.current
     val openedBackup by host.openedBackup.collectAsState()
+    val backupWork by host.backupWork.collectAsState()
+    var active by remember { mutableStateOf(true) }
+    var selecting by remember { mutableStateOf(false) }
+    DisposableEffect(host) { onDispose { active = false } }
     var password by passwordState
     var confirmation by confirmationState
-    var acceptedBackup by acceptedBackupState
+    var acceptedBackup by remember(openedBackup) { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf(false) }
     var error by errorState
+
+    LaunchedEffect(openedBackup) {
+        if (type == "restore") {
+            password = ""
+            error = null
+        }
+    }
 
     Text(
         when (type) {
             "restore" ->
-                (openedBackup?.let { "Restore $it. " } ?: "Choose an encrypted Valroot backup. ") +
+                "Choose an encrypted Valroot backup. " +
                     "After authentication and schema validation, it replaces this device’s portfolio. " +
                     "Save a backup of your current data first."
             "lock" ->
@@ -119,14 +135,47 @@ internal fun ColumnScope.SecurityWorkflow(
                     error = "Confirm that this backup will replace the local portfolio."
                     return
                 }
-                host.restoreBackup(password) { message -> lasting?.trySend(message) ?: notify(message) }
-                close()
+                val selection = openedBackup ?: return
+                if (restoring || selecting || backupWork != null) return
+                restoring = true
+                host.restoreBackup(selection, password) { message ->
+                    restoring = false
+                    if (active && !message.startsWith("Backup restored")) {
+                        error = message
+                    } else {
+                        lasting?.trySend(message) ?: notify(message)
+                        if (active) close()
+                    }
+                }
             }
             else -> {
                 host.saveBackup(password) { notify(it) }
                 close()
             }
         }
+    }
+    if (type == "restore") {
+        openedBackup?.let { Text("Selected file · ${it.name}", Modifier.testTag("restore-selected-file")) }
+        Button(
+            onClick = {
+                selecting = true
+                error = null
+                host.selectRestoreBackup { message ->
+                    if (active) {
+                        selecting = false
+                        error = message
+                    }
+                }
+            },
+            enabled = !selecting && !restoring && backupWork == null,
+        ) { Text(if (openedBackup == null) "Choose backup file" else "Choose another file") }
+        if (openedBackup != null) {
+            TextButton(
+                onClick = { host.forgetOpenedBackup() },
+                enabled = !selecting && !restoring && backupWork == null,
+            ) { Text("Clear selection") }
+        }
+        if (openedBackup == null) return
     }
     // Enter moves from the password to its confirmation (or the restore checkbox), and confirms on the last field.
     SecretField("Password (at least 8 characters)", password) { password = it }
@@ -137,16 +186,25 @@ internal fun ColumnScope.SecurityWorkflow(
         Row(Modifier.toggleable(value = acceptedBackup, role = Role.Checkbox) { acceptedBackup = it }) {
             Checkbox(checked = acceptedBackup, onCheckedChange = null)
             Text(
-                "Replace the current local portfolio after validating the backup",
+                "Replace the current local portfolio with ${openedBackup?.name.orEmpty()} after validation",
                 Modifier.weight(1f).padding(top = 8.dp),
                 fontSize = 13.sp,
             )
         }
     }
-    Button(onClick = ::submit, modifier = Modifier.fillMaxWidth()) {
+    Button(
+        onClick = ::submit,
+        enabled =
+            password.length >= 8 &&
+                !selecting &&
+                !restoring &&
+                backupWork == null &&
+                (if (type == "restore") acceptedBackup && openedBackup != null else password == confirmation),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Text(
             when (type) {
-                "restore" -> "Choose backup & restore"
+                "restore" -> "Restore selected backup"
                 "lock" -> "Enable privacy lock"
                 else -> "Save encrypted backup"
             },

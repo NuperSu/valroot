@@ -1,7 +1,6 @@
 package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -72,7 +71,7 @@ class OnboardingUiTest {
                     waitUntil(timeoutMillis = 10_000) {
                         onAllNodesWithText("Set up your space").fetchSemanticsNodes().isNotEmpty()
                     }
-                    for (title in listOf("Choose your interests", "Explore supported sources", "Ready at your pace")) {
+                    for (title in listOf("Explore supported sources", "Ready at your pace")) {
                         onNodeWithText("Continue").performScrollTo().performClick()
                         waitUntil(timeoutMillis = 10_000) {
                             onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
@@ -112,11 +111,7 @@ class OnboardingUiTest {
                     }
                     onNodeWithText("Continue").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("Choose your interests").fetchSemanticsNodes().isNotEmpty()
-                    }
-                    onNodeWithTag("onboarding-goal-BALANCES").performScrollTo().performClick()
-                    waitUntil(timeoutMillis = 10_000) {
-                        io.valroot.core.onboarding.OnboardingGoal.BALANCES in app.settings.onboarding()!!.goals
+                        onAllNodesWithText("Explore supported sources").fetchSemanticsNodes().isNotEmpty()
                     }
                     onNodeWithText("Skip setup for now").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
@@ -128,9 +123,8 @@ class OnboardingUiTest {
                     onNodeWithTag("page-content").performScrollToNode(hasText("Resume setup"))
                     onNodeWithText("Resume setup").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("Choose your interests").fetchSemanticsNodes().isNotEmpty()
+                        onAllNodesWithText("Explore supported sources").fetchSemanticsNodes().isNotEmpty()
                     }
-                    onNodeWithTag("onboarding-goal-BALANCES").performScrollTo().assertIsSelected()
                     assertEquals(0, host.refreshRequests)
                     assertEquals(0, host.priceRequests)
                     assertTrue(

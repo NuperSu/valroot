@@ -82,6 +82,10 @@ class CsvImportFlowTest {
 
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("2 new").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("trades.csv").assertIsDisplayed()
+                    onNodeWithTag("csv-column-date").assertDoesNotExist()
+                    onNodeWithTag("csv-edit-mapping").performClick()
+                    onNodeWithTag("csv-column-date").assertIsDisplayed()
+                    onNodeWithTag("csv-edit-mapping").performClick()
                     onNodeWithText("2 can't be imported").assertIsDisplayed()
                     onNodeWithText("Line 4: Choose which asset \"XBT\" is").assertIsDisplayed()
                     onNodeWithText("Line 5: Unknown type \"bogus\"").assertIsDisplayed()
@@ -105,6 +109,31 @@ class CsvImportFlowTest {
                     }
                     onNodeWithTag("csv-done").performClick()
                     runOnIdle { assertEquals(1, closed) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun missingRequiredMappingsAreShownBesideTheFileOnCompactWindows() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { delegate ->
+                val app = app(db)
+                val host = host(delegate) { "partial.csv" to "Date,Quantity\n2026-01-15,1\n" }
+                runDesktopComposeUiTest(width = 520, height = 760) {
+                    setContent { ValrootTheme(AppearanceTheme.LIGHT) { CsvImportFlow(app, host, onClose = {}) } }
+                    waitUntil(timeoutMillis = 10_000) {
+                        runCatching { onNodeWithTag("csv-choose-file").assertIsEnabled() }.isSuccess
+                    }
+                    onNodeWithTag("csv-choose-file").performClick()
+                    onNodeWithText("partial.csv").assertIsDisplayed()
+                    onNodeWithTag("csv-missing-required").assertIsDisplayed()
+                    onNodeWithText("Choose a column for Type, Asset to preview this file.").assertIsDisplayed()
+                    onNodeWithTag("csv-column-mapping").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("csv-column-type").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("csv-column-asset").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("csv-import").assertIsNotEnabled()
+                    onNodeWithText("0 new").assertDoesNotExist()
                 }
             }
         }

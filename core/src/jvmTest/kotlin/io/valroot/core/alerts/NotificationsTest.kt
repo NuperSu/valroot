@@ -76,6 +76,28 @@ class NotificationsTest {
         payload: String,
     ) = app.market.refreshFeeds({ url, _ -> if (url.contains("/coins/markets")) payload else """{"coins":[]}""" })
 
+    @Test fun lastPriceCheckRecordsAnEligibleEvaluationAndPausesWithoutConsent() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            var now = start
+            val app = PortfolioApplication(db) { now }
+            app.market.setConsent(true)
+            refresh(app, markets("90000"))
+            app.notifications.evaluate("2027-01-15", 12)
+            assertEquals(null, app.notifications.lastPriceCheckMillis())
+            app.notifications.saveAlert("bitcoin", AlertCondition.ABOVE, d("100000"))
+            app.notifications.evaluate("2027-01-15", 12)
+            assertEquals(start, app.notifications.lastPriceCheckMillis())
+            now += 120_000
+            refresh(app, markets("100500"))
+            app.market.setConsent(false)
+            assertTrue(app.notifications.evaluate("2027-01-15", 12).isEmpty())
+            assertEquals(start, app.notifications.lastPriceCheckMillis())
+            app.market.setConsent(true)
+            assertEquals(1, app.notifications.evaluate("2027-01-15", 12).size)
+            assertEquals(now, app.notifications.lastPriceCheckMillis())
+        }
+    }
+
     /** A notification the device could not show is offered again with the next check, for a day. */
     @Test fun aNotificationThatCouldNotBeShownIsOfferedAgainForADay() {
         BundledSqliteDatabase(":memory:").use { db ->

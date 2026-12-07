@@ -94,18 +94,43 @@ internal class DesktopBackups(
         }
     }
 
+    private var selectedBackup: Path? = null
+    val openedBackup = kotlinx.coroutines.flow.MutableStateFlow<io.valroot.ui.BackupSelection?>(null)
+    private var selectionGeneration = 0
+
+    fun forgetOpenedBackup() {
+        selectionGeneration++
+        selectedBackup = null
+        openedBackup.value = null
+    }
+
+    fun selectRestoreBackup(onResult: (String?) -> Unit) {
+        val generation = ++selectionGeneration
+        SwingUtilities.invokeLater {
+            val path = runCatching { files.chooseBackup() }.onFailure { DesktopLog.failure("Opening the file picker", it) }.getOrNull()
+            if (generation != selectionGeneration || state.closing.get()) return@invokeLater
+            when {
+                path == null -> onResult(null)
+                !path.fileName.toString().endsWith(".valroot", ignoreCase = true) -> onResult("Choose a Valroot backup (a .valroot file)")
+                else -> {
+                    selectedBackup = path
+                    openedBackup.value = io.valroot.ui.BackupSelection(path.fileName.toString(), generation)
+                    onResult(null)
+                }
+            }
+        }
+    }
+
     fun restoreBackup(
+        selection: io.valroot.ui.BackupSelection,
         password: String,
         onResult: (String) -> Unit,
     ) {
-        SwingUtilities.invokeLater {
-            val path = runCatching { files.chooseBackup() }.onFailure { DesktopLog.failure("Opening the file picker", it) }.getOrNull()
-            when {
-                path == null -> onResult("No backup selected")
-                // Some native dialogs ignore the filter.
-                !path.fileName.toString().endsWith(".valroot", ignoreCase = true) -> onResult("Choose a Valroot backup (a .valroot file)")
-                else -> restoreBackup(path, password, onResult)
-            }
+        val path = selectedBackup
+        if (path == null || selection != openedBackup.value) {
+            onResult("Select a backup and confirm the replacement again.")
+        } else {
+            restoreBackup(path, password, onResult)
         }
     }
 

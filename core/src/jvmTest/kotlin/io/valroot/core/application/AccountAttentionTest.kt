@@ -44,7 +44,7 @@ class AccountAttentionTest {
             app.evm.setConsent(true)
             val attention = app.analytics.accountOverview().associate { it.account.id.value to it.attention }
             assertEquals("Needs its Bybit API key again.", attention["bybit"])
-            assertEquals("Needs an Alchemy API key (Settings › API Keys) to read its history.", attention["wallet"])
+            assertEquals("Needs an Alchemy API key (Settings › Provider access) to read its history.", attention["wallet"])
             assertEquals(null, attention["manual"])
         }
     }

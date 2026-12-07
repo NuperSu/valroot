@@ -104,6 +104,7 @@ class ModelProductionCaptureTest {
                             onNodeWithText(type).performScrollTo().performClick()
                             capture("manual-${type.lowercase()}")
                         }
+                        onNodeWithTag("transaction-details").performScrollTo().performClick()
                         onNodeWithText("Notes").performScrollTo()
                         capture("manual-bottom")
                         onNodeWithContentDescription("Close").performClick()

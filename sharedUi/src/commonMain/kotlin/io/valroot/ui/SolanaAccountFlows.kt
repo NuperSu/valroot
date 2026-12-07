@@ -223,7 +223,7 @@ internal fun SolanaConnectDialog(
             true -> Text("Helius key: added on this device.", modifier = Modifier.testTag("solana-key-status"))
             false -> {
                 Text(
-                    "Helius reads address history and needs a free key. Add one here, or later under Settings, then API Keys.",
+                    "Helius reads address history and needs a free key. Add one here, or later in Settings › Provider access.",
                     modifier = Modifier.testTag("solana-key-status"),
                 )
                 OutlinedButton(enabled = editable, onClick = { keyDialog = true }, modifier = Modifier.testTag("solana-key-add")) {

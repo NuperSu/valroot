@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import io.valroot.core.alerts.NotificationKind
 import io.valroot.core.alerts.NotificationMessage
 import io.valroot.core.alerts.NotificationPreferences
+import io.valroot.core.application.MarketOverview
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.ui.model.SettingsNote
 import io.valroot.ui.model.SettingsSectionLabel
@@ -34,7 +36,8 @@ private const val HISTORY_SHOWN = 20
 
 private data class NotificationSettingsLoad(
     val preferences: NotificationPreferences,
-    val marketConsent: Boolean,
+    val market: MarketOverview,
+    val lastPriceCheckMillis: Long?,
     val alertsOn: Int,
     val history: List<NotificationMessage>,
 )
@@ -50,13 +53,17 @@ internal fun NotificationSettingsSection(
     var loadFailed by remember(app) { mutableStateOf(false) }
     var reload by remember(app) { mutableStateOf(0) }
     var notice by remember(app) { mutableStateOf<String?>(null) }
-    LaunchedEffect(app, reload) {
+    var addingAlert by remember(app) { mutableStateOf(false) }
+    var checking by remember(app) { mutableStateOf(false) }
+    val revision by host.dataRevision.collectAsState()
+    LaunchedEffect(app, reload, revision) {
         try {
             loaded =
                 withContext(host.dispatcher) {
                     NotificationSettingsLoad(
                         preferences = app.notifications.preferences(),
-                        marketConsent = app.market.consent(),
+                        market = app.market.overview(),
+                        lastPriceCheckMillis = app.notifications.lastPriceCheckMillis(),
                         alertsOn = app.notifications.alerts().count { it.enabled },
                         history = app.notifications.history(HISTORY_SHOWN),
                     )
@@ -95,7 +102,9 @@ internal fun NotificationSettingsSection(
     SettingsSwitchRow(
         "Daily Portfolio Update",
         prefs.dailyUpdate,
-        description = "Once a day from 9:00: your portfolio's value and 24-hour return. Amounts stay hidden while hidden in Valroot.",
+        description =
+            "The first check at or after 9:00 local time can send your portfolio value and 24-hour return. " +
+                "Amounts follow your privacy setting.",
         tag = "notify-daily",
     ) { on -> change { it.copy(dailyUpdate = on) } }
     SettingsSwitchRow(
@@ -110,7 +119,7 @@ internal fun NotificationSettingsSection(
         description = "When a coin you hold or favorite sets a new all-time high or low.",
         tag = "notify-extremes",
     ) { on -> change { it.copy(highsAndLows = on) } }
-    if (!current.marketConsent) {
+    if (!current.market.consent) {
         SettingsNote("Price notifications need market data on Main. The daily update still works.")
     }
 
@@ -120,13 +129,39 @@ internal fun NotificationSettingsSection(
             0 -> "No price alerts are on."
             1 -> "1 price alert is on."
             else -> "${current.alertsOn} price alerts are on."
-        } + " Add alerts from a coin's Alerts tab.",
+        },
     )
+    SettingsNote(priceCheckSummary(host, current.lastPriceCheckMillis))
+    TextButton(
+        onClick = { addingAlert = true },
+        enabled =
+            current.market.consent &&
+                current.market.markets
+                    ?.items
+                    ?.isNotEmpty() == true,
+        modifier = Modifier.testTag("notifications-add-alert"),
+    ) { Text("Add a price alert") }
+    if (current.market.consent &&
+        current.market.markets
+            ?.items
+            .isNullOrEmpty()
+    ) {
+        SettingsNote("Load a market list on Main to choose a coin.")
+    }
+    if (addingAlert) {
+        NotificationAlertPicker(app, host, current.market, close = { addingAlert = false }) {
+            addingAlert = false
+            notice = "Price alert saved."
+            reload++
+        }
+    }
 
     SettingsSectionLabel("Recent notifications")
     TextButton(
         onClick = {
+            checking = true
             host.checkNotifications { count ->
+                checking = false
                 notice =
                     when (count) {
                         0 -> "No new notifications."
@@ -136,8 +171,9 @@ internal fun NotificationSettingsSection(
                 reload++
             }
         },
+        enabled = !checking,
         modifier = Modifier.testTag("notifications-check"),
-    ) { Text("Check now", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) }
+    ) { Text(if (checking) "Checking…" else "Check now", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) }
     notice?.let { SettingsNote(it) }
     if (current.history.isEmpty()) {
         SettingsNote("No notifications yet.")

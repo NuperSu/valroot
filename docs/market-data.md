@@ -13,7 +13,7 @@ Code: `core/…/market/MarketFeeds.kt` (parsing and cache), `MarketService.refre
   - The market list is refetched at most once a minute on manual refresh. With Auto-sync on, the hourly price job and opening Main refresh a list older than 15 minutes.
   - Trending is refetched at most every 10 minutes.
   - An HTTP 429 pauses every feed request for one minute, and the saved lists stay on screen.
-- **API key.** An optional CoinGecko Demo key (Settings › API Keys › External services) is sent as `x-cg-demo-api-key` for feeds and price history. It is kept in `device_settings`, sealed with the device key (see [architecture](architecture.md)), and is not part of backups.
+- **API key.** An optional CoinGecko Demo key (Settings › Provider access › Market data) is sent as `x-cg-demo-api-key` for feeds and price history. It is kept in `device_settings`, sealed with the device key (see [architecture](architecture.md)), and is not part of backups.
 - **Consent.** CoinGecko receives coin IDs, the display currency and the device's IP address. DefiLlama receives coin IDs and the IP address for USD prices. Market-data consent can be granted on Main or changed under Settings › General › Prices and price sources. The choice is backed up in `application_settings`.
 - **Attribution.** "Data by CoinGecko" appears under the Main sections.
 

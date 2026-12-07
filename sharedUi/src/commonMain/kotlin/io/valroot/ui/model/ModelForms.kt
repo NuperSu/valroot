@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -30,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +99,7 @@ data class ModelTransactionDialogState(
     val feeLabel: String = "Transaction fee",
     /** Today's end for the date picker: later days cannot be chosen. */
     val nowMillis: Long = dateMillis,
+    val editing: Boolean = false,
 )
 
 data class ModelTransactionDialogActions(
@@ -116,6 +117,7 @@ data class ModelTransactionDialogActions(
     /** Finds coins beyond [ModelTransactionDialogState.assets] (every coin CoinGecko lists); null searches only those. */
     val searchAssets: (suspend (String) -> List<ModelAssetOption>)? = null,
     val onDate: (Long) -> Unit = {},
+    val onExchangeImport: (() -> Unit)? = null,
 )
 
 @Composable
@@ -170,15 +172,47 @@ private fun MethodCard(
             ).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(tag)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             title,
             color = if (enabled) c.onSurface else c.onSurfaceVariant.copy(alpha = .5f),
             fontWeight = FontWeight.Bold,
-            fontSize = 19.sp,
+            fontSize = 16.sp,
         )
         Text(description, color = if (enabled) c.onSurfaceVariant else c.onSurfaceVariant.copy(alpha = .5f))
+    }
+}
+
+/** Source routes shared by Add and first-source setup. */
+@Composable
+fun ModelAddSourceChoices(
+    onWallet: () -> Unit,
+    onExchange: (() -> Unit)?,
+    onExchangeImport: (() -> Unit)?,
+    onCsv: () -> Unit,
+    onManual: () -> Unit,
+    canWallet: Boolean = true,
+    canCsv: Boolean = true,
+    canManual: Boolean = true,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MethodCard("Public wallet", "Bitcoin wallet or Bitcoin, EVM or Solana address", canWallet, "choose-wallet", onWallet)
+        MethodCard("Exchange API", "Read-only account connection for automatic history sync", onExchange != null, "choose-exchange") {
+            onExchange?.invoke()
+        }
+        MethodCard(
+            "Exchange exports",
+            "Import supported exchange statement and trade files",
+            onExchangeImport != null,
+            "choose-exchange-import",
+        ) {
+            onExchangeImport?.invoke()
+        }
+        MethodCard("CSV file", "Map a transaction CSV and review it before importing", canCsv, "choose-csv", onCsv)
+        TextButton(onClick = onManual, enabled = canManual, modifier = Modifier.testTag("choose-manual")) {
+            Text("Add manual transaction")
+        }
     }
 }
 
@@ -186,6 +220,7 @@ private fun MethodCard(
 fun ModelTransactionDialog(
     state: ModelTransactionDialogState,
     actions: ModelTransactionDialogActions,
+    detailsControls: @Composable () -> Unit = {},
     controls: @Composable () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
@@ -205,7 +240,11 @@ fun ModelTransactionDialog(
                         }
                     }.then(
                         if (wide) {
-                            Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(0.9f)
+                            if (state.manual) {
+                                Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(0.9f)
+                            } else {
+                                Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                            }
                         } else {
                             Modifier.fillMaxSize()
                         },
@@ -214,9 +253,14 @@ fun ModelTransactionDialog(
                 shape = if (wide) RoundedCornerShape(20.dp) else androidx.compose.ui.graphics.RectangleShape,
             ) {
                 Column(Modifier.padding(18.dp)) {
+                    val verb = if (state.editing) "Edit" else "New"
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (state.manual) selected?.name.orEmpty() else "Add to your portfolio",
+                            if (state.manual) {
+                                "$verb ${selected?.ticker ?: state.selectedAsset} ${state.type.label.lowercase()}"
+                            } else {
+                                "Add to your portfolio"
+                            },
                             modifier = Modifier.weight(1f),
                             fontWeight = FontWeight.Bold,
                             fontSize = 22.sp,
@@ -229,44 +273,38 @@ fun ModelTransactionDialog(
                                 },
                         ) { Text("×", color = c.onSurface, fontSize = 28.sp) }
                     }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Column(
+                        (
+                            if (state.manual ||
+                                !wide
+                            ) {
+                                Modifier.weight(1f)
+                            } else {
+                                Modifier
+                            }
+                        ).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                         if (!state.manual) {
-                            Text(
-                                "How would you like to add transactions?",
-                                fontSize = 27.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(vertical = 12.dp),
-                            )
-                            MethodCard(
-                                "Connect Wallet",
-                                "Track a public Bitcoin, EVM or Solana address, or a Bitcoin wallet",
-                                state.canConnectWallet,
-                                "choose-wallet",
+                            ModelAddSourceChoices(
                                 actions.onWallet,
-                            )
-                            MethodCard(
-                                "Connect Exchange Account",
-                                "Connect an exchange account to track transactions",
-                                actions.onExchange != null,
-                                "choose-exchange",
-                                { actions.onExchange?.invoke() },
-                            )
-                            MethodCard(
-                                "Add Manual Transaction",
-                                "Enter a buy, sell, or transfer",
-                                state.canManual,
-                                "choose-manual",
-                                actions.onManual,
-                            )
-                            MethodCard(
-                                "Import CSV File",
-                                "Import transactions from a file",
-                                state.canImport,
-                                "choose-csv",
+                                actions.onExchange,
+                                actions.onExchangeImport,
                                 actions.onImport,
+                                actions.onManual,
+                                state.canConnectWallet,
+                                state.canImport,
+                                state.canManual,
                             )
                         } else {
-                            // A searchable list scales to every coin CoinGecko lists; a menu or a row of capsules does not.
+                            TypeChips(state.types, state.type, actions.onType)
+                            io.valroot.ui.DateTimeField(
+                                "Date & time",
+                                state.dateMillis,
+                                state.nowMillis,
+                                actions.onDate,
+                                Modifier.fillMaxWidth(),
+                            )
                             var picking by remember { mutableStateOf(false) }
                             Box(Modifier.testTag("asset-choice")) {
                                 FormCapsule(
@@ -284,18 +322,12 @@ fun ModelTransactionDialog(
                                     },
                                 ) { picking = false }
                             }
-                            TypeChips(state.types, state.type, actions.onType)
-                            Text("Exchange\n${state.exchange}", fontSize = 14.sp)
-                            HorizontalDivider(color = c.surfaceVariant)
-                            Text("Trading pair\n${state.pair}", fontSize = 14.sp)
+                            OutlinedTextField(state.amount, {
+                                actions.onField(ModelDraftField.AMOUNT, it)
+                            }, label = {
+                                Text("Amount (${state.type.label})")
+                            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
                             controls()
-                            io.valroot.ui.DateTimeField(
-                                "Date & time",
-                                state.dateMillis,
-                                state.nowMillis,
-                                actions.onDate,
-                                Modifier.fillMaxWidth(),
-                            )
                             if (state.showPrice) {
                                 OutlinedTextField(
                                     state.price,
@@ -315,26 +347,28 @@ fun ModelTransactionDialog(
                                         ),
                                 )
                             }
-                            OutlinedTextField(state.amount, {
-                                actions.onField(ModelDraftField.AMOUNT, it)
-                            }, label = {
-                                Text("Amount (${state.type.label})")
-                            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
-                            if (state.showFee) {
-                                OutlinedTextField(state.fee, {
-                                    actions.onField(ModelDraftField.FEE, it)
-                                }, label = {
-                                    Text(
-                                        state.feeLabel,
-                                    )
-                                }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                            var details by rememberSaveable { mutableStateOf(false) }
+                            TextButton(onClick = { details = !details }, modifier = Modifier.testTag("transaction-details")) {
+                                Text(if (details) "Hide counterparty, fee and notes" else "Counterparty, fee and notes")
                             }
-                            actions.onSupportedManual?.let { open ->
-                                TextButton(onClick = open) { Text("Record deposit, payment or reward") }
+                            if (details) {
+                                detailsControls()
+                                if (state.showFee) {
+                                    OutlinedTextField(state.fee, {
+                                        actions.onField(ModelDraftField.FEE, it)
+                                    }, label = {
+                                        Text(
+                                            state.feeLabel,
+                                        )
+                                    }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                                }
+                                actions.onSupportedManual?.let { open ->
+                                    TextButton(onClick = open) { Text("Record deposit, payment or reward") }
+                                }
+                                OutlinedTextField(state.notes, {
+                                    actions.onField(ModelDraftField.NOTES, it)
+                                }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth().tabMovesFocus())
                             }
-                            OutlinedTextField(state.notes, {
-                                actions.onField(ModelDraftField.NOTES, it)
-                            }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth().tabMovesFocus())
                         }
                         state.message?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
                     }

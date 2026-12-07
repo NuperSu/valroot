@@ -1,6 +1,6 @@
 # Solana wallets
 
-Choose **Solana address** when connecting a wallet. Enter a public Solana mainnet address and add a Helius API key under **Settings › API Keys** or during connection. Valroot stores the key on the device. The wallet, saved history and consent are part of an encrypted backup. Enter the key on each device that refreshes the wallet.
+Choose **Solana address** when connecting a wallet. Enter a public Solana mainnet address and add a Helius API key under **Settings › Provider access** or during connection. Valroot stores the key on the device. The wallet, saved history and consent are part of an encrypted backup. Enter the key on each device that refreshes the wallet.
 
 After you approve the provider disclosure, Valroot sends the public wallet address, related account addresses, and token mints to Helius. You can refresh one connection or include Solana in automatic history refresh. The account detail shows progress, coverage and the last balance check.
 

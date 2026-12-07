@@ -11,6 +11,7 @@ import io.valroot.core.model.PortfolioId
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.TrackingTarget
 import io.valroot.core.reconcile.EffectiveActivity
+import io.valroot.core.sources.SourceWorkflow
 
 internal enum class Page(
     val label: String,
@@ -220,4 +221,11 @@ internal fun ProductPresentation.reduce(event: ProductEvent): ProductPresentatio
                 chartError = if (period != event.days) false else chartError,
             )
         is ProductEvent.Dialog -> copy(dialog = event.value)
+    }
+
+internal fun SourceWorkflow.productDialog(): ProductDialog =
+    when (this) {
+        SourceWorkflow.BITCOIN_ADDRESS -> ProductDialog.ACCOUNT
+        SourceWorkflow.BITCOIN_PUBLIC_WALLET -> ProductDialog.WALLET
+        SourceWorkflow.MANUAL_ACTIVITY -> ProductDialog.ACTIVITY
     }

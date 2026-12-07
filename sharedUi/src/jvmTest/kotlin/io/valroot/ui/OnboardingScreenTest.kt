@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 class OnboardingScreenTest {
     @Test
     fun formAndConversationShareAnswersBackAndOptionalCompletion() {
-        var state by mutableStateOf(OnboardingState())
+        var state by mutableStateOf(OnboardingState(step = OnboardingStep.GOALS, goals = setOf(OnboardingGoal.BALANCES)))
         var finished = false
         runDesktopComposeUiTest(width = 420, height = 900) {
             setContent {
@@ -38,31 +38,50 @@ class OnboardingScreenTest {
                     OnboardingScreen(state, false, null, { state = OnboardingReducer.reduce(state, it) }) { finished = true }
                 }
             }
-            onNodeWithTag("onboarding").performScrollToNode(hasText("Continue"))
-            onNodeWithText("Continue").performScrollTo().performClick()
-            onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-goal-BALANCES"))
-            onNodeWithTag("onboarding-goal-BALANCES").performScrollTo().performClick()
+            onNodeWithTag("onboarding-goal-BALANCES").performScrollTo().assertIsSelected()
             onNodeWithTag("onboarding").performScrollToNode(hasText("Guided conversation"))
             onNodeWithText("Guided conversation").performClick()
             assertEquals(OnboardingPresentation.ASSISTED, state.presentation)
-            onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-goal-BALANCES"))
-            onNodeWithTag("onboarding-goal-BALANCES").performScrollTo().assertIsSelected()
             onNodeWithTag("onboarding").performScrollToNode(hasText("Continue"))
-            onNodeWithText("Continue").performScrollTo().performClick()
-            onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-source-bitcoin-address"))
-            onNodeWithTag("onboarding-source-bitcoin-address").performScrollTo().performClick()
+            onNodeWithText("Continue").performClick()
+            assertEquals(OnboardingStep.SOURCES, state.step)
             onNodeWithTag("onboarding").performScrollToNode(hasText("Back"))
-            onNodeWithText("Back").performScrollTo().performClick()
+            onNodeWithText("Back").performClick()
+            assertEquals(OnboardingStep.WELCOME, state.step)
             assertEquals(setOf(OnboardingGoal.BALANCES), state.goals)
-            onNodeWithTag("onboarding").performScrollToNode(hasText("Continue"))
-            onNodeWithText("Continue").performScrollTo().performClick()
-            onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-source-bitcoin-address"))
-            onNodeWithTag("onboarding-source-bitcoin-address").performScrollTo().assertIsSelected()
-            onNodeWithTag("onboarding").performScrollToNode(hasText("Continue"))
-            onNodeWithText("Continue").performScrollTo().performClick()
+            repeat(2) {
+                onNodeWithTag("onboarding").performScrollToNode(hasText("Continue"))
+                onNodeWithText("Continue").performClick()
+            }
             onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-finish"))
-            onNodeWithTag("onboarding-finish").performScrollTo().performClick()
+            onNodeWithTag("onboarding-finish").performClick()
             assertTrue(finished)
+        }
+    }
+
+    @Test
+    fun readyOffersFullAddWorkflowAndOfflinePortfolio() {
+        var add = false
+        var portfolio = false
+        runDesktopComposeUiTest(width = 420, height = 900) {
+            setContent {
+                ValrootTheme(AppearanceTheme.LIGHT) {
+                    OnboardingScreen(
+                        OnboardingState(step = OnboardingStep.READY),
+                        false,
+                        null,
+                        {},
+                        onAdd = { add = true },
+                        onFinish = { portfolio = true },
+                    )
+                }
+            }
+            onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-add"))
+            onNodeWithTag("onboarding-add").performClick()
+            assertTrue(add)
+            onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-finish"))
+            onNodeWithTag("onboarding-finish").performClick()
+            assertTrue(portfolio)
         }
     }
 
@@ -98,7 +117,7 @@ class OnboardingScreenTest {
         runDesktopComposeUiTest(width = 640, height = 360) {
             setContent {
                 ValrootTheme(AppearanceTheme.LIGHT) {
-                    OnboardingScreen(OnboardingState(step = OnboardingStep.GOALS), false, "Could not save setup", {}, {})
+                    OnboardingScreen(OnboardingState(step = OnboardingStep.GOALS), false, "Could not save setup", {}, onFinish = {})
                 }
             }
             onNodeWithTag("onboarding").performScrollToNode(hasText("Could not save setup"))

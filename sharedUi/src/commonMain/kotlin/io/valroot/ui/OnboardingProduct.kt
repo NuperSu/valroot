@@ -43,6 +43,7 @@ internal fun OnboardingProduct(
     var error by remember(app) { mutableStateOf<String?>(null) }
     var workflow by remember(app) { mutableStateOf<SourceWorkflow?>(null) }
     // Finishing setup without choosing a workflow opens Portfolio, where the + button adds the first source.
+    var openAdd by remember(app) { mutableStateOf(false) }
     var openPortfolio by remember(app) { mutableStateOf(false) }
     var localRevision by remember(app) { mutableStateOf(0) }
     val revision by host.dataRevision.collectAsState()
@@ -88,7 +89,9 @@ internal fun OnboardingProduct(
         }
     } else if (current != null && !current.completed && !current.skipped) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            OnboardingScreen(current, busy, error, { update(it) }) { selected ->
+            OnboardingScreen(current, busy, error, { update(it) }, onAdd = {
+                update(OnboardingAction.Complete) { openAdd = true }
+            }) { selected ->
                 update(OnboardingAction.Complete) {
                     workflow = selected
                     openPortfolio = selected == null
@@ -104,6 +107,8 @@ internal fun OnboardingProduct(
             onSetup = { restart -> update(if (restart) OnboardingAction.Restart else OnboardingAction.Resume) },
             setupError = error,
             initialWorkflow = workflow,
+            initialAdd = openAdd,
+            onAddOpened = { openAdd = false },
             onWorkflowOpened = { workflow = null },
             openPortfolio = openPortfolio,
             onPortfolioOpened = { openPortfolio = false },

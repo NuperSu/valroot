@@ -268,7 +268,7 @@ class HostRefresh(
             extraNotes + outcomes.flatMap { it.notes } +
                 listOfNotNull(
                     catalogNote,
-                    "EVM wallets need an Alchemy API key in Settings › API Keys".takeIf {
+                    "EVM wallets need an Alchemy API key in Settings › Provider access".takeIf {
                         !recoverHistory &&
                             EVM_FAMILY in app.sources.trackedNetworks() &&
                             app.evm.consent() &&

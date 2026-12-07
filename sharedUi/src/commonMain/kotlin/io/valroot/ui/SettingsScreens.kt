@@ -89,6 +89,24 @@ private val currencies = listOf("USD" to "US dollar (USD)", "EUR" to "Euro (EUR)
 
 private fun currencyLabel(code: String?) = currencies.firstOrNull { it.first == code }?.second ?: code.orEmpty()
 
+/** Title shown by the shell for an open Settings section. */
+internal fun settingsSectionTitle(section: String): String? =
+    when (section) {
+        "general" -> "General"
+        "portfolio" -> "Portfolio"
+        "notifications" -> "Notifications"
+        "connections" -> "Connections"
+        "keys" -> "Provider access"
+        "security" -> "Security"
+        "data" -> "Devices & Data"
+        "support" -> "Support"
+        "csv" -> "CSV Import History"
+        "help" -> "Help"
+        else -> null
+    }
+
+internal fun settingsParentSection(section: String): String = if (section == "csv") "data" else ""
+
 private val LandingPage.label get() =
     when (this) {
         LandingPage.MAIN -> "Main"
@@ -120,7 +138,7 @@ internal fun ColumnScope.ProductSettings(
     val back = { section = "" }.takeIf { sectionBack }
     when (section) {
         "general" -> {
-            SettingsSubHeader("General", back)
+            if (sectionBack) SettingsSubHeader("General", back)
             var currencyMenu by remember { mutableStateOf(false) }
             Box {
                 SettingsValueRow("Local Fiat Currency", currencyLabel(data?.currency?.value), tag = "settings-currency") {
@@ -174,8 +192,8 @@ internal fun ColumnScope.ProductSettings(
             SettingsActionRow("Prices and price sources", tag = "settings-prices") { actions.onDialog("price") }
         }
         "portfolio" -> {
-            SettingsSubHeader("Portfolio", back)
-            SettingsSwitchRow("Hide 0 holdings", assetPreference.hideEmpty, tag = "settings-hide-empty") {
+            if (sectionBack) SettingsSubHeader("Portfolio", back)
+            SettingsSwitchRow("Hide empty holdings", assetPreference.hideEmpty, tag = "settings-hide-empty") {
                 actions.onAssetPreference(assetPreference.copy(hideEmpty = it))
             }
             SettingsSwitchRow("Hide small holdings", assetPreference.hideSmall, tag = "settings-hide-small") {
@@ -216,11 +234,11 @@ internal fun ColumnScope.ProductSettings(
             SettingsActionRow("Classification rules", tag = "settings-rules") { actions.onDialog("rule") }
         }
         "notifications" -> {
-            SettingsSubHeader("Notifications", back)
+            if (sectionBack) SettingsSubHeader("Notifications", back)
             notifications()
         }
         "connections" -> {
-            SettingsSubHeader("Connections", back)
+            if (sectionBack) SettingsSubHeader("Connections", back)
             SettingsSectionLabel("All connections")
             connections()
             SettingsSectionLabel("More")
@@ -242,13 +260,11 @@ internal fun ColumnScope.ProductSettings(
             SettingsActionRow("Connections FAQ", tag = "settings-connections-help") { section = "help" }
         }
         "keys" -> {
-            SettingsSubHeader("API Keys", back)
-            SettingsSectionLabel("Exchanges")
-            SettingsNote(
-                "Each exchange account has its own read-only key: add the account from Add, and replace " +
-                    "its key from the account. Kraken prices need no key.",
-            )
-            SettingsSectionLabel("External services")
+            if (sectionBack) SettingsSubHeader("Provider access", back)
+            SettingsSectionLabel("Exchange accounts")
+            SettingsNote("Read-only exchange keys belong to their account. Kraken prices need no key.")
+            SettingsActionRow("Manage exchange credentials", tag = "settings-exchange-credentials") { section = "connections" }
+            SettingsSectionLabel("Market data")
             var editing by remember { mutableStateOf(false) }
             SettingsValueRow(
                 "CoinGecko",
@@ -305,6 +321,7 @@ internal fun ColumnScope.ProductSettings(
                     },
                 )
             }
+            SettingsSectionLabel("EVM networks")
             var editingAlchemy by remember { mutableStateOf(false) }
             SettingsValueRow(
                 "Alchemy",
@@ -314,12 +331,6 @@ internal fun ColumnScope.ProductSettings(
             SettingsNote(ALCHEMY_KEY_HELP)
             if (editingAlchemy) {
                 AlchemyKeyDialog(device.hasAlchemyKey, actions.onAlchemyKey) { editingAlchemy = false }
-            }
-            var editingHelius by remember { mutableStateOf(false) }
-            SettingsValueRow("Helius", if (device.hasHeliusKey) "Set" else "Not set", tag = "settings-helius-key") { editingHelius = true }
-            SettingsNote(HELIUS_KEY_HELP)
-            if (editingHelius) {
-                AlchemyKeyDialog(device.hasHeliusKey, actions.onHeliusKey, "Helius", HELIUS_KEY_HELP, "helius") { editingHelius = false }
             }
             var editingOneInch by remember { mutableStateOf(false) }
             SettingsValueRow(
@@ -353,13 +364,25 @@ internal fun ColumnScope.ProductSettings(
                     "etherscan",
                 ) { editingEtherscan = false }
             }
+            SettingsSectionLabel("Solana")
+            var editingHelius by remember { mutableStateOf(false) }
+            SettingsValueRow("Helius", if (device.hasHeliusKey) "Set" else "Not set", tag = "settings-helius-key") { editingHelius = true }
+            SettingsNote(HELIUS_KEY_HELP)
+            if (editingHelius) {
+                AlchemyKeyDialog(device.hasHeliusKey, actions.onHeliusKey, "Helius", HELIUS_KEY_HELP, "helius") { editingHelius = false }
+            }
         }
         "security" -> {
-            SettingsSubHeader("Security", back)
+            if (sectionBack) SettingsSubHeader("Security", back)
             SettingsSwitchRow(
-                "Passcode Lock",
+                "Password Lock",
                 hasLock,
-                description = "Hides Valroot behind a password. Use device encryption to protect the stored data.",
+                description =
+                    if (hasLock) {
+                        "Valroot asks for your password when you return."
+                    } else {
+                        "Set a password to lock Valroot on this device."
+                    },
                 tag = "settings-lock",
             ) { if (it) actions.onDialog("lock") else actions.onRemoveLock() }
             var delayMenu by remember { mutableStateOf(false) }
@@ -384,23 +407,24 @@ internal fun ColumnScope.ProductSettings(
                 }
             }
             SettingsActionRow("Lock now", enabled = hasLock, tag = "settings-lock-now") { actions.onLockNow() }
-            SettingsSwitchRow(
-                "Fingerprint Authentication",
-                device.biometric == BiometricUnlock.ON,
-                enabled = hasLock && device.biometric in setOf(BiometricUnlock.ON, BiometricUnlock.OFF),
-                description =
-                    when {
-                        device.biometric == BiometricUnlock.UNSUPPORTED -> "Not available on this device. Unlock with your password."
-                        device.biometric == BiometricUnlock.NOT_ENROLLED -> "Add a fingerprint in your device settings first."
-                        !hasLock -> "Turn on Passcode Lock first."
-                        else -> "Unlock with a fingerprint; the password still works."
-                    },
-                tag = "settings-biometric",
-            ) { actions.onBiometric(it) }
+            if (device.biometric != BiometricUnlock.UNSUPPORTED) {
+                SettingsSwitchRow(
+                    "Fingerprint Authentication",
+                    device.biometric == BiometricUnlock.ON,
+                    enabled = hasLock && device.biometric in setOf(BiometricUnlock.ON, BiometricUnlock.OFF),
+                    description =
+                        when {
+                            device.biometric == BiometricUnlock.NOT_ENROLLED -> "Add a fingerprint in your device settings first."
+                            !hasLock -> "Set a password first."
+                            else -> "Unlock with a fingerprint; the password still works."
+                        },
+                    tag = "settings-biometric",
+                ) { actions.onBiometric(it) }
+            }
         }
         "data" -> {
-            SettingsSubHeader("Devices & Data", back)
-            SettingsSectionLabel("Devices")
+            if (sectionBack) SettingsSubHeader("Devices & Data", back)
+            SettingsSectionLabel("This device")
             var naming by remember { mutableStateOf(false) }
             SettingsValueRow("Device Name", general.deviceName ?: device.defaultName, tag = "settings-device-name") { naming = true }
             if (naming) {
@@ -438,11 +462,10 @@ internal fun ColumnScope.ProductSettings(
                     dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
                 )
             }
-            SettingsActionRow("Transfer Data", enabled = false)
-            SettingsActionRow("Sync Data", enabled = false)
-            SettingsSectionLabel("Data")
+            SettingsSectionLabel("Backup and restore")
             SettingsActionRow("Create Encrypted Backup", tag = "settings-backup") { actions.onDialog("backup") }
             SettingsActionRow("Restore From Backup", tag = "settings-restore") { actions.onDialog("restore") }
+            SettingsSectionLabel("History and files")
             SettingsActionRow("Full Transaction History", tag = "settings-history") { onAdvanced(Page.ACTIVITY) }
             SettingsActionRow("Export Data (CSV)", tag = "settings-export") { actions.onExportCsv() }
             SettingsActionRow("Import exchange exports", tag = "settings-exchange-import") { actions.onDialog("exchange-import") }
@@ -470,22 +493,23 @@ internal fun ColumnScope.ProductSettings(
                     )
                 }
             }
+            SettingsSectionLabel("Danger zone")
             SettingsActionRow("Erase local portfolio data", tag = "settings-erase", color = MaterialTheme.colorScheme.error) {
                 actions.onDialog("wipe")
             }
         }
         "support" -> {
-            SettingsSubHeader("Support", back)
+            if (sectionBack) SettingsSubHeader("Support", back)
             SettingsActionRow("Help", tag = "settings-help") { section = "help" }
             SettingsActionRow("Resume setup", tag = "settings-resume-setup") { actions.onSetup(false) }
             SettingsActionRow("Restart setup", tag = "settings-restart-setup") { actions.onSetup(true) }
         }
         "csv" -> {
-            SettingsSubHeader("CSV Import History") { section = "data" }
+            if (sectionBack) SettingsSubHeader("CSV Import History") { section = "data" }
             csvImports()
         }
         "help" -> {
-            SettingsSubHeader("Help", back)
+            if (sectionBack) SettingsSubHeader("Help", back)
             SettingsHelp()
         }
         else -> {
@@ -503,7 +527,7 @@ internal fun ColumnScope.ProductSettings(
             SettingsMenuRow(SettingsIcon.PORTFOLIO, "Portfolio", "settings-portfolio") { section = "portfolio" }
             SettingsMenuRow(SettingsIcon.NOTIFICATIONS, "Notifications", "settings-notifications") { section = "notifications" }
             SettingsMenuRow(SettingsIcon.CONNECTIONS, "Connections", "settings-connections") { section = "connections" }
-            SettingsMenuRow(SettingsIcon.KEYS, "API Keys", "settings-keys") { section = "keys" }
+            SettingsMenuRow(SettingsIcon.KEYS, "Provider access", "settings-keys") { section = "keys" }
             SettingsMenuRow(SettingsIcon.SECURITY, "Security", "settings-security") { section = "security" }
             SettingsMenuRow(SettingsIcon.DATA, "Devices & Data", "settings-data") { section = "data" }
             SettingsMenuRow(SettingsIcon.SUPPORT, "Support", "settings-support") { section = "support" }

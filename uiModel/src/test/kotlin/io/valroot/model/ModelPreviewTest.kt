@@ -124,6 +124,7 @@ class ModelPreviewTest {
                             onNodeWithText(type).performScrollTo().performClick()
                             capture("manual-${type.lowercase()}")
                         }
+                        onNodeWithText("Counterparty, fee and notes").performScrollTo().performClick()
                         onNodeWithText("Notes").performScrollTo()
                         capture("manual-scrolled")
                         onNodeWithTag("preview-save-transaction").performClick()

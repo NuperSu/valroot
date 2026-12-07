@@ -19,7 +19,7 @@ Editing an alert restarts it from the current price. Alerts for another currency
 
 ## Notification settings
 
-All are off by default.
+All are off by default. **Add a price alert** opens a searchable list of eligible coins from the saved top 250. Settings and coin pages show the same check cadence and the last completed price check for the display currency, when known. This timestamp is local to the device.
 
 - **Daily portfolio update:** once per local day from 9:00, the portfolio value (the priced total the app shows now) and its 24-hour money-weighted return, noting coins the return leaves out for lack of a price. While amounts are hidden, only the return is shown.
 - **Significant price changes:** 24-hour moves of 10% or more for coins you hold or favorite; at most once per coin, direction and local day.

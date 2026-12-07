@@ -16,7 +16,7 @@ enum class SyncOperation { HISTORY, DISCOVERY, ORDER, PRICES }
 enum class PriceRefreshPhase { IDLE, QUEUED, RUNNING }
 
 private val idlePriceRefresh = MutableStateFlow(PriceRefreshPhase.IDLE)
-private val noOpenedBackup = MutableStateFlow<String?>(null)
+private val noOpenedBackup = MutableStateFlow<BackupSelection?>(null)
 private val noBackupWork = MutableStateFlow<String?>(null)
 
 data class SyncStatus(
@@ -95,6 +95,12 @@ data class UnlockResult(
     val message: String? = null,
 )
 
+/** A chosen backup's visible name and selection identity. */
+data class BackupSelection(
+    val name: String,
+    val generation: Int,
+)
+
 /**
  * Local application work uses [dispatcher]. Provider requests run elsewhere: hosts run refreshes on their own workers,
  * and the UI calls blocking provider checks (exchange keys, endpoints) on an I/O dispatcher.
@@ -106,16 +112,20 @@ interface PlatformActions {
     val priceRefreshStatus: StateFlow<PriceRefreshPhase> get() = idlePriceRefresh
 
     /**
-     * The name of a backup file handed to the app to open ("Open with"). The restore dialog opens for it, and restoring
-     * uses it instead of asking for a file.
+     * The exact name of the backup selected for restore, including files handed to the app with "Open with".
      */
-    val openedBackup: StateFlow<String?> get() = noOpenedBackup
+    val openedBackup: StateFlow<BackupSelection?> get() = noOpenedBackup
 
     /**
      * A folder for coin logo files that survives restarts and that the operating system may clear, such as Android's
      * cache directory. Without one, logos are fetched again on each launch.
      */
     val logoCacheDirectory: String? get() = null
+
+    /** Opens the backup picker. Publishes the selection and reports a message only if the picker fails. */
+    fun selectRestoreBackup(onResult: (String?) -> Unit) {
+        onResult(null)
+    }
 
     /** Drops [openedBackup] when its restore dialog closes without restoring. */
     fun forgetOpenedBackup() {}
@@ -175,8 +185,9 @@ interface PlatformActions {
         onResult: (String) -> Unit,
     )
 
-    /** Asks for a backup file, then streams it into a staging database and replaces local data only if it is valid. */
+    /** Streams the selected backup into a staging database and replaces local data only if it is valid. */
     fun restoreBackup(
+        selection: BackupSelection,
         password: String,
         onResult: (String) -> Unit,
     )
@@ -381,7 +392,8 @@ fun marketRefreshMessage(result: io.valroot.core.application.MarketRefreshResult
         null -> if (result.updatedFeeds == 0) "Market data is up to date." else "Market data updated."
         io.valroot.core.market.CoingeckoProviderFailure.RATE_LIMITED ->
             "CoinGecko is limiting requests. Try again in a minute, or add a free API key in Settings."
-        io.valroot.core.market.CoingeckoProviderFailure.ACCESS_DENIED -> "CoinGecko rejected the API key. Check it in Settings › API Keys."
+        io.valroot.core.market.CoingeckoProviderFailure.ACCESS_DENIED ->
+            "CoinGecko rejected the API key. Check it in Settings › Provider access."
         io.valroot.core.market.CoingeckoProviderFailure.OFFLINE -> "Could not reach CoinGecko. Showing saved market data."
         else -> "CoinGecko returned data Valroot could not read. Showing saved market data."
     }

@@ -1,14 +1,20 @@
 package io.valroot.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.CSV_MAX_CHARS
 import io.valroot.core.application.CsvFeeDefault
@@ -49,6 +56,57 @@ private const val TEMPLATE_FILE_NAME = "valroot-import-template.csv"
 private const val UNREADABLE_FILE = "The file could not be read. Use a UTF-8 CSV file up to 5 MB."
 private const val NOTHING_SAVED = "Nothing was saved. Try again."
 private val FIAT_CURRENCIES = listOf("USD", "EUR", "GBP")
+
+@Composable
+private fun CsvColumnChoice(
+    field: CsvField,
+    selected: Int?,
+    header: List<String>,
+    change: (Int?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel =
+        selected?.let { index ->
+            val name =
+                header
+                    .getOrNull(index)
+                    ?.trim()
+                    .orEmpty()
+                    .ifEmpty { "(no name)" }
+            "${index + 1}. $name"
+        } ?: if (field.required) "Choose a column" else "Not in file"
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(field.label, Modifier.width(112.dp), style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.weight(1f)) {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth().testTag("csv-column-${field.name.lowercase()}"),
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(selectedLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(" ▾")
+            }
+            DropdownMenu(expanded, { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (field.required) "Choose a column" else "Not in file") },
+                    onClick = {
+                        change(null)
+                        expanded = false
+                    },
+                )
+                header.forEachIndexed { index, name ->
+                    DropdownMenuItem(
+                        text = { Text("${index + 1}. ${name.trim().ifEmpty { "(no name)" }}") },
+                        onClick = {
+                            change(index)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** A chosen file: its name, its text and its first row. */
 private class CsvFile(
@@ -313,6 +371,15 @@ internal fun CsvImportFlow(
 
         if (picked != null && current != null && loaded != null) {
             Text(picked.name, style = MaterialTheme.typography.titleSmall)
+            val missing = CsvMapping(current.columns).missing
+            if (missing.isNotEmpty()) {
+                Text(
+                    "Choose a column for ${missing.joinToString { it.label }} to preview this file.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("csv-missing-required"),
+                )
+            }
             Text("Times without a time zone are read as ${localZoneName()}.", style = MaterialTheme.typography.bodySmall)
             if (loaded.accounts.isEmpty()) {
                 Text("Each row goes to one account. Create a local account for these transactions:")
@@ -364,37 +431,38 @@ internal fun CsvImportFlow(
                     current.account,
                 ) { id -> update { it.copy(account = id) } }
             }
-            Choice("Price currency", loaded.currencies.map { it to loaded.symbol(it) }, current.currency) { id ->
-                update { it.copy(currency = id) }
+            var showMapping by remember(picked) { mutableStateOf(missing.isNotEmpty()) }
+            if (missing.isEmpty()) {
+                TextButton(onClick = { showMapping = !showMapping }, modifier = Modifier.testTag("csv-edit-mapping")) {
+                    Text(if (showMapping) "Hide import options" else "Edit columns and defaults")
+                }
             }
-            Text("Used when a row has no currency.", style = MaterialTheme.typography.bodySmall)
-            Choice(
-                "Fee without a currency",
-                listOf(CsvFeeDefault.CURRENCY to "In the price currency", CsvFeeDefault.ASSET to "In the coin"),
-                current.feeDefault,
-            ) { value -> update { it.copy(feeDefault = value) } }
+            if (showMapping || missing.isNotEmpty()) {
+                Choice("Price currency", loaded.currencies.map { it to loaded.symbol(it) }, current.currency) { id ->
+                    update { it.copy(currency = id) }
+                }
+                Text("Used when a row has no currency.", style = MaterialTheme.typography.bodySmall)
+                Choice(
+                    "Fee without a currency",
+                    listOf(CsvFeeDefault.CURRENCY to "In the price currency", CsvFeeDefault.ASSET to "In the coin"),
+                    current.feeDefault,
+                ) { value -> update { it.copy(feeDefault = value) } }
 
-            Text("Columns", style = MaterialTheme.typography.titleSmall)
-            CsvField.entries.forEach { field ->
-                val options =
-                    buildList<Pair<Int?, String>> {
-                        add(null to (if (field.required) "Choose a column" else "Not in file"))
-                        picked.header.forEachIndexed { index, name ->
-                            add(index to "${index + 1}. ${name.trim().ifEmpty { "(no name)" }}")
+                Text("Map columns", style = MaterialTheme.typography.titleSmall)
+                Column(
+                    Modifier.fillMaxWidth().testTag("csv-column-mapping"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    CsvField.entries.forEach { field ->
+                        CsvColumnChoice(field, current.columns[field], picked.header) { index ->
+                            update { it.copy(columns = if (index == null) it.columns - field else it.columns + (field to index)) }
                         }
                     }
-                Choice(field.label, options, current.columns[field]) { index ->
-                    update { it.copy(columns = if (index == null) it.columns - field else it.columns + (field to index)) }
                 }
             }
             if (current.account == null && loaded.accounts.isNotEmpty()) {
                 Text("Choose an account to check the rows.")
             }
-            val missing = CsvMapping(current.columns).missing
-            if (missing.isNotEmpty()) {
-                Text("Choose a column for: ${missing.joinToString { it.label }}.")
-            }
-
             (latest?.preview?.unresolvedAssets ?: emptySet()).sorted().forEach { text ->
                 Choice(
                     "What is “$text”?",

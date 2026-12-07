@@ -308,6 +308,7 @@ class PhaseThreeTransactionsTest {
                         onNodeWithTag("preview-save-transaction").assertIsNotEnabled()
                         onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("200")
                         onNodeWithText("Amount (Buy)").performScrollTo().performTextInput("1.25")
+                        onNodeWithTag("transaction-details").performScrollTo().performClick()
                         onNodeWithText("Notes").performScrollTo().performTextInput("UI buy $width")
                         onNodeWithTag("preview-save-transaction").performClick()
                         onNodeWithTag("transaction-review-title").assertIsDisplayed()
@@ -392,6 +393,7 @@ class PhaseThreeTransactionsTest {
                     onNodeWithTag("detail-add-transaction").performScrollTo().performClick()
                     onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("100")
                     onNodeWithText("Amount (Buy)").performScrollTo().performTextInput("0.25")
+                    onNodeWithTag("transaction-details").performScrollTo().performClick()
                     onNodeWithText("Notes").performScrollTo().performTextInput("Production journey")
                     onNodeWithTag("preview-save-transaction").performClick()
                     onNodeWithTag("transaction-confirm").performClick()
@@ -417,6 +419,7 @@ class PhaseThreeTransactionsTest {
                     waitUntil(timeoutMillis = 10000) { onAllNodesWithTag("edit-manual-transaction").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("edit-manual-transaction").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10000) { onAllNodesWithTag("preview-save-transaction").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("transaction-details").performScrollTo().performClick()
                     onNodeWithText("Notes").performScrollTo().performTextReplacement("Production journey reviewed")
                     onNodeWithTag("preview-save-transaction").performClick()
                     onNodeWithTag("transaction-confirm").performClick()

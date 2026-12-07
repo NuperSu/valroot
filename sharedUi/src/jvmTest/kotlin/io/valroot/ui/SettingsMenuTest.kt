@@ -21,7 +21,7 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class SettingsMenuTest {
-    @Test fun menuOpensSectionsAutoSyncWorksAndPlannedRowsAreInert() {
+    @Test fun menuOpensSectionsAndKeepsActionsInTheirPurposeGroups() {
         val calls = mutableListOf<String>()
         val actions =
             SettingsActions(
@@ -58,6 +58,11 @@ class SettingsMenuTest {
             onNodeWithTag("settings-add-connection").performClick()
             onNodeWithTag("settings-back").performClick()
             onNodeWithTag("settings-data").performClick()
+            onNodeWithText("THIS DEVICE").assertExists()
+            onNodeWithText("BACKUP AND RESTORE").assertExists()
+            onNodeWithText("HISTORY AND FILES").assertExists()
+            onNodeWithText("Transfer Data").assertDoesNotExist()
+            onNodeWithText("Sync Data").assertDoesNotExist()
             onNodeWithTag("settings-csv-history").performClick()
             onNodeWithTag("settings-export").assertDoesNotExist()
             onNodeWithTag("settings-back").performClick()
@@ -65,8 +70,8 @@ class SettingsMenuTest {
             onNodeWithTag("settings-back").performClick()
             onNodeWithTag("settings-security").performClick()
             onNodeWithTag("settings-lock-now").assertIsNotEnabled()
-            onNodeWithTag("settings-biometric").performClick()
-            onNodeWithText("Not available on this device. Unlock with your password.").assertExists()
+            onNodeWithText("Password Lock").assertExists()
+            onNodeWithTag("settings-biometric").assertDoesNotExist()
             assertEquals(listOf("automatic:true", "hide-empty:false", "connect", "export"), calls)
         }
     }
@@ -150,6 +155,10 @@ class SettingsMenuTest {
             onNodeWithTag("settings-lock-delay-900000").performClick()
             onNodeWithTag("settings-back").performClick()
             onNodeWithTag("settings-keys").performClick()
+            onNodeWithText("EXCHANGE ACCOUNTS").assertExists()
+            onNodeWithText("MARKET DATA").assertExists()
+            onNodeWithText("EVM NETWORKS").assertExists()
+            onNodeWithText("SOLANA").assertExists()
             onNodeWithText("Not set · public request limit").assertExists()
             onNodeWithTag("settings-coingecko-key").performClick()
             onNodeWithTag("settings-coingecko-key-field").performTextReplacement("bad key")
@@ -175,5 +184,12 @@ class SettingsMenuTest {
                 saved.last(),
             )
         }
+    }
+
+    @Test fun shellTitleMapsOpenSettingsSections() {
+        assertEquals("Provider access", settingsSectionTitle("keys"))
+        assertEquals("CSV Import History", settingsSectionTitle("csv"))
+        assertEquals(null, settingsSectionTitle(""))
+        assertEquals(null, settingsSectionTitle("unknown"))
     }
 }

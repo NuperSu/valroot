@@ -63,7 +63,7 @@ internal fun ColumnScope.PriceWorkflow(
     Text(
         "CoinGecko provides market lists, prices and candles. DefiLlama fills gaps in dollar prices. " +
             "These providers receive coin identifiers, currency and your IP address. " +
-            "An optional CoinGecko key in Settings › API Keys raises its request limit.",
+            "An optional CoinGecko key in Settings › Provider access raises its request limit.",
         fontSize = 13.sp,
     )
     Row(

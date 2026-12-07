@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.onboarding.OnboardingAction
@@ -47,11 +48,45 @@ class NotificationSettingsTest {
                     waitUntil(timeoutMillis = 10_000) { notified == 4 }
                     assertEquals(4, notified)
 
-                    onNodeWithText("No price alerts are on. Add alerts from a coin's Alerts tab.").assertIsDisplayed()
+                    onNodeWithText("No price alerts are on.").assertIsDisplayed()
                     onNodeWithText("No notifications yet.").assertIsDisplayed()
                     onNodeWithTag("notifications-check").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("No new notifications.").fetchSemanticsNodes().isNotEmpty() }
                     assertEquals(4, notified, "Checking for notifications does not change settings")
+                }
+            }
+        }
+    }
+
+    @Test fun addAlertSelectsACoinAndSavesFromSettings() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            TestHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.market.setConsent(true)
+                app.market.refreshFeeds({ url, _ ->
+                    if (url.contains("/coins/markets")) {
+                        """[{"id":"bitcoin","symbol":"btc","name":"Bitcoin","market_cap_rank":1,"current_price":90000}]"""
+                    } else {
+                        """{"coins":[]}"""
+                    }
+                })
+                runDesktopComposeUiTest(width = 420, height = 860) {
+                    setContent { Column { NotificationSettingsSection(app, host) } }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("notifications-add-alert").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("notifications-add-alert").performClick()
+                    onNodeWithTag("notification-alert-search").performTextInput("bitcoin")
+                    onNodeWithTag("notification-alert-coin-bitcoin").performClick()
+                    onNodeWithText("New Bitcoin price alert").assertIsDisplayed()
+                    onNodeWithTag("alert-threshold").performTextInput("100000")
+                    onNodeWithTag("alert-save").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("1 price alert is on.").fetchSemanticsNodes().isNotEmpty() }
+                    assertEquals(
+                        "bitcoin",
+                        app.notifications
+                            .alerts()
+                            .single()
+                            .coinId,
+                    )
                 }
             }
         }

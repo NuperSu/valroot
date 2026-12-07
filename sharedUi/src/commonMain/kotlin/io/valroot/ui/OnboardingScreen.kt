@@ -39,6 +39,7 @@ internal fun OnboardingScreen(
     busy: Boolean,
     error: String?,
     onAction: (OnboardingAction) -> Unit,
+    onAdd: () -> Unit = {},
     onFinish: (SourceWorkflow?) -> Unit,
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -51,9 +52,14 @@ internal fun OnboardingScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item {
-                Text("VALROOT / YOUR SPACE", style = MaterialTheme.typography.labelLarge, color = Teal)
                 Text("Set up your space", style = MaterialTheme.typography.headlineLarge)
-                Text("Step ${state.step.ordinal + 1} of ${OnboardingStep.entries.size} · Saved on this device", color = Muted)
+                val step =
+                    when (state.step) {
+                        OnboardingStep.WELCOME -> 1
+                        OnboardingStep.GOALS, OnboardingStep.SOURCES -> 2
+                        OnboardingStep.READY -> 3
+                    }
+                Text("Step $step of 3 · Saved on this device", color = Muted)
             }
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,39 +171,17 @@ internal fun OnboardingScreen(
                     }
                 OnboardingStep.SOURCES -> {
                     item {
-                        Text("Choose what you would like to start with. Nothing is added or contacted until you continue from it.")
-                    }
-                    SupportedSources.choices.forEach { choice ->
-                        item {
-                            FilterChip(
-                                selected = choice.id in state.sourceIds,
-                                enabled = !busy,
-                                onClick = { onAction(OnboardingAction.ToggleSource(choice.id)) },
-                                modifier = Modifier.fillMaxWidth().testTag("onboarding-source-${choice.id}"),
-                                label = {
-                                    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(choice.title, style = MaterialTheme.typography.titleSmall)
-                                        Text(choice.description)
-                                        if (choice.requiresQueryConsent) Text("Public provider queries require your consent.")
-                                    }
-                                },
-                            )
-                        }
+                        Text(
+                            "Choose a wallet, exchange account, import file or manual entry after setup. " +
+                                "Valroot asks before contacting a provider.",
+                        )
                     }
                     item {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Also available after setup", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Ethereum and other EVM addresses, Hyperliquid, Solana, Bybit, Binance and MEXC accounts, and export files.",
-                                )
-                                Text("Add them from Portfolio with the + button.", color = Muted)
-                            }
-                        }
+                        Text("Bitcoin · Ethereum and other EVM networks · Solana · Hyperliquid · Bybit · Binance · MEXC")
+                        Text(
+                            "You can also import an export file or enter a transaction yourself.",
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
                     }
                 }
                 OnboardingStep.READY -> {
@@ -209,7 +193,10 @@ internal fun OnboardingScreen(
                         )
                     }
                     item {
-                        Button(
+                        Button(onClick = onAdd, enabled = !busy, modifier = Modifier.testTag("onboarding-add")) {
+                            Text("Add my first source")
+                        }
+                        OutlinedButton(
                             onClick = { onFinish(null) },
                             enabled = !busy,
                             modifier = Modifier.testTag("onboarding-finish"),

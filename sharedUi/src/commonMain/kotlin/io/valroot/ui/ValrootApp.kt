@@ -99,6 +99,8 @@ internal fun Product(
     onLocalDataChanged: () -> Unit,
     openPortfolio: Boolean = false,
     onPortfolioOpened: () -> Unit = {},
+    initialAdd: Boolean = false,
+    onAddOpened: () -> Unit = {},
 ) {
     val presenter = rememberProductPresenter(app, host)
     var manualAsset by remember { mutableStateOf<AssetId?>(null) }
@@ -413,7 +415,7 @@ internal fun Product(
                         "US dollar prices of coins on EVM chains come from DefiLlama, which receives those coins and " +
                         "your IP address. " +
                         "Without an API key, CoinGecko allows a few requests per minute; you can add a free key in " +
-                        "Settings › API Keys.",
+                        "Settings › Provider access.",
                 )
             },
             confirmButton = {
@@ -453,30 +455,15 @@ internal fun Product(
             dismissButton = { TextButton(onClick = { automaticDisclosure = false }) { Text("Cancel") } },
         )
     }
-    if (dialog == "add") {
-        SupportedSourceDialog(
-            onSelect = { choice ->
-                manualAsset = null
-                dialog = choice.workflow.productDialog().key
-            },
-            onImportCsv = {
-                dialog = null
-                csvImport = true
-            },
-            onSolana = {
-                dialog = null
-                modelSolanaConnect = true
-            },
-            onEvm = {
-                dialog = null
-                modelEvmConnect = true
-            },
-            onExchange = { kind ->
-                dialog = null
-                exchangeConnect = kind.id
-            },
-            onDismiss = { dialog = null },
-        )
+    LaunchedEffect(dialog, initialAdd) {
+        if (dialog == "add" || initialAdd) {
+            if (dialog == "add") dialog = null
+            manualAsset = null
+            modelEditingId = null
+            modelManual = false
+            modelAdd = true
+            if (initialAdd) onAddOpened()
+        }
     }
 
     fun returnFromAdvanced() {
@@ -546,7 +533,9 @@ internal fun Product(
             advancedMode -> returnFromAdvanced()
             selectedAsset != null -> selectedAsset = null
             // Back from a Settings section returns to the Settings list, like the top bar's back.
-            page == Page.SETTINGS && settingsSection.value.isNotEmpty() -> settingsSection.value = ""
+            page == Page.SETTINGS && settingsSection.value.isNotEmpty() ->
+                settingsSection.value =
+                    settingsParentSection(settingsSection.value)
             page == Page.ACCOUNTS || page == Page.SETTINGS -> page = Page.valueOf(modelReturnPage)
         }
     }

@@ -139,7 +139,7 @@ internal fun ModelLayout(
                 if (page == Page.SETTINGS &&
                     settingsSection.value.isNotEmpty()
                 ) {
-                    settingsSection.value = ""
+                    settingsSection.value = settingsParentSection(settingsSection.value)
                 } else {
                     setPage(Page.valueOf(modelReturnPage))
                 }
@@ -213,6 +213,7 @@ internal fun ModelLayout(
             onOpenPrices = { setDialog("price") },
             onSyncDetails = { setModelHistory(true) },
             returnPage = Page.entries.firstOrNull { it.name == modelReturnPage },
+            settingsTitle = settingsSectionTitle(settingsSection.value),
             onSyncAttention = {
                 setModelReturnPage(page.name)
                 settingsSection.value = "connections"

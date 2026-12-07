@@ -46,7 +46,7 @@ internal val helpTopics =
                     "from CoinGecko. Lists refresh when you pull down on Main, and with Auto-sync on, when they are older " +
                     "than 15 minutes.",
                 "Without an API key CoinGecko allows only a few requests per minute; when it says to wait, Valroot pauses for " +
-                    "a minute and keeps showing the last lists. A free Demo key in Settings › API Keys raises the limit.",
+                    "a minute and keeps showing the last lists. A free Demo key in Settings › Provider access raises the limit.",
             ),
         ),
         HelpTopic(

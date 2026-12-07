@@ -252,7 +252,7 @@ class ActivityUiTest {
                         onNodeWithTag("model-PORTFOLIO").performClick()
                         onNodeWithTag("portfolio-history").performScrollTo().performClick()
                         onNodeWithTag("history-add").performClick()
-                        onNodeWithTag("source-choice-manual-activity").performScrollTo().performClick()
+                        onNodeWithTag("choose-manual").performScrollTo().performClick()
                         onNodeWithText("BTC amount").performScrollTo().performTextInput("0.125")
                         onNodeWithText("Label (optional)").performScrollTo().performTextInput("UI deposit")
                         onNodeWithText("Record locally").performScrollTo().performClick()

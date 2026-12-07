@@ -45,6 +45,7 @@ internal class TestHost :
     ) = onResult("Not used")
 
     override fun restoreBackup(
+        selection: BackupSelection,
         password: String,
         onResult: (String) -> Unit,
     ) = onResult("Not used")

@@ -30,7 +30,9 @@ class EtherscanTransport(
 
     fun get(query: String): String {
         require(Etherscan.allowed(query)) { "Unsupported Etherscan request" }
-        val key = apiKey()?.takeIf { it.matches(KEY) } ?: throw IllegalStateException("Add an Etherscan API key in Settings › API Keys.")
+        val key =
+            apiKey()?.takeIf { it.matches(KEY) }
+                ?: throw IllegalStateException("Add an Etherscan API key in Settings › Provider access.")
         synchronized(lock) {
             blockedUntil?.let { if (clock() < it) throw IllegalStateException("Etherscan asked to slow down. It is tried again later.") }
             lastAt?.let { previous -> (INTERVAL_MILLIS - (clock() - previous)).takeIf { it > 0 }?.let(sleep) }

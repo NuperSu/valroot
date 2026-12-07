@@ -41,6 +41,7 @@ data class ModelAlertEditorState(
     val error: String? = null,
     val saving: Boolean = false,
     val observedAt: String? = null,
+    val coinName: String? = null,
 )
 
 private fun AlertCondition.label(): String =
@@ -63,7 +64,10 @@ fun ModelAlertEditor(
     AlertDialog(
         onDismissRequest = { if (!state.saving) onCancel() },
         modifier = Modifier.testTag("alert-editor"),
-        title = { Text(if (state.alertId == null) "New price alert" else "Edit price alert") },
+        title = {
+            val action = if (state.alertId == null) "New" else "Edit"
+            Text("$action ${state.coinName?.let { "$it " }.orEmpty()}price alert")
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(

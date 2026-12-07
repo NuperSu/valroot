@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
@@ -158,6 +159,9 @@ class ModelTransactionDialogTest {
                     ),
                 )
             }
+            onNodeWithText("New BTC buy").assertIsDisplayed()
+            onNodeWithText("Notes").assertDoesNotExist()
+            onNodeWithTag("transaction-details").performScrollTo().performClick()
             onNodeWithText("Notes").performScrollTo().performClick().performKeyInput {
                 keyDown(Key.Tab)
                 keyUp(Key.Tab)
@@ -199,6 +203,7 @@ class ModelTransactionDialogTest {
                         onWallet = { events += "wallet" },
                         onManual = { state = state.copy(manual = true) },
                         onImport = { events += "import" },
+                        onExchangeImport = { events += "exchange-export" },
                         onAsset = {
                             events += "asset:$it"
                             state = state.copy(selectedAsset = it)
@@ -215,6 +220,7 @@ class ModelTransactionDialogTest {
                     ),
                 )
             }
+            onNodeWithTag("choose-exchange-import").assertIsEnabled().performClick()
             onNodeWithTag("choose-csv").assertIsEnabled().performClick()
             onNodeWithTag("choose-exchange").assertIsNotEnabled()
             onNodeWithTag("choose-manual").performClick()
@@ -227,7 +233,7 @@ class ModelTransactionDialogTest {
             onNodeWithTag("preview-save-transaction").performClick()
             onNodeWithContentDescription("Close").performClick()
             runOnIdle {
-                assertEquals(listOf("import", "asset:eth", "type:SELL", "field:AMOUNT:1.25", "save", "close"), events)
+                assertEquals(listOf("exchange-export", "import", "asset:eth", "type:SELL", "field:AMOUNT:1.25", "save", "close"), events)
             }
         }
     }

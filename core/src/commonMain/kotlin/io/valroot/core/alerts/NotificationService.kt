@@ -87,6 +87,10 @@ class NotificationService internal constructor(
 
     fun deleteAlert(id: String) = notifications.delete(id)
 
+    /** Last completed price check for the current currency on this device. */
+    fun lastPriceCheckMillis(): Long? =
+        marketFeeds.deviceSetting("$LAST_PRICE_CHECK:${app.assets.currency().value.lowercase()}")?.toLongOrNull()
+
     fun history(limit: Int = 50): List<NotificationMessage> = notifications.history(limit)
 
     /**
@@ -148,7 +152,12 @@ class NotificationService internal constructor(
                 .currency()
                 .value
                 .lowercase()
-        val feed = marketFeeds.markets(code)?.takeIf { nowMillis - it.observedAtMillis <= AlertRules.MAX_PRICE_AGE_MILLIS }
+        val feed =
+            if (app.market.consent()) {
+                marketFeeds.markets(code)?.takeIf { nowMillis - it.observedAtMillis <= AlertRules.MAX_PRICE_AGE_MILLIS }
+            } else {
+                null
+            }
         val listings = feed?.items.orEmpty().associateBy { it.coinId }
         val preferences = preferences()
         val daily =
@@ -174,7 +183,13 @@ class NotificationService internal constructor(
                 if (notifications.record(message)) delivered += message
             }
             if (feed != null) {
-                notifications.alerts().filter { it.currency == code }.forEach { alert ->
+                val rules = notifications.alerts().filter { it.enabled && it.currency == code }
+                if (rules.any { it.coinId in listings } || followed.any { it in listings }) {
+                    val key = "$LAST_PRICE_CHECK:$code"
+                    val last = marketFeeds.deviceSetting(key)?.toLongOrNull()
+                    if (last == null || nowMillis > last) marketFeeds.putDeviceSetting(key, nowMillis.toString())
+                }
+                rules.forEach { alert ->
                     val listing = listings[alert.coinId] ?: return@forEach
                     val step = AlertRules.step(alert, listing.price, feed.observedAtMillis, nowMillis)
                     if (step.alert != alert) notifications.save(step.alert)
@@ -299,6 +314,7 @@ class NotificationService internal constructor(
     }
 }
 
+private const val LAST_PRICE_CHECK = "notifications_last_price_check"
 private const val UNDISPLAYED_KEY = "notifications_undisplayed"
 
 /** How long a notification that could not be shown is offered again: after a day it is no longer news. */

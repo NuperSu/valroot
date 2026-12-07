@@ -66,8 +66,22 @@ object OnboardingReducer {
         if (action == OnboardingAction.Resume) return state.copy(completed = false, skipped = false)
         if (state.completed || state.skipped) return state
         return when (action) {
-            OnboardingAction.Next -> state.copy(step = OnboardingStep.entries[(state.step.ordinal + 1).coerceAtMost(3)])
-            OnboardingAction.Back -> state.copy(step = OnboardingStep.entries[(state.step.ordinal - 1).coerceAtLeast(0)])
+            OnboardingAction.Next ->
+                state.copy(
+                    step =
+                        when (state.step) {
+                            OnboardingStep.WELCOME, OnboardingStep.GOALS -> OnboardingStep.SOURCES
+                            OnboardingStep.SOURCES, OnboardingStep.READY -> OnboardingStep.READY
+                        },
+                )
+            OnboardingAction.Back ->
+                state.copy(
+                    step =
+                        when (state.step) {
+                            OnboardingStep.WELCOME, OnboardingStep.GOALS, OnboardingStep.SOURCES -> OnboardingStep.WELCOME
+                            OnboardingStep.READY -> OnboardingStep.SOURCES
+                        },
+                )
             is OnboardingAction.ToggleGoal -> state.copy(goals = toggle(state.goals, action.goal))
             is OnboardingAction.ToggleSource -> {
                 require(SupportedSources.choices.any { it.id == action.sourceId }) { "Unsupported onboarding source" }
