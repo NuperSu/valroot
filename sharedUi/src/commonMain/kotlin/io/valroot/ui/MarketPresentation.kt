@@ -98,9 +98,12 @@ internal fun marketMainState(
     savedCoins: List<MarketCoin>,
     favorites: Set<AssetId>,
     nowMillis: Long,
+    holdings: List<AssetValuation> = emptyList(),
 ): ModelMainState {
     val currency = overview?.currency ?: AssetId("USD")
-    val listings = overview?.markets?.items.orEmpty()
+    val consent = overview?.consent == true
+    val cachedListings = overview?.markets?.items.orEmpty()
+    val listings = if (consent) cachedListings else emptyList()
 
     fun key(coinId: String) = overview?.assetKeys?.get(coinId) ?: AssetId("coingecko:$coinId")
 
@@ -114,7 +117,7 @@ internal fun marketMainState(
             favorite = key(listing.coinId) in favorites,
         )
     val trending =
-        overview?.trending?.items.orEmpty().map { item ->
+        overview?.trending?.items.orEmpty().filter { consent }.map { item ->
             ModelMarketCoin(
                 identity(key(item.coinId).value, item.symbol, item.name),
                 item.price?.let { marketPrice(it, currency) } ?: "—",
@@ -132,9 +135,7 @@ internal fun marketMainState(
                 chain = assetPlace(coin.asset),
             )
         }
-    val consent = overview?.consent == true
     val loaded = listings.isNotEmpty()
-    // Until the saved overview is read, sections keep their usual titles instead of the market-off or saved-price layout.
     val reading = overview == null
     val empty =
         when {
@@ -144,14 +145,31 @@ internal fun marketMainState(
         }
     val sectionEmpty = if (reading) "—" else "Off"
     val ranked = listings.filter { it.change24h != null }
-    val favoriteCoins =
-        (listings.map(::coin) + trending + saved).filter { it.identity.id in favorites.map(AssetId::value) }.distinctBy { it.identity.id }
+    val heldFavorites =
+        holdings.filter { it.asset in favorites }.map { holding ->
+            ModelMarketCoin(
+                identity(holding.asset.value, holding.metadata?.symbol, holding.metadata?.name),
+                holding.price?.let { quotePrice(it.price.value, it.price.quoteAssetId) } ?: "Price unavailable",
+                "",
+                favorite = true,
+                chain = assetPlace(holding.asset),
+            )
+        }
+    val favoriteKeys = favorites.mapTo(mutableSetOf(), AssetId::value)
+    val favoriteSources =
+        if (consent) {
+            listings.map(::coin) + trending + saved + heldFavorites
+        } else {
+            saved +
+                cachedListings.filter { key(it.coinId) in favorites }.map {
+                    coin(it).copy(price = "${marketPrice(it.price, currency)} · saved", change = "", sparkline = emptyList())
+                } + heldFavorites
+        }
+    val favoriteCoins = favoriteSources.filter { it.identity.id in favoriteKeys }.distinctBy { it.identity.id }
     return ModelMainState(
         topCoins =
             if (loaded) {
                 listings.filterNot { isStablecoin(it, currency) }.take(TOP_COINS_SHOWN).map(::coin)
-            } else if (reading) {
-                emptyList()
             } else {
                 saved
             },
@@ -169,10 +187,10 @@ internal fun marketMainState(
                 .sortedBy { it.change24h }
                 .take(MOVERS_SHOWN)
                 .map(::coin),
-        topCoinsTitle = if (loaded || reading || saved.isEmpty()) "Top Coins" else "Saved prices",
-        topCoinsEyebrow = if (loaded || reading || saved.isEmpty()) "BY MARKET CAP · 24H CHANGE" else "LOCAL MARKET DATA",
+        topCoinsTitle = if (loaded || saved.isEmpty()) "Top Coins" else "Saved prices",
+        topCoinsEyebrow = if (loaded || saved.isEmpty()) "BY MARKET CAP · 24H CHANGE" else "LOCAL MARKET DATA",
         topCoinsEmptyMessage = empty,
-        favoritesEmptyMessage = "No favorites yet. Tap ☆ on a coin to add it.",
+        favoritesEmptyMessage = "Star a coin in search or its saved-price row to add it here.",
         // The load card and Top Coins explain why lists are empty; the other sections stay short.
         trendingEmptyMessage =
             if (!consent) {
@@ -202,6 +220,8 @@ internal fun marketMainState(
         moversEyebrow = MARKET_UNIVERSE,
         status = overview?.let { marketStatus(it, nowMillis) },
         loadAction = if (overview != null && !consent) "Load market data" else null,
+        showLiveSections = consent,
+        compactTopCoins = !loaded && saved.isNotEmpty(),
     )
 }
 

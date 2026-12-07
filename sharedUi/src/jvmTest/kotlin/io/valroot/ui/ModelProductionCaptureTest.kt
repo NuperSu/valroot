@@ -61,7 +61,7 @@ class ModelProductionCaptureTest {
                         waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Saved prices").fetchSemanticsNodes().isNotEmpty() }
                         onNodeWithText("EXAMPLE DATA · stored only on this device").assertIsDisplayed()
                         capture("main")
-                        for (heading in listOf("Favorites", "Trending", "Top Gainers", "Top Losers")) {
+                        for (heading in listOf("Saved prices", "Favorites", "Load market data")) {
                             onNodeWithTag("model-content").performScrollToNode(hasText(heading))
                             capture("main-${heading.lowercase().replace(' ', '-')}")
                         }

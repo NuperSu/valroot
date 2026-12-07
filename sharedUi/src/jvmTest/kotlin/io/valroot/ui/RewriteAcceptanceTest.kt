@@ -65,7 +65,7 @@ class RewriteAcceptanceTest {
                         }
                         waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty() }
                         capture("main")
-                        for (heading in listOf("Favorites", "Trending", "Top Gainers", "Top Losers")) {
+                        for (heading in listOf("Saved prices", "Favorites", "Load market data")) {
                             onNodeWithTag("model-content").performScrollToNode(hasText(heading))
                             capture("main-${heading.lowercase().replace(' ', '-')}")
                         }

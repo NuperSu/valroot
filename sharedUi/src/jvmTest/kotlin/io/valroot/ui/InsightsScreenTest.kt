@@ -80,6 +80,7 @@ class InsightsScreenTest {
             )
         val state = returnState(result, hidden = false)
 
+        assertTrue(state.available)
         assertEquals("+5.00%", state.periodReturn)
         assertEquals("The return leaves out 2 assets that lack a saved price at some point in this period.", state.status)
         assertEquals("+$5.00", state.rows.single { it.label == "Investment gain" }.value)
@@ -368,6 +369,41 @@ class InsightsScreenTest {
             assertEquals(listOf("Ethereum"), centre())
             tapLeftOfRing()
             assertEquals(listOf("Bitcoin"), centre())
+        }
+    }
+
+    @Test fun sparseInsightsKeepsRecoveryAndReportingActionsWithoutDecorativeDonuts() {
+        val actions = mutableListOf<io.valroot.ui.model.ModelInsightsAction>()
+        val slice =
+            io.valroot.ui.model
+                .ModelSlice("btc", "BTC", 1f, "$100", androidx.compose.ui.graphics.Color.Red)
+        runDesktopComposeUiTest(width = 600, height = 2400) {
+            setContent {
+                androidx.compose.foundation.layout.Column {
+                    io.valroot.ui.model.ModelInsights(
+                        io.valroot.ui.model.ModelInsightsState(
+                            performance =
+                                io.valroot.ui.model.ModelReturnState(
+                                    status = "Not enough history",
+                                    recovery = "Review history",
+                                ),
+                            diversity = listOf(slice),
+                            location = listOf(slice),
+                        ),
+                        true,
+                    ) { actions += it }
+                }
+            }
+            assertTrue(onAllNodesWithTag("diversity-donut").fetchSemanticsNodes().isEmpty())
+            assertTrue(onAllNodesWithTag("location-donut").fetchSemanticsNodes().isEmpty())
+            assertTrue(onAllNodesWithText("Value at start").fetchSemanticsNodes().isEmpty())
+            onAllNodesWithText("Review history")[0].performClick()
+            onAllNodesWithText("Cost basis records, classification and export")[0].performClick()
+            assertEquals(
+                listOf(io.valroot.ui.model.ModelInsightsAction.OpenPortfolio, io.valroot.ui.model.ModelInsightsAction.OpenAccounting),
+                actions,
+            )
+            assertTrue(onAllNodesWithText("No fees recorded in this period").fetchSemanticsNodes().isNotEmpty())
         }
     }
 

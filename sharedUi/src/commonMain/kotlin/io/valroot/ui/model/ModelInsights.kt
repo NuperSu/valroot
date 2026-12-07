@@ -65,6 +65,8 @@ data class ModelReturnState(
     val tone: ModelChangeTone = ModelChangeTone.NEUTRAL,
     val rows: List<ModelMetric> = emptyList(),
     val status: String? = null,
+    val available: Boolean = false,
+    val recovery: String? = null,
 )
 
 data class ModelGainRow(
@@ -118,6 +120,10 @@ data class ModelInsightsState(
 )
 
 sealed interface ModelInsightsAction {
+    data object OpenPortfolio : ModelInsightsAction
+
+    data object OpenAccounting : ModelInsightsAction
+
     data class Range(
         val label: String,
     ) : ModelInsightsAction
@@ -141,7 +147,7 @@ fun ModelInsights(
     Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
         Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp)
         // The balance and the range that every section below uses; Portfolio shows the value's chart.
-        MarketSection("History", "PORTFOLIO VALUE") {
+        MarketSection("Portfolio range", "APPLIES TO EVERY SECTION") {
             MarketCard(Modifier.testTag("insights-history")) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -160,6 +166,7 @@ fun ModelInsights(
                 }
                 state.historyNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
                 RangeRow(state.ranges, state.range) { onAction(ModelInsightsAction.Range(it)) }
+                TextButton(onClick = { onAction(ModelInsightsAction.OpenPortfolio) }) { Text("View Portfolio chart · ${state.range}") }
             }
         }
         MarketSection("Portfolio Performance", "MONEY-WEIGHTED RETURN · ${state.range}") {
@@ -170,27 +177,36 @@ fun ModelInsights(
                         ModelChangeTone.NEGATIVE -> c.error
                         ModelChangeTone.NEUTRAL -> c.onSurface
                     }
-                Text(state.performance.periodReturn, color = tint, fontWeight = FontWeight.Bold, fontSize = 30.sp)
-                state.performance.annualReturn?.let { Text(it, color = tint, fontSize = 14.sp) }
+                if (state.performance.available) {
+                    Text(state.performance.periodReturn, color = tint, fontWeight = FontWeight.Bold, fontSize = 30.sp)
+                    state.performance.annualReturn?.let { Text(it, color = tint, fontSize = 14.sp) }
+                }
                 state.performance.status?.let { Text(it, color = c.onSurfaceVariant, fontSize = 13.sp) }
-                MetricRows(state.performance.rows)
-                Text(
-                    "Deposits and withdrawals count by when they happened, so the rate reflects your timing. Trades, fees and " +
-                        "rewards are part of the return.",
-                    color = c.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
+                if (state.performance.available) {
+                    MetricRows(state.performance.rows)
+                    Text(
+                        "Deposits and withdrawals count by when they happened, so the rate reflects your timing. Trades, fees and " +
+                            "rewards are part of the return.",
+                        color = c.onSurfaceVariant,
+                        fontSize = 12.sp,
+                    )
+                }
+                state.performance.recovery?.let { label ->
+                    TextButton(onClick = { onAction(ModelInsightsAction.OpenPortfolio) }) { Text(label) }
+                }
             }
         }
         MarketSection("Portfolio Diversity", "SHARE OF PRICED VALUE") {
             MarketCard(Modifier.testTag("insights-diversity")) {
                 var chosen by remember(state.diversity.map { it.id }) { mutableStateOf<String?>(null) }
-                SliceDonut(
-                    state.diversity,
-                    chosen,
-                    { chosen = it },
-                    Modifier.align(Alignment.CenterHorizontally).size(if (wide) 240.dp else 200.dp).testTag("diversity-donut"),
-                )
+                if (state.diversity.size > 1) {
+                    SliceDonut(
+                        state.diversity,
+                        chosen,
+                        { chosen = it },
+                        Modifier.align(Alignment.CenterHorizontally).size(if (wide) 240.dp else 200.dp).testTag("diversity-donut"),
+                    )
+                }
                 SliceLegend(state.diversity, chosen) { onAction(ModelInsightsAction.OpenAsset(it)) }
                 state.diversityNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
             }
@@ -277,17 +293,22 @@ fun ModelInsights(
                     }
                 }
                 state.gainsNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
+                TextButton(onClick = { onAction(ModelInsightsAction.OpenAccounting) }) {
+                    Text("Cost basis records, classification and export")
+                }
             }
         }
         MarketSection("Asset Location", "VALUE BY ACCOUNT") {
             MarketCard(Modifier.testTag("insights-location")) {
                 var chosen by remember(state.location.map { it.id }) { mutableStateOf<String?>(null) }
-                SliceDonut(
-                    state.location,
-                    chosen,
-                    { chosen = it },
-                    Modifier.align(Alignment.CenterHorizontally).size(if (wide) 220.dp else 180.dp).testTag("location-donut"),
-                )
+                if (state.location.size > 1) {
+                    SliceDonut(
+                        state.location,
+                        chosen,
+                        { chosen = it },
+                        Modifier.align(Alignment.CenterHorizontally).size(if (wide) 220.dp else 180.dp).testTag("location-donut"),
+                    )
+                }
                 SliceLegend(state.location, chosen) {}
                 state.locationNote?.let {
                     Text(
@@ -316,7 +337,12 @@ fun ModelInsights(
                     Text("Fees", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
                     Text("  ·  ${state.range}", color = c.onSurfaceVariant, fontSize = 12.sp)
                 }
-                Text(state.feesTotal ?: if (state.fees.isEmpty()) "None" else "—", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    state.feesTotal ?: if (state.fees.isEmpty()) "No fees recorded in this period" else "—",
+                    fontSize = if (state.fees.isEmpty()) 13.sp else 24.sp,
+                    color = if (state.fees.isEmpty()) c.onSurfaceVariant else c.onSurface,
+                    fontWeight = if (state.fees.isEmpty()) FontWeight.Normal else FontWeight.Bold,
+                )
                 state.fees.forEach { Text("${it.amount} · ${it.value}", color = c.onSurfaceVariant, fontSize = 12.sp) }
             }
         }
@@ -340,7 +366,21 @@ fun ModelInsights(
                     }
                 }
                 state.worth?.let {
-                    ModelInteractiveChart(it, ChartStyle.LINE, Modifier.fillMaxWidth().height(160.dp), tint = c.tertiary)
+                    val priced = it.values.count { value -> value != null }
+                    val sparse = priced < 2 || priced * 2 < it.values.size
+                    if (sparse) {
+                        Text(
+                            "Limited price history · $priced of ${it.values.size} samples valued. Try a wider range or save historical prices.",
+                            color = c.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    ModelInteractiveChart(
+                        it,
+                        ChartStyle.LINE,
+                        Modifier.fillMaxWidth().height(if (sparse) 80.dp else 160.dp),
+                        tint = c.tertiary,
+                    )
                 } ?: Text(if (state.loading) "Updating history…" else "No position in this period", color = c.onSurfaceVariant)
                 Text(
                     "The value of the position you held: it rises when you buy as well as when the price rises.",

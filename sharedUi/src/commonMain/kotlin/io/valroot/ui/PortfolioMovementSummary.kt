@@ -40,7 +40,7 @@ internal fun portfolioMovementSummary(
                         nfts.takeIf { it.isNotEmpty() }?.let { "${it.size} NFT${if (it.size == 1) "" else "s"}" },
                         unknown.takeIf { it > 0 }?.let { "$it other token${if (it == 1) "" else "s"}" },
                     )
-            "$title: ${parts.joinToString(", ")}"
+            "$title · ${parts.joinToString(", ")}"
         }
     return if (lines.isEmpty()) "No deposits or payments in this period." else lines.joinToString("\n")
 }

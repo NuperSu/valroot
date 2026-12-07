@@ -55,7 +55,8 @@ fun ModelPortfolioStats(
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("portfolio-stats")) {
         val gap = 8.dp
         val cardWidth = 168.dp * fontScale
-        val columns = ((maxWidth + gap) / (cardWidth + gap)).toInt().coerceIn(1, if (wide) 4 else 2)
+        val fits = ((maxWidth + gap) / (cardWidth + gap)).toInt().coerceIn(1, if (wide) 4 else 2)
+        val columns = if (fits == 3 && stats.size == 4) 2 else fits
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             MarketHeading("Performance", "COST BASIS AND GAINS · ${method.uppercase()}")
             stats.chunked(columns).forEach { row ->
@@ -95,7 +96,7 @@ fun ModelPortfolioStats(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelAllocationBar(slices: List<ModelAllocationSlice>) {
-    if (slices.isEmpty()) return
+    if (slices.size < 2) return
     val c = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("portfolio-allocation")) {
         MarketHeading("Allocation", "SHARE OF PRICED VALUE")

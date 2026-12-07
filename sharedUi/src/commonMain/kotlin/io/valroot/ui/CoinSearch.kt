@@ -51,11 +51,39 @@ internal data class CoinSearchResult(
     val rank: Int?,
 )
 
-/**
- * Searches every coin in CoinGecko's catalog cached on the device, by symbol or name. A result opens the coin's page
- * (its market entry is fetched when no list holds it) and its star adds or removes it from Favorites. A coin outside the
- * market lists is linked for prices when it becomes a favorite, so Favorites keeps its price.
- */
+private data class LocalCoinResult(
+    val valuation: AssetValuation,
+    val holding: Boolean,
+) {
+    val asset get() = valuation.asset
+    val name get() = valuation.metadata?.name ?: symbol
+    val symbol get() = valuation.metadata?.symbol ?: asset.value
+}
+
+private fun localCoinResults(
+    data: PortfolioSnapshot,
+    query: String,
+): List<LocalCoinResult> {
+    if (query.isEmpty()) return emptyList()
+    return (
+        data.valuations.map { LocalCoinResult(it, holding = true) } +
+            data.marketCoins.map { LocalCoinResult(it.detailValuation(), holding = false) }
+    ).distinctBy { it.asset }
+        .mapNotNull { local ->
+            val score =
+                when {
+                    local.symbol.equals(query, ignoreCase = true) -> 0
+                    local.name.equals(query, ignoreCase = true) || local.asset.value.equals(query, ignoreCase = true) -> 1
+                    local.symbol.startsWith(query, ignoreCase = true) || local.name.startsWith(query, ignoreCase = true) -> 2
+                    local.symbol.contains(query, ignoreCase = true) || local.name.contains(query, ignoreCase = true) -> 3
+                    else -> return@mapNotNull null
+                }
+            local to score
+        }.sortedWith(compareBy({ it.second }, { !it.first.holding }, { it.first.name.lowercase() }))
+        .take(30)
+        .map { it.first }
+}
+
 @Composable
 internal fun CoinSearchDialog(
     app: io.valroot.core.application.PortfolioApplication,
@@ -69,38 +97,46 @@ internal fun CoinSearchDialog(
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<CoinSearchResult>()) }
-    var searched by remember { mutableStateOf(false) }
+    var catalogStatus by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var opening by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     val consent = overview?.consent == true
-    LaunchedEffect(query) {
-        val text = query.trim()
-        if (text.isEmpty()) {
-            results = emptyList()
-            searched = false
-            return@LaunchedEffect
-        }
+    val text = query.trim()
+    val local = remember(data, text) { localCoinResults(data, text) }
+    LaunchedEffect(text, consent, local, data.valuations, overview?.assetKeys) {
+        results = emptyList()
+        catalogStatus = null
+        message = null
+        if (text.isEmpty() || !consent) return@LaunchedEffect
         delay(150)
-        val held = data.valuations.map { it.asset }.toSet()
-        results =
-            host
-                .loadOrNull {
-                    val ranks =
-                        overview
-                            ?.markets
-                            ?.items
-                            .orEmpty()
-                            .associate { it.coinId to it.rank }
-                    app.market.searchCoins(text, 50).map { coin ->
-                        // The asset Main shows the coin as, else one held, else any linked to it.
-                        val linked = app.assets.forCoin(coin.coinId)
-                        val asset = overview?.assetKeys?.get(coin.coinId) ?: linked.firstOrNull { it in held } ?: linked.firstOrNull()
-                        CoinSearchResult(coin, asset, ranks[coin.coinId])
-                    }
-                }.orEmpty()
-        searched = true
+        val held = data.valuations.mapTo(mutableSetOf()) { it.asset }
+        val shownLocally = local.mapTo(mutableSetOf()) { it.asset }
+        val catalog =
+            host.loadOrNull {
+                val ranks =
+                    overview
+                        ?.markets
+                        ?.items
+                        .orEmpty()
+                        .associate { it.coinId to it.rank }
+                app.market.searchCoins(text, 50).mapNotNull { coin ->
+                    val linked = app.assets.forCoin(coin.coinId)
+                    val listed = overview.assetKeys[coin.coinId]
+                    if (listed in shownLocally || linked.any { it in shownLocally }) return@mapNotNull null
+                    val asset = listed ?: linked.firstOrNull { it in held } ?: linked.firstOrNull()
+                    CoinSearchResult(coin, asset, ranks[coin.coinId])
+                }
+            }
+        results = catalog.orEmpty()
+        catalogStatus =
+            when {
+                catalog == null -> "The saved market catalog could not be searched."
+                catalog.isEmpty() && local.isEmpty() -> "No catalog matches."
+                catalog.isEmpty() -> "No additional matches."
+                else -> null
+            }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
@@ -177,45 +213,87 @@ internal fun CoinSearchDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("coin-search-field"),
                 )
-                val status =
-                    message ?: when {
-                        opening != null -> "Loading…"
-                        !consent -> "Turn on market data on Main to search every CoinGecko coin."
-                        searched && results.isEmpty() -> "No coin matches."
-                        else -> null
-                    }
-                status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                (message ?: "Loading…".takeIf { opening != null })?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
-                    items(results, key = { it.coin.coinId }) { result ->
-                        val favorite = result.asset != null && result.asset in favorites
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable(role = Role.Button, enabled = opening == null) { open(result) }
-                                .padding(vertical = 8.dp)
-                                .testTag("coin-result-${result.coin.coinId}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(result.coin.symbol.uppercase(), fontWeight = FontWeight.SemiBold)
-                                Text(
+                    if (text.isNotEmpty()) {
+                        item { SearchSection("On this device") }
+                        if (local.isEmpty()) item { SearchNote("No matching holdings or saved prices.") }
+                        items(local, key = { "local-${it.asset.value}" }) { result ->
+                            SearchCoinRow(
+                                result.symbol,
+                                "${result.name} · ${if (result.holding) "Holding" else "Saved price"}",
+                                result.name,
+                                result.asset in favorites,
+                                Modifier.testTag("coin-local-${result.asset.value}"),
+                                opening == null,
+                                { onOpen(result.valuation) },
+                                { onFavorite(result.asset) },
+                            )
+                        }
+                        item { SearchSection("CoinGecko catalog") }
+                        if (!consent) {
+                            item { SearchNote("Turn on market data on Main to search the catalog.") }
+                        } else {
+                            catalogStatus?.let { status -> item { SearchNote(status) } }
+                            items(results, key = { it.coin.coinId }) { result ->
+                                SearchCoinRow(
+                                    result.coin.symbol.uppercase(),
                                     listOfNotNull(result.coin.name, result.rank?.let { "#$it" }).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    result.coin.name,
+                                    result.asset != null && result.asset in favorites,
+                                    Modifier.testTag("coin-result-${result.coin.coinId}"),
+                                    opening == null,
+                                    { open(result) },
+                                    { toggle(result) },
                                 )
                             }
-                            TextButton(
-                                onClick = { toggle(result) },
-                                modifier =
-                                    Modifier.semantics {
-                                        val name = result.coin.name
-                                        contentDescription = if (favorite) "Remove $name from Favorites" else "Add $name to Favorites"
-                                    },
-                            ) { Text(if (favorite) "★" else "☆", fontSize = 22.sp) }
                         }
+                    } else {
+                        item { SearchNote("Search your holdings and saved prices by name or symbol.") }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchSection(label: String) {
+    Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun SearchNote(message: String) {
+    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SearchCoinRow(
+    symbol: String,
+    description: String,
+    name: String,
+    favorite: Boolean,
+    modifier: Modifier,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    onFavorite: () -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth().clickable(role = Role.Button, enabled = enabled, onClick = onOpen).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(symbol, fontWeight = FontWeight.SemiBold)
+            SearchNote(description)
+        }
+        TextButton(
+            onClick = onFavorite,
+            modifier =
+                Modifier.semantics {
+                    contentDescription = if (favorite) "Remove $name from Favorites" else "Add $name to Favorites"
+                },
+        ) { Text(if (favorite) "★" else "☆", fontSize = 22.sp) }
     }
 }

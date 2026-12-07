@@ -73,13 +73,13 @@ class PhaseTwoControlsTest {
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("Explain value change").performScrollTo().performClick()
-                    onNodeWithText("Portfolio value").assertIsDisplayed()
+                    onNodeWithText("Close").assertIsDisplayed()
                     onNodeWithText("Close").performClick()
                     onNodeWithText("Highest Holdings").performScrollTo().performClick()
                     onNodeWithText("Name").performClick()
                     waitUntil(timeoutMillis = 10_000) { app.settings.assetList().sort == AssetSort.NAME }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("☷").performScrollTo().performClick()
+                    onNodeWithText("View").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Hide empty holdings").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("Hide empty holdings").performClick()
                     waitUntil(timeoutMillis = 10_000) { !app.settings.assetList().hideEmpty }

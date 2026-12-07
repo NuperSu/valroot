@@ -47,6 +47,37 @@ internal fun portfolioValueChange(
         if (delta == "—") "—" else delta.hiddenIf(amountsHidden) + if (percent == "—") "" else " ($percent)"
 }
 
+/** The requested sampling span and the first gaps in its saved values or price coverage. */
+internal fun portfolioCoverageDates(points: List<HistoryPoint>): List<String> {
+    if (points.isEmpty()) return listOf("No saved history for this range.")
+
+    fun dates(
+        first: Long,
+        last: Long,
+    ): String = if (first == last) dateTime(first) else "${dateTime(first)} to ${dateTime(last)}"
+
+    val gaps = mutableListOf<Pair<Long, Long>>()
+    var start: Long? = null
+    var end = points.first().atMillis
+    for (point in points) {
+        if (historyTotal(point) == null || historyUnpriced(point) > 0) {
+            if (start == null) start = point.atMillis
+            end = point.atMillis
+        } else {
+            start?.let { gaps += it to end }
+            start = null
+        }
+    }
+    start?.let { gaps += it to end }
+    return buildList {
+        add("Chart covers ${dates(points.first().atMillis, points.last().atMillis)}.")
+        if (gaps.isNotEmpty()) {
+            add("Incomplete samples: ${gaps.take(3).joinToString(" · ") { (first, last) -> dates(first, last) }}")
+            if (gaps.size > 3) add("${gaps.size - 3} more gaps in this range.")
+        }
+    }
+}
+
 /** Endpoint changes require complete perpetual P&L at both boundaries. */
 internal fun historyComparisonDelta(points: List<HistoryPoint>): ExactDecimal? {
     if (points.size < 2) return null

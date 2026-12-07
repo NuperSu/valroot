@@ -61,6 +61,8 @@ data class ModelMainState(
     val status: String? = null,
     /** Label of the button that turns market data on; null when it is already on. */
     val loadAction: String? = null,
+    val showLiveSections: Boolean = true,
+    val compactTopCoins: Boolean = false,
 )
 
 sealed interface ModelMainAction {
@@ -82,6 +84,81 @@ fun ModelMain(
     onAction: (ModelMainAction) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        if (state.showLiveSections || state.topCoins.isNotEmpty()) {
+            MarketSection(state.topCoinsTitle, state.topCoinsEyebrow) {
+                if (state.topCoins.isEmpty()) {
+                    MarketEmpty(state.topCoinsEmptyMessage)
+                } else if (state.compactTopCoins) {
+                    MarketCoinList(state.topCoins, state.topCoinsEmptyMessage, onAction, state.canToggleFavorites, "top")
+                } else {
+                    ModelScrollRow(wide, tag = "market-top-scroll") {
+                        state.topCoins.forEach { coin ->
+                            MarketCard(
+                                Modifier
+                                    .width(if (wide) 210.dp else 142.dp)
+                                    .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
+                                    .testTag("market-top-${coin.identity.id}"),
+                            ) {
+                                ModelCoinLogo(coin.identity)
+                                Text(coin.identity.ticker, fontWeight = FontWeight.Bold)
+                                coin.chain?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                Text(coin.price, fontWeight = FontWeight.Bold)
+                                MarketChange(coin.change)
+                                MarketChart(
+                                    coin.sparkline,
+                                    Modifier.fillMaxWidth().height(38.dp),
+                                    MaterialTheme.colorScheme.primary,
+                                    labels = false,
+                                    smooth = coin.smoothChart,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        MarketSection("Favorites") {
+            if (state.favorites.isEmpty()) {
+                Text(state.favoritesEmptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                MarketCoinList(state.favorites, state.favoritesEmptyMessage, onAction, state.canToggleFavorites, "favorites")
+            }
+        }
+        if (state.showLiveSections) {
+            MarketSection("Trending", "DISCOVER WHAT'S HOT") {
+                if (state.trending.isEmpty()) {
+                    MarketEmpty(state.trendingEmptyMessage)
+                } else {
+                    ModelScrollRow(wide, tag = "market-trending-scroll") {
+                        state.trending.forEach { coin ->
+                            MarketCard(
+                                Modifier
+                                    .width(156.dp)
+                                    .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
+                                    .testTag("market-trending-${coin.identity.id}"),
+                            ) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    ModelCoinLogo(coin.identity)
+                                    FavoriteStar(coin, state.canToggleFavorites, onAction)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Column {
+                                    Text(coin.identity.ticker, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    Text(coin.identity.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                }
+                                MarketChange(coin.change, false)
+                            }
+                        }
+                    }
+                }
+            }
+            MarketSection("Top Gainers", state.moversEyebrow) {
+                MarketCoinList(state.gainers, state.gainersEmptyMessage, onAction, state.canToggleFavorites, "gainers")
+            }
+            MarketSection("Top Losers", state.moversEyebrow) {
+                MarketCoinList(state.losers, state.losersEmptyMessage, onAction, state.canToggleFavorites, "losers")
+            }
+        }
         state.loadAction?.let { label ->
             MarketCard {
                 Text(
@@ -100,71 +177,6 @@ fun ModelMain(
                             .padding(vertical = 4.dp),
                 )
             }
-        }
-        MarketSection(state.topCoinsTitle, state.topCoinsEyebrow) {
-            if (state.topCoins.isEmpty()) {
-                MarketEmpty(state.topCoinsEmptyMessage)
-            } else {
-                ModelScrollRow(wide, tag = "market-top-scroll") {
-                    state.topCoins.forEach { coin ->
-                        MarketCard(
-                            Modifier
-                                .width(if (wide) 210.dp else 142.dp)
-                                .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
-                                .testTag("market-top-${coin.identity.id}"),
-                        ) {
-                            ModelCoinLogo(coin.identity)
-                            Text(coin.identity.ticker, fontWeight = FontWeight.Bold)
-                            coin.chain?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            Text(coin.price, fontWeight = FontWeight.Bold)
-                            MarketChange(coin.change)
-                            MarketChart(
-                                coin.sparkline,
-                                Modifier.fillMaxWidth().height(38.dp),
-                                MaterialTheme.colorScheme.primary,
-                                labels = false,
-                                smooth = coin.smoothChart,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        MarketSection("Favorites") {
-            MarketCoinList(state.favorites, state.favoritesEmptyMessage, onAction, state.canToggleFavorites, "favorites")
-        }
-        MarketSection("Trending", "DISCOVER WHAT'S HOT") {
-            if (state.trending.isEmpty()) {
-                MarketEmpty(state.trendingEmptyMessage)
-            } else {
-                ModelScrollRow(wide, tag = "market-trending-scroll") {
-                    state.trending.forEach { coin ->
-                        MarketCard(
-                            Modifier
-                                .width(156.dp)
-                                .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
-                                .testTag("market-trending-${coin.identity.id}"),
-                        ) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                ModelCoinLogo(coin.identity)
-                                FavoriteStar(coin, state.canToggleFavorites, onAction)
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Column {
-                                Text(coin.identity.ticker, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text(coin.identity.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                            }
-                            MarketChange(coin.change, false)
-                        }
-                    }
-                }
-            }
-        }
-        MarketSection("Top Gainers", state.moversEyebrow) {
-            MarketCoinList(state.gainers, state.gainersEmptyMessage, onAction, state.canToggleFavorites, "gainers")
-        }
-        MarketSection("Top Losers", state.moversEyebrow) {
-            MarketCoinList(state.losers, state.losersEmptyMessage, onAction, state.canToggleFavorites, "losers")
         }
         state.status?.let {
             Text(
@@ -332,7 +344,7 @@ private fun MarketCoinList(
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(coin.price, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    MarketChange(coin.change)
+                    if (coin.change.isNotBlank() && coin.change != "—") MarketChange(coin.change)
                 }
                 if (canToggleFavorites) FavoriteStar(coin, true, onAction)
             }

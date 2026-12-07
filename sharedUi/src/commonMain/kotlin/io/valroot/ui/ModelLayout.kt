@@ -210,6 +210,7 @@ internal fun ModelLayout(
                 setAdvancedMode(true)
             },
             onRefreshDetails = { showPriceRefreshDetails("Price refresh has not run.") },
+            onOpenPrices = { setDialog("price") },
             onSyncDetails = { setModelHistory(true) },
             returnPage = Page.entries.firstOrNull { it.name == modelReturnPage },
             onSyncAttention = {

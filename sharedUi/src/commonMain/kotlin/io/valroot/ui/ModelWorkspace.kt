@@ -1,8 +1,10 @@
 package io.valroot.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -20,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import io.valroot.core.application.AccountingView
 import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.AssetListPreference
@@ -80,6 +84,7 @@ internal fun ModelWorkspace(
     onAdd: () -> Unit,
     onAdvanced: (Page) -> Unit,
     onRefreshDetails: () -> Unit,
+    onOpenPrices: () -> Unit = {},
     onSyncDetails: () -> Unit,
     /** Opens what the sync banner reports on: the connections, each with what it needs. */
     onSyncAttention: () -> Unit = onSyncDetails,
@@ -379,21 +384,46 @@ internal fun ModelWorkspace(
         }
     }
     if (explain && snapshot != null) {
-        AlertDialog(onDismissRequest = { explain = false }, title = { Text("Portfolio value") }, text = {
-            val unpriced = pricingSummary(snapshot.valuations).missing
-            Text(
-                listOfNotNull(
-                    portfolioValueChange(chart, snapshot.currency, HISTORY_RANGE_LABELS[period] ?: "Selected period", amountsHidden),
-                    reportedChangeNote(chart, snapshot.currency, amountsHidden),
-                    portfolioHistoryCoverage(chart).note,
-                    portfolioPriceSummary(chart),
-                    "It includes money moved in and out as well as price changes, so it is not an investment return.",
-                    movementSummary.hiddenIf(amountsHidden),
-                    "$unpriced ${if (unpriced == 1) "holding" else "holdings"} without a price ${if (unpriced == 1) "is" else "are"} not in the total."
-                        .takeIf { unpriced > 0 },
-                ).joinToString("\n\n"),
-            )
-        }, confirmButton = { TextButton(onClick = { explain = false }) { Text("Close") } })
+        val unpriced = pricingSummary(snapshot.valuations).missing
+        val hasPriceGaps = chart.any { historyUnpriced(it) > 0 } || unpriced > 0
+        AlertDialog(
+            onDismissRequest = { explain = false },
+            title = { Text("Explain value change") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).testTag("portfolio-value-explanation"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    portfolioCoverageDates(chart).forEach { Text(it) }
+                    listOfNotNull(
+                        portfolioHistoryCoverage(chart).note,
+                        portfolioValueChange(chart, snapshot.currency, HISTORY_RANGE_LABELS[period] ?: "Selected period", amountsHidden),
+                        reportedChangeNote(chart, snapshot.currency, amountsHidden),
+                        historicalPerpPnlNote(chart),
+                        portfolioPriceSummary(chart),
+                        "Value change includes money moved in or out and changes in prices.",
+                        movementSummary.hiddenIf(amountsHidden),
+                    ).forEach { Text(it) }
+                    if (hasPriceGaps) {
+                        Text(
+                            "A saved quote for the holding near each missing date fills the gap. Check the price sources or download available history.",
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { explain = false }) { Text("Close") } },
+            dismissButton =
+                if (hasPriceGaps) {
+                    {
+                        TextButton(onClick = {
+                            explain = false
+                            onOpenPrices()
+                        }) { Text("Price sources") }
+                    }
+                } else {
+                    null
+                },
+        )
     }
     val tabState = rememberSaveable { mutableStateOf(ModelCoinTab.GENERAL.name) }
     var tab by tabState
@@ -697,6 +727,7 @@ internal fun ModelWorkspace(
                     onAssetPreference = onAssetPreference,
                     onPortfolio = onPortfolio,
                     onAdvanced = onAdvanced,
+                    onPortfolioChart = { onPage(Page.OVERVIEW) },
                     onSyncDetails = onSyncDetails,
                     onToggleAmounts = onToggleAmounts,
                     onAutomatic = onAutomatic,

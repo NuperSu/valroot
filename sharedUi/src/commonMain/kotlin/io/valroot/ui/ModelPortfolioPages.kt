@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -93,6 +94,7 @@ internal fun ColumnScope.ModelPortfolioPages(
     onAssetPreference: (io.valroot.core.application.AssetListPreference) -> Unit,
     onPortfolio: (PortfolioId?) -> Unit,
     onAdvanced: (Page) -> Unit,
+    onPortfolioChart: () -> Unit,
     onSyncDetails: () -> Unit,
     onToggleAmounts: () -> Unit,
     onAutomatic: (Boolean) -> Unit,
@@ -140,6 +142,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     kotlin.time.Clock.System
                         .now()
                         .toEpochMilliseconds(),
+                    holdings = data.valuations,
                 ),
                 wide,
             ) { action ->
@@ -185,297 +188,317 @@ internal fun ColumnScope.ModelPortfolioPages(
                 EmptyPortfolio(onAdd)
                 return
             }
-            val summary = pricingSummary(data.valuations)
-            // The secondary total is shown only when it covers the same holdings as the main total.
-            val secondary =
-                data.secondaryCurrency?.let { code ->
-                    val other = pricingSummary(data.secondaryValuations)
-                    if (other.total != null && other.missing == summary.missing) {
-                        money(other.total, code).hiddenIf(amountsHidden)
-                    } else {
-                        "${code.value} price not available yet"
-                    }
-                }
-            val exactValues = chart.map(::historyTotal)
-            val values = exactValues.map { it?.toString()?.toDoubleOrNull() }
-            val finite = values.filterNotNull().filter { it.isFinite() }
-            val low = finite.minOrNull()
-            val high = finite.maxOrNull()
-            val points =
-                if (low == null ||
-                    high == null
-                ) {
-                    emptyList()
-                } else {
-                    values.map { value ->
-                        value?.takeIf { it.isFinite() }?.let {
-                            if (high ==
-                                low
-                            ) {
-                                .5f
+            PortfolioDashboard(
+                value = {
+                    val summary = pricingSummary(data.valuations)
+                    // The secondary total is shown only when it covers the same holdings as the main total.
+                    val secondary =
+                        data.secondaryCurrency?.let { code ->
+                            val other = pricingSummary(data.secondaryValuations)
+                            if (other.total != null && other.missing == summary.missing) {
+                                money(other.total, code).hiddenIf(amountsHidden)
                             } else {
-                                ((it - low) / (high - low)).toFloat()
+                                "${code.value} price not available yet"
                             }
                         }
-                    }
-                }
-            val labels = HISTORY_RANGE_LABELS
-            val delta = historyComparisonDelta(chart)
-            val coverage = remember(chart) { portfolioHistoryCoverage(chart) }
-            ModelPortfolioSummary(
-                ModelPortfolioSummaryState(
-                    balance = (summary.total?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
-                    currency = data.currency.value,
-                    change =
-                        (
-                            delta?.let {
-                                signedMoney(
-                                    io.valroot.core.model.Rational
-                                        .fromDecimal(it),
-                                    data.currency,
-                                )
-                            } ?: "—"
-                        ).hiddenIf(amountsHidden),
-                    changeTone =
-                        tone(
-                            delta?.let {
-                                io.valroot.core.model.Rational
-                                    .fromDecimal(it)
-                            },
-                        ),
-                    changeLabel = "Value change · ${labels[period] ?: "Selected period"}",
-                    changeNote = reportedChangeNote(chart, data.currency, amountsHidden),
-                    changeIncludesMovements = delta != null,
-                    historyCoverage = coverage.note.takeUnless { chartLoading || chartError },
-                    compactChart = coverage.compact,
-                    percentChange = portfolioValuePercent(chart),
-                    selectedRange = labels[period] ?: "",
-                    chartPoints = points,
-                    enabledRanges = labels.values.toSet(),
-                    ranges = labels.values.toList(),
-                    chartTopLabel =
-                        (
-                            exactValues.filterNotNull().maxOrNull()?.let {
-                                money(
-                                    it,
-                                    data.currency,
-                                )
-                            } ?: "—"
-                        ).hiddenIf(amountsHidden),
-                    chartBottomLabel =
-                        (
-                            exactValues.filterNotNull().minOrNull()?.let {
-                                money(
-                                    it,
-                                    data.currency,
-                                )
-                            } ?: "—"
-                        ).hiddenIf(amountsHidden),
-                    amountsHidden = amountsHidden,
-                    secondaryBalance = secondary,
-                    showChart = showPortfolioChart,
-                    chart =
-                        remember(
-                            chart,
-                            data.currency,
-                            amountsHidden,
-                        ) { portfolioChartData(chart, data.currency, amountsHidden).takeIf { coverage.available >= 2 } },
-                    loading = chartLoading,
-                ),
-                wide,
-                short,
-                { label -> labels.entries.find { it.value == label }?.let { onPeriod(it.key) } },
-                onExplain = { explain = true },
-                onToggleAmounts = onToggleAmounts,
-                onCurrency = { currencyMenu = true },
-                currencyMenuContent = {
-                    DropdownMenu(currencyMenu, { currencyMenu = false }) {
-                        CurrencyMenuItems { code ->
-                            currencyMenu = false
-                            onCurrency(AssetId(code))
+                    val exactValues = chart.map(::historyTotal)
+                    val values = exactValues.map { it?.toString()?.toDoubleOrNull() }
+                    val finite = values.filterNotNull().filter { it.isFinite() }
+                    val low = finite.minOrNull()
+                    val high = finite.maxOrNull()
+                    val points =
+                        if (low == null ||
+                            high == null
+                        ) {
+                            emptyList()
+                        } else {
+                            values.map { value ->
+                                value?.takeIf { it.isFinite() }?.let {
+                                    if (high ==
+                                        low
+                                    ) {
+                                        .5f
+                                    } else {
+                                        ((it - low) / (high - low)).toFloat()
+                                    }
+                                }
+                            }
                         }
-                    }
-                },
-            )
-            listOfNotNull(
-                if (chartLoading) {
-                    "Updating history…"
-                } else if (chartError) {
-                    "History unavailable"
-                } else {
-                    null
-                },
-                historicalPerpPnlNote(chart),
-                if (summary.stale > 0) stalePriceMessage(summary.stale) else null,
-                if (summary.missing > 0) "${summary.missing} unpriced asset${if (summary.missing == 1) "" else "s"} excluded" else null,
-            ).takeIf { it.isNotEmpty() }?.let { notes ->
-                Text(notes.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            }
-            val reportedDifferences =
-                data.balances.reportedBalanceDifferences
-                    .filter { key -> data.valuations.any { it.asset == key.asset } }
-                    .toSet()
-            val performance = portfolioPerformance(accounting?.takeIf { it.report.quoteAsset == data.currency }, reportedDifferences)
-            if (performance != null) {
-                fun amount(value: io.valroot.core.model.Rational?) =
-                    (value?.let { signedMoney(it, data.currency) } ?: "—").hiddenIf(amountsHidden)
-                ModelPortfolioStats(
-                    listOf(
-                        ModelStat("Total gains", amount(performance.total), tone = tone(performance.total)),
-                        ModelStat(
-                            "Unrealized",
-                            amount(performance.unrealized),
-                            performance.unrealizedPercent.takeIf { it != "—" },
-                            tone(performance.unrealized),
+                    val labels = HISTORY_RANGE_LABELS
+                    val delta = historyComparisonDelta(chart)
+                    val coverage = remember(chart) { portfolioHistoryCoverage(chart) }
+                    ModelPortfolioSummary(
+                        ModelPortfolioSummaryState(
+                            balance = (summary.total?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
+                            currency = data.currency.value,
+                            change =
+                                (
+                                    delta?.let {
+                                        signedMoney(
+                                            io.valroot.core.model.Rational
+                                                .fromDecimal(it),
+                                            data.currency,
+                                        )
+                                    } ?: "—"
+                                ).hiddenIf(amountsHidden),
+                            changeTone =
+                                tone(
+                                    delta?.let {
+                                        io.valroot.core.model.Rational
+                                            .fromDecimal(it)
+                                    },
+                                ),
+                            changeLabel = "Value change · ${labels[period] ?: "Selected period"}",
+                            changeNote = reportedChangeNote(chart, data.currency, amountsHidden),
+                            changeIncludesMovements = delta != null,
+                            historyCoverage = coverage.note.takeUnless { chartLoading || chartError },
+                            compactChart = coverage.compact,
+                            percentChange = portfolioValuePercent(chart),
+                            selectedRange = labels[period] ?: "",
+                            chartPoints = points,
+                            enabledRanges = labels.values.toSet(),
+                            ranges = labels.values.toList(),
+                            chartTopLabel =
+                                (
+                                    exactValues.filterNotNull().maxOrNull()?.let {
+                                        money(
+                                            it,
+                                            data.currency,
+                                        )
+                                    } ?: "—"
+                                ).hiddenIf(amountsHidden),
+                            chartBottomLabel =
+                                (
+                                    exactValues.filterNotNull().minOrNull()?.let {
+                                        money(
+                                            it,
+                                            data.currency,
+                                        )
+                                    } ?: "—"
+                                ).hiddenIf(amountsHidden),
+                            amountsHidden = amountsHidden,
+                            secondaryBalance = secondary,
+                            showChart = showPortfolioChart,
+                            chart =
+                                remember(
+                                    chart,
+                                    data.currency,
+                                    amountsHidden,
+                                ) { portfolioChartData(chart, data.currency, amountsHidden).takeIf { coverage.available >= 2 } },
+                            loading = chartLoading,
                         ),
-                        ModelStat("Realized", amount(performance.realized), tone = tone(performance.realized)),
-                        ModelStat(
-                            "Cost basis",
-                            (performance.basis?.asMoney(data.currency) ?: "—").hiddenIf(amountsHidden),
-                        ),
-                    ),
-                    wide,
+                        wide,
+                        short,
+                        { label -> labels.entries.find { it.value == label }?.let { onPeriod(it.key) } },
+                        onExplain = { explain = true },
+                        onToggleAmounts = onToggleAmounts,
+                        onCurrency = { currencyMenu = true },
+                        currencyMenuContent = {
+                            DropdownMenu(currencyMenu, { currencyMenu = false }) {
+                                CurrencyMenuItems { code ->
+                                    currencyMenu = false
+                                    onCurrency(AssetId(code))
+                                }
+                            }
+                        },
+                    )
                     listOfNotNull(
-                        performance.differing.takeIf { it > 0 }?.let { count ->
-                            "Cost basis and unrealized gains leave out $count ${if (count == 1) "holding" else "holdings"} " +
-                                "whose current balance differs from ${if (count == 1) "its" else "their"} recorded history."
+                        if (chartLoading) {
+                            "Updating history…"
+                        } else if (chartError) {
+                            "History unavailable"
+                        } else {
+                            null
                         },
-                        "Figures needing a missing classification show —.".takeIf {
-                            performance.total == null || performance.basis == null
+                        historicalPerpPnlNote(chart),
+                        if (summary.stale > 0) stalePriceMessage(summary.stale) else null,
+                        if (summary.missing >
+                            0
+                        ) {
+                            "${summary.missing} unpriced asset${if (summary.missing == 1) "" else "s"} excluded"
+                        } else {
+                            null
                         },
-                        (
-                            "Cost basis and gains leave out ${performance.leftOut} " +
-                                "${if (performance.leftOut == 1) "holding" else "holdings"} without a past price."
-                        ).takeIf { performance.leftOut > 0 },
-                    ).joinToString(" ").ifEmpty { null },
-                    accounting?.report?.method?.label ?: CostBasisMethod.FIFO.label,
-                )
-            }
-            val futuresAccounts = remember(data.ownership, selectedPortfolio) { futuresAccounts(data.ownership, selectedPortfolio) }
-            var futures by rememberSaveable { mutableStateOf(false) }
-            // Above the holdings, so futures are found without scrolling past every coin; greyed out without an exchange account.
-            FuturesEntry(futuresAccounts.isNotEmpty()) { futures = true }
-            if (futures) {
-                val name =
-                    data.ownership.portfolios
-                        .find { it.id == selectedPortfolio }
-                        ?.label ?: "All portfolios"
-                FuturesDialog(app, host, "Futures · $name", futuresAccounts, data, onAccountChanged) { futures = false }
-            }
-            ModelAllocationBar(
-                coinAllocation(data.valuations, coinLinks).let { shares ->
-                    val top = shares.take(5)
-                    val rest = shares.drop(5).sumOf { it.second }
-                    val symbols = top.map { (coin, _) -> coin.symbol }
-                    top.zip(sliceColors(symbols)).map { (entry, color) ->
-                        ModelAllocationSlice(entry.first.symbol, entry.second.toFloat(), color)
-                    } +
-                        listOfNotNull(
-                            ModelAllocationSlice("Other", rest.toFloat(), MaterialTheme.colorScheme.onSurfaceVariant).takeIf {
-                                rest >
-                                    0
-                            },
-                        )
+                    ).takeIf { it.isNotEmpty() }?.let { notes ->
+                        Text(notes.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
                 },
-            )
-            // With small holdings hidden, holdings without a current price (none, or an old one under one unit) fold behind
-            // a toggle too: their size is unknown, so the small-holdings rule cannot judge them.
-            var showUnpriced by remember { mutableStateOf(false) }
-            val listed = displayedAssets(data.valuations, assetPreference)
-            val unpriced =
-                if (assetPreference.hideSmall) {
-                    listed.filter { holding ->
-                        val value = holding.value
-                        holding.amount.atomicUnits.sign > 0 &&
-                            (
-                                value == null ||
+                holdings = {
+                    val futuresAccounts = remember(data.ownership, selectedPortfolio) { futuresAccounts(data.ownership, selectedPortfolio) }
+                    var futures by rememberSaveable { mutableStateOf(false) }
+                    if (futuresAccounts.isNotEmpty()) FuturesEntry(true) { futures = true }
+                    if (futures) {
+                        val name =
+                            data.ownership.portfolios
+                                .find { it.id == selectedPortfolio }
+                                ?.label ?: "All portfolios"
+                        FuturesDialog(app, host, "Futures · $name", futuresAccounts, data, onAccountChanged) { futures = false }
+                    }
+                    // With small holdings hidden, holdings without a current price (none, or an old one under one unit) fold behind
+                    // a toggle too: their size is unknown, so the small-holdings rule cannot judge them.
+                    var showUnpriced by remember { mutableStateOf(false) }
+                    val listed = displayedAssets(data.valuations, assetPreference)
+                    val unpriced =
+                        if (assetPreference.hideSmall) {
+                            listed.filter { holding ->
+                                val value = holding.value
+                                holding.amount.atomicUnits.sign > 0 &&
                                     (
-                                        holding.priceStatus != io.valroot.core.market.PriceStatus.FRESH &&
-                                            value <
-                                            io.valroot.core.model.ExactDecimal
-                                                .parse("1")
+                                        value == null ||
+                                            (
+                                                holding.priceStatus != io.valroot.core.market.PriceStatus.FRESH &&
+                                                    value <
+                                                    io.valroot.core.model.ExactDecimal
+                                                        .parse("1")
+                                            )
                                     )
-                            )
-                    }
-                } else {
-                    emptyList()
-                }
-            ModelPortfolioHoldings(
-                ModelPortfolioHoldingsState(
-                    (if (showUnpriced) listed else listed - unpriced.toSet())
-                        .let { shown ->
-                            // Rows sharing a symbol in any case (USDC on several chains, NVDAx and NVDAX) also name where each one is.
-                            fun symbolOf(asset: AssetValuation) = (asset.metadata?.symbol ?: asset.asset.value).uppercase()
-                            val repeated =
-                                shown
-                                    .groupingBy(::symbolOf)
-                                    .eachCount()
-                                    .filterValues { it > 1 }
-                                    .keys
-                            val exchanges = exchangePlaces(data)
-                            shown.map { asset ->
-                                asset to
-                                    symbolOf(asset).takeIf { it in repeated }?.let { holdingPlace(asset.asset, exchanges) }
                             }
-                        }.map { (asset, place) ->
-                            val symbol = asset.metadata?.symbol ?: asset.asset.value
-                            val amount =
-                                asset.metadata?.let { quantity(asset.amount.atomicUnits, it.decimals) }
-                                    ?: "${asset.amount.atomicUnits} atomic units"
-                            // A row's change is its unrealized gain: deposits and withdrawals are not gains.
-                            val (gain, gainPercent, gainTone) =
-                                holdingGain(
-                                    accounting?.takeIf { it.report.quoteAsset == data.currency },
-                                    asset,
-                                    data.balances.reportedBalanceDifferences.any { it.asset == asset.asset },
-                                )
-                            ModelHoldingRow(
-                                identity(asset.asset.value, symbol, asset.metadata?.name),
-                                "${amount.hiddenIf(amountsHidden)} $symbol${place?.let { " · $it" }.orEmpty()} · ${asset.price?.let {
-                                    quotePrice(it.price.value, it.price.quoteAssetId)
-                                } ?: "—"}",
-                                (asset.value?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
-                                gain.hiddenIf(amountsHidden),
-                                gainPercent,
-                                gainTone,
-                            )
+                        } else {
+                            emptyList()
+                        }
+                    ModelPortfolioHoldings(
+                        ModelPortfolioHoldingsState(
+                            (if (showUnpriced) listed else listed - unpriced.toSet())
+                                .let { shown ->
+                                    // Rows sharing a symbol in any case (USDC on several chains, NVDAx and NVDAX) also name where each one is.
+                                    fun symbolOf(asset: AssetValuation) = (asset.metadata?.symbol ?: asset.asset.value).uppercase()
+                                    val repeated =
+                                        shown
+                                            .groupingBy(::symbolOf)
+                                            .eachCount()
+                                            .filterValues { it > 1 }
+                                            .keys
+                                    val exchanges = exchangePlaces(data)
+                                    shown.map { asset ->
+                                        asset to
+                                            symbolOf(asset).takeIf { it in repeated }?.let { holdingPlace(asset.asset, exchanges) }
+                                    }
+                                }.map { (asset, place) ->
+                                    val symbol = asset.metadata?.symbol ?: asset.asset.value
+                                    val amount =
+                                        asset.metadata?.let { quantity(asset.amount.atomicUnits, it.decimals) }
+                                            ?: "${asset.amount.atomicUnits} atomic units"
+                                    // A row's change is its unrealized gain: deposits and withdrawals are not gains.
+                                    val (gain, gainPercent, gainTone) =
+                                        holdingGain(
+                                            accounting?.takeIf { it.report.quoteAsset == data.currency },
+                                            asset,
+                                            data.balances.reportedBalanceDifferences.any { it.asset == asset.asset },
+                                        )
+                                    ModelHoldingRow(
+                                        identity(asset.asset.value, symbol, asset.metadata?.name),
+                                        "${amount.hiddenIf(
+                                            amountsHidden,
+                                        )} $symbol${place?.let { " · $it" }.orEmpty()} · ${asset.price?.let {
+                                            quotePrice(it.price.value, it.price.quoteAssetId)
+                                        } ?: "—"}",
+                                        (asset.value?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
+                                        gain.hiddenIf(amountsHidden),
+                                        gainPercent,
+                                        gainTone,
+                                    )
+                                },
+                            if (assetPreference.sort == AssetSort.VALUE) "Highest Holdings" else "Name",
+                        ),
+                        onHolding = { coin -> onAsset(data.valuations.find { it.asset.value == coin.id }) },
+                        onSort = { sortMenu = true },
+                        onView = { filterMenu = true },
+                        hiddenCount = data.hiddenAssets.size,
+                        unpricedCount = unpriced.size,
+                        unpricedShown = showUnpriced,
+                        onUnpriced = { showUnpriced = !showUnpriced },
+                        onHidden = { hiddenReview = true },
+                        viewMenuContent = {
+                            DropdownMenu(filterMenu, { filterMenu = false }) {
+                                CheckedMenuItem("Hide empty holdings", assetPreference.hideEmpty) {
+                                    onAssetPreference(assetPreference.copy(hideEmpty = !assetPreference.hideEmpty))
+                                    filterMenu = false
+                                }
+                                val small =
+                                    money(
+                                        io.valroot.core.model.ExactDecimal
+                                            .parse("1"),
+                                        data.currency,
+                                    ).removeSuffix(".00")
+                                CheckedMenuItem("Hide holdings under $small", assetPreference.hideSmall) {
+                                    onAssetPreference(assetPreference.copy(hideSmall = !assetPreference.hideSmall))
+                                    filterMenu = false
+                                }
+                            }
                         },
-                    if (assetPreference.sort == AssetSort.VALUE) "Highest Holdings" else "Name",
-                ),
-                onHolding = { coin -> onAsset(data.valuations.find { it.asset.value == coin.id }) },
-                onSort = { sortMenu = true },
-                onView = { filterMenu = true },
-                hiddenCount = data.hiddenAssets.size,
-                unpricedCount = unpriced.size,
-                unpricedShown = showUnpriced,
-                onUnpriced = { showUnpriced = !showUnpriced },
-                onHidden = { hiddenReview = true },
-                viewMenuContent = {
-                    DropdownMenu(filterMenu, { filterMenu = false }) {
-                        CheckedMenuItem("Hide empty holdings", assetPreference.hideEmpty) {
-                            onAssetPreference(assetPreference.copy(hideEmpty = !assetPreference.hideEmpty))
-                            filterMenu = false
-                        }
-                        val small =
-                            money(
-                                io.valroot.core.model.ExactDecimal
-                                    .parse("1"),
-                                data.currency,
-                            ).removeSuffix(".00")
-                        CheckedMenuItem("Hide holdings under $small", assetPreference.hideSmall) {
-                            onAssetPreference(assetPreference.copy(hideSmall = !assetPreference.hideSmall))
-                            filterMenu = false
-                        }
-                    }
-                },
-                sortMenuContent = {
-                    DropdownMenu(sortMenu, { sortMenu = false }) {
-                        listOf(AssetSort.VALUE to "Highest Holdings", AssetSort.NAME to "Name").forEach { (sort, label) ->
-                            CheckedMenuItem(label, assetPreference.sort == sort, choice = true) {
-                                sortMenu = false
-                                onAssetPreference(assetPreference.copy(sort = sort))
+                        sortMenuContent = {
+                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                                listOf(AssetSort.VALUE to "Highest Holdings", AssetSort.NAME to "Name").forEach { (sort, label) ->
+                                    CheckedMenuItem(label, assetPreference.sort == sort, choice = true) {
+                                        sortMenu = false
+                                        onAssetPreference(assetPreference.copy(sort = sort))
+                                    }
+                                }
                             }
-                        }
+                        },
+                    )
+                },
+                performance = {
+                    val reportedDifferences =
+                        data.balances.reportedBalanceDifferences
+                            .filter { key -> data.valuations.any { it.asset == key.asset } }
+                            .toSet()
+                    val performance =
+                        portfolioPerformance(accounting?.takeIf { it.report.quoteAsset == data.currency }, reportedDifferences)
+                    if (performance != null) {
+                        fun amount(value: io.valroot.core.model.Rational?) =
+                            (value?.let { signedMoney(it, data.currency) } ?: "—").hiddenIf(amountsHidden)
+                        ModelPortfolioStats(
+                            listOf(
+                                ModelStat("Total gains", amount(performance.total), tone = tone(performance.total)),
+                                ModelStat(
+                                    "Unrealized",
+                                    amount(performance.unrealized),
+                                    performance.unrealizedPercent.takeIf { it != "—" },
+                                    tone(performance.unrealized),
+                                ),
+                                ModelStat("Realized", amount(performance.realized), tone = tone(performance.realized)),
+                                ModelStat(
+                                    "Cost basis",
+                                    (performance.basis?.asMoney(data.currency) ?: "—").hiddenIf(amountsHidden),
+                                ),
+                            ),
+                            wide,
+                            listOfNotNull(
+                                performance.differing.takeIf { it > 0 }?.let { count ->
+                                    "Cost basis and unrealized gains leave out $count ${if (count == 1) "holding" else "holdings"} " +
+                                        "whose current balance differs from ${if (count == 1) "its" else "their"} recorded history."
+                                },
+                                "Figures needing a missing classification show —.".takeIf {
+                                    performance.total == null || performance.basis == null
+                                },
+                                (
+                                    "Cost basis and gains leave out ${performance.leftOut} " +
+                                        "${if (performance.leftOut == 1) "holding" else "holdings"} without a past price."
+                                ).takeIf { performance.leftOut > 0 },
+                            ).joinToString(" ").ifEmpty { null },
+                            accounting?.report?.method?.label ?: CostBasisMethod.FIFO.label,
+                        )
+                    }
+                    val shares = remember(data.valuations, coinLinks) { coinAllocation(data.valuations, coinLinks) }
+                    if (shares.size > 1) {
+                        val top = shares.take(5)
+                        val rest = shares.drop(5).sumOf { it.second }
+                        val symbols = top.map { (group, _) -> group.symbol }
+                        val repeats = symbols.groupingBy(String::uppercase).eachCount()
+                        val exchanges = exchangePlaces(data)
+                        val slices =
+                            top.zip(sliceColors(symbols)).map { (entry, color) ->
+                                val (group, share) = entry
+                                val place =
+                                    holdingPlace(group.primary.asset, exchanges).takeIf {
+                                        repeats.getValue(group.symbol.uppercase()) > 1
+                                    }
+                                val label = listOfNotNull(group.symbol, place).joinToString(" · ")
+                                ModelAllocationSlice(label, share.toFloat(), color)
+                            }
+                        val other = ModelAllocationSlice("Other", rest.toFloat(), MaterialTheme.colorScheme.onSurfaceVariant)
+                        ModelAllocationBar(if (rest > 0) slices + other else slices)
                     }
                 },
             )
@@ -508,9 +531,10 @@ internal fun ColumnScope.ModelPortfolioPages(
                     is ModelInsightsAction.Range -> labels.entries.find { it.value == action.label }?.let { onPeriod(it.key) }
                     is ModelInsightsAction.WorthAsset -> worthAsset = action.id
                     is ModelInsightsAction.OpenAsset -> data.valuations.find { it.asset.value == action.id }?.let(onAsset)
+                    ModelInsightsAction.OpenPortfolio -> onPortfolioChart()
+                    ModelInsightsAction.OpenAccounting -> onAdvanced(Page.REPORTS)
                 }
             }
-            TextButton(onClick = { onAdvanced(Page.REPORTS) }) { Text("Cost basis records, classification and export") }
             Spacer(Modifier.height(24.dp))
         }
         Page.ACCOUNTS -> {
@@ -549,6 +573,32 @@ internal fun ColumnScope.ModelPortfolioPages(
             TextButton(onClick = { onAdvanced(Page.SETTINGS) }) { Text("Appearance, privacy, backup and price settings") }
         }
         else -> Unit
+    }
+}
+
+@Composable
+private fun PortfolioDashboard(
+    value: @Composable ColumnScope.() -> Unit,
+    holdings: @Composable ColumnScope.() -> Unit,
+    performance: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = Arrangement.spacedBy(18.dp)
+        if (maxWidth >= 900.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                Column(Modifier.weight(1.1f), verticalArrangement = gap) {
+                    value()
+                    performance()
+                }
+                Column(Modifier.weight(1f), verticalArrangement = gap, content = holdings)
+            }
+        } else {
+            Column(verticalArrangement = gap) {
+                value()
+                holdings()
+                performance()
+            }
+        }
     }
 }
 

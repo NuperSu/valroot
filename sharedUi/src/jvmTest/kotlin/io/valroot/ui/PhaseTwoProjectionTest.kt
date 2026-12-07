@@ -83,7 +83,7 @@ class PhaseTwoProjectionTest {
             io.valroot.core.market
                 .AssetMetadata("BTC", "Bitcoin", 8, 0)
         val summary = portfolioMovementSummary(before, after) { if (it == asset) btc else null }
-        assertEquals("Deposits: +0.0000005 BTC", summary)
+        assertEquals("Deposits · +0.0000005 BTC", summary)
         val nft = AssetId("eip155:10/nft:0x0028:1")
         val unknown = AssetId("eip155:56/erc20:0x16b3")
 
@@ -97,7 +97,7 @@ class PhaseTwoProjectionTest {
             )
         val mixed = after.copy(categories = after.categories + deposit(nft) + deposit(unknown))
         assertEquals(
-            "Deposits: +0.0000005 BTC, 1 NFT, 1 other token",
+            "Deposits · +0.0000005 BTC, 1 NFT, 1 other token",
             portfolioMovementSummary(before, mixed) {
                 if (it ==
                     asset

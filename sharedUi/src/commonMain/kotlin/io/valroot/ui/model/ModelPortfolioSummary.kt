@@ -209,7 +209,7 @@ fun ModelPortfolioSummary(
                     if (state.compactChart) {
                         110.dp
                     } else if (wide) {
-                        280.dp
+                        200.dp
                     } else if (short) {
                         100.dp
                     } else {
@@ -224,7 +224,7 @@ fun ModelPortfolioSummary(
             Box(
                 Modifier.testTag("portfolio-chart").fillMaxWidth().height(
                     if (wide) {
-                        280.dp
+                        200.dp
                     } else if (short) {
                         100.dp
                     } else {

@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -259,7 +258,7 @@ class InteractiveChartTest {
         }
     }
 
-    @Test fun portfolioShowsPerformanceAllocationAndOnlyALine() {
+    @Test fun portfolioOmitsSingleHoldingAllocationAndUsesOnlyALine() {
         BundledSqliteDatabase(":memory:").use { db ->
             ModelWorkspaceRestorationTest.RestorationHost().use { host ->
                 val app = PortfolioApplication(db) { 1_800_000_000_000L }
@@ -270,8 +269,7 @@ class InteractiveChartTest {
                     setContent { ValrootApp(app, host) }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-stats").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("Cost basis").assertExists()
-                    onNodeWithTag("portfolio-allocation").performScrollTo()
-                    onNodeWithText("100.0%").assertExists()
+                    onNodeWithTag("portfolio-allocation").assertDoesNotExist()
                     // A portfolio's value is not traded, so it offers no candles.
                     onNodeWithTag("chart-style-candles").assertDoesNotExist()
                     assertTrue(onAllNodesWithText("Portfolio value change includes", substring = true).fetchSemanticsNodes().isEmpty())

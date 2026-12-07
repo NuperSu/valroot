@@ -3,6 +3,8 @@ package io.valroot.ui
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -46,18 +48,17 @@ class AmountPrivacyTest {
                             }
                     assertTrue(dollars.all { it.contains("·") || it.contains("<$") }, dollars.toString())
                     onNodeWithText("Explain value change").performScrollTo().performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Portfolio value").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(
+                        timeoutMillis = 10_000,
+                    ) { onAllNodesWithText("Chart covers", substring = true).fetchSemanticsNodes().isNotEmpty() }
                     val explanation =
-                        onAllNodesWithText("not an investment return", substring = true)
+                        onAllNodes(hasAnyAncestor(hasTestTag("portfolio-value-explanation")), useUnmergedTree = true)
                             .fetchSemanticsNodes()
-                            .single()
-                            .config
-                            .getOrNull(SemanticsProperties.Text)
-                            ?.joinToString()
-                            .orEmpty()
-                    assertTrue(explanation.contains(HIDDEN_AMOUNT), explanation)
-                    assertTrue(!explanation.contains("$"), explanation)
-                    assertTrue(explanation.startsWith("Value change · "), explanation)
+                            .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                            .map { it.text }
+                    assertTrue(explanation.any { it.contains(HIDDEN_AMOUNT) }, explanation.toString())
+                    assertTrue(explanation.none { it.contains("$") }, explanation.toString())
+                    assertTrue(explanation.any { it.startsWith("Value change · ") }, explanation.toString())
                     onNodeWithText("Close").performClick()
                     onNodeWithTag("balance-visibility").performClick()
                     waitUntil(timeoutMillis = 10_000) { !app.settings.general().hideAmounts }

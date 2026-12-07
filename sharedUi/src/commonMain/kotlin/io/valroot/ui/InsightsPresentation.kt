@@ -41,7 +41,12 @@ internal fun returnState(
     hidden: Boolean,
     failed: Boolean = false,
 ): ModelReturnState {
-    if (result == null) return ModelReturnState(status = if (failed) "The return $UNAVAILABLE_LOWER" else "Calculating…")
+    if (result == null) {
+        return ModelReturnState(
+            status = if (failed) "The return $UNAVAILABLE_LOWER" else "Calculating…",
+            recovery = if (failed) "Review Portfolio history or change the range" else null,
+        )
+    }
     val currency = result.currency
 
     fun amount(value: ExactDecimal?) = (value?.let { money(it, currency) } ?: "—").hiddenIf(hidden)
@@ -91,7 +96,9 @@ internal fun returnState(
                 period > 0 -> ModelChangeTone.POSITIVE
                 else -> ModelChangeTone.NEGATIVE
             },
-        rows = rows,
+        rows = if (period != null) rows else emptyList(),
+        available = period != null,
+        recovery = if (period == null) "Review Portfolio history or change the range" else null,
         status = listOfNotNull(status, incomplete).joinToString(" ").ifEmpty { null },
     )
 }
@@ -342,9 +349,12 @@ internal fun insightsState(
             ).joinToString(" ").ifEmpty { null },
         performance =
             if (historyError) {
-                ModelReturnState(status = "Historical values could not be loaded for this period.")
+                ModelReturnState(status = "Historical values could not be loaded for this period.", recovery = "Review Portfolio history")
             } else if (shortHistory) {
-                ModelReturnState(status = "There is not enough history in this period to calculate a return.")
+                ModelReturnState(
+                    status = "There is not enough history in this period to calculate a return.",
+                    recovery = "View Portfolio history and choose a wider range",
+                )
             } else {
                 returnState(insights?.performance, hidden, failed = insights != null)
             },

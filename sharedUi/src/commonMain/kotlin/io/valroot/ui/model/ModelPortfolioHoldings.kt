@@ -1,20 +1,20 @@
 package io.valroot.ui.model
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.valroot.ui.TouchTarget
 
 data class ModelHoldingRow(
     val coin: ModelCoinIdentity,
@@ -62,45 +61,26 @@ fun ColumnScope.ModelPortfolioHoldings(
     onUnpriced: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Text("Holdings", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Box {
-            TouchTarget(
-                target =
-                    Modifier
-                        .clickable(role = Role.Button, onClick = onView)
-                        .semantics { contentDescription = "Change holdings view" },
-            ) {
-                Text(
-                    "☷",
-                    color = colors.onSurface,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier =
-                        Modifier
-                            .clip(
-                                CircleShape,
-                            ).background(
-                                colors.surfaceVariant,
-                            ).border(1.dp, colors.surfaceVariant, CircleShape)
-                            .padding(horizontal = 13.dp, vertical = 9.dp),
-                )
-            }
+            OutlinedButton(
+                onClick = onView,
+                modifier = Modifier.semantics { contentDescription = "Change holdings view" },
+            ) { Text("View") }
             viewMenuContent()
         }
         Box {
-            Text(
-                state.sortLabel,
-                color = colors.onSurfaceVariant,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier =
-                    Modifier
-                        .clip(
-                            CircleShape,
-                        ).border(1.dp, colors.surfaceVariant, CircleShape)
-                        .clickable(role = Role.Button, onClick = onSort)
-                        .padding(horizontal = 13.dp, vertical = 9.dp),
-            )
+            OutlinedButton(
+                onClick = onSort,
+                modifier = Modifier.semantics { contentDescription = "Sort holdings" },
+            ) {
+                Text("Sort by")
+                Text(state.sortLabel, modifier = Modifier.padding(start = 6.dp))
+            }
             sortMenuContent()
         }
     }

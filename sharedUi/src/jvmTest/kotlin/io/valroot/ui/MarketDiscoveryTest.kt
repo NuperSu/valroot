@@ -33,6 +33,7 @@ import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -177,7 +178,7 @@ class MarketDiscoveryTest {
         assertTrue(sparklinePoints(listOf(1.0)).isEmpty())
     }
 
-    @Test fun mainKeepsItsSectionTitlesWhileMarketDataIsRead() {
+    @Test fun mainShowsSavedPricesWhileMarketPermissionsAreRead() {
         val saved =
             listOf(
                 io.valroot.core.application.MarketCoin(
@@ -196,10 +197,37 @@ class MarketDiscoveryTest {
                 ),
             )
         val reading = marketMainState(null, saved, emptySet(), 0)
-        assertEquals("Top Coins", reading.topCoinsTitle)
-        assertTrue(reading.topCoins.isEmpty())
-        assertEquals("Loading market data…", reading.topCoinsEmptyMessage)
-        assertEquals("—", reading.trendingEmptyMessage)
+        assertEquals("Saved prices", reading.topCoinsTitle)
+        assertEquals(
+            "BTC",
+            reading.topCoins
+                .single()
+                .identity.ticker,
+        )
+        assertTrue(reading.compactTopCoins)
+        assertFalse(reading.showLiveSections)
+    }
+
+    @Test fun localSearchOpensHoldingsWithMarketDataOff() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { System.currentTimeMillis() }
+                app.demo.seed()
+                val opened = mutableListOf<AssetId>()
+                runDesktopComposeUiTest(width = 420, height = 800) {
+                    setContent {
+                        CoinSearchDialog(app, host, app.market.overview(), app.snapshot(), emptySet(), {}, {
+                            opened += it.asset
+                        }) {}
+                    }
+                    onNodeWithTag("coin-search-field").performTextInput("bitcoin")
+                    onNodeWithText("On this device").assertIsDisplayed()
+                    onNodeWithText("CoinGecko catalog").assertIsDisplayed()
+                    onNodeWithTag("coin-local-bitcoin:btc").performClick()
+                    runOnIdle { assertEquals(listOf(AssetId("bitcoin:btc")), opened) }
+                }
+            }
+        }
     }
 
     @Test fun moversAreRankedWithinTheNamedUniverse() {
@@ -217,6 +245,22 @@ class MarketDiscoveryTest {
                 state.topCoins
                     .first()
                     .identity.id,
+            )
+            app.market.setConsent(false)
+            val offline =
+                marketMainState(app.market.overview(), emptyList(), setOf(AssetId("coingecko:solana")), System.currentTimeMillis())
+            assertFalse(offline.showLiveSections)
+            assertEquals(
+                "SOL",
+                offline.favorites
+                    .single()
+                    .identity.ticker,
+            )
+            assertTrue(
+                offline.favorites
+                    .single()
+                    .price
+                    .endsWith(" · saved"),
             )
             assertEquals("$0.000007500", state.trending.single().price)
             assertTrue(state.status!!.endsWith("Data by CoinGecko"))
@@ -244,7 +288,10 @@ class MarketDiscoveryTest {
                 runDesktopComposeUiTest(width = 600, height = 1400) {
                     setContent { ValrootApp(app, host) }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("market-load").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("Market data is off").assertExists()
+                    onNodeWithText("Top Coins").assertDoesNotExist()
+                    onNodeWithText("Trending").assertDoesNotExist()
+                    onNodeWithText("Top Gainers").assertDoesNotExist()
+                    onNodeWithText("Top Losers").assertDoesNotExist()
                     onNodeWithTag("market-load").performClick()
                     onNodeWithTag("market-consent-confirm").performClick()
                     waitUntil(
