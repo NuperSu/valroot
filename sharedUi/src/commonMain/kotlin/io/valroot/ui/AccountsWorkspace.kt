@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -185,15 +186,33 @@ internal fun AccountsWorkspace(
     }
     accounts?.find { it.account.id.value == selected }?.let { detail ->
         val archived = "valroot:archived" in detail.account.tags
+        val needsKey = detail.needsConnectionKey()
         AlertDialog(onDismissRequest = { if (!busy) selected = null }, title = { Text(detail.account.label) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Portfolios: " + detail.portfolios.joinToString().ifEmpty { "All portfolios only" })
-                accountProviderLabels(detail, data.sourceEndpoint).forEach { Text("Source provider: $it") }
+                Text("Connection", fontWeight = FontWeight.SemiBold)
+                val providers = accountProviderLabels(detail, data.sourceEndpoint)
+                Text(providers.joinToString().ifEmpty { "Local records" })
+                Text(detail.lastSyncMillis?.let { "Last synced ${relativeAgo(it)}" } ?: "Not synced yet")
+                val exchangeConnection = detail.sources.any { ExchangeKind.ofNetwork(it.identity.networkId) != null }
+                if (!needsKey || !exchangeConnection) {
+                    detail.attention?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+                Text("Portfolio · " + detail.portfolios.joinToString().ifEmpty { "All portfolios" })
                 detail.accepted?.let { accepted ->
                     val endpoint = detail.acceptedProviderEndpoint ?: "Saved provider identity ${accepted.providerSourceId}"
-                    Text("Last accepted: ${accepted.observedAt}\nAccepted provider: $endpoint")
+                    Text("Accepted snapshot · ${accepted.observedAt}\n$endpoint")
                 }
-                if (detail.sources.isEmpty()) Text("Local manual account. No public provider queries are configured.")
+                if (!archived && !needsKey && detail.sources.any { it.enabled }) {
+                    TextButton(
+                        enabled = sync.phase != SyncPhase.SYNCING,
+                        onClick = {
+                            host.refreshAccount(detail.account.id) {
+                                request = it
+                                onChanged()
+                            }
+                        },
+                    ) { Text("Refresh this connection") }
+                }
                 SelectionContainer {
                     Column {
                         detail.sources
@@ -228,6 +247,7 @@ internal fun AccountsWorkspace(
                         "${detail.derivedAddresses} derived address${if (detail.derivedAddresses == 1) "" else "es"} · manage in account tools",
                     )
                 }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                 Text(if (archived) "Saved holdings (archived)" else "Holdings in this account")
                 // Balances of zero are left out; amounts are rounded as in lists and named by where they are.
                 val held = detail.holdings.filter { it.amount.atomicUnits.sign != 0 }
@@ -242,17 +262,6 @@ internal fun AccountsWorkspace(
                     )
                 }
                 if (!archived) {
-                    if (detail.sources.any { it.enabled }) {
-                        TextButton(
-                            enabled = sync.phase != SyncPhase.SYNCING,
-                            onClick = {
-                                host.refreshAccount(detail.account.id) {
-                                    request = it
-                                    onChanged()
-                                }
-                            },
-                        ) { Text("Refresh this connection") }
-                    }
                     if (detail.sources.any { it.identity.networkId == BITCOIN_MAINNET }) {
                         TextButton(onClick = onHistory, modifier = Modifier.testTag("account-refresh-history")) {
                             Text("Bitcoin history tools")
@@ -266,14 +275,16 @@ internal fun AccountsWorkspace(
                     }
                 }
                 request?.let { Text(it) }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                Text("Ownership and review", fontWeight = FontWeight.SemiBold)
                 TextButton(onClick = {
                     selected = null
                     onAdvanced(Page.ACCOUNTS)
-                }) { Text("Addresses, owners and groups") }
+                }) { Text("Owners and address groups") }
                 TextButton(onClick = {
                     selected = null
                     onTool(AccountTool.RULES)
-                }) { Text("Classification rules") }
+                }) { Text("Classification") }
                 TextButton(onClick = {
                     selected = null
                     onTool(AccountTool.RECONCILIATION)
@@ -291,6 +302,12 @@ internal fun AccountsWorkspace(
                 }
                 TextButton(
                     enabled = !busy && sync.phase != SyncPhase.SYNCING,
+                    colors =
+                        if (archived) {
+                            ButtonDefaults.textButtonColors()
+                        } else {
+                            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        },
                     modifier =
                         Modifier.testTag(
                             "account-archive-action",
@@ -317,33 +334,46 @@ internal fun AccountsWorkspace(
                 },
             )
         }, confirmButton = {
-            TextButton(enabled = !busy, modifier = Modifier.testTag("confirm-account-archive"), onClick = {
-                busy = true
-                scope.launch {
-                    try {
-                        withContext(host.dispatcher) { app.accounts.archiveAccount(detail.account.id, !restoring) }
-                        archive = null
-                        selected = null
-                        onChanged()
-                        retry++
-                    } catch (
-                        cancelled: CancellationException,
-                    ) {
-                        throw cancelled
-                    } catch (
-                        _: Exception,
-                    ) {
-                        error = "Could not change the account. Saved history is retained."
-                    } finally {
-                        busy = false
+            TextButton(
+                enabled = !busy,
+                modifier = Modifier.testTag("confirm-account-archive"),
+                colors =
+                    if (restoring) {
+                        ButtonDefaults.textButtonColors()
+                    } else {
+                        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    },
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            withContext(host.dispatcher) { app.accounts.archiveAccount(detail.account.id, !restoring) }
+                            archive = null
+                            selected = null
+                            onChanged()
+                            retry++
+                        } catch (
+                            cancelled: CancellationException,
+                        ) {
+                            throw cancelled
+                        } catch (
+                            _: Exception,
+                        ) {
+                            error = "Could not change the account. Saved history is retained."
+                        } finally {
+                            busy = false
+                        }
                     }
-                }
-            }) { Text(if (restoring) "Restore" else "Archive") }
+                },
+            ) { Text(if (restoring) "Restore" else "Archive") }
         }, dismissButton = { TextButton(enabled = !busy, onClick = { archive = null }) { Text("Cancel") } })
     }
 }
 
-/** Plain list of connections: name, last sync, kind and portfolio, with a sync button. Details open on tap. */
+private fun AccountOverview.needsConnectionKey(): Boolean =
+    attention?.let { it.startsWith("Needs ") && it.contains("API key", ignoreCase = true) } == true
+
+/** Compact connection list with visible access problems and a direct path to recovery details. */
 @Composable
 private fun ConnectionList(
     accounts: List<AccountOverview>?,
@@ -397,7 +427,8 @@ private fun ConnectionList(
                         summary.sources.isNotEmpty() -> "Address"
                         else -> "Manual"
                     }
-                // The details row is clickable on its text column only, so the sync button is a separate control for TalkBack.
+                val accessNeedsRepair = summary.needsConnectionKey()
+                // Keep the details row and recovery control as separate touch targets.
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -449,7 +480,12 @@ private fun ConnectionList(
                             )
                         }
                     }
-                    if (summary.account.id.value == syncingId) {
+                    if (accessNeedsRepair && !archived) {
+                        TextButton(
+                            onClick = { onOpen(summary.account.id.value) },
+                            modifier = Modifier.testTag("connection-recover-${summary.account.id.value}"),
+                        ) { Text("Fix access") }
+                    } else if (summary.account.id.value == syncingId) {
                         CircularProgressIndicator(
                             Modifier
                                 .padding(horizontal = 18.dp)

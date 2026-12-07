@@ -359,7 +359,7 @@ internal fun ColumnScope.ModelCoinBranch(
                             ModelMetric("Avg. Sell Price", "—"),
                             ModelMetric("Transactions", "—"),
                         )
-                ).map { metric ->
+                ).filter { it.value != "—" }.map { metric ->
                     if (metric.label == "Transactions") metric else metric.copy(value = metric.value.hiddenIf(amountsHidden))
                 },
             transactions =
@@ -384,6 +384,9 @@ internal fun ColumnScope.ModelCoinBranch(
                     else -> ""
                 },
             orderRows = orderBookRows(orderBookData),
+            orderAmountUnit = orderBookData?.pair?.substringBefore('/') ?: symbol,
+            bidHeader = "Bid (${orderBookData?.pair?.substringAfter('/') ?: "price"})",
+            askHeader = "Ask (${orderBookData?.pair?.substringAfter('/') ?: "price"})",
             // A coin charted by its 7-day sparkline still has candles for the short ranges' line.
             enabledRanges =
                 if (useListing &&

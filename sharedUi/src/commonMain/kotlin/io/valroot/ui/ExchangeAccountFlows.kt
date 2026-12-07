@@ -362,10 +362,16 @@ internal fun ExchangeAccountDetails(
             } ?: run { status = status.copy(error = "This account's details could not be loaded. Reopen it to try again.") }
     }
     Column(Modifier.fillMaxWidth().testTag("${kind.id}-account-details"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("${kind.label} account", fontWeight = FontWeight.SemiBold)
-        Text("Last sync: ${status.checkedAtMillis?.let { evmSyncTime(it) } ?: "not yet"}", style = MaterialTheme.typography.bodySmall)
-        status.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("${kind.id}-error")) }
+        if (status.error != null) {
+            status.checkedAtMillis?.let { Text("Last attempt · ${evmSyncTime(it)}", style = MaterialTheme.typography.bodySmall) }
+            status.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("${kind.id}-error")) }
+        }
         if (!hasKey) Text("Enter this account's API key again to refresh it.", color = MaterialTheme.colorScheme.error)
+        if (!byAddress) {
+            TextButton(onClick = { replacing = true }, modifier = Modifier.testTag("${kind.id}-replace-key")) {
+                Text(if (hasKey) "Replace API key" else "Enter API key")
+            }
+        }
         coverage?.let { read ->
             read.historyFromMillis?.let { from ->
                 Text(
@@ -418,11 +424,6 @@ internal fun ExchangeAccountDetails(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(onClick = { addingPair = true }, modifier = Modifier.testTag("${kind.id}-add-pair")) { Text("Add pair") }
-        }
-        if (!byAddress) {
-            TextButton(onClick = { replacing = true }, modifier = Modifier.testTag("${kind.id}-replace-key")) {
-                Text(if (hasKey) "Replace API key" else "Enter API key")
-            }
         }
     }
     if (addingPair) {

@@ -45,20 +45,6 @@ internal fun ActivityDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var confirmReverse by remember { mutableStateOf(false) }
     FormDialog("Activity details", close) {
-        if (item.original.manual && item.activity.status == ActivityStatus.CONFIRMED) {
-            edit?.let { action ->
-                TextButton(onClick = action, modifier = Modifier.testTag("edit-manual-transaction")) { Text("Edit manual transaction") }
-            }
-            reverse?.let { action ->
-                if (confirmReverse) {
-                    Text("Reverse this entry? Its movements stop affecting balances; its history is retained.")
-                    TextButton(onClick = action) { Text("Confirm reversal") }
-                    TextButton(onClick = { confirmReverse = false }) { Text("Keep entry") }
-                } else {
-                    TextButton(onClick = { confirmReverse = true }) { Text("Reverse manual transaction") }
-                }
-            }
-        }
         // What happened, in plain words: the kind, when, and each amount in whole units with its account.
         val known =
             (data.valuations + data.hiddenAssets).mapNotNull { v -> v.metadata?.let { v.asset to it } }.toMap() +
@@ -86,6 +72,22 @@ internal fun ActivityDialog(
                     ?.label ?: movement.accountId.value
             val role = if (movement.role == io.valroot.core.ledger.MovementRole.FEE) " · fee" else ""
             Text("$text · $account$role", modifier = Modifier.testTag("activity-movement"))
+        }
+        if (item.original.manual && item.activity.status == ActivityStatus.CONFIRMED) {
+            edit?.let { action ->
+                TextButton(onClick = action, modifier = Modifier.testTag("edit-manual-transaction")) { Text("Edit manual transaction") }
+            }
+            reverse?.let { action ->
+                if (confirmReverse) {
+                    Text("Reverse this entry? Its movements stop affecting balances; its history is retained.")
+                    TextButton(onClick = action) { Text("Confirm reversal", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { confirmReverse = false }) { Text("Keep entry") }
+                } else {
+                    TextButton(
+                        onClick = { confirmReverse = true },
+                    ) { Text("Reverse manual transaction", color = MaterialTheme.colorScheme.error) }
+                }
+            }
         }
         // Identifiers, classification origin and raw source quantities are for checking an import, not for reading.
         var technical by remember { mutableStateOf(false) }

@@ -15,14 +15,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -135,6 +138,7 @@ data class ModelCoinDetailState(
     val changeTone: ModelChangeTone = ModelChangeTone.POSITIVE,
     val changeSource: String? = null,
     val hasHolding: Boolean = true,
+    val orderAmountUnit: String = ticker,
     val bidHeader: String = "Bid",
     val askHeader: String = "Ask",
     val coinName: String = ticker,
@@ -175,7 +179,7 @@ data class ModelCoinDetailActions(
 const val ALERT_CHECK_NOTE = "Checked against CoinGecko's top 250 list about every 5 minutes while Valroot is open."
 
 internal const val ORDER_BOOK_CONSENT_NOTE =
-    "Kraken provides order books, and chart candles CoinGecko lacks. Kraken receives the trading pair and your IP address."
+    "This shared Kraken setting enables order books and chart candles CoinGecko lacks. Kraken receives the trading pair and your IP address."
 
 @Composable
 private fun DetailMetric(
@@ -229,34 +233,16 @@ fun ColumnScope.ModelCoinDetail(
     transactionFooter: @Composable () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        ModelCoinLogo(ModelCoinIdentity(state.ticker, state.coinName, state.logoColor, state.mark, state.coinId.ifEmpty { state.ticker }))
-        // The top bar already shows the ticker; the header adds the coin's name where it has one.
-        if (state.coinName != state.ticker) Text("  ${state.coinName}", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-    }
-    Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
-    // The price leads, then the tabs, so a tab's content starts right under them.
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(state.price, fontSize = 36.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("coin-unit-price"))
-        Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
-        val changeColor =
-            when (state.changeTone) {
-                ModelChangeTone.POSITIVE -> c.primary
-                ModelChangeTone.NEGATIVE -> c.error
-                else -> c.onSurfaceVariant
-            }
-        Text(
-            listOfNotNull(state.change, state.changeSource).joinToString(" · "),
-            color = changeColor,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier =
-                Modifier
-                    .background(
-                        changeColor.copy(alpha = .17f),
-                        RoundedCornerShape(4.dp),
-                    ).padding(horizontal = 5.dp, vertical = 3.dp),
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        ModelCoinLogo(
+            ModelCoinIdentity(state.ticker, state.coinName, state.logoColor, state.mark, state.coinId.ifEmpty { state.ticker }),
         )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (state.coinName != state.ticker) Text(state.coinName, fontWeight = FontWeight.SemiBold)
+            Text(state.price, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("coin-unit-price"))
+            Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
+            Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp)
+        }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ModelCoinTab.entries.forEach { tab ->
@@ -283,6 +269,18 @@ fun ColumnScope.ModelCoinDetail(
     }
     when (state.tab) {
         ModelCoinTab.GENERAL -> {
+            val changeColor =
+                when (state.changeTone) {
+                    ModelChangeTone.POSITIVE -> c.primary
+                    ModelChangeTone.NEGATIVE -> c.error
+                    else -> c.onSurfaceVariant
+                }
+            Text(
+                listOfNotNull(state.change, state.changeSource).joinToString(" · "),
+                color = changeColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
             // Every range shares one row while each gets room for its label (about 36 dp at normal text size, as on a 411 dp
             // phone); on a narrower screen or with larger text the row scrolls instead.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -334,6 +332,12 @@ fun ColumnScope.ModelCoinDetail(
                     }
                 }
             }
+            if (!state.hasHolding) {
+                Text("No tracked position in ${state.ticker}.", color = c.onSurfaceVariant, fontSize = 12.sp)
+                if (state.canAddTransaction) {
+                    TextButton(onClick = actions.onAddTransaction) { Text("Add a ${state.ticker} transaction") }
+                }
+            }
             if (state.hasHolding) {
                 // The toggle sits above the figures it shows, so they open under it.
                 TextButton(onClick = {
@@ -350,7 +354,18 @@ fun ColumnScope.ModelCoinDetail(
             }
         }
         ModelCoinTab.TRANSACTIONS -> {
-            MetricRows(state.transactionMetrics)
+            val availableMetrics = state.transactionMetrics.filter { it.value != "—" }
+            if (availableMetrics.isNotEmpty()) {
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    availableMetrics.forEach { metric ->
+                        Text("${metric.label}: ${metric.value}", color = c.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                }
+            }
             transactionControls()
             TextButton(
                 onClick = actions.onAddTransaction,
@@ -417,6 +432,13 @@ fun ColumnScope.ModelCoinDetail(
             TextButton(onClick = actions.onAddAlert, enabled = state.canAddAlert, modifier = Modifier.testTag("alert-add")) {
                 Text("＋  Add New Alert", color = if (state.canAddAlert) c.onSurface else c.onSurfaceVariant, fontWeight = FontWeight.Bold)
             }
+            if (state.alerts.isEmpty()) {
+                Text(
+                    "Get notified when ${state.ticker} rises above or falls below a price, or moves by a percentage you choose.",
+                    color = c.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+            }
             state.alertsUnavailable?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
             state.alertNotice?.let { Text(it, color = c.error, fontSize = 12.sp) }
             state.alerts.forEach { rule ->
@@ -477,25 +499,38 @@ fun ColumnScope.ModelCoinDetail(
                     }
                 }
                 if (state.orderRows.isNotEmpty()) {
-                    OrderBookLine(
-                        Modifier.padding(vertical = 4.dp),
-                        "Amount",
-                        state.bidHeader,
-                        state.askHeader,
-                        "Amount",
-                        c.primary,
-                        c.error,
-                    )
-                }
-                state.orderRows.forEachIndexed { index, row ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(if (index % 2 == 0) c.surface else Color.Transparent)
-                            .padding(vertical = 5.dp)
-                            .testTag("order-row-$index"),
-                    ) {
-                        OrderBookLine(Modifier, row.amountBid, row.bid, row.ask, row.amountAsk, c.primary, c.error)
+                    Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 540.dp).fillMaxWidth()) {
+                        OrderBookLine(
+                            Modifier.padding(vertical = 8.dp).testTag("order-column-headings"),
+                            "Amount (${state.orderAmountUnit})",
+                            state.bidHeader,
+                            state.askHeader,
+                            "Amount (${state.orderAmountUnit})",
+                            c.primary,
+                            c.error,
+                        )
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 252.dp)
+                                .verticalScroll(rememberScrollState())
+                                .testTag("order-levels"),
+                        ) {
+                            state.orderRows.forEachIndexed { index, row ->
+                                OrderBookLine(
+                                    Modifier
+                                        .background(if (index % 2 == 0) c.surface else Color.Transparent)
+                                        .padding(vertical = 5.dp)
+                                        .testTag("order-row-$index"),
+                                    row.amountBid,
+                                    row.bid,
+                                    row.ask,
+                                    row.amountAsk,
+                                    c.primary,
+                                    c.error,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -562,8 +597,7 @@ private fun DetailChart(
 }
 
 /**
- * One order book line in four equal columns that line up from row to row: the bid's amount and price against the middle
- * on the left, the ask's price and amount from the middle on the right.
+ * Price and amount pairs for bids and asks, aligned with their pinned column headings.
  */
 @Composable
 private fun OrderBookLine(
@@ -575,12 +609,26 @@ private fun OrderBookLine(
     bidColor: Color,
     askColor: Color,
 ) {
-    Row(modifier.fillMaxWidth()) {
-        Text(bidAmount, Modifier.weight(1f), fontSize = 12.sp, maxLines = 1)
-        Text(bid, Modifier.weight(1f).padding(end = 6.dp), color = bidColor, fontSize = 12.sp, textAlign = TextAlign.End, maxLines = 1)
-        Text(ask, Modifier.weight(1f).padding(start = 6.dp), color = askColor, fontSize = 12.sp, maxLines = 1)
-        Text(askAmount, Modifier.weight(1f), fontSize = 12.sp, textAlign = TextAlign.End, maxLines = 1)
+    Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OrderBookCell(bidAmount, Modifier.weight(1f), MaterialTheme.colorScheme.onSurface, TextAlign.End)
+            OrderBookCell(bid, Modifier.weight(1f), bidColor, TextAlign.End)
+        }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OrderBookCell(ask, Modifier.weight(1f), askColor, TextAlign.Start)
+            OrderBookCell(askAmount, Modifier.weight(1f), MaterialTheme.colorScheme.onSurface, TextAlign.Start)
+        }
     }
+}
+
+@Composable
+private fun OrderBookCell(
+    text: String,
+    modifier: Modifier,
+    color: Color,
+    align: TextAlign,
+) {
+    Text(text, modifier, color = color, fontSize = 12.sp, textAlign = align, maxLines = 1)
 }
 
 /** Coin chart ranges, shortest first. */
@@ -654,9 +702,9 @@ private fun TransactionRows(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = columnSpacing,
         ) {
-            Spacer(Modifier.width(kindWidth))
-            Spacer(Modifier.weight(dateWeight))
-            Spacer(Modifier.weight(accountsWeight))
+            Text("Type", color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.width(kindWidth))
+            Text("Date / source", color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(dateWeight))
+            Text("Account", color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(accountsWeight))
             Text(amountLabel, color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(amountWeight))
             Text(worthLabel, color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(worthWeight))
         }

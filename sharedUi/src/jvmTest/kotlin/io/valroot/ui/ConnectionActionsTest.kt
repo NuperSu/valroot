@@ -1,8 +1,12 @@
 package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.AccountOverview
@@ -25,6 +29,58 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class ConnectionActionsTest {
+    @Test fun missingExchangeKeyOffersRecoveryAndHidesRefresh() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            TestHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.demo.seed()
+                val account =
+                    app
+                        .snapshot()
+                        .ownership.accounts
+                        .single()
+                        .id
+                app.accounts.saveTarget(
+                    TrackingTarget(
+                        TrackingTargetId("missing-key-source"),
+                        account,
+                        TargetIdentity(ExchangeKind.BYBIT.network, "uid", "12345"),
+                        TargetRole.LEAF,
+                        "Bybit",
+                    ),
+                )
+                var requested = 0
+                val trackingHost =
+                    object : PlatformActions by host {
+                        override fun refreshAccount(
+                            account: AccountId,
+                            onResult: (String) -> Unit,
+                        ) {
+                            requested++
+                            onResult("Checked")
+                        }
+                    }
+                runDesktopComposeUiTest(width = 360, height = 800) {
+                    setContent {
+                        ValrootTheme(AppearanceTheme.DARK) {
+                            AccountsWorkspace(app, trackingHost, app.snapshot(), null, 0, SyncStatus(), {}, {}, {}, {}, {}, compact = true)
+                        }
+                    }
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodes(hasTestTag("connection-recover-${account.value}")).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    onNodeWithText("Needs its Bybit API key again.").assertIsDisplayed()
+                    onNodeWithTag("connection-sync-${account.value}").assertDoesNotExist()
+                    onNodeWithTag("connection-recover-${account.value}").performClick()
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodesWithText("Enter API key").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    assertEquals(0, requested)
+                }
+            }
+        }
+    }
+
     @Test fun providersFollowConnectionSources() {
         val account = Account(AccountId("account"), OwnerId("owner"), "Connection", AccountKind.WALLET)
 

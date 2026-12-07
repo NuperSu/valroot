@@ -244,7 +244,7 @@ class CoinAlertsOrderBookTest {
                     onNodeWithTag("detail-Order book").performScrollTo().performClick()
 
                     onNodeWithText(
-                        "Kraken provides order books, and chart candles CoinGecko lacks. Kraken receives the trading pair and your IP address.",
+                        "This shared Kraken setting enables order books and chart candles CoinGecko lacks. Kraken receives the trading pair and your IP address.",
                     ).assertIsDisplayed()
                     assertEquals(0, requests, "No order book is requested before consent")
                     onNodeWithTag("order-consent").performClick()
@@ -252,6 +252,9 @@ class CoinAlertsOrderBookTest {
                     assertTrue(app.market.orderBookConsent())
                     onNodeWithText("Kraken · XBT/USD · updated", substring = true).assertIsDisplayed()
                     onNodeWithTag("order-row-0").assertExists()
+                    onNodeWithTag("order-column-headings").assertIsDisplayed()
+                    onNodeWithText("Bid (USD)").assertIsDisplayed()
+                    onNodeWithText("Ask (USD)").assertIsDisplayed()
                     onNodeWithText("89,999.9").assertIsDisplayed()
                     onNodeWithText("90,000.1").assertIsDisplayed()
                     onNodeWithText("90,001.0").assertIsDisplayed()
