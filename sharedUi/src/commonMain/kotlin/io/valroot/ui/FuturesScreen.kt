@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +61,7 @@ import io.valroot.core.futures.FuturesPosition
 import io.valroot.core.futures.FuturesRecord
 import io.valroot.core.futures.FuturesRecordKind
 import io.valroot.core.model.AccountId
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** What the detail dialog shows: a position, or a record of an account. */
@@ -95,21 +97,49 @@ internal fun FuturesDialog(
     var range by rememberSaveable { mutableStateOf(FuturesRange.ALL) }
     var historyKind by rememberSaveable { mutableStateOf(FuturesHistoryKind.CASH) }
     var limit by rememberSaveable { mutableIntStateOf(PAGE) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var oldestFirst by rememberSaveable { mutableStateOf(false) }
     var importing by rememberSaveable { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf<FuturesData?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf<List<Pair<AccountId, FuturesRecord>>?>(null) }
+    var historyFailed by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<FuturesDetail?>(null) }
     val revision by host.dataRevision.collectAsState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(app, accounts, range, historyKind, limit, revision, reload) {
+    LaunchedEffect(app, accounts, range, revision, reload) {
         val now =
             kotlin.time.Clock.System
                 .now()
                 .toEpochMilliseconds()
-        val result = host.loadOrNull { loadFutures(app, accounts, range, historyKind, limit, now) }
+        loaded = null
+        val result = host.loadOrNull { loadFutures(app, accounts, range, now) }
         failed = result == null
         if (result != null) loaded = result
+    }
+    LaunchedEffect(app, accounts, range, tab, historyKind, query, oldestFirst, limit, revision, reload) {
+        history = null
+        historyFailed = false
+        if (tab == FuturesTab.POSITIONS) return@LaunchedEffect
+        if (query.isNotBlank()) kotlinx.coroutines.delay(150)
+        val ids = accounts.map { it.id }
+        val kind = if (tab == FuturesTab.ORDERS) FuturesRecordKind.ORDER else historyKind.kind
+        val from =
+            range.startAt(
+                kotlin.time.Clock.System
+                    .now()
+                    .toEpochMilliseconds(),
+            )
+        val context = coroutineContext
+        history =
+            host.loadOrNull {
+                futuresRecordPage(query, limit) { offset, count ->
+                    context.ensureActive()
+                    app.futures.records(ids, kind, from, limit = count, offset = offset, oldestFirst = oldestFirst)
+                }
+            }
+        historyFailed = history == null
     }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // On a phone the view takes the whole screen, so it never shows as a card over the screen that opened it.
@@ -123,7 +153,7 @@ internal fun FuturesDialog(
                         .widthIn(max = 1000.dp)
                         .fillMaxWidth()
                         .padding(12.dp)
-                        .heightIn(max = 920.dp)
+                        .height(maxHeight.coerceAtMost(920.dp) - 24.dp)
                         .testTag("futures-dialog")
                 },
                 shape =
@@ -137,7 +167,7 @@ internal fun FuturesDialog(
             ) {
                 BoxWithConstraints {
                     val wide = maxWidth >= 700.dp
-                    // The title and Close stay in place while the rest scrolls under them.
+                    // Navigation and period remain visible while records scroll.
                     Column {
                         Row(
                             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp),
@@ -151,9 +181,48 @@ internal fun FuturesDialog(
                             )
                             TextButton(onClick = close) { Text("Close") }
                         }
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Choices(FuturesRange.entries, range, { it.label }, "futures-range") {
+                                range = it
+                                limit = PAGE
+                            }
+                            Choices(FuturesTab.entries, tab, { it.label }, "futures-tab", Role.Tab) {
+                                tab = it
+                                limit = PAGE
+                            }
+                            if (tab == FuturesTab.HISTORY) {
+                                Choices(FuturesHistoryKind.entries, historyKind, { it.label }, "futures-history") {
+                                    historyKind = it
+                                    limit =
+                                        PAGE
+                                }
+                            }
+                            if (tab != FuturesTab.POSITIONS) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(query, {
+                                        query = it
+                                        limit = PAGE
+                                    }, label = {
+                                        Text(
+                                            "Filter instrument, venue or status",
+                                        )
+                                    }, singleLine = true, modifier = Modifier.weight(1f).testTag("futures-filter"))
+                                    TextButton(
+                                        onClick = {
+                                            oldestFirst = !oldestFirst
+                                            limit = PAGE
+                                        },
+                                        modifier =
+                                            Modifier.testTag(
+                                                "futures-sort",
+                                            ),
+                                    ) { Text(if (oldestFirst) "Oldest first" else "Newest first") }
+                                }
+                            }
+                        }
                         Column(
                             Modifier
-                                .weight(1f, fill = false)
+                                .weight(1f)
                                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = 12.dp)
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -170,34 +239,34 @@ internal fun FuturesDialog(
                             }
                             val current = loaded
                             if (current == null && !failed) Text("Loading futures…", color = Muted)
-                            Choices(FuturesRange.entries, range, { it.label }, "futures-range") { range = it }
-                            current?.let { PnlCard(it.pnl, range) }
-                            Choices(FuturesTab.entries, tab, { it.label }, "futures-tab", Role.Tab) { tab = it }
                             if (current != null) {
+                                val openRecord: (AccountId, FuturesRecord) -> Unit = { account, record ->
+                                    detail = FuturesDetail.Record(account, record)
+                                }
                                 when (tab) {
                                     FuturesTab.POSITIONS ->
                                         Positions(current, wide) { account, position ->
                                             detail =
                                                 FuturesDetail.Position(account, position)
                                         }
-                                    FuturesTab.ORDERS ->
-                                        Orders(current, limit, { limit += PAGE }) { account, record ->
-                                            detail =
-                                                FuturesDetail.Record(account, record)
+                                    FuturesTab.ORDERS -> {
+                                        Orders(current, wide, query, oldestFirst, openRecord)
+                                        Text("Order history", fontWeight = FontWeight.SemiBold)
+                                    }
+                                    FuturesTab.HISTORY -> Unit
+                                }
+                                if (tab != FuturesTab.POSITIONS) {
+                                    val page = history
+                                    when {
+                                        page != null -> Records(page, limit, { limit += PAGE }, openRecord)
+                                        historyFailed -> {
+                                            Text("History could not be loaded.", color = MaterialTheme.colorScheme.error)
+                                            TextButton(onClick = { reload++ }) { Text("Retry history") }
                                         }
-                                    FuturesTab.HISTORY -> {
-                                        Choices(
-                                            FuturesHistoryKind.entries,
-                                            historyKind,
-                                            { it.label },
-                                            "futures-history",
-                                        ) { historyKind = it }
-                                        Records(current.history, limit, { limit += PAGE }) { account, record ->
-                                            detail =
-                                                FuturesDetail.Record(account, record)
-                                        }
+                                        else -> Text("Loading history…", color = Muted)
                                     }
                                 }
+                                PnlCard(current.pnl, range)
                                 CoverageCard(current, data != null, onImport = { importing = true }) {
                                     scope.launch {
                                         host.loadOrNull { app.exchangeImports.rereadFutures() }
@@ -285,13 +354,16 @@ private fun PnlCard(
         if (pnl.isEmpty()) Text("No futures results recorded in this period.", color = Muted, fontSize = 13.sp)
         pnl.forEach { result ->
             Column(Modifier.testTag("futures-pnl-${result.asset}"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("${result.asset}: net ${futuresAmount(result.net, signed = true).hiddenIf(hidden)}", fontWeight = FontWeight.Medium)
                 Text(
-                    RESULT_KINDS.joinToString(" · ") { (kind, label) ->
-                        "$label " + (result.components[kind]?.let { futuresAmount(it, signed = true).hiddenIf(hidden) } ?: "none recorded")
-                    },
-                    fontSize = 12.sp,
+                    "Net result: ${"${futuresAmount(result.net, signed = true)} ${result.asset}".hiddenIf(hidden)}",
+                    fontWeight = FontWeight.Medium,
                 )
+                RESULT_KINDS.filter { it.first in result.components }.forEach { (kind, label) ->
+                    Text(
+                        "$label: ${"${futuresAmount(result.components[kind], signed = true)} ${result.asset}".hiddenIf(hidden)}",
+                        fontSize = 12.sp,
+                    )
+                }
                 result.components[FuturesCashKind.TRANSFER]?.let {
                     Text("Transfers, not results: ${futuresAmount(it, signed = true).hiddenIf(hidden)}", fontSize = 12.sp, color = Muted)
                 }
@@ -305,7 +377,7 @@ private fun PnlCard(
                 Text(
                     buildString {
                         val venues = result.venues.joinToString { it.label }.ifEmpty { "no ledger records" }
-                        append("From $venues records, ${date(result.firstAtMillis)} to ${date(result.lastAtMillis)}")
+                        append("Coverage: $venues records, ${date(result.firstAtMillis)} to ${date(result.lastAtMillis)}")
                         if (result.estimated > 0) append(" · provisional total due to overlapping reports")
                         if (result.possibleCopies > 0) {
                             val copies = if (result.possibleCopies == 1) "copy" else "copies"
@@ -351,6 +423,11 @@ private fun Positions(
                         }
                     }
                 if (snapshot.positions.isEmpty()) Text("No open positions.", color = Muted, fontSize = 13.sp)
+                if (wide &&
+                    snapshot.positions.isNotEmpty()
+                ) {
+                    FuturesColumns(listOf("Instrument / side", "Size", "Entry", "Value", "Unrealized"), heading = true)
+                }
                 snapshot.positions.forEach { position -> PositionRow(position, wide) { onPosition(state.account, position) } }
             }
         }
@@ -373,7 +450,7 @@ private fun PositionRow(
             "size ${futuresAmount(position.size).hiddenIf(hidden)}",
             "entry ${futuresAmount(position.entry).hiddenIf(hidden)}",
             "value ${futuresAmount(position.notional).hiddenIf(hidden)}",
-            "unrealized ${futuresAmount(position.unrealized, signed = true).hiddenIf(hidden)}",
+            "unrealized ${"${futuresAmount(position.unrealized, signed = true)} ${position.asset.orEmpty()}".trim().hiddenIf(hidden)}",
         ) + listOfNotNull(position.leverage, position.liquidation?.let { "liquidation ${futuresAmount(it).hiddenIf(hidden)}" })
     Column(
         Modifier
@@ -385,10 +462,36 @@ private fun PositionRow(
             .testTag("futures-position-${position.instrument}"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text("${position.instrument} · $side", fontWeight = FontWeight.Medium)
         if (wide) {
-            Text(figures.joinToString("   "), fontSize = 12.sp)
+            val unit = position.asset.orEmpty()
+
+            fun value(
+                amount: io.valroot.core.model.ExactDecimal?,
+                signed: Boolean = false,
+            ) = "${futuresAmount(amount, signed)} $unit".trim().hiddenIf(hidden)
+            FuturesColumns(
+                listOf(
+                    "${position.instrument} · $side",
+                    futuresAmount(position.size).hiddenIf(hidden),
+                    futuresAmount(position.entry).hiddenIf(hidden),
+                    futuresAmount(position.notional).hiddenIf(hidden),
+                    value(position.unrealized, true),
+                ),
+            )
+            Text(
+                listOfNotNull(
+                    position.leverage?.let {
+                        "Leverage: $it"
+                    },
+                    position.liquidation?.let {
+                        "Liquidation price: ${futuresAmount(it).hiddenIf(hidden)}"
+                    },
+                ).joinToString(" · "),
+                fontSize = 12.sp,
+                color = Muted,
+            )
         } else {
+            Text("${position.instrument} · $side", fontWeight = FontWeight.Medium)
             figures.chunked(2).forEach { Text(it.joinToString(" · "), fontSize = 12.sp) }
         }
     }
@@ -397,8 +500,9 @@ private fun PositionRow(
 @Composable
 private fun Orders(
     data: FuturesData,
-    limit: Int,
-    more: () -> Unit,
+    wide: Boolean,
+    query: String,
+    oldestFirst: Boolean,
     onRecord: (AccountId, FuturesRecord) -> Unit,
 ) {
     Text("Working orders", fontWeight = FontWeight.SemiBold)
@@ -416,9 +520,10 @@ private fun Orders(
             fontSize = 13.sp,
         )
     }
-    working.forEach { (account, order) -> RecordRow(account, order, onRecord) }
-    Text("Order history", fontWeight = FontWeight.SemiBold)
-    Records(data.orders, limit, more, onRecord)
+    if (wide && working.isNotEmpty()) FuturesColumns(listOf("Instrument / side", "Size", "Price", "Filled", "Status"), heading = true)
+    futuresVisibleRecords(working, query, oldestFirst).forEach { (account, order) ->
+        if (wide) OrderRow(account, order as FuturesOrder, onRecord) else RecordRow(account, order, onRecord)
+    }
 }
 
 @Composable
@@ -428,9 +533,9 @@ private fun Records(
     more: () -> Unit,
     onRecord: (AccountId, FuturesRecord) -> Unit,
 ) {
-    if (records.isEmpty()) Text("No records in this period.", color = Muted, fontSize = 13.sp)
-    records.forEach { (account, record) -> RecordRow(account, record, onRecord) }
-    if (records.size >= limit) TextButton(onClick = more, modifier = Modifier.testTag("futures-more")) { Text("Show more") }
+    if (records.isEmpty()) Text("No matching records.", color = Muted, fontSize = 13.sp)
+    records.take(limit).forEach { (account, record) -> RecordRow(account, record, onRecord) }
+    if (records.size > limit) TextButton(onClick = more, modifier = Modifier.testTag("futures-more")) { Text("Show more") }
 }
 
 @Composable
@@ -564,8 +669,8 @@ private fun FuturesDetailDialog(
                     "Entry price" to futuresAmount(p.entry).hiddenIf(hidden),
                     "Mark price" to futuresAmount(p.mark).hiddenIf(hidden),
                     "Value" to futuresAmount(p.notional).hiddenIf(hidden),
-                    "Unrealized" to futuresAmount(p.unrealized, signed = true).hiddenIf(hidden),
-                    "Margin" to futuresAmount(p.margin).hiddenIf(hidden),
+                    "Unrealized" to "${futuresAmount(p.unrealized, signed = true)} ${p.asset.orEmpty()}".trim().hiddenIf(hidden),
+                    "Margin" to "${futuresAmount(p.margin)} ${p.asset.orEmpty()}".trim().hiddenIf(hidden),
                     "Leverage" to (p.leverage ?: "not given"),
                     "Liquidation price" to futuresAmount(p.liquidation).hiddenIf(hidden),
                     "Settles in" to (p.asset ?: "not given"),

@@ -70,7 +70,11 @@ class FuturesService internal constructor(
         toMillis: Long = Long.MAX_VALUE,
         limit: Int = -1,
         offset: Int = 0,
-    ): List<Pair<AccountId, FuturesRecord>> = db.readTransaction { repository.records(accounts, kind, fromMillis, toMillis, limit, offset) }
+        oldestFirst: Boolean = false,
+    ): List<Pair<AccountId, FuturesRecord>> =
+        db.readTransaction {
+            repository.records(accounts, kind, fromMillis, toMillis, limit, offset, oldestFirst)
+        }
 
     fun count(
         accounts: Collection<AccountId>,

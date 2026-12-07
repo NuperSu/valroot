@@ -234,7 +234,7 @@ class FuturesScreenTest {
             waitUntil(timeoutMillis = 10_000) {
                 onAllNodesWithText("provisional total due to overlapping reports", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
-            assertTrue("USDT: net +10" in texts())
+            assertTrue("Net result: +10 USDT" in texts())
             assertTrue("1 possible copy counted once" in texts())
             assertTrue("Coverage details are unavailable for the saved history." in texts())
         }
@@ -248,12 +248,12 @@ class FuturesScreenTest {
             waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("futures-position-BTC").fetchSemanticsNodes().isNotEmpty() }
             val shown = texts()
             assertTrue("The last read failed: Working orders could not be read: busy" in shown, shown)
-            assertTrue("Equity: 1250.5 USDC" in shown, shown)
-            assertTrue("unrealized +10.25" in shown, shown)
+            assertTrue("Equity: 1,250.5 USDC" in shown, shown)
+            assertTrue("+10.25 USDC" in shown, shown)
             assertTrue("Binance futures cannot be read with a read-only key" in shown, shown)
             assertTrue("Saved futures history is available." in shown, shown)
-            assertTrue("USDT: net +39.75" in shown, shown)
-            assertTrue("Fees none recorded" in shown, shown)
+            assertTrue("Net result: +39.75 USDT" in shown, shown)
+            assertTrue("Fees:" !in shown, shown)
             assertTrue("History before" in shown && "import Hyperliquid futures files for that period" in shown, shown)
 
             onNodeWithTag("futures-tab-Orders").performClick()

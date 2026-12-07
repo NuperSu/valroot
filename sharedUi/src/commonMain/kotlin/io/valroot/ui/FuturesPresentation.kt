@@ -51,6 +51,9 @@ internal enum class FuturesRange(
     QUARTER("90 days", 90),
     YEAR("1 year", 365),
     ALL("All", null),
+    ;
+
+    fun startAt(now: Long): Long = days?.let { now - it * DAY_MILLIS } ?: Long.MIN_VALUE
 }
 
 /**
@@ -70,8 +73,6 @@ internal data class FuturesAccountState(
 internal data class FuturesData(
     val accounts: List<FuturesAccountState>,
     val pnl: List<FuturesPnl>,
-    val history: List<Pair<AccountId, FuturesRecord>>,
-    val orders: List<Pair<AccountId, FuturesOrder>>,
     val deferred: DeferredFutures,
 )
 
@@ -115,8 +116,6 @@ internal fun loadFutures(
     app: PortfolioApplication,
     accounts: List<FuturesScopeAccount>,
     range: FuturesRange,
-    historyKind: FuturesHistoryKind,
-    historyLimit: Int,
     now: Long,
 ): FuturesData {
     // Rows earlier imports read are read again once after the reading changes, so the view shows today's records. If
@@ -126,7 +125,7 @@ internal fun loadFutures(
     } catch (_: Exception) {
     }
     val ids = accounts.map { it.id }
-    val from = range.days?.let { now - it * DAY_MILLIS } ?: Long.MIN_VALUE
+    val from = range.startAt(now)
     val snapshots = app.futures.snapshots(ids)
     val coverage = app.futures.coverage(ids)
     val counts = FuturesRecordKind.entries.associateWith { kind -> ids.associateWith { app.futures.count(listOf(it), kind) } }
@@ -145,8 +144,6 @@ internal fun loadFutures(
             )
         },
         app.futures.pnl(ids, from),
-        app.futures.records(ids, historyKind.kind, from, limit = historyLimit),
-        app.futures.records(ids, FuturesRecordKind.ORDER, from, limit = historyLimit).map { it.first to it.second as FuturesOrder },
         app.exchangeImports.deferredFutures(ids),
     )
 }
@@ -274,6 +271,59 @@ internal fun futuresAmount(
     signed: Boolean = false,
 ): String {
     if (value == null) return "not given"
-    val text = value.toString().let { if ('.' in it) it.trimEnd('0').trimEnd('.') else it }
+    val raw = value.toString().let { if ('.' in it) it.trimEnd('0').trimEnd('.') else it }
+    val parts = raw.removePrefix("-").split('.')
+    val grouped =
+        parts
+            .first()
+            .reversed()
+            .chunked(3)
+            .joinToString(",")
+            .reversed()
+    val text = (if (raw.startsWith('-')) "-" else "") + grouped + parts.getOrNull(1)?.let { ".$it" }.orEmpty()
     return if (signed && value.coefficient.sign > 0) "+$text" else text
+}
+
+/** Filters all period records before pagination; result totals remain the complete period's ledger totals. */
+private fun matchesFuturesRecord(
+    record: FuturesRecord,
+    query: String,
+): Boolean =
+    query.isEmpty() ||
+        listOf(
+            record.instrument,
+            record.venue.label,
+            (record as? FuturesOrder)?.status.orEmpty(),
+            (record as? FuturesOrder)?.direction.orEmpty(),
+            (record as? io.valroot.core.futures.FuturesCash)?.label.orEmpty(),
+        ).any { it.contains(query, ignoreCase = true) }
+
+/** Reads ordered batches until the requested page and one additional matching record are known. */
+internal fun futuresRecordPage(
+    query: String,
+    limit: Int,
+    read: (offset: Int, count: Int) -> List<Pair<AccountId, FuturesRecord>>,
+): List<Pair<AccountId, FuturesRecord>> {
+    val needle = query.trim()
+    if (needle.isEmpty()) return read(0, limit + 1)
+    val matches = mutableListOf<Pair<AccountId, FuturesRecord>>()
+    val batchSize = 200
+    var offset = 0
+    while (matches.size <= limit) {
+        val batch = read(offset, batchSize)
+        batch.filterTo(matches) { matchesFuturesRecord(it.second, needle) }
+        if (batch.size < batchSize) break
+        offset += batch.size
+    }
+    return matches.take(limit + 1)
+}
+
+internal fun futuresVisibleRecords(
+    records: List<Pair<AccountId, FuturesRecord>>,
+    query: String,
+    oldestFirst: Boolean,
+): List<Pair<AccountId, FuturesRecord>> {
+    val needle = query.trim()
+    val matching = records.filter { matchesFuturesRecord(it.second, needle) }
+    return if (oldestFirst) matching.sortedBy { it.second.atMillis } else matching.sortedByDescending { it.second.atMillis }
 }

@@ -78,12 +78,14 @@ internal class FuturesRepository(
         toMillis: Long = Long.MAX_VALUE,
         limit: Int = -1,
         offset: Int = 0,
+        oldestFirst: Boolean = false,
     ): List<Pair<AccountId, FuturesRecord>> {
         if (accounts.isEmpty()) return emptyList()
+        val order = if (oldestFirst) "ASC" else "DESC"
         return db
             .query(
                 "SELECT account, payload FROM futures_records WHERE account IN (${marks(accounts)}) AND kind=? AND at BETWEEN ? AND ? " +
-                    "ORDER BY at DESC, key LIMIT ? OFFSET ?",
+                    "ORDER BY at $order, key LIMIT ? OFFSET ?",
                 accounts.map { it.value } +
                     listOf(kind.name, fromMillis.toString(), toMillis.toString(), limit.toString(), offset.toString()),
             ).map { AccountId(it[0]!!) to FuturesCodec.decode(kind, it[1]!!) }
