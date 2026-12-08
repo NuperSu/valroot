@@ -38,16 +38,22 @@ class FuturesRecordFilteringTest {
         assertEquals(listOf("1", "2"), futuresVisibleRecords(records, "btc", true).map { it.second.key })
         assertEquals(120, futuresVisibleRecords(records, "bybit", false).size)
         val ordered =
-            records.asReversed().let { fixtures ->
-                List(4) { fixtures.take(100) }.flatten() + fixtures
+            (1..520).reversed().map { index ->
+                AccountId("account") to (
+                    records.last().second.copy(
+                        key = "$index",
+                        atMillis = index.toLong(),
+                        instrument = if (index <= 2) "BTCUSDT" else "ETHUSDT",
+                    )
+                )
             }
-        val reads = mutableListOf<Int>()
+        val reads = mutableListOf<Long?>()
         val page =
-            futuresRecordPage("btc", 1) { offset, count ->
-                reads += offset
-                ordered.drop(offset).take(count)
+            futuresRecordPage("btc", 1) { after, count ->
+                reads += after?.atMillis
+                ordered.filter { after == null || it.second.atMillis < after.atMillis }.take(count)
             }
-        assertEquals(listOf(0, 200, 400), reads)
+        assertEquals(listOf(null, 321L, 121L), reads)
         assertEquals(listOf("2", "1"), page.map { it.second.key })
     }
 

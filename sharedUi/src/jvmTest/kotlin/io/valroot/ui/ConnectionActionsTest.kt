@@ -29,6 +29,39 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class ConnectionActionsTest {
+    @Test fun missingAlchemyKeyOpensProviderAccess() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            TestHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.demo.seed()
+                app.evm.setConsent(true)
+                val account =
+                    app
+                        .snapshot()
+                        .ownership.accounts
+                        .single()
+                        .id
+                app.accounts.saveTarget(
+                    TrackingTarget(
+                        TrackingTargetId("evm-source"),
+                        account,
+                        TargetIdentity(EVM_FAMILY, "address", "0x0000000000000000000000000000000000000001"),
+                        TargetRole.LEAF,
+                        "Ethereum",
+                    ),
+                )
+                runDesktopComposeUiTest(width = 800, height = 1000) {
+                    setContent { ValrootApp(app, host) }
+                    openConnections()
+                    val recovery = "connection-recover-${account.value}"
+                    waitUntil(timeoutMillis = 10_000) { onAllNodes(hasTestTag(recovery)).fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag(recovery).performClick()
+                    onNodeWithTag("settings-alchemy-key").assertIsDisplayed()
+                }
+            }
+        }
+    }
+
     @Test fun missingExchangeKeyOffersRecoveryAndHidesRefresh() {
         BundledSqliteDatabase(":memory:").use { db ->
             TestHost().use { host ->

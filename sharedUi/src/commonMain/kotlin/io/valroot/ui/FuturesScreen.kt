@@ -134,9 +134,9 @@ internal fun FuturesDialog(
         val context = coroutineContext
         history =
             host.loadOrNull {
-                futuresRecordPage(query, limit) { offset, count ->
+                futuresRecordPage(query, limit) { after, count ->
                     context.ensureActive()
-                    app.futures.records(ids, kind, from, limit = count, offset = offset, oldestFirst = oldestFirst)
+                    app.futures.records(ids, kind, from, limit = count, after = after, oldestFirst = oldestFirst)
                 }
             }
         historyFailed = history == null

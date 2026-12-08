@@ -38,6 +38,7 @@ private data class NotificationSettingsLoad(
     val preferences: NotificationPreferences,
     val market: MarketOverview,
     val lastPriceCheckMillis: Long?,
+    val marketQuoteObservedMillis: Long?,
     val alertsOn: Int,
     val history: List<NotificationMessage>,
 )
@@ -64,6 +65,7 @@ internal fun NotificationSettingsSection(
                         preferences = app.notifications.preferences(),
                         market = app.market.overview(),
                         lastPriceCheckMillis = app.notifications.lastPriceCheckMillis(),
+                        marketQuoteObservedMillis = app.notifications.marketQuoteObservedMillis(),
                         alertsOn = app.notifications.alerts().count { it.enabled },
                         history = app.notifications.history(HISTORY_SHOWN),
                     )
@@ -131,7 +133,7 @@ internal fun NotificationSettingsSection(
             else -> "${current.alertsOn} price alerts are on."
         },
     )
-    SettingsNote(priceCheckSummary(host, current.lastPriceCheckMillis))
+    SettingsNote(priceCheckSummary(host, current.lastPriceCheckMillis, current.marketQuoteObservedMillis))
     TextButton(
         onClick = { addingAlert = true },
         enabled =

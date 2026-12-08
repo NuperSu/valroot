@@ -3,6 +3,13 @@ package io.valroot.core.futures
 import io.valroot.core.model.AccountId
 import io.valroot.core.storage.SqliteDatabase
 
+/** Position in the deterministic time, key and account ordering of saved records. */
+data class FuturesRecordCursor(
+    val atMillis: Long,
+    val key: String,
+    val account: AccountId,
+)
+
 /** The latest snapshot of one source, and the last failure to read a newer one. */
 data class SavedFuturesSnapshot(
     val account: AccountId,
@@ -26,6 +33,8 @@ internal class FuturesRepository(
                 "PRIMARY KEY(account, kind, key))",
         )
         db.execute("CREATE INDEX IF NOT EXISTS futures_records_at ON futures_records(account, kind, at)")
+        db.execute("CREATE INDEX IF NOT EXISTS futures_records_newest ON futures_records(kind, at DESC, key, account)")
+        db.execute("CREATE INDEX IF NOT EXISTS futures_records_oldest ON futures_records(kind, at, key, account)")
         db.execute(
             "CREATE TABLE IF NOT EXISTS futures_evidence (account TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, " +
                 "source TEXT NOT NULL, payload TEXT, PRIMARY KEY(account, kind, key, source))",
@@ -79,15 +88,33 @@ internal class FuturesRepository(
         limit: Int = -1,
         offset: Int = 0,
         oldestFirst: Boolean = false,
+        after: FuturesRecordCursor? = null,
     ): List<Pair<AccountId, FuturesRecord>> {
         if (accounts.isEmpty()) return emptyList()
         val order = if (oldestFirst) "ASC" else "DESC"
+        val index = if (oldestFirst) "futures_records_oldest" else "futures_records_newest"
+        // Put the cursor in the indexed range itself, so SQLite starts at the next page's timestamp.
+        val start = if (after != null && oldestFirst) maxOf(fromMillis, after.atMillis) else fromMillis
+        val end = if (after != null && !oldestFirst) minOf(toMillis, after.atMillis) else toMillis
+        val continuation =
+            if (after == null) {
+                ""
+            } else {
+                "AND (at ${if (oldestFirst) ">" else "<"} ? OR (at=? AND (key>? OR (key=? AND account>?)))) "
+            }
+        val cursorArguments =
+            after
+                ?.let {
+                    listOf(it.atMillis.toString(), it.atMillis.toString(), it.key, it.key, it.account.value)
+                }.orEmpty()
         return db
             .query(
-                "SELECT account, payload FROM futures_records WHERE account IN (${marks(accounts)}) AND kind=? AND at BETWEEN ? AND ? " +
-                    "ORDER BY at $order, key LIMIT ? OFFSET ?",
+                "SELECT account, payload FROM futures_records INDEXED BY $index " +
+                    "WHERE account IN (${marks(accounts)}) AND kind=? AND at BETWEEN ? AND ? " +
+                    continuation + "ORDER BY at $order, key, account LIMIT ? OFFSET ?",
                 accounts.map { it.value } +
-                    listOf(kind.name, fromMillis.toString(), toMillis.toString(), limit.toString(), offset.toString()),
+                    listOf(kind.name, start.toString(), end.toString()) + cursorArguments +
+                    listOf(limit.toString(), offset.toString()),
             ).map { AccountId(it[0]!!) to FuturesCodec.decode(kind, it[1]!!) }
     }
 

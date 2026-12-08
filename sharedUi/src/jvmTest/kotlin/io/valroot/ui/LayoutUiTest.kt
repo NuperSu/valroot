@@ -138,8 +138,8 @@ class LayoutUiTest {
                     openAdvancedTools()
                     onNodeWithTag("workspace-menu").performClick()
                     onAllNodesWithText("Settings").onLast().performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Make it yours"))
-                    onNodeWithText("Make it yours").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("model-content").performScrollToNode(hasTestTag("appearance-light"))
+                    onNodeWithTag("appearance-light").assertIsDisplayed()
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     onNodeWithTag("portfolio-empty").performScrollTo().assertIsDisplayed()
                 }
@@ -172,12 +172,12 @@ class LayoutUiTest {
                     onNodeWithTag("more-SETTINGS").performClick()
                     for (key in listOf("light", "dark", "system")) {
                         val tag = "appearance-$key"
-                        onNodeWithTag("page-content").performScrollToNode(hasTestTag(tag))
+                        onNodeWithTag("model-content").performScrollToNode(hasTestTag(tag))
                         onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
                         waitUntil(timeoutMillis = 10_000) {
                             app.settings.theme() == key && onAllNodes(hasTestTag(tag) and isSelected()).fetchSemanticsNodes().isNotEmpty()
                         }
-                        onNodeWithTag("page-content").performScrollToNode(hasTestTag(tag))
+                        onNodeWithTag("model-content").performScrollToNode(hasTestTag(tag))
                         onNodeWithTag(tag).performScrollTo().assertIsSelected()
                     }
                     onNodeWithTag("model-MAIN").performClick()

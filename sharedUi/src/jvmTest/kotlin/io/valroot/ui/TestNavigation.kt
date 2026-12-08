@@ -13,7 +13,7 @@ import androidx.compose.ui.test.performScrollToNode
 /** The gear opens Settings directly. */
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.openSettings() {
-    onNodeWithTag("model-menu").performClick()
+    onNodeWithTag("model-menu", useUnmergedTree = true).performClick()
 }
 
 @OptIn(ExperimentalTestApi::class)

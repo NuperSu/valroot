@@ -5,6 +5,7 @@ import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.core.storage.SqliteDatabase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -15,6 +16,59 @@ class FuturesStoreTest {
     private val other = AccountId("exchange-mexc")
 
     private fun app(db: BundledSqliteDatabase = BundledSqliteDatabase(":memory:")) = PortfolioApplication(db) { T0 }
+
+    @Test
+    fun cursorPagesPreserveTimestampAndKeyTiesAcrossAccountsInBothDirections() {
+        val db = BundledSqliteDatabase(":memory:")
+        val plans = mutableListOf<String>()
+        val observed =
+            object : SqliteDatabase by db {
+                override fun query(
+                    sql: String,
+                    arguments: List<String?>,
+                ): List<List<String?>> {
+                    if (sql.startsWith("SELECT account, payload FROM futures_records")) {
+                        plans += db.query("EXPLAIN QUERY PLAN $sql", arguments).map { it.last().orEmpty() }
+                    }
+                    return db.query(sql, arguments)
+                }
+            }
+        val repository = FuturesRepository(observed)
+        val accounts = listOf(account, other, AccountId("third"))
+        db.transaction {
+            accounts.forEach { owner ->
+                repository.save(
+                    owner,
+                    "file:test",
+                    (0 until 205).map { index ->
+                        fill("key-${index.toString().padStart(3, '0')}").copy(atMillis = (index / 4).toLong())
+                    },
+                )
+            }
+        }
+        listOf(false, true).forEach { oldestFirst ->
+            val expected = repository.records(accounts, FuturesRecordKind.FILL, oldestFirst = oldestFirst)
+            val actual = mutableListOf<Pair<AccountId, FuturesRecord>>()
+            var after: FuturesRecordCursor? = null
+            do {
+                val page =
+                    repository.records(
+                        accounts,
+                        FuturesRecordKind.FILL,
+                        limit = 17,
+                        oldestFirst = oldestFirst,
+                        after = after,
+                    )
+                actual += page
+                after = page.lastOrNull()?.let { (owner, record) -> FuturesRecordCursor(record.atMillis, record.key, owner) }
+            } while (page.size == 17)
+            assertEquals(expected, actual)
+            assertEquals(615, actual.size)
+        }
+        assertTrue(plans.isNotEmpty())
+        assertTrue(plans.none { it.contains("TEMP B-TREE") }, plans.joinToString("\n"))
+        db.close()
+    }
 
     private fun fill(
         key: String,

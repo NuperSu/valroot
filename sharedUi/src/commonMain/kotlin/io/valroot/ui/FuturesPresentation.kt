@@ -302,18 +302,21 @@ private fun matchesFuturesRecord(
 internal fun futuresRecordPage(
     query: String,
     limit: Int,
-    read: (offset: Int, count: Int) -> List<Pair<AccountId, FuturesRecord>>,
+    read: (after: io.valroot.core.futures.FuturesRecordCursor?, count: Int) -> List<Pair<AccountId, FuturesRecord>>,
 ): List<Pair<AccountId, FuturesRecord>> {
     val needle = query.trim()
-    if (needle.isEmpty()) return read(0, limit + 1)
+    if (needle.isEmpty()) return read(null, limit + 1)
     val matches = mutableListOf<Pair<AccountId, FuturesRecord>>()
     val batchSize = 200
-    var offset = 0
+    var after: io.valroot.core.futures.FuturesRecordCursor? = null
     while (matches.size <= limit) {
-        val batch = read(offset, batchSize)
+        val batch = read(after, batchSize)
         batch.filterTo(matches) { matchesFuturesRecord(it.second, needle) }
         if (batch.size < batchSize) break
-        offset += batch.size
+        val (account, record) = batch.last()
+        after =
+            io.valroot.core.futures
+                .FuturesRecordCursor(record.atMillis, record.key, account)
     }
     return matches.take(limit + 1)
 }

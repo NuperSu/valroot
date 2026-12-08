@@ -122,14 +122,15 @@ class AdaptiveLayoutUiTest {
                     onNodeWithTag("more-SETTINGS").performClick()
                     for (key in listOf("light", "dark")) {
                         val tag = "appearance-$key"
-                        onNodeWithTag("page-content").performScrollToNode(hasTestTag(tag))
+                        onNodeWithTag("model-content").performScrollToNode(hasTestTag(tag))
                         onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
                         waitUntil(timeoutMillis = 10_000) {
                             app.settings.theme() == key && onAllNodes(hasTestTag(tag) and isSelected()).fetchSemanticsNodes().isNotEmpty()
                         }
-                        onNodeWithTag("page-content").performScrollToNode(hasTestTag(tag))
+                        onNodeWithTag("model-content").performScrollToNode(hasTestTag(tag))
                         onNodeWithTag(tag).performScrollTo().assertIsSelected()
                     }
+                    onNodeWithTag("model-back").performClick()
                     onNodeWithTag("workspace-menu").performClick()
                     onAllNodesWithText("Advanced tools").onLast().performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasTestTag("more-REPORTS"))

@@ -499,36 +499,46 @@ fun ColumnScope.ModelCoinDetail(
                     }
                 }
                 if (state.orderRows.isNotEmpty()) {
-                    Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 540.dp).fillMaxWidth()) {
-                        OrderBookLine(
-                            Modifier.padding(vertical = 8.dp).testTag("order-column-headings"),
-                            "Amount (${state.orderAmountUnit})",
-                            state.bidHeader,
-                            state.askHeader,
-                            "Amount (${state.orderAmountUnit})",
-                            c.primary,
-                            c.error,
-                        )
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 252.dp)
-                                .verticalScroll(rememberScrollState())
-                                .testTag("order-levels"),
-                        ) {
-                            state.orderRows.forEachIndexed { index, row ->
+                    BoxWithConstraints(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 540.dp).fillMaxWidth()) {
+                        val compact = maxWidth < 500.dp * LocalDensity.current.fontScale
+                        Column {
+                            if (compact) {
+                                CompactOrderBookHeading(
+                                    Modifier.padding(vertical = 8.dp).testTag("order-column-headings"),
+                                    state.bidHeader,
+                                    state.askHeader,
+                                    state.orderAmountUnit,
+                                )
+                            } else {
                                 OrderBookLine(
-                                    Modifier
-                                        .background(if (index % 2 == 0) c.surface else Color.Transparent)
-                                        .padding(vertical = 5.dp)
-                                        .testTag("order-row-$index"),
-                                    row.amountBid,
-                                    row.bid,
-                                    row.ask,
-                                    row.amountAsk,
+                                    Modifier.padding(vertical = 8.dp).testTag("order-column-headings"),
+                                    "Amount (${state.orderAmountUnit})",
+                                    state.bidHeader,
+                                    state.askHeader,
+                                    "Amount (${state.orderAmountUnit})",
                                     c.primary,
                                     c.error,
                                 )
+                            }
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 252.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .testTag("order-levels"),
+                            ) {
+                                state.orderRows.forEachIndexed { index, row ->
+                                    val rowModifier =
+                                        Modifier
+                                            .background(if (index % 2 == 0) c.surface else Color.Transparent)
+                                            .padding(vertical = 5.dp)
+                                            .testTag("order-row-$index")
+                                    if (compact) {
+                                        CompactOrderBookRow(rowModifier, row, state.orderAmountUnit, c.primary, c.error)
+                                    } else {
+                                        OrderBookLine(rowModifier, row.amountBid, row.bid, row.ask, row.amountAsk, c.primary, c.error)
+                                    }
+                                }
                             }
                         }
                     }

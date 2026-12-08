@@ -510,6 +510,7 @@ internal fun Product(
         }
     val modelMode = !advancedMode && page in setOf(Page.HOME, Page.OVERVIEW, Page.REPORTS, Page.ACCOUNTS, Page.SETTINGS)
     val settingsSection = rememberSaveable { mutableStateOf("") }
+    var settingsFromTools by rememberSaveable { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(page, advancedMode) { if (page != Page.SETTINGS && !advancedMode) settingsSection.value = "" }
     val canGoBack = advancedMode || selectedAsset != null || page == Page.ACCOUNTS || page == Page.SETTINGS
     val modalOpen =
@@ -536,7 +537,12 @@ internal fun Product(
             page == Page.SETTINGS && settingsSection.value.isNotEmpty() ->
                 settingsSection.value =
                     settingsParentSection(settingsSection.value)
-            page == Page.ACCOUNTS || page == Page.SETTINGS -> page = Page.valueOf(modelReturnPage)
+            page == Page.ACCOUNTS || page == Page.SETTINGS -> {
+                advancedMode = page == Page.SETTINGS && settingsFromTools.isNotEmpty()
+                if (advancedMode) settingsSection.value = settingsFromTools[1]
+                page = Page.valueOf(if (advancedMode) settingsFromTools[0] else modelReturnPage)
+                settingsFromTools = emptyList()
+            }
         }
     }
     BackHandler(enabled = canGoBack && !modalOpen, onBack = ::goBack)
@@ -559,7 +565,14 @@ internal fun Product(
                     ModelLayout(
                         workspaceState = modelWorkspaceState,
                         page = page,
-                        setPage = { page = it },
+                        setPage = {
+                            if (page == Page.SETTINGS && it != page && settingsFromTools.isNotEmpty()) {
+                                settingsFromTools = emptyList()
+                                if (!advancedMode) advancedOrigin = emptyList()
+                            }
+                            page = it
+                        },
+                        onBackAux = ::goBack,
                         settingsSection = settingsSection,
                         selectedPortfolio = selectedPortfolio,
                         setSelectedPortfolio = { selectedPortfolio = it },
@@ -636,14 +649,12 @@ internal fun Product(
                     setPage = { page = it },
                     onPrimaryPage = {
                         if (it == Page.SETTINGS) {
-                            modelReturnPage =
-                                advancedOrigin.firstOrNull()?.takeIf { origin ->
-                                    origin in listOf(Page.HOME.name, Page.OVERVIEW.name, Page.REPORTS.name)
-                                } ?: Page.OVERVIEW.name
+                            if (advancedMode) settingsFromTools = listOf(page.name, settingsSection.value) else modelReturnPage = page.name
                             settingsSection.value = ""
+                        } else {
+                            advancedOrigin = emptyList()
                         }
                         advancedMode = false
-                        advancedOrigin = emptyList()
                         selectedAsset = null
                         page = it
                     },

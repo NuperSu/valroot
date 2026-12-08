@@ -170,7 +170,7 @@ internal fun ClassicLayout(
                     listOf(Page.ACCOUNTS, Page.SETTINGS, Page.MORE).forEach { destination ->
                         DropdownMenuItem(text = { Text(destination.label) }, onClick = {
                             setMenuOpen(false)
-                            setPage(destination)
+                            if (destination == Page.SETTINGS) onPrimaryPage(destination) else setPage(destination)
                         })
                     }
                     DropdownMenuItem(text = { Text("Refresh details") }, onClick = {
@@ -235,7 +235,9 @@ internal fun ClassicLayout(
                                     val destinations = listOf(Page.ACCOUNTS, Page.ACTIVITY, Page.REPORTS, Page.SETTINGS)
                                     destinations.forEach { destination ->
                                         OutlinedButton(
-                                            onClick = { setPage(destination) },
+                                            onClick = {
+                                                if (destination == Page.SETTINGS) onPrimaryPage(destination) else setPage(destination)
+                                            },
                                             modifier = Modifier.fillMaxWidth().testTag("more-${destination.name}"),
                                         ) {
                                             Text(destination.label)

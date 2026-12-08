@@ -87,9 +87,19 @@ class NotificationService internal constructor(
 
     fun deleteAlert(id: String) = notifications.delete(id)
 
-    /** Last completed price check for the current currency on this device. */
+    /** Last price evaluation against a usable market list for the current currency on this device. */
     fun lastPriceCheckMillis(): Long? =
         marketFeeds.deviceSetting("$LAST_PRICE_CHECK:${app.assets.currency().value.lowercase()}")?.toLongOrNull()
+
+    /** Observation time on the currently saved market quote list, independent of when a check was attempted. */
+    fun marketQuoteObservedMillis(): Long? =
+        marketFeeds.observedAt(
+            "markets",
+            app.assets
+                .currency()
+                .value
+                .lowercase(),
+        )
 
     fun history(limit: Int = 50): List<NotificationMessage> = notifications.history(limit)
 

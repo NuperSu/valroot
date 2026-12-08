@@ -28,6 +28,7 @@ internal fun ModelLayout(
     workspaceState: SaveableStateHolder,
     page: Page,
     setPage: (Page) -> Unit,
+    onBackAux: () -> Unit,
     settingsSection: androidx.compose.runtime.MutableState<String>,
     selectedPortfolio: PortfolioId?,
     setSelectedPortfolio: (PortfolioId?) -> Unit,
@@ -135,15 +136,7 @@ internal fun ModelLayout(
                 if (it == Page.ACCOUNTS || it == Page.SETTINGS) setModelReturnPage(page.name)
                 setPage(it)
             },
-            onBackAux = {
-                if (page == Page.SETTINGS &&
-                    settingsSection.value.isNotEmpty()
-                ) {
-                    settingsSection.value = settingsParentSection(settingsSection.value)
-                } else {
-                    setPage(Page.valueOf(modelReturnPage))
-                }
-            },
+            onBackAux = onBackAux,
             onPortfolio = { setSelectedPortfolio(it) },
             onAsset = { setSelectedAsset(it) },
             onPeriod = { setPeriod(it) },
@@ -200,6 +193,7 @@ internal fun ModelLayout(
                         current.selectedPortfolio?.value.orEmpty(),
                     ),
                 )
+                setAdvancedMode(true)
                 if (current.page == Page.HOME && current.detailAsset != null) setSelectedPortfolio(null)
                 if (destination == Page.ACTIVITY && selectedAsset != null) {
                     presenter.dispatch(ProductEvent.AssetActivity(selectedAsset.asset))
@@ -207,7 +201,6 @@ internal fun ModelLayout(
                     setSelectedAsset(null)
                     setPage(destination)
                 }
-                setAdvancedMode(true)
             },
             onRefreshDetails = { showPriceRefreshDetails("Price refresh has not run.") },
             onOpenPrices = { setDialog("price") },
@@ -361,6 +354,7 @@ internal fun ModelLayout(
                             dashboardRevision + revision,
                             syncStatus,
                             onConnect = { setConnectChooser(true) },
+                            onProviderAccess = { settingsSection.value = "keys" },
                             onHistory = { setModelHistory(true) },
                             onAdvanced = openAdvanced,
                             onChanged = { execute("Account updated; saved history retained") {} },

@@ -117,8 +117,8 @@ class OnboardingHandoffUiTest {
                         openAdvancedTools()
                         onNodeWithTag("workspace-menu").performClick()
                         onAllNodesWithText("Settings").onLast().performClick()
-                        onNodeWithTag("page-content").performScrollToNode(hasText("Resume setup"))
-                        onNodeWithText("Resume setup").performClick()
+                        openSettingsRow("settings-support")
+                        openSettingsRow("settings-resume-setup")
                         waitUntil(timeoutMillis = 10_000) {
                             onAllNodesWithText("How would you like to start tracking?").fetchSemanticsNodes().isNotEmpty()
                         }

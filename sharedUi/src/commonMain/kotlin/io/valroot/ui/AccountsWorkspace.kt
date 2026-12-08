@@ -70,6 +70,7 @@ internal fun AccountsWorkspace(
     onChanged: () -> Unit,
     onTool: (AccountTool) -> Unit,
     compact: Boolean = false,
+    onProviderAccess: (() -> Unit)? = null,
 ) {
     var importing by rememberSaveable { mutableStateOf(false) }
     if (importing) ExchangeImportDialog(app, host, data, { importing = false }) { onChanged() }
@@ -101,7 +102,7 @@ internal fun AccountsWorkspace(
         // The connection being synced from its row, and each row's last result, shown under it.
         var syncingId by remember { mutableStateOf<String?>(null) }
         val results = remember { mutableStateMapOf<String, String>() }
-        ConnectionList(accounts, sync.phase == SyncPhase.SYNCING, syncingId, results, { selected = it }) { id ->
+        ConnectionList(accounts, sync.phase == SyncPhase.SYNCING, syncingId, results, { selected = it }, onProviderAccess) { id ->
             syncingId = id
             results.remove(id)
             host.refreshAccount(
@@ -196,6 +197,12 @@ internal fun AccountsWorkspace(
                 val exchangeConnection = detail.sources.any { ExchangeKind.ofNetwork(it.identity.networkId) != null }
                 if (!needsKey || !exchangeConnection) {
                     detail.attention?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+                if (!archived && detail.needsAlchemyKey() && onProviderAccess != null) {
+                    TextButton(onClick = {
+                        selected = null
+                        onProviderAccess()
+                    }) { Text("Open provider access") }
                 }
                 Text("Portfolio · " + detail.portfolios.joinToString().ifEmpty { "All portfolios" })
                 detail.accepted?.let { accepted ->
@@ -373,6 +380,9 @@ internal fun AccountsWorkspace(
 private fun AccountOverview.needsConnectionKey(): Boolean =
     attention?.let { it.startsWith("Needs ") && it.contains("API key", ignoreCase = true) } == true
 
+private fun AccountOverview.needsAlchemyKey(): Boolean =
+    sources.any { it.identity.networkId == EVM_FAMILY } && attention?.startsWith("Needs an Alchemy API key") == true
+
 /** Compact connection list with visible access problems and a direct path to recovery details. */
 @Composable
 private fun ConnectionList(
@@ -381,6 +391,7 @@ private fun ConnectionList(
     syncingId: String?,
     results: Map<String, String>,
     onOpen: (String) -> Unit,
+    onProviderAccess: (() -> Unit)?,
     onSync: (String) -> Unit,
 ) {
     // What needs the user comes first and archived accounts last; manual accounts holding nothing fold away.
@@ -482,7 +493,13 @@ private fun ConnectionList(
                     }
                     if (accessNeedsRepair && !archived) {
                         TextButton(
-                            onClick = { onOpen(summary.account.id.value) },
+                            onClick = {
+                                if (summary.needsAlchemyKey() && onProviderAccess != null) {
+                                    onProviderAccess()
+                                } else {
+                                    onOpen(summary.account.id.value)
+                                }
+                            },
                             modifier = Modifier.testTag("connection-recover-${summary.account.id.value}"),
                         ) { Text("Fix access") }
                     } else if (summary.account.id.value == syncingId) {

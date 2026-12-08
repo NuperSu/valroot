@@ -82,19 +82,31 @@ class NotificationsTest {
             val app = PortfolioApplication(db) { now }
             app.market.setConsent(true)
             refresh(app, markets("90000"))
+            assertEquals(start, app.notifications.marketQuoteObservedMillis())
             app.notifications.evaluate("2027-01-15", 12)
             assertEquals(null, app.notifications.lastPriceCheckMillis())
             app.notifications.saveAlert("bitcoin", AlertCondition.ABOVE, d("100000"))
             app.notifications.evaluate("2027-01-15", 12)
             assertEquals(start, app.notifications.lastPriceCheckMillis())
+            assertEquals(start, app.notifications.marketQuoteObservedMillis())
+            now += 120_000
+            app.notifications.runCheck(
+                marketTransport = { _, _ -> error("offline") },
+                localDay = "2027-01-15",
+                localHour = 12,
+                marketMaxAgeMillis = 0,
+            )
+            assertEquals(now, app.notifications.lastPriceCheckMillis())
+            assertEquals(start, app.notifications.marketQuoteObservedMillis())
             now += 120_000
             refresh(app, markets("100500"))
             app.market.setConsent(false)
             assertTrue(app.notifications.evaluate("2027-01-15", 12).isEmpty())
-            assertEquals(start, app.notifications.lastPriceCheckMillis())
+            assertEquals(now - 120_000, app.notifications.lastPriceCheckMillis())
             app.market.setConsent(true)
             assertEquals(1, app.notifications.evaluate("2027-01-15", 12).size)
             assertEquals(now, app.notifications.lastPriceCheckMillis())
+            assertEquals(now, app.notifications.marketQuoteObservedMillis())
         }
     }
 

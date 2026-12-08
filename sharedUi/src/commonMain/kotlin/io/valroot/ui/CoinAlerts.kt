@@ -18,6 +18,7 @@ internal data class CoinMarketLoad(
     val orderConsent: Boolean,
     val alerts: List<PriceAlert>,
     val lastPriceCheckMillis: Long?,
+    val marketQuoteObservedMillis: Long?,
 )
 
 internal suspend fun loadCoinMarket(
@@ -34,13 +35,20 @@ internal suspend fun loadCoinMarket(
             orderConsent = app.market.orderBookConsent(),
             alerts = coinId?.let { app.notifications.alerts(it) }.orEmpty(),
             lastPriceCheckMillis = app.notifications.lastPriceCheckMillis(),
+            marketQuoteObservedMillis = app.notifications.marketQuoteObservedMillis(),
         )
     }
 
 internal fun priceCheckSummary(
     host: PlatformActions,
     lastCheck: Long?,
-): String = listOfNotNull(host.alertCheckNote, lastCheck?.let { "Last price check · ${dateTime(it)}" }).joinToString("\n")
+    quoteObserved: Long? = null,
+): String =
+    listOfNotNull(
+        host.alertCheckNote,
+        lastCheck?.let { "Last check using saved prices · ${dateTime(it)}" },
+        quoteObserved?.let { "Saved market quote observed · ${dateTime(it)}" },
+    ).joinToString("\n")
 
 internal const val ALERT_TOP_250_NOTE = "Alerts are available for CoinGecko's top 250 coins."
 internal const val ALERT_CONSENT_NOTE = "Alerts use CoinGecko's top 250 coins. Turn on market data on Main first."

@@ -1,5 +1,10 @@
 package io.valroot.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -8,9 +13,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import io.valroot.core.alerts.AlertCondition
 import io.valroot.core.alerts.PriceAlert
 import io.valroot.core.application.PortfolioApplication
@@ -19,9 +27,11 @@ import io.valroot.core.market.OrderLevel
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.ui.model.CompactOrderBookRow
 import io.valroot.ui.model.ModelAlertEditor
 import io.valroot.ui.model.ModelAlertEditorState
 import io.valroot.ui.model.ModelAlertRule
+import io.valroot.ui.model.ModelOrderRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -29,6 +39,25 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class CoinAlertsOrderBookTest {
+    @Test fun compactOrderBookKeepsFullValuesAtLargeText() {
+        val price = "123,456.12345678"
+        val amount = "12,345.12345678"
+        runDesktopComposeUiTest(width = 320, height = 550) {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    ValrootTheme(AppearanceTheme.DARK) {
+                        CompactOrderBookRow(Modifier, ModelOrderRow(amount, price, "", ""), "BTC", Color.Green, Color.Red)
+                    }
+                }
+            }
+            for (text in listOf(price, "$amount BTC")) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertTrue(!layouts.single().hasVisualOverflow, "Clipped order book value: $text")
+            }
+        }
+    }
+
     /** One CoinGecko top-250 entry for Bitcoin at 90,000; trending is empty. */
     private fun bitcoinFeeds(url: String): String =
         if (url.contains("/coins/markets")) {

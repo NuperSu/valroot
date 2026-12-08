@@ -1,7 +1,6 @@
 package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -9,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.PortfolioApplication
@@ -36,8 +34,8 @@ class OnboardingUiTest {
                     openAdvancedTools()
                     onNodeWithTag("workspace-menu").performClick()
                     onAllNodesWithText("Settings").onLast().performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Erase local portfolio data"))
-                    onNodeWithText("Erase local portfolio data").performScrollTo().performClick()
+                    openSettingsRow("settings-data")
+                    openSettingsRow("settings-erase")
                     onNodeWithText("Type ERASE to confirm").performTextInput("ERASE")
                     onNodeWithText("Erase this device’s data").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
@@ -120,8 +118,8 @@ class OnboardingUiTest {
                     openAdvancedTools()
                     onNodeWithTag("workspace-menu").performClick()
                     onAllNodesWithText("Settings").onLast().performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Resume setup"))
-                    onNodeWithText("Resume setup").performScrollTo().performClick()
+                    openSettingsRow("settings-support")
+                    openSettingsRow("settings-resume-setup")
                     waitUntil(timeoutMillis = 10_000) {
                         onAllNodesWithText("Explore supported sources").fetchSemanticsNodes().isNotEmpty()
                     }

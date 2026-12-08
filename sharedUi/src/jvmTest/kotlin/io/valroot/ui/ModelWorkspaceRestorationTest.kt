@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -276,10 +277,17 @@ class ModelWorkspaceRestorationTest {
                     openSettingsRow("settings-data")
                     openSettingsRow("settings-history")
                     onNodeWithText("Search activity").assertIsDisplayed()
+                    onNodeWithTag("workspace-menu").performClick()
+                    onAllNodesWithText("Settings").onLast().performClick()
+                    onNodeWithTag("settings-data").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("model-back").performClick()
+                    onNodeWithText("Search activity").assertIsDisplayed()
                     onNodeWithTag("model-back").performClick()
                     onNodeWithTag("settings-history").performScrollTo().assertIsDisplayed()
                     onNodeWithTag("model-back").performClick()
                     onNodeWithTag("settings-data").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("model-back").performClick()
+                    onNodeWithTag("settings-data").assertDoesNotExist()
                 }
             }
         }
