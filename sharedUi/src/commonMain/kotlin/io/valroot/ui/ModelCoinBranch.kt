@@ -68,6 +68,7 @@ internal fun ColumnScope.ModelCoinBranch(
     onChartStyle: (ChartStyle) -> Unit,
     onAdvanced: (Page) -> Unit,
     onManual: (AssetValuation?) -> Unit,
+    onAddSource: () -> Unit,
     onAsset: (AssetValuation?) -> Unit,
     onTransaction: (EffectiveActivity) -> Unit,
     onPriceSourceChanged: () -> Unit,
@@ -372,6 +373,7 @@ internal fun ColumnScope.ModelCoinBranch(
                             fee = card.fee.hiddenIf(true),
                             worthNow = card.worthNow.hiddenIf(true),
                             worthThen = card.worthThen.hiddenIf(true),
+                            consideration = null,
                         )
                     }
                 },
@@ -431,6 +433,7 @@ internal fun ColumnScope.ModelCoinBranch(
             onRange = onCoinRange,
             onChartStyle = onChartStyle,
             onAddTransaction = { onManual(asset) },
+            onAddSource = onAddSource,
             onTransaction = { id -> timeline?.entries?.find { it.activity.id.value == id }?.let(onTransaction) },
             onAddAlert = {
                 alertEditor =

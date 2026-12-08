@@ -172,6 +172,7 @@ internal fun ModelLayout(
                 updateGeneral { it.copy(candleCharts = style == io.valroot.ui.model.ChartStyle.CANDLES) }
             },
             onAdd = {
+                setManualAsset(null)
                 setModelEditingId(null)
                 setModelManual(false)
                 setModelAdd(true)

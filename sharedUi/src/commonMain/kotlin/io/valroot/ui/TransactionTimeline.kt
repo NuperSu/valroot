@@ -134,6 +134,7 @@ internal fun transactionTimeline(
             else -> (sum / quantity).asMoney(data.currency)
         }
     }
+    val accountNames = data.ownership.accounts.associate { it.id to it.label }
     val cards =
         page.map { entry ->
             val activity = entry.activity
@@ -164,12 +165,8 @@ internal fun transactionTimeline(
                             it.amount.assetId == asset &&
                                 (it.role != MovementRole.FEE || relevant.isEmpty()) &&
                                 (it.amount.atomicUnits.sign > 0) == positive
-                        }.map { m ->
-                            data.ownership.accounts
-                                .find { it.id == m.accountId }
-                                ?.label
-                                ?: m.accountId.value
-                        }.distinct()
+                        }.map { accountNames[it.accountId] ?: it.accountId.value }
+                        .distinct()
                 return candidates.joinToString().ifEmpty {
                     activity.movements
                         .mapNotNull { it.counterparty }
@@ -255,20 +252,33 @@ internal fun transactionTimeline(
                     }.joinToString(" + ") {
                         units(if (it.amount.atomicUnits.sign < 0) -it.amount.atomicUnits else it.amount.atomicUnits, it.amount.assetId)
                     }.ifEmpty { null }
+            val paid = counterLegs(false)
+            val received = counterLegs(true)
             ModelTransactionCard(
                 activity.id.value,
                 activityName(activity) ?: transactionKind(entry, coin, accounts),
                 dateTime(activity.occurredAtEpochMillis) +
                     (if (activity.status == ActivityStatus.CONFIRMED) "" else " · ${activity.status.name.lowercase()}") +
                     if (activity.manual) " · Manual" else "",
-                party(false).let { if (it == "—") counterLegs(false) ?: it else it },
-                party(true).let { if (it == "—") counterLegs(true) ?: it else it },
+                party(false).let { if (it == "—") paid ?: it else it },
+                party(true).let { if (it == "—") received ?: it else it },
                 units(quantity, asset),
                 fee,
                 worth(now),
                 worth(
                     execution ?: historic,
                 ),
+                account =
+                    selected
+                        .map { accountNames[it.accountId] ?: "Unnamed account" }
+                        .distinct()
+                        .joinToString()
+                        .ifEmpty { "—" },
+                consideration =
+                    listOfNotNull(
+                        paid?.let { "Paid $it" },
+                        received?.let { "Received $it" },
+                    ).joinToString(" · ").ifEmpty { null },
             )
         }
     return TransactionTimeline(

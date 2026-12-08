@@ -77,6 +77,8 @@ data class ModelTransactionCard(
     val fee: String,
     val worthNow: String,
     val worthThen: String,
+    val account: String = "—",
+    val consideration: String? = null,
 )
 
 data class ModelAlertRule(
@@ -173,6 +175,7 @@ data class ModelCoinDetailActions(
     val onAlertOpen: (String) -> Unit = {},
     val onOrderConsent: () -> Unit = {},
     val onOrderRetry: () -> Unit = {},
+    val onAddSource: (() -> Unit)? = null,
 )
 
 /** Footer under the alert list on hosts that check every 5 minutes while Valroot is open. */
@@ -336,6 +339,8 @@ fun ColumnScope.ModelCoinDetail(
                 Text("No tracked position in ${state.ticker}.", color = c.onSurfaceVariant, fontSize = 12.sp)
                 if (state.canAddTransaction) {
                     TextButton(onClick = actions.onAddTransaction) { Text("Add a ${state.ticker} transaction") }
+                } else {
+                    actions.onAddSource?.let { TextButton(onClick = it) { Text("Add a source") } }
                 }
             }
             if (state.hasHolding) {
@@ -367,16 +372,17 @@ fun ColumnScope.ModelCoinDetail(
                 }
             }
             transactionControls()
-            TextButton(
-                onClick = actions.onAddTransaction,
-                enabled = state.canAddTransaction,
-                modifier = Modifier.testTag("detail-add-transaction"),
-            ) {
-                Text(
-                    "＋  New Transaction",
-                    color = if (state.canAddTransaction) c.onSurface else c.onSurfaceVariant,
-                    fontWeight = FontWeight.Bold,
-                )
+            val add = if (state.canAddTransaction) actions.onAddTransaction else actions.onAddSource
+            if (add != null) {
+                TextButton(
+                    onClick = add,
+                    modifier = Modifier.testTag("detail-add-transaction"),
+                ) {
+                    Text(
+                        if (state.canAddTransaction) "New transaction" else "Add a source",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             if (state.transactions.isEmpty()) Text(state.transactionEmpty, color = c.onSurfaceVariant)
             // A wide window lists one row per transaction; its details open on click, like a card's.
@@ -742,21 +748,24 @@ private fun TransactionRows(
                 )
                 Text(transaction.dateAndSource, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(dateWeight))
                 Text(
-                    listOf(transaction.from, transaction.to).filter { it != "—" }.joinToString(" → ").ifEmpty { "—" },
+                    transaction.account,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(accountsWeight),
                 )
-                Text(
-                    transaction.amount,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier =
-                        Modifier.weight(amountWeight).clearAndSetSemantics {
-                            contentDescription = "$amountLabel ${transaction.amount}"
-                        },
-                )
+                Column(Modifier.weight(amountWeight)) {
+                    Text(
+                        transaction.amount,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier =
+                            Modifier.clearAndSetSemantics {
+                                contentDescription = "$amountLabel ${transaction.amount}"
+                            },
+                    )
+                    transaction.consideration?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
+                }
                 Text(
                     transaction.worthNow,
                     fontSize = 13.sp,

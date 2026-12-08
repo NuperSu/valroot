@@ -229,14 +229,7 @@ internal fun ProductDialogs(
                 modelManual,
                 manualAsset,
                 modelEditingDraft.takeIf { modelEditingId != null },
-                onManual = {
-                    if (modelMode) {
-                        setModelManual(true)
-                    } else {
-                        setModelAdd(false)
-                        setDialog("activity")
-                    }
-                },
+                onManual = { setModelManual(true) },
                 onClose = { setModelAdd(false) },
                 onWallet = {
                     setModelAdd(false)
@@ -307,6 +300,7 @@ internal fun ProductDialogs(
     if (dialog != null &&
         dialog != "wallet" &&
         dialog != "add" &&
+        dialog != ProductDialog.ACTIVITY.key &&
         snapshot != null
     ) {
         WorkflowDialog(
@@ -418,7 +412,10 @@ internal fun ProductDialogs(
                 onAddTransaction = { assetId ->
                     setManualAsset(assetId)
                     setSelectedAsset(null)
-                    setDialog("activity")
+                    setModelEditingId(null)
+                    setModelEditingDraft(null)
+                    setModelManual(true)
+                    setModelAdd(true)
                 },
                 onRefreshPrices = { refreshPrices(true) },
             )

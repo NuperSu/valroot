@@ -135,6 +135,15 @@ class AccountingScopeTest {
                     ?.id,
             )
             assertNull(app.accounting.effectiveActivity(ActivityId("missing"), selected))
+            repeat(55) { buy(app, "recent-$it", first, "USD") }
+            val acquisitions =
+                app.accounting.effectiveActivities(
+                    setOf(ActivityId("own"), ActivityId("other"), ActivityId("missing")),
+                    selected,
+                )
+            assertEquals(setOf(ActivityId("own")), acquisitions.keys)
+            assertEquals(ActivityId("own"), acquisitions.getValue(ActivityId("own")).activity.id)
+            assertTrue(app.accounting.effectiveActivities(emptySet(), selected).isEmpty())
         }
     }
 

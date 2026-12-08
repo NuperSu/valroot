@@ -117,6 +117,21 @@ internal fun AccountingPanel(
             error = null
         }, { error = "Accounting report could not be loaded." })
     }
+    val disposals =
+        remember(data?.view, disposalPage) {
+            data
+                ?.view
+                ?.report
+                ?.disposals
+                .orEmpty()
+                .drop(disposalPage * 10)
+                .take(10)
+        }
+    var acquisitions by remember(app, portfolio, revision, disposals) { mutableStateOf<Map<ActivityId, EffectiveActivity>?>(null) }
+    LaunchedEffect(app, portfolio, revision, disposals) {
+        val ids = disposals.flatMap { disposal -> disposal.consumed.mapNotNull { it.acquisitionActivityId } }.toSet()
+        acquisitions = host.loadOrNull { app.accounting.effectiveActivities(ids, portfolio) }.orEmpty()
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -192,7 +207,7 @@ internal fun AccountingPanel(
             HorizontalDivider()
             Text("Disposals", fontWeight = FontWeight.SemiBold)
             if (report.disposals.isEmpty()) Text("No classified disposals.", color = Muted, fontSize = 12.sp)
-            report.disposals.drop(disposalPage * 10).take(10).forEach { disposal ->
+            disposals.forEach { disposal ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(quantity(disposal.asset, disposal.quantity), fontWeight = FontWeight.Medium, fontSize = 13.sp)
                     Text(account(disposal.account), fontSize = 12.sp)
@@ -203,15 +218,22 @@ internal fun AccountingPanel(
                     TextButton(onClick = { openActivity(disposal.activityId) }) { Text("View disposal activity") }
                     disposal.consumed.forEach { part ->
                         val lot = report.lots.firstOrNull { it.id == part.lotId }
-                        val acquisition = current.activities.firstOrNull { it.activity.id == part.acquisitionActivityId }
+                        val acquisition = acquisitions?.get(part.acquisitionActivityId)
                         val related =
                             lot?.let { "${account(it.account)} · acquired ${date(it.acquiredAt)}" }
                                 ?: acquisition?.let { "acquisition on ${date(it.activity.occurredAtEpochMillis)}" }
-                                ?: "acquisition lot (date unavailable)"
+                                ?: if (part.acquisitionActivityId != null && acquisitions == null) {
+                                    "acquisition lot (looking up date)"
+                                } else {
+                                    "acquisition lot (date unavailable)"
+                                }
                         Text(
                             "${quantity(disposal.asset, part.quantity)} from $related · cost basis ${rounded(part.basis)}",
                             fontSize = 12.sp,
                         )
+                        acquisition?.let { item ->
+                            TextButton(onClick = { onActivity(item) }) { Text("View consumed acquisition") }
+                        }
                     }
                     AccountingEvidence {
                         Text(

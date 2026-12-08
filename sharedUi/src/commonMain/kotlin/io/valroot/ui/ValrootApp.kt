@@ -456,11 +456,12 @@ internal fun Product(
         )
     }
     LaunchedEffect(dialog, initialAdd) {
-        if (dialog == "add" || initialAdd) {
-            if (dialog == "add") dialog = null
+        val manual = dialog == ProductDialog.ACTIVITY.key
+        if (dialog == "add" || initialAdd || manual) {
+            if (dialog == "add" || manual) dialog = null
             manualAsset = null
             modelEditingId = null
-            modelManual = false
+            modelManual = manual
             modelAdd = true
             if (initialAdd) onAddOpened()
         }

@@ -7,7 +7,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import io.valroot.core.application.PortfolioApplication
@@ -119,12 +122,15 @@ class RewriteAcceptanceTest {
                     onNodeWithTag("portfolio-history").performScrollTo().performClick()
                     onNodeWithTag("history-add").performClick()
                     onNodeWithTag("choose-manual").performScrollTo().performClick()
-                    onNodeWithText("Record locally").performScrollTo().performClick()
-                    onNodeWithText("Enter a BTC amount above zero with up to 8 decimal places.").performScrollTo().assertIsDisplayed()
+                    onNode(hasText("Deposit") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+                    onNodeWithText("Amount (Deposit)").performScrollTo().performTextInput("0.000000001")
+                    onNodeWithTag("preview-save-transaction").assertIsNotEnabled()
                     assertEquals(before, app.snapshot().activityTotal)
-                    onNodeWithText("BTC amount").performScrollTo().performTextInput("0.00000001")
-                    onNodeWithText("Label (optional)").performScrollTo().performTextInput("Acceptance one satoshi")
-                    onNodeWithText("Record locally").performScrollTo().performClick()
+                    onNodeWithText("Amount (Deposit)").performTextReplacement("0.00000001")
+                    onNodeWithTag("transaction-details").performScrollTo().performClick()
+                    onNodeWithText("Notes").performScrollTo().performTextInput("Acceptance one satoshi")
+                    onNodeWithTag("preview-save-transaction").performClick()
+                    onNodeWithTag("transaction-confirm").performClick()
                     waitUntil(timeoutMillis = 10_000) { app.snapshot().activityTotal == before + 1 }
                     assertEquals(
                         1,
@@ -207,16 +213,18 @@ class RewriteAcceptanceTest {
                     openSettings()
                     openSettingsRow("settings-data")
                     openSettingsRow("settings-history")
+                    onNodeWithTag("activity-kind-filter").performScrollTo().performClick()
+                    onNodeWithTag("kind-DEPOSIT").performClick()
                     onNodeWithTag("history-add").performClick()
                     onNodeWithTag("choose-manual").performScrollTo().performClick()
-                    onNodeWithText("Account name").assertExists()
-                    onNodeWithText("Manual account").assertIsDisplayed()
-                    onNodeWithText("Create manual account").performScrollTo().performClick()
+                    onNodeWithText("Deposit").performScrollTo().performClick()
+                    onNodeWithText("New local account name").performScrollTo().performTextInput("Manual account")
+                    onNodeWithText("Create local account").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
                         app
                             .snapshot()
                             .ownership.accounts.size == 1 &&
-                            onAllNodesWithText("BTC amount").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithText("Amount (Deposit)").fetchSemanticsNodes().isNotEmpty()
                     }
                     val account =
                         app
@@ -230,10 +238,13 @@ class RewriteAcceptanceTest {
                             .ownership.targets
                             .isEmpty(),
                     )
-                    onNodeWithText("BTC amount").performScrollTo().performTextInput("0.00000001")
-                    onNodeWithText("Label (optional)").performScrollTo().performTextInput("First satoshi")
-                    onNodeWithText("Record locally").performScrollTo().performClick()
+                    onNodeWithText("Amount (Deposit)").performScrollTo().performTextInput("0.00000001")
+                    onNodeWithTag("transaction-details").performScrollTo().performClick()
+                    onNodeWithText("Notes").performScrollTo().performTextInput("First satoshi")
+                    onNodeWithTag("preview-save-transaction").performClick()
+                    onNodeWithTag("transaction-confirm").performClick()
                     waitUntil(timeoutMillis = 10_000) { app.snapshot().activityTotal == 1 }
+                    onNodeWithText("Type: Deposit").assertIsDisplayed()
                     val activity =
                         app
                             .snapshot()

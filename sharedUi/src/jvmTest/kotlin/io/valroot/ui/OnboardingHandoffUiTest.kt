@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,7 +55,7 @@ class OnboardingHandoffUiTest {
                             when (choice.workflow) {
                                 SourceWorkflow.BITCOIN_ADDRESS -> "Track an account"
                                 SourceWorkflow.BITCOIN_PUBLIC_WALLET -> "Track a Bitcoin wallet"
-                                SourceWorkflow.MANUAL_ACTIVITY -> "Record an activity"
+                                SourceWorkflow.MANUAL_ACTIVITY -> "New BTC buy"
                             }
                         waitUntil(timeoutMillis = 10_000) {
                             onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
@@ -63,9 +64,13 @@ class OnboardingHandoffUiTest {
                         assertTrue(app.settings.onboarding()!!.completed)
                         assertEquals(setOf(choice.id), app.settings.onboarding()!!.sourceIds)
                         assertOfflineAndEmpty(app, host)
-                        onNodeWithText(if (choice.workflow == SourceWorkflow.BITCOIN_PUBLIC_WALLET) "Cancel" else "Close")
-                            .performScrollTo()
-                            .performClick()
+                        if (choice.workflow == SourceWorkflow.MANUAL_ACTIVITY) {
+                            onNodeWithContentDescription("Close").performClick()
+                        } else {
+                            onNodeWithText(if (choice.workflow == SourceWorkflow.BITCOIN_PUBLIC_WALLET) "Cancel" else "Close")
+                                .performScrollTo()
+                                .performClick()
+                        }
                         onNodeWithText(title).assertDoesNotExist()
                         assertOfflineAndEmpty(app, host)
                     }

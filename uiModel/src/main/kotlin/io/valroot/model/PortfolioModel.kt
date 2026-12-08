@@ -406,6 +406,7 @@ private fun ColumnScope.CoinDetail(
                 "$0.84",
                 "$77.52",
                 "$70.00",
+                account = "My Wallet",
             )
         }
     ModelCoinDetail(

@@ -39,13 +39,26 @@ class AccountingService internal constructor(
     fun effectiveActivity(
         activityId: ActivityId,
         portfolio: PortfolioId? = null,
-    ): EffectiveActivity? =
-        db.readTransaction {
+    ): EffectiveActivity? = effectiveActivities(setOf(activityId), portfolio)[activityId]
+
+    /** Resolve selected IDs in one scoped read, independent of activity pagination. */
+    fun effectiveActivities(
+        activityIds: Set<ActivityId>,
+        portfolio: PortfolioId? = null,
+    ): Map<ActivityId, EffectiveActivity> {
+        if (activityIds.isEmpty()) return emptyMap()
+        return db.readTransaction {
             val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
             context.boundedLedger.withActivities { _, _, resolve ->
-                resolve(activityId)?.takeIf { entry -> entry.activity.movements.any { it.accountId in selected } }
+                activityIds
+                    .mapNotNull { id ->
+                        resolve(id)
+                            ?.takeIf { entry -> entry.activity.movements.any { it.accountId in selected } }
+                            ?.let { id to it }
+                    }.toMap()
             }
         }
+    }
 
     /** Reward acquisitions become known zero-cost lots in the report currency; other treatments are unchanged. */
     private fun withZeroBasisRewards(

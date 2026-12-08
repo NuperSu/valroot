@@ -4,8 +4,10 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -253,11 +255,14 @@ class ActivityUiTest {
                         onNodeWithTag("portfolio-history").performScrollTo().performClick()
                         onNodeWithTag("history-add").performClick()
                         onNodeWithTag("choose-manual").performScrollTo().performClick()
-                        onNodeWithText("BTC amount").performScrollTo().performTextInput("0.125")
-                        onNodeWithText("Label (optional)").performScrollTo().performTextInput("UI deposit")
-                        onNodeWithText("Record locally").performScrollTo().performClick()
-                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("UI deposit").fetchSemanticsNodes().isNotEmpty() }
-                        onNodeWithText("UI deposit").assertIsDisplayed()
+                        onNode(hasText("Deposit") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+                        onNodeWithText("Amount (Deposit)").performScrollTo().performTextInput("0.125")
+                        onNodeWithTag("transaction-details").performScrollTo().performClick()
+                        onNodeWithText("Notes").performScrollTo().performTextInput("UI deposit")
+                        onNodeWithTag("preview-save-transaction").performClick()
+                        onNodeWithTag("transaction-confirm").performClick()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("+0.125 BTC").fetchSemanticsNodes().isNotEmpty() }
+                        onNodeWithText("+0.125 BTC").assertIsDisplayed()
                     }
                 }
             }

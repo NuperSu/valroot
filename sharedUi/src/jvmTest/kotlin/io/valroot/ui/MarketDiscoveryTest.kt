@@ -146,6 +146,26 @@ class MarketDiscoveryTest {
         }
     }
 
+    @Test fun marketOnlyCoinCanOpenTheSharedAddChooser() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            TestHost().use { host ->
+                val app = PortfolioApplication(db) { System.currentTimeMillis() }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.market.setConsent(true)
+                app.market.refreshFeeds(::feeds)
+                runDesktopComposeUiTest(width = 1000, height = 900) {
+                    setContent { ValrootApp(app, host) }
+                    val coinTag = "market-top-coingecko:solana"
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(coinTag).fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag(coinTag).performClick()
+                    onNodeWithText("Add a source").performScrollTo().performClick()
+                    onNodeWithTag("choose-wallet").assertIsDisplayed()
+                    onNodeWithTag("choose-manual").assertIsDisplayed()
+                }
+            }
+        }
+    }
+
     /** Where pulling down refreshes there is no refresh button; Main's header has search, Portfolio's has add at its end. */
     @Test fun headerControlsFollowThePageAndTheHost() {
         for (pull in listOf(true, false)) {

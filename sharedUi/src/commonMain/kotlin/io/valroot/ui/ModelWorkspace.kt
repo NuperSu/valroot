@@ -662,6 +662,7 @@ internal fun ModelWorkspace(
                     onChartStyle = onChartStyle,
                     onAdvanced = onAdvanced,
                     onManual = onManual,
+                    onAddSource = onAdd,
                     onAsset = onAsset,
                     onTransaction = onTransaction,
                     changeCoin = ::changeCoin,
