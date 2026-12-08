@@ -1,6 +1,7 @@
 package io.valroot.core.application
 
 import io.valroot.core.accounting.AccountingReport
+import io.valroot.core.accounting.DisposalReport
 import io.valroot.core.accounting.FifoAccounting
 import io.valroot.core.accounting.LedgerAccounting
 import io.valroot.core.accounting.QuoteValue
@@ -55,6 +56,40 @@ class AccountingService internal constructor(
                         resolve(id)
                             ?.takeIf { entry -> entry.activity.movements.any { it.accountId in selected } }
                             ?.let { id to it }
+                    }.toMap()
+            }
+        }
+    }
+
+    /** Resolves the acquisitions referenced by visible disposal rows from a scoped report. */
+    fun consumedAcquisitions(
+        disposals: List<DisposalReport>,
+        portfolio: PortfolioId? = null,
+    ): Map<ActivityId, EffectiveActivity> {
+        if (disposals.isEmpty()) return emptyMap()
+        return db.readTransaction {
+            val catalog = ownership.load()
+            val selected = app.assets.scopedAccounts(catalog, portfolio)
+            val owners = catalog.accounts.associate { it.id to it.ownerId }
+            val origins =
+                disposals
+                    .filter { it.account in selected }
+                    .flatMap { disposal ->
+                        val owner = owners[disposal.account] ?: return@flatMap emptyList()
+                        disposal.consumed.mapNotNull { part ->
+                            part.acquisitionActivityId?.let { it to (owner to disposal.asset) }
+                        }
+                    }.groupBy({ it.first }, { it.second })
+            context.boundedLedger.withActivities { _, _, resolve ->
+                origins
+                    .mapNotNull { (id, ownerAssets) ->
+                        resolve(id)
+                            ?.takeIf { entry ->
+                                entry.activity.movements.any { movement ->
+                                    movement.amount.atomicUnits.sign > 0 &&
+                                        owners[movement.accountId]?.let { (it to movement.amount.assetId) in ownerAssets } == true
+                                }
+                            }?.let { id to it }
                     }.toMap()
             }
         }

@@ -42,6 +42,7 @@ data class TransactionDraft(
     val feeQuantity: ExactDecimal? = null,
     val feeUnitPrice: ExactDecimal? = null,
     val notes: String = "",
+    val label: String? = null,
 ) {
     internal fun encode(): String =
         JsonObject(
@@ -61,6 +62,7 @@ data class TransactionDraft(
                 "fee" to feeQuantity?.toString(),
                 "feePrice" to feeUnitPrice?.toString(),
                 "notes" to notes,
+                "label" to label,
             ).filterValues { it != null }.mapValues { JsonPrimitive(it.value) },
         ).toString()
 
@@ -85,6 +87,7 @@ data class TransactionDraft(
                 text("fee")?.let(ExactDecimal::parse),
                 text("feePrice")?.let(ExactDecimal::parse),
                 text("notes").orEmpty(),
+                text("label"),
             )
         }
     }
@@ -208,12 +211,9 @@ object TransactionDrafts {
             ) {
                 require(draft.feeUnitPrice?.coefficient?.sign == 1) { "A third-asset fee needs an evidenced conversion price" }
             }
-            // A fee finer than its asset's smallest unit is rounded to it; one that rounds to nothing is left out.
-            val charged = rounded(asset, draft.feeQuantity)
-            if (charged.atomicUnits.sign > 0) {
-                val fee = add("fee", draft.account, negative(charged), MovementRole.FEE)
-                treatments += Treatment.Dispose(fee, zero(), fee = true)
-            }
+            val charged = amount(asset, draft.feeQuantity) { "Fee has more than $it decimal places" }
+            val fee = add("fee", draft.account, negative(charged), MovementRole.FEE)
+            treatments += Treatment.Dispose(fee, zero(), fee = true)
         } else {
             require(draft.feeAsset == null && draft.feeUnitPrice == null) { "Fee amount is required" }
         }

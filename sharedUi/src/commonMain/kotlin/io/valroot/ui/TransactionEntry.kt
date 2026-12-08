@@ -112,6 +112,7 @@ internal fun TransactionEntry(
     var amount by rememberSaveable { mutableStateOf(initialDraft?.quantity?.toString().orEmpty()) }
     var fee by rememberSaveable { mutableStateOf(initialDraft?.feeQuantity?.toString().orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(initialDraft?.notes.orEmpty()) }
+    var label by rememberSaveable { mutableStateOf(initialDraft?.label.orEmpty()) }
     var quote by rememberSaveable { mutableStateOf(initialDraft?.quote?.value ?: data.currency.value) }
     // Accounts a source tracks are filled by that source, so a manual entry goes to a local account by default; with none
     // yet, the form offers to create one.
@@ -182,6 +183,7 @@ internal fun TransactionEntry(
                 },
             feePrice.takeIf { fee.isNotBlank() && it.isNotBlank() }?.let { entered(it, "the fee price") },
             notes,
+            label = label.trim(),
         )
     val scales =
         assets.mapNotNull { a -> a.metadata?.let { a.asset to it.decimals } }.toMap() + mapOf(io.valroot.core.bitcoin.BITCOIN_ASSET to 8) +
@@ -247,6 +249,7 @@ internal fun TransactionEntry(
             amount,
             fee,
             notes,
+            label = label,
             canSave =
                 !saving &&
                     runCatching {
@@ -317,6 +320,7 @@ internal fun TransactionEntry(
                     }
                     ModelDraftField.AMOUNT -> amount = value
                     ModelDraftField.FEE -> fee = value
+                    ModelDraftField.LABEL -> label = value
                     ModelDraftField.NOTES -> notes = value
                 }
             },
@@ -453,6 +457,7 @@ internal fun TransactionEntry(
                     )
                 }
                 Text("Fees count as costs of their own; they are not added to the price.")
+                shown?.label?.takeIf { it.isNotEmpty() }?.let { Text(it) }
                 Text(notes)
                 error?.let { Text(it) }
             }

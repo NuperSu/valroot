@@ -129,8 +129,7 @@ internal fun AccountingPanel(
         }
     var acquisitions by remember(app, portfolio, revision, disposals) { mutableStateOf<Map<ActivityId, EffectiveActivity>?>(null) }
     LaunchedEffect(app, portfolio, revision, disposals) {
-        val ids = disposals.flatMap { disposal -> disposal.consumed.mapNotNull { it.acquisitionActivityId } }.toSet()
-        acquisitions = host.loadOrNull { app.accounting.effectiveActivities(ids, portfolio) }.orEmpty()
+        acquisitions = host.loadOrNull { app.accounting.consumedAcquisitions(disposals, portfolio) }.orEmpty()
     }
     Column(
         Modifier

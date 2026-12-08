@@ -230,6 +230,46 @@ class AccountingScopeTest {
         }
     }
 
+    @Test fun consumedAcquisitionRemainsAccessibleAfterTransferredLotIsFullySold() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setup(db)
+            buy(app, "source-buy", first, "USD")
+            buy(app, "unrelated-buy", second, "USD")
+            transfer(app, first, destination)
+            app.transactions.saveManualActivity(activity("sale", 3, listOf(movement("sale", destination, "-1"))))
+            app.accounting.saveTreatments(ActivityId("sale"), listOf(Treatment.Dispose(EventId("sale"), quote("USD"))))
+            app.transactions.saveManualActivity(activity("other-sale", 3, listOf(movement("other-sale", second, "-1"))))
+            app.accounting.saveTreatments(ActivityId("other-sale"), listOf(Treatment.Dispose(EventId("other-sale"), quote("USD"))))
+            app.accounts.savePortfolio(Portfolio(selected, "Destination", "USD", accountIds = setOf(destination)))
+            val report = app.accounting.report(selected).report
+            assertTrue(report.lots.isEmpty())
+            val acquisitionId =
+                requireNotNull(
+                    report.disposals
+                        .single()
+                        .consumed
+                        .single()
+                        .acquisitionActivityId,
+                )
+            assertEquals(ActivityId("source-buy"), acquisitionId)
+            assertNull(app.accounting.effectiveActivity(acquisitionId, selected))
+            val outside =
+                app.accounting
+                    .report()
+                    .report.disposals
+                    .single { it.activityId == ActivityId("other-sale") }
+            val acquisitions =
+                app.accounting.consumedAcquisitions(
+                    report.disposals + outside,
+                    selected,
+                )
+            assertEquals(setOf(acquisitionId), acquisitions.keys)
+            assertEquals(1L, acquisitions.getValue(acquisitionId).activity.occurredAtEpochMillis)
+            assertTrue(app.accounting.consumedAcquisitions(listOf(outside), selected).isEmpty())
+            assertTrue(app.accounting.consumedAcquisitions(emptyList(), selected).isEmpty())
+        }
+    }
+
     @Test fun destinationPortfolioReplaysSameOwnerSourceLots() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setup(db)

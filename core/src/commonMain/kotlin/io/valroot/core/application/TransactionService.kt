@@ -15,7 +15,7 @@ import io.valroot.core.reconcile.LinkState
 class TransactionService internal constructor(
     ctx: AppContext,
 ) : AppService(ctx) {
-    /** Commit all linked legs, treatments and notes together, retaining append-only manual revisions. */
+    /** Commit all linked legs, treatments and annotations together, retaining append-only manual revisions. */
     fun saveTransaction(
         draft: TransactionDraft,
         editing: Boolean = false,
@@ -78,7 +78,8 @@ class TransactionService internal constructor(
     ) {
         activities.saveInTransaction(prepared.activity)
         treatments.saveInTransaction(draft.id, prepared.treatments)
-        overlays.saveOverlayInTransaction(ActivityOverlay(draft.id, label = overlays.overlay(draft.id)?.second?.label, note = draft.notes))
+        val label = if (draft.label == null) overlays.overlay(draft.id)?.second?.label else draft.label.trim().ifEmpty { null }
+        overlays.saveOverlayInTransaction(ActivityOverlay(draft.id, label = label, note = draft.notes))
         db.execute(
             "INSERT OR REPLACE INTO application_settings VALUES (?, ?)",
             listOf("transaction_draft:${draft.id.value}", draft.encode()),
@@ -111,8 +112,22 @@ class TransactionService internal constructor(
 
     fun draft(id: ActivityId): TransactionDraft? =
         setting("transaction_draft:${id.value}")?.let(TransactionDraft::decode)?.let { draft ->
-            overlays.overlay(id)?.let { draft.copy(notes = it.second.note.orEmpty()) } ?: draft
+            overlays.overlay(id)?.second?.let {
+                draft.copy(notes = it.note.orEmpty(), label = it.label ?: draft.label?.let { "" })
+            } ?: draft
         }
+
+    /** Populate the editor with the fee actually saved, including entries with older rounded fees. */
+    fun draftForEditing(id: ActivityId): TransactionDraft? {
+        val draft = draft(id) ?: return null
+        if (draft.feeQuantity == null) return draft
+        val activity = activities.currentById(id) ?: return draft
+        val fee =
+            activity.movements.firstOrNull { it.id.value == "${id.value}-fee" }?.amount
+                ?: return draft.copy(feeAsset = null, feeQuantity = null, feeUnitPrice = null)
+        val decimals = market.metadataAt(fee.assetId, draft.atMillis)?.decimals ?: return draft
+        return draft.copy(feeQuantity = fee.copy(atomicUnits = -fee.atomicUnits).decimal(decimals))
+    }
 
     /** Reversal is a retained manual revision; imported evidence can only be corrected by overlays. */
     fun reverseManual(id: ActivityId) {

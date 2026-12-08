@@ -50,7 +50,7 @@ class TransactionDraftTest {
         io.valroot.testing.verifyManualTransactionWorkflow { BundledSqliteDatabase(":memory:") }
     }
 
-    @Test fun totalsAndFeesRoundToTheCentWhileAnAmountFinerThanItsAssetIsRefused() {
+    @Test fun totalsRoundToTheCentWhileAmountsAndFeesMustBeExact() {
         fun refusal(draft: TransactionDraft) =
             assertFailsWith<IllegalArgumentException> { TransactionDrafts.prepare(draft, scales) }.message
         // 0.12345678 × 40000 = 4938.2712, paid as $4,938.27; the cost is what was paid.
@@ -66,17 +66,35 @@ class TransactionDraftTest {
         )
         assertEquals("Amount has more than 8 decimal places", refusal(draft("buy", TransactionType.BUY, "0.123456789", "1")))
 
-        // A fee rounds to the cent, and one under half a cent is left out.
-        fun fees(fee: String) =
-            TransactionDrafts
-                .prepare(
-                    draft("buy", TransactionType.BUY, "0.5", "40000").copy(feeAsset = usd, feeQuantity = ExactDecimal.parse(fee)),
-                    scales,
-                ).activity.movements
-                .filter { it.role == MovementRole.FEE }
-                .map { it.amount.atomicUnits.toString() }
-        assertEquals(listOf("-2"), fees("0.016"))
-        assertEquals(emptyList<String>(), fees("0.001"))
+        val withFee = draft("deposit", TransactionType.DEPOSIT, "0.5").copy(feeAsset = btc)
+        assertEquals("Fee has more than 8 decimal places", refusal(withFee.copy(feeQuantity = ExactDecimal.parse("0.000000004"))))
+        assertEquals("Fee has more than 8 decimal places", refusal(withFee.copy(feeQuantity = ExactDecimal.parse("0.000000009"))))
+        val exact = TransactionDrafts.prepare(withFee.copy(feeQuantity = ExactDecimal.parse("0.00000001")), scales)
+        assertEquals(
+            "-1",
+            exact.activity.movements
+                .single { it.role == MovementRole.FEE }
+                .amount.atomicUnits
+                .toString(),
+        )
+    }
+
+    @Test fun olderDraftsOpenWithTheFeeThatActuallyPosted() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 10000L }
+            setup(app)
+            for ((raw, charged) in listOf("0.000000009" to "0.00000001", "0.000000004" to null)) {
+                val original = draft("legacy-$raw", TransactionType.DEPOSIT, "1")
+                val posted = charged?.let { original.copy(feeAsset = btc, feeQuantity = ExactDecimal.parse(it)) } ?: original
+                app.transactions.saveTransaction(posted)
+                val legacy = posted.copy(feeAsset = btc, feeQuantity = ExactDecimal.parse(raw))
+                db.execute(
+                    "UPDATE application_settings SET value=? WHERE key=?",
+                    listOf(legacy.encode(), "transaction_draft:${legacy.id.value}"),
+                )
+                assertEquals(posted, app.transactions.draftForEditing(posted.id))
+            }
+        }
     }
 
     @Test fun exactLinkedLegsAndFeesNeverBecomeSingleLegTrades() {
@@ -264,7 +282,7 @@ class TransactionDraftTest {
             BundledSqliteDatabase(file.toString()).use { db ->
                 val app = PortfolioApplication(db) { 10000L }
                 setup(app)
-                app.transactions.saveTransaction(value.copy(notes = "  "))
+                app.transactions.saveTransaction(value.copy(notes = "  ", label = "First purchase"))
                 assertEquals("  ", app.transactions.draft(value.id)?.notes)
                 assertFailsWith<IllegalArgumentException> { app.transactions.saveTransaction(value) }
                 app.transactions.saveTransaction(value.copy(quantity = ExactDecimal.parse("2"), notes = "Corrected"), editing = true)
@@ -282,12 +300,15 @@ class TransactionDraftTest {
                         .toString(),
                 )
                 assertEquals("Corrected", app.transactions.overlay(value.id)?.note)
+                assertEquals("First purchase", app.transactions.draft(value.id)?.label)
                 val backup = app.backup.export("phase3-password".toCharArray())
                 BundledSqliteDatabase(":memory:").use { restored ->
                     app.backup.restoreToStaging(restored, backup, "phase3-password".toCharArray())
                     val copy = PortfolioApplication(restored) { 10000L }
                     assertEquals(app.transactions.draft(value.id), copy.transactions.draft(value.id))
                     assertEquals(app.csv.export(), copy.csv.export())
+                    copy.transactions.saveTransaction(requireNotNull(copy.transactions.draft(value.id)).copy(label = ""), editing = true)
+                    assertNull(copy.transactions.overlay(value.id)?.label)
                     copy.transactions.reverseManual(value.id)
                     assertEquals(ActivityStatus.REVERSED, ActivityRepository(restored).history(value.id).last().status)
                     assertEquals(3, ActivityRepository(restored).history(value.id).size)

@@ -64,7 +64,7 @@ enum class ModelTransactionType(
     FEE("Fee"),
 }
 
-enum class ModelDraftField { PRICE, AMOUNT, FEE, NOTES }
+enum class ModelDraftField { PRICE, AMOUNT, FEE, LABEL, NOTES }
 
 data class ModelAssetOption(
     val id: String,
@@ -100,6 +100,7 @@ data class ModelTransactionDialogState(
     /** Today's end for the date picker: later days cannot be chosen. */
     val nowMillis: Long = dateMillis,
     val editing: Boolean = false,
+    val label: String = "",
 )
 
 data class ModelTransactionDialogActions(
@@ -365,6 +366,13 @@ fun ModelTransactionDialog(
                                 actions.onSupportedManual?.let { open ->
                                     TextButton(onClick = open) { Text("Record deposit, payment or reward") }
                                 }
+                                OutlinedTextField(
+                                    state.label,
+                                    { actions.onField(ModelDraftField.LABEL, it) },
+                                    label = { Text("Label (optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().tabMovesFocus(),
+                                )
                                 OutlinedTextField(state.notes, {
                                     actions.onField(ModelDraftField.NOTES, it)
                                 }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth().tabMovesFocus())

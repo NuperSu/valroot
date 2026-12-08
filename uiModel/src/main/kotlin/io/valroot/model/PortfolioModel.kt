@@ -491,6 +491,7 @@ private fun TransactionForm(
     var price by rememberSaveable { mutableStateOf("78157.96") }
     var fee by rememberSaveable { mutableStateOf("") }
     var notes by rememberSaveable { mutableStateOf("") }
+    var label by rememberSaveable { mutableStateOf("") }
     val fixtureDate = Instant.parse("2026-11-01T21:00:00Z").toEpochMilliseconds()
     var date by rememberSaveable { mutableStateOf(fixtureDate) }
     ModelTransactionDialog(
@@ -510,6 +511,7 @@ private fun TransactionForm(
             amount = amount,
             fee = fee,
             notes = notes,
+            label = label,
             canConnectWallet = false,
             canImport = false,
             canSave = true,
@@ -528,6 +530,7 @@ private fun TransactionForm(
                     amount =
                         value
                 ; ModelDraftField.FEE -> fee = value
+                ModelDraftField.LABEL -> label = value
                 ModelDraftField.NOTES -> notes = value
             }
         }, onSave = close, onDate = { date = it }),

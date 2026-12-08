@@ -124,7 +124,7 @@ internal fun Product(
         modelEditingDraft =
             modelEditingId?.let { id ->
                 withContext(host.dispatcher) {
-                    app.transactions.draft(
+                    app.transactions.draftForEditing(
                         io.valroot.core.model
                             .ActivityId(id),
                     )

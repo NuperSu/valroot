@@ -258,11 +258,13 @@ class ActivityUiTest {
                         onNode(hasText("Deposit") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
                         onNodeWithText("Amount (Deposit)").performScrollTo().performTextInput("0.125")
                         onNodeWithTag("transaction-details").performScrollTo().performClick()
+                        onNodeWithText("Label (optional)").performScrollTo().performTextInput("Contribution")
                         onNodeWithText("Notes").performScrollTo().performTextInput("UI deposit")
                         onNodeWithTag("preview-save-transaction").performClick()
                         onNodeWithTag("transaction-confirm").performClick()
                         waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("+0.125 BTC").fetchSemanticsNodes().isNotEmpty() }
                         onNodeWithText("+0.125 BTC").assertIsDisplayed()
+                        onNodeWithText("Contribution").assertIsDisplayed()
                     }
                 }
             }
