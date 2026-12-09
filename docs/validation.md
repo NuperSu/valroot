@@ -2,7 +2,14 @@
 
 ## Average-cost replay — 2026-12-10
 
-A JVM fixture alternates 400 acquisitions and disposals in atomic units, producing reduced fractions with more than 6,000 denominator digits. The test verifies exact conservation of quantity and cost across disposed and open lots. A standalone run of the same arithmetic and totals took about 10 seconds before the changes and 2.5 seconds afterward. An oracle checks all four rational operations and decimal truncation with large positive and negative values. Accounting reads a consistent ledger and price snapshot before running replay and gains projections on a CPU worker.
+A JDK 25 benchmark timed accounting reports and exact basis totals on the same inputs with build `a3c9d252` and the batched-total implementation. Each result is the median of seven timed runs per method after two warm-up runs, alternating between FIFO and average cost.
+
+| Input | FIFO baseline | FIFO updated | Average cost baseline | Average cost updated |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop portfolio copy, 903 disposals | 93.1 ms | 80.3 ms | 130.3 ms | 98.4 ms |
+| 400 alternating acquisitions and disposals | 3.1 ms | 3.8 ms | 1,568.3 ms | 87.9 ms |
+
+The alternating-trade fixture produces reduced fractions with more than 6,000 denominator digits and verifies exact conservation of quantity and basis across disposed and open lots. The arithmetic oracle checks batched totals against pairwise addition, including signed values with both shared and independent denominators. Accounting reads a consistent ledger and price snapshot before running replay and gains projections on a CPU worker.
 
 ## Device reconciliation and credential recovery — 2026-12-09
 

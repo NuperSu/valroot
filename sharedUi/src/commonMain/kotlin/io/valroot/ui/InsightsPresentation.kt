@@ -321,7 +321,7 @@ internal fun insightsGainRows(
     val uncertain = report == null || report.missingTreatments.isNotEmpty() || report.invalidTreatments.isNotEmpty()
 
     fun total(values: List<Rational?>): Rational? =
-        if (uncertain || values.any { it == null }) null else values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
+        if (uncertain || values.any { it == null }) null else Rational.sum(values.filterNotNull())
     val exchanges = exchangePlaces(data)
     val lotsByAsset =
         report

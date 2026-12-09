@@ -137,7 +137,7 @@ internal fun portfolioPerformance(
     if (view == null) return null
     val uncertain = view.missingTreatments.isNotEmpty() || view.invalidTreatments.isNotEmpty()
 
-    fun total(values: List<Rational?>): Rational? = if (uncertain) null else values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
+    fun total(values: List<Rational?>): Rational? = if (uncertain) null else Rational.sum(values.filterNotNull())
 
     fun differs(lot: io.valroot.core.accounting.Lot) = BalanceKey(lot.account, lot.asset) in reportedDifferences
     val open = view.report.valuations.filterNot { differs(it.lot) }

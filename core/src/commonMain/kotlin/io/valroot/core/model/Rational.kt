@@ -33,6 +33,9 @@ class Rational private constructor(
     companion object {
         val ZERO = of("0")
 
+        /** Sums exact fractions, with cancellation before reduction where the platform supports it. */
+        fun sum(values: List<Rational>): Rational = Rational(RationalValue.sum(values.map { it.value }))
+
         fun of(integer: String) = Rational(ExactInteger.parse(integer), ExactInteger.parse("1"))
 
         fun fromDecimal(value: ExactDecimal) = Rational(value.coefficient, ExactInteger.parse("1").timesPowerOfTen(value.scale))
@@ -60,4 +63,8 @@ internal expect class RationalValue(
     fun compare(other: RationalValue): Int
 
     fun atomicUnits(scale: Int): ExactInteger
+
+    companion object {
+        fun sum(values: List<RationalValue>): RationalValue
+    }
 }

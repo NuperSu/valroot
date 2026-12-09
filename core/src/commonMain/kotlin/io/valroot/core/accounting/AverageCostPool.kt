@@ -30,6 +30,9 @@ internal class AverageCostPool {
         return basis
     }
 
+    /** A shortage makes the disposal's complete basis unknown. */
+    fun basisFor(units: ExactInteger): Rational? = if (units <= quantity) unitCost()?.times(Rational.units(units)) else null
+
     fun remove(units: ExactInteger) {
         quantity -= units
         if (quantity.sign == 0) {

@@ -86,4 +86,21 @@ class IntegerOracleTest {
             assertEquals((a * BigInteger.valueOf(1_000) / b).toString(), x.truncatedDecimal(3).coefficient.toString())
         }
     }
+
+    @Test
+    fun batchSumEqualsPairwiseAdditionAcrossLargeSharedAndIndependentDenominators() {
+        val large = BigInteger.TEN.pow(100) + BigInteger.valueOf(39)
+        val values =
+            (1..30).flatMap { index ->
+                val divisor = large * BigInteger.valueOf(index.toLong())
+                val denominator = ExactInteger.parse(divisor.toString())
+                listOf(
+                    Rational(ExactInteger.parse(index.toString()), denominator),
+                    Rational(ExactInteger.parse((1 - index).toString()), denominator),
+                    Rational(ExactInteger.parse("-17"), ExactInteger.parse((divisor + BigInteger.ONE).toString())),
+                )
+            }
+        assertEquals(values.fold(Rational.ZERO) { sum, value -> sum + value }, Rational.sum(values))
+        assertEquals(Rational.ZERO, Rational.sum(emptyList()))
+    }
 }

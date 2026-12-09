@@ -57,4 +57,9 @@ internal actual class RationalValue actual constructor(
     override fun equals(other: Any?) = other is RationalValue && numerator == other.numerator && denominator == other.denominator
 
     override fun hashCode() = 31 * numerator.hashCode() + denominator.hashCode()
+
+    actual companion object {
+        actual fun sum(values: List<RationalValue>): RationalValue =
+            values.fold(RationalValue(ExactInteger.ZERO, ExactInteger.parse("1"))) { sum, value -> sum.add(value) }
+    }
 }

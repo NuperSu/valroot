@@ -33,7 +33,7 @@ internal fun coinGains(
     val uncertain = view == null || view.missingTreatments.isNotEmpty() || view.invalidTreatments.isNotEmpty()
 
     fun total(values: List<Rational?>): Rational? =
-        if (uncertain || values.any { it == null }) null else values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
+        if (uncertain || values.any { it == null }) null else Rational.sum(values.filterNotNull())
     val lots =
         view
             ?.report

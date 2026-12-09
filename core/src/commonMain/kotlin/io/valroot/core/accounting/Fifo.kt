@@ -293,15 +293,14 @@ object FifoAccounting {
                 is AccountingAction.Disposal -> {
                     require(action.quantity.sign > 0 && (action.proceeds == null || action.proceeds.amount >= Rational.ZERO))
                     require(owners.containsKey(action.account))
+                    val averageBasis = averages[action.account to action.asset]?.basisFor(action.quantity)
                     val taken = take(action.account, action.asset, action.quantity)
                     val consumed = taken.map { (lot, part) -> Consumption(lot?.id, part.first, part.second, lot?.acquisitionActivityId) }
                     val basis =
-                        if (consumed.all { it.basis != null }) {
-                            consumed.fold(
-                                Rational.ZERO,
-                            ) { sum, item -> sum + item.basis!! }
-                        } else {
-                            null
+                        when {
+                            method == CostBasisMethod.AVERAGE -> averageBasis
+                            consumed.any { it.basis == null } -> null
+                            else -> consumed.fold(Rational.ZERO) { sum, item -> sum + requireNotNull(item.basis) }
                         }
                     disposals +=
                         DisposalReport(

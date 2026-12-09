@@ -302,7 +302,7 @@ private fun CoinAccountingSummary(
         ) {
             null
         } else {
-            values.filterNotNull().fold(Rational.ZERO) { a, b -> a + b }
+            Rational.sum(values.filterNotNull())
         }
     val basis = if (reportedBalanceDifference || lots.isEmpty() && asset.amount.atomicUnits.sign != 0) null else sum(lots.map { it.basis })
     val unrealized =

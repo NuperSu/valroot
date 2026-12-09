@@ -100,8 +100,8 @@ class AverageCostReplayTest {
                 quote,
                 method = CostBasisMethod.AVERAGE,
             )
-        val consumed = report.disposals.fold(Rational.ZERO) { sum, disposal -> sum + disposal.basis!! }
-        val open = report.lots.fold(Rational.ZERO) { sum, lot -> sum + lot.basis!! }
+        val consumed = Rational.sum(report.disposals.map { it.basis!! })
+        val open = Rational.sum(report.lots.map { it.basis!! })
         println("Average cost 400 interleaved precise pairs with exact aggregation: ${(System.nanoTime() - start) / 1_000_000} ms")
         assertEquals(Rational.of("8079800"), consumed + open)
         assertEquals(ExactInteger.parse("80200"), report.lots.fold(ExactInteger.ZERO) { sum, lot -> sum + lot.quantity })

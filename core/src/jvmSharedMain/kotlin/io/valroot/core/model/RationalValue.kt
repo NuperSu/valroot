@@ -71,10 +71,25 @@ internal actual class RationalValue private constructor(
 
     override fun hashCode() = 31 * n.hashCode() + d.hashCode()
 
-    private companion object {
-        val ZERO = RationalValue(BigInteger.ZERO, BigInteger.ONE)
+    actual companion object {
+        private val ZERO = RationalValue(BigInteger.ZERO, BigInteger.ONE)
 
-        fun reduce(
+        actual fun sum(values: List<RationalValue>): RationalValue {
+            if (values.size < 4 || values.none { it.d.bitLength() >= 128 }) return sumReduced(values)
+            // Accumulate over one least common denominator. Large shared denominators otherwise make each addition
+            // reduce an almost-coprime numerator again. Bound the intermediate when independent denominators grow.
+            var denominator = BigInteger.ONE
+            values.forEach { value ->
+                if (denominator != value.d) denominator = (denominator / denominator.gcd(value.d)) * value.d
+                if (denominator.bitLength() > 65_536) return sumReduced(values)
+            }
+            val numerator = values.fold(BigInteger.ZERO) { sum, value -> sum + value.n * (denominator / value.d) }
+            return RationalValue(reduce(numerator, denominator))
+        }
+
+        private fun sumReduced(values: List<RationalValue>) = values.fold(ZERO) { sum, value -> sum.add(value) }
+
+        private fun reduce(
             n: BigInteger,
             d: BigInteger,
         ): Pair<BigInteger, BigInteger> {
