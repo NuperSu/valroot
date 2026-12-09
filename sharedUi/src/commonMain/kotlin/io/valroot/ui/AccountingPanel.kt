@@ -93,10 +93,11 @@ internal fun AccountingPanel(
                 ?.let(onActivity) ?: run { notice = "This activity could not be opened." }
         }
     }
-    LaunchedEffect(portfolio, revision, activityPage) {
+    var cachedReport by remember(app, portfolio, revision) { mutableStateOf<io.valroot.core.application.AccountingView?>(null) }
+    LaunchedEffect(app, portfolio, revision, activityPage) {
         catchingFailures {
+            val report = cachedReport ?: loadAccountingReport(app, host, portfolio).also { cachedReport = it }
             withContext(host.dispatcher) {
-                val report = app.accounting.report(portfolio)
                 val snapshot = app.snapshot(ActivityFilter(portfolio = portfolio, offset = activityPage * 50, limit = 50))
                 val owners = snapshot.ownership.accounts.associate { it.id to it.ownerId }
                 AccountingData(
@@ -653,23 +654,4 @@ private fun AccountingPages(
     }
 }
 
-internal fun Rational?.displayAmount(): String {
-    if (this == null) return "unknown"
-    val negative = numerator.sign < 0
-    val digits = numerator.toString().removePrefix("-") + "000"
-    var remainder = ExactInteger.ZERO
-    val quotient = StringBuilder()
-    for (digit in digits) {
-        remainder = remainder.timesPowerOfTen(1) + ExactInteger.parse(digit.toString())
-        var count = 0
-        while (remainder >= denominator) {
-            remainder -= denominator
-            count++
-        }
-        quotient.append(count)
-    }
-    val coefficient = ExactInteger.parse((if (negative) "-" else "") + quotient.toString())
-    val rounded = ExactDecimal(coefficient, 3).rescale(2, Rounding.HALF_UP).toString()
-    // Shown rounded to two decimals without an approximation mark; exact values remain in the underlying records.
-    return rounded
-}
+internal fun Rational?.displayAmount(): String = this?.truncatedDecimal(3)?.rescale(2, Rounding.HALF_UP)?.toString() ?: "unknown"

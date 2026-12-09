@@ -1,5 +1,9 @@
 # Foundation validation
 
+## Average-cost replay — 2026-12-10
+
+A JVM fixture alternates 400 acquisitions and disposals in atomic units, producing reduced fractions with more than 6,000 denominator digits. The test verifies exact conservation of quantity and cost across disposed and open lots. A standalone run of the same arithmetic and totals took about 10 seconds before the changes and 2.5 seconds afterward. An oracle checks all four rational operations and decimal truncation with large positive and negative values. Accounting reads a consistent ledger and price snapshot before running replay and gains projections on a CPU worker.
+
 ## Device reconciliation and credential recovery — 2026-12-09
 
 The packaged desktop client merged independently refreshed Android and desktop snapshots over a disposable HTTPS WebDAV URL. Starting with either snapshot produced the same current ledger movements and prices. The merge retained the confirmed activity identities, raw source revisions and quote times from both inputs. SQLite integrity and foreign-key checks passed. A separate server probe verified locked updates and stale-write rejection.

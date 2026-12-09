@@ -54,7 +54,7 @@ internal fun AssetAccountingDetails(
         view = null
         error = false
         try {
-            view = withContext(host.dispatcher) { app.accounting.report(portfolio) }
+            view = loadAccountingReport(app, host, portfolio)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

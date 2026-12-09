@@ -1,64 +1,34 @@
 package io.valroot.core.model
 
 /** Exact reduced rational amount. Values are not rounded during accounting. */
-class Rational(
-    numerator: ExactInteger,
-    denominator: ExactInteger,
+class Rational private constructor(
+    private val value: RationalValue,
 ) : Comparable<Rational> {
-    val numerator: ExactInteger
-    val denominator: ExactInteger
+    constructor(numerator: ExactInteger, denominator: ExactInteger) : this(RationalValue(numerator, denominator))
 
-    init {
-        require(denominator.sign > 0)
-        val (reducedNumerator, reducedDenominator) = IntegerArithmetic.reduce(numerator.canonical, denominator.canonical)
-        this.numerator = ExactInteger.parse(reducedNumerator)
-        this.denominator = ExactInteger.parse(reducedDenominator)
-    }
+    val numerator: ExactInteger get() = value.numerator
+    val denominator: ExactInteger get() = value.denominator
 
-    operator fun plus(other: Rational) =
-        Rational(
-            numerator * other.denominator + other.numerator * denominator,
-            denominator * other.denominator,
-        )
+    operator fun plus(other: Rational) = Rational(value.add(other.value))
 
-    operator fun minus(other: Rational) =
-        Rational(
-            numerator * other.denominator - other.numerator * denominator,
-            denominator * other.denominator,
-        )
+    operator fun minus(other: Rational) = Rational(value.subtract(other.value))
 
-    operator fun times(other: Rational) = Rational(numerator * other.numerator, denominator * other.denominator)
+    operator fun times(other: Rational) = Rational(value.multiply(other.value))
 
-    operator fun div(other: Rational): Rational {
-        require(other.numerator.sign != 0)
-        val sign = other.numerator.sign
-        return Rational(
-            if (sign <
-                0
-            ) {
-                -(numerator * other.denominator)
-            } else {
-                numerator * other.denominator
-            },
-            denominator * if (sign < 0) -other.numerator else other.numerator,
-        )
-    }
+    operator fun div(other: Rational) = Rational(value.divide(other.value))
 
-    override fun compareTo(other: Rational) = (numerator * other.denominator).compareTo(other.numerator * denominator)
+    override fun compareTo(other: Rational) = value.compare(other.value)
 
-    override fun equals(other: Any?) = other is Rational && numerator == other.numerator && denominator == other.denominator
+    override fun equals(other: Any?) = this === other || other is Rational && value == other.value
 
-    override fun hashCode() = 31 * numerator.hashCode() + denominator.hashCode()
+    override fun hashCode() = value.hashCode()
 
     override fun toString() = "$numerator/$denominator"
 
-    /** Converts to atomic units once, truncating toward zero. */
-    internal fun atomicUnits(scale: Int): ExactInteger {
-        val negative = numerator.sign < 0
-        val magnitude = if (negative) -numerator else numerator
-        val units = DecimalStringArithmetic.divRem(magnitude.timesPowerOfTen(scale), denominator).first
-        return if (negative) -units else units
-    }
+    /** Converts to a decimal at [scale] by truncating toward zero. */
+    fun truncatedDecimal(scale: Int): ExactDecimal = ExactDecimal(atomicUnits(scale), scale)
+
+    internal fun atomicUnits(scale: Int): ExactInteger = value.atomicUnits(scale)
 
     companion object {
         val ZERO = of("0")
@@ -69,4 +39,25 @@ class Rational(
 
         fun units(value: ExactInteger) = Rational(value, ExactInteger.parse("1"))
     }
+}
+
+/** Keeps exact fractions in the platform's arithmetic representation until a caller needs their decimal digits. */
+internal expect class RationalValue(
+    numerator: ExactInteger,
+    denominator: ExactInteger,
+) {
+    val numerator: ExactInteger
+    val denominator: ExactInteger
+
+    fun add(other: RationalValue): RationalValue
+
+    fun subtract(other: RationalValue): RationalValue
+
+    fun multiply(other: RationalValue): RationalValue
+
+    fun divide(other: RationalValue): RationalValue
+
+    fun compare(other: RationalValue): Int
+
+    fun atomicUnits(scale: Int): ExactInteger
 }

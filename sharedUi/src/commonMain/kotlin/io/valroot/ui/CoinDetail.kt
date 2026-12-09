@@ -88,7 +88,7 @@ internal fun AssetDialog(
         accountingError = false
         if (!tracked) return@LaunchedEffect
         try {
-            accounting = withContext(host.dispatcher) { app.accounting.report(portfolio) }
+            accounting = loadAccountingReport(app, host, portfolio)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

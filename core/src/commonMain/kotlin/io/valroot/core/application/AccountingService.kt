@@ -1,5 +1,6 @@
 package io.valroot.core.application
 
+import io.valroot.core.accounting.AccountingAction
 import io.valroot.core.accounting.AccountingReport
 import io.valroot.core.accounting.DisposalReport
 import io.valroot.core.accounting.FifoAccounting
@@ -115,9 +116,12 @@ class AccountingService internal constructor(
         }
     }
 
-    fun report(portfolio: PortfolioId? = null): AccountingView = consistentRead { reportInRead(portfolio) }
+    fun report(portfolio: PortfolioId? = null): AccountingView = prepareReport(portfolio).invoke {}
 
-    private fun reportInRead(portfolio: PortfolioId?): AccountingView {
+    /** Captures one consistent ledger and price snapshot. The returned calculation does not access the database. */
+    fun prepareReport(portfolio: PortfolioId? = null): (() -> Unit) -> AccountingView = consistentRead { prepareReportInRead(portfolio) }
+
+    private fun prepareReportInRead(portfolio: PortfolioId?): (() -> Unit) -> AccountingView {
         app.assets.ensureDefaults()
         val catalog = ownership.load()
         val selected = app.assets.scopedAccounts(catalog, portfolio)
@@ -205,7 +209,7 @@ class AccountingService internal constructor(
                 }
             }
         // Replay each owner's full inventory before selecting accounts, preserving transferred lot age and basis.
-        val reports =
+        val replay =
             selectedOwners.map { owner ->
                 val ownerAccounts =
                     catalog.accounts
@@ -397,43 +401,49 @@ class AccountingService internal constructor(
                                 asset in priced,
                             )[priceAt]
                         }
-                val calculated =
+                val usableActions =
+                    actions.filter { action ->
+                        val asset =
+                            when (action) {
+                                is AccountingAction.Acquisition -> action.asset
+                                is AccountingAction.Disposal -> action.asset
+                                is AccountingAction.Transfer -> action.asset
+                            }
+                        asset !in incompleteAssets
+                    }
+                // Provisional order still produces figures; orderingUncertain records the affected activities.
+                orderingUncertain.addAll(ownerOrderingUncertain)
+                val calculate: (() -> Unit) -> AccountingReport = { checkCancelled ->
                     FifoAccounting.calculate(
-                        actions.filter { action ->
-                            val asset =
-                                when (action) {
-                                    is io.valroot.core.accounting.AccountingAction.Acquisition -> action.asset
-                                    is io.valroot.core.accounting.AccountingAction.Disposal -> action.asset
-                                    is io.valroot.core.accounting.AccountingAction.Transfer -> action.asset
-                                }
-                            asset !in incompleteAssets
-                        },
-                        catalog.accounts.associate { it.id to it.ownerId },
+                        usableActions,
+                        owners,
                         quote,
                         unitPrices = unitPrices,
                         replayOrder = replayOrder,
                         method = general.costBasisMethod,
+                        checkCancelled = checkCancelled,
                     )
-                // Provisional order still produces figures; [orderingUncertain] records the affected activities.
-                val report = calculated
-                orderingUncertain.addAll(ownerOrderingUncertain)
-                report
+                }
+                calculate
             }
-        return AccountingView(
-            AccountingReport(
-                quote,
-                reports.flatMap { it.lots }.filter { it.account in selected },
-                reports.flatMap { it.disposals }.filter { it.account in selected },
-                reports.flatMap { it.valuations }.filter { it.lot.account in selected },
-                general.costBasisMethod,
-            ),
-            missing.distinct(),
-            invalid.distinct(),
-            orderingUncertain.distinct(),
-            currencyMismatch.distinct(),
-            estimated.distinct(),
-            automatic.distinct(),
-        )
+        return { checkCancelled ->
+            val reports = replay.map { calculate -> calculate(checkCancelled) }
+            AccountingView(
+                AccountingReport(
+                    quote,
+                    reports.flatMap { it.lots }.filter { it.account in selected },
+                    reports.flatMap { it.disposals }.filter { it.account in selected },
+                    reports.flatMap { it.valuations }.filter { it.lot.account in selected },
+                    general.costBasisMethod,
+                ),
+                missing.distinct(),
+                invalid.distinct(),
+                orderingUncertain.distinct(),
+                currencyMismatch.distinct(),
+                estimated.distinct(),
+                automatic.distinct(),
+            )
+        }
     }
 
     fun transferLinks(): List<TransferLink> = ledger().transferLinks

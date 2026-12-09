@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,8 @@ import io.valroot.ui.model.ModelPortfolioSummaryState
 import io.valroot.ui.model.ModelSettings
 import io.valroot.ui.model.ModelSettingsState
 import io.valroot.ui.model.ModelStat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ColumnScope.ModelPortfolioPages(
@@ -126,6 +129,22 @@ internal fun ColumnScope.ModelPortfolioPages(
     var explain by explainState
     var worthAsset by worthAssetState
     val insightsData by insightsDataState
+    val reportedDifferences =
+        data.balances.reportedBalanceDifferences
+            .filter { key -> data.valuations.any { it.asset == key.asset } }
+            .toSet()
+    val overviewAccounting = accounting?.takeIf { page == Page.OVERVIEW && it.report.quoteAsset == data.currency }
+    var accountingProjection by remember(overviewAccounting, data.valuations, data.currency, reportedDifferences) {
+        mutableStateOf<PortfolioAccountingProjection?>(null)
+    }
+    LaunchedEffect(overviewAccounting, data.valuations, data.currency, reportedDifferences) {
+        if (overviewAccounting != null) {
+            accountingProjection =
+                withContext(Dispatchers.Default) {
+                    portfolioAccountingProjection(overviewAccounting, data.valuations, reportedDifferences, data.currency)
+                }
+        }
+    }
     // The coin each linked asset is, so charts and reports show a coin held through several assets once.
     var coinLinks by remember(app) { mutableStateOf(emptyMap<AssetId, String>()) }
     androidx.compose.runtime.LaunchedEffect(app, dataRevision) {
@@ -380,11 +399,8 @@ internal fun ColumnScope.ModelPortfolioPages(
                                             ?: "${asset.amount.atomicUnits} atomic units"
                                     // A row's change is its unrealized gain: deposits and withdrawals are not gains.
                                     val (gain, gainPercent, gainTone) =
-                                        holdingGain(
-                                            accounting?.takeIf { it.report.quoteAsset == data.currency },
-                                            asset,
-                                            data.balances.reportedBalanceDifferences.any { it.asset == asset.asset },
-                                        )
+                                        accountingProjection?.holdingGains?.get(asset.asset)
+                                            ?: Triple("—", "—", io.valroot.ui.model.ModelChangeTone.NEUTRAL)
                                     ModelHoldingRow(
                                         identity(asset.asset.value, symbol, asset.metadata?.name),
                                         "${amount.hiddenIf(
@@ -439,12 +455,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     )
                 },
                 performance = {
-                    val reportedDifferences =
-                        data.balances.reportedBalanceDifferences
-                            .filter { key -> data.valuations.any { it.asset == key.asset } }
-                            .toSet()
-                    val performance =
-                        portfolioPerformance(accounting?.takeIf { it.report.quoteAsset == data.currency }, reportedDifferences)
+                    val performance = accountingProjection?.performance
                     if (performance != null) {
                         fun amount(value: io.valroot.core.model.Rational?) =
                             (value?.let { signedMoney(it, data.currency) } ?: "—").hiddenIf(amountsHidden)
@@ -504,6 +515,13 @@ internal fun ColumnScope.ModelPortfolioPages(
             )
         }
         Page.REPORTS -> {
+            val hideSmall = assetPreference.hideSmall
+            var gainRows by remember(data, accounting, amountsHidden, coinLinks, hideSmall) {
+                mutableStateOf<List<io.valroot.ui.model.ModelGainRow>?>(null)
+            }
+            LaunchedEffect(data, accounting, amountsHidden, coinLinks, hideSmall) {
+                gainRows = withContext(Dispatchers.Default) { insightsGainRows(data, accounting, amountsHidden, coinLinks, hideSmall) }
+            }
             val labels = HISTORY_RANGE_LABELS
             ModelInsights(
                 insightsState(
@@ -515,7 +533,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                         .find { it.id == selectedPortfolio }
                         ?.label ?: "All portfolios",
                     insightsData,
-                    accounting,
+                    accounting.takeIf { gainRows != null },
                     amountsHidden,
                     worthAsset,
                     chartLoading,
@@ -523,7 +541,8 @@ internal fun ColumnScope.ModelPortfolioPages(
                     accountingError = accountingError,
                     shortHistory = !chartLoading && !chartError && chart.map { it.atMillis }.distinct().size < 2,
                     coins = coinLinks,
-                    hideSmall = assetPreference.hideSmall,
+                    hideSmall = hideSmall,
+                    gainRows = gainRows.orEmpty(),
                 ),
                 wide,
             ) { action ->

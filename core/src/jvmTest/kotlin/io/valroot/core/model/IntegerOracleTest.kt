@@ -61,4 +61,29 @@ class IntegerOracleTest {
         }
         assertEquals("0" to "1", IntegerArithmetic.reduce("0", "250"))
     }
+
+    @Test
+    fun rationalOperationsRetainReducedExactValuesAndTruncateTowardZero() {
+        val rng = Random(252)
+        repeat(120) {
+            val a = BigInteger.valueOf(rng.nextLong(-1_000_000, 1_000_000)) * BigInteger.TEN.pow(90)
+            val b = BigInteger.valueOf(rng.nextLong(1, 1_000_000)) * BigInteger.TEN.pow(70) + BigInteger.ONE
+            val c = BigInteger.valueOf(rng.nextLong(1, 1_000_000)) * BigInteger.TEN.pow(40)
+            val d = b * BigInteger.valueOf(17)
+
+            fun rational(
+                n: BigInteger,
+                den: BigInteger,
+            ) = Rational(ExactInteger.parse(n.toString()), ExactInteger.parse(den.toString()))
+            val x = rational(a, b)
+            val y = rational(c, d)
+            assertEquals(rational(a * d + c * b, b * d), x + y)
+            assertEquals(rational(a * d - c * b, b * d), x - y)
+            assertEquals(rational(a * c, b * d), x * y)
+            assertEquals(rational(a * d, b * c), x / y)
+            assertEquals(rational(-a * d, b * c), x / rational(-c, d))
+            assertEquals((a * d).compareTo(c * b), x.compareTo(y))
+            assertEquals((a * BigInteger.valueOf(1_000) / b).toString(), x.truncatedDecimal(3).coefficient.toString())
+        }
+    }
 }

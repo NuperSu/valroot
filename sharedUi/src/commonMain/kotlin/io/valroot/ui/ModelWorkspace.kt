@@ -460,7 +460,7 @@ internal fun ModelWorkspace(
             accountingLoading = true
             accountingError = false
             try {
-                accounting = withContext(host.dispatcher) { app.accounting.report(selectedPortfolio) }
+                accounting = loadAccountingReport(app, host, selectedPortfolio)
                 accountingLoaded = dataRevision to started
             } catch (cancelled: CancellationException) {
                 throw cancelled

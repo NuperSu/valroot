@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,7 @@ import io.valroot.ui.model.ModelCoinTab
 import io.valroot.ui.model.ModelMetric
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -230,6 +232,15 @@ internal fun ColumnScope.ModelCoinBranch(
             data.currency,
             active = (chartStyle == ChartStyle.CANDLES || candleLineWanted) && ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL,
         )
+    val balanceDiffers = data.balances.reportedBalanceDifferences.any { key -> coinHoldings.any { it.asset == key.asset } }
+    var gains by remember(accounting, coinHoldings, balanceDiffers) {
+        mutableStateOf(coinAccountingMetrics(null, emptyList()))
+    }
+    LaunchedEffect(accounting, coinHoldings, balanceDiffers) {
+        if (accounting != null) {
+            gains = withContext(Dispatchers.Default) { coinAccountingMetrics(accounting, coinHoldings, balanceDiffers) }
+        }
+    }
     val candleChart = remember(candleState.series, data.currency) { candleState.series?.let { candleChartData(it, data.currency) } }
     val candleMode = chartStyle == ChartStyle.CANDLES && coinId != null
     val lineSeries =
@@ -291,11 +302,7 @@ internal fun ColumnScope.ModelCoinBranch(
                         ModelMetric("Owned", owned.hiddenIf(amountsHidden)),
                         ModelMetric("Market Value", (value?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden)),
                     ) +
-                        coinAccountingMetrics(
-                            accounting,
-                            coinHoldings,
-                            data.balances.reportedBalanceDifferences.any { key -> coinHoldings.any { it.asset == key.asset } },
-                        ).map { if (it.value.endsWith("%")) it else it.copy(value = it.value.hiddenIf(amountsHidden)) }
+                        gains.map { if (it.value.endsWith("%")) it else it.copy(value = it.value.hiddenIf(amountsHidden)) }
                 } else if (listing != null) {
                     listOf(
                         ModelMetric("24h Change", percentChange(listing.change24h)),

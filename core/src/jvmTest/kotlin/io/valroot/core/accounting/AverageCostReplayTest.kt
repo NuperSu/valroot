@@ -58,4 +58,60 @@ class AverageCostReplayTest {
             }
         }
     }
+
+    @Test
+    fun interleavedHighPrecisionTradesRetainExactBasis() {
+        val account = AccountId("account")
+        val asset = AssetId("asset")
+        val quote = AssetId("quote")
+        val quantity = ExactInteger.parse("1234567890123456789")
+        val actions =
+            buildList {
+                for (index in 1..400) {
+                    add(
+                        AccountingAction.Acquisition(
+                            ActivityId("buy-$index"),
+                            index * 2L,
+                            "0",
+                            account,
+                            asset,
+                            quantity,
+                            QuoteValue(quote, Rational.of((19_999 + index).toString())),
+                        ),
+                    )
+                    add(
+                        AccountingAction.Disposal(
+                            ActivityId("sell-$index"),
+                            index * 2L + 1,
+                            "0",
+                            account,
+                            asset,
+                            quantity - ExactInteger.parse(index.toString()),
+                            QuoteValue(quote, Rational.of("25000")),
+                        ),
+                    )
+                }
+            }
+        val start = System.nanoTime()
+        val report =
+            FifoAccounting.calculate(
+                actions,
+                mapOf(account to OwnerId("owner")),
+                quote,
+                method = CostBasisMethod.AVERAGE,
+            )
+        val consumed = report.disposals.fold(Rational.ZERO) { sum, disposal -> sum + disposal.basis!! }
+        val open = report.lots.fold(Rational.ZERO) { sum, lot -> sum + lot.basis!! }
+        println("Average cost 400 interleaved precise pairs with exact aggregation: ${(System.nanoTime() - start) / 1_000_000} ms")
+        assertEquals(Rational.of("8079800"), consumed + open)
+        assertEquals(ExactInteger.parse("80200"), report.lots.fold(ExactInteger.ZERO) { sum, lot -> sum + lot.quantity })
+        assertEquals(Rational.of("20000") * Rational(quantity - ExactInteger.parse("1"), quantity), report.disposals.first().basis)
+        assertEquals(
+            true,
+            report.lots
+                .last()
+                .basis!!
+                .denominator.canonical.length > 6_000,
+        )
+    }
 }

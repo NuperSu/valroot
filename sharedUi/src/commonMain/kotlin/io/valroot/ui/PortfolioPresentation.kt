@@ -159,3 +159,40 @@ internal fun portfolioPerformance(
             .size,
     )
 }
+
+/** Exact accounting figures prepared together so portfolio rows do not rescan and refold the report while composing. */
+internal data class PortfolioAccountingProjection(
+    val performance: PortfolioPerformance?,
+    val holdingGains: Map<AssetId, Triple<String, String, ModelChangeTone>>,
+)
+
+internal fun portfolioAccountingProjection(
+    view: AccountingView?,
+    valuations: List<io.valroot.core.application.AssetValuation>,
+    reportedDifferences: Set<BalanceKey>,
+    currency: AssetId,
+): PortfolioAccountingProjection {
+    val matchingView = view?.takeIf { it.report.quoteAsset == currency }
+    val performance = portfolioPerformance(matchingView, reportedDifferences)
+    val gains =
+        if (matchingView == null) {
+            emptyMap()
+        } else {
+            val lots = matchingView.report.lots.groupBy { it.asset }
+            val valuedLots = matchingView.report.valuations.groupBy { it.lot.asset }
+            val differingAssets = reportedDifferences.mapTo(mutableSetOf()) { it.asset }
+            valuations.associate { asset ->
+                val scoped =
+                    matchingView.copy(
+                        report =
+                            matchingView.report.copy(
+                                lots = lots[asset.asset].orEmpty(),
+                                valuations = valuedLots[asset.asset].orEmpty(),
+                                disposals = emptyList(),
+                            ),
+                    )
+                asset.asset to holdingGain(scoped, asset, asset.asset in differingAssets)
+            }
+        }
+    return PortfolioAccountingProjection(performance, gains)
+}
