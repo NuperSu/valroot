@@ -254,7 +254,8 @@ class BackupWorkflowTest {
 
     private fun deviceSync(target: Host): DeviceSyncWorkflow {
         val backupWork = MutableStateFlow<String?>(null)
-        return DeviceSyncWorkflow(directory, target, Immediate, backupWork, BackupWorkflow(target, Immediate, backupWork)) { _, _ -> false }
+        val snapshots = Files.createTempDirectory(directory, "device-sync-")
+        return DeviceSyncWorkflow(snapshots, target, Immediate, backupWork, BackupWorkflow(target, Immediate, backupWork)) { _, _ -> false }
     }
 
     @Test fun deviceSyncTransfersInBothDirectionsAndPreservesDeviceSettings() {
@@ -309,23 +310,28 @@ class BackupWorkflowTest {
             assertTrue(host.app.sources.consent())
             assertEquals("first", host.app.backup.deviceSyncState("first-device-key"))
 
-            host.app.settings.setTheme("light")
-            other.app.settings.setShowPortfolioChart(false)
+            val btc =
+                io.valroot.core.model
+                    .AssetId("bitcoin:btc")
+            val eth =
+                io.valroot.core.model
+                    .AssetId("coingecko:ethereum")
+            host.app.market.setFavorites(setOf(btc))
+            other.app.market.setFavorites(setOf(eth))
             assertTrue(second.exchange(endpoint, remote, password).contains("published"))
-            assertTrue(first.exchange(endpoint, remote, password).contains("different changes"))
-            assertEquals("light", host.app.settings.theme())
-            assertTrue(
-                host.app.settings
-                    .general()
-                    .showPortfolioChart,
-            )
+            val review = assertFailsWith<IllegalArgumentException> { first.exchange(endpoint, remote, password) }
+            val conflicts = (review as DeviceSyncWorkflow.ReviewRequired).conflicts
+            assertEquals(1, conflicts.size)
+            assertEquals(setOf(btc), host.app.market.favorites())
             assertEquals(3, remote.version)
+            assertTrue(first.exchange(endpoint, remote, password, mapOf(conflicts.single().id to true)).contains("Reconciled"))
+            assertEquals(setOf(eth), host.app.market.favorites())
         } finally {
             other.db.close()
         }
     }
 
-    @Test fun deviceSyncDoesNotReplaceAnUnlinkedPortfolioOrRecreateAMissingRemoteFile() {
+    @Test fun deviceSyncMergesAnUnlinkedPortfolioAndDoesNotRecreateAMissingRemoteFile() {
         val remote = Remote()
         val device = deviceSync(host)
         val endpoint = "https://sync.example/portfolio.valroot"
@@ -335,14 +341,27 @@ class BackupWorkflowTest {
         val unlinked = Host(directory.resolve("unlinked.sqlite"))
         try {
             unlinked.app.demo.seed()
-            unlinked.app.settings.setShowPortfolioChart(false)
-            assertTrue(deviceSync(unlinked).exchange(endpoint, remote, password).contains("different changes"))
-            assertFalse(
-                unlinked.app.settings
-                    .general()
-                    .showPortfolioChart,
+            unlinked.app.snapshot()
+            host.app.snapshot()
+            unlinked.db.execute("INSERT INTO price_series(id,provider,quote,key) VALUES(1,'kraken','USD','bitcoin:btc')")
+            unlinked.db.execute("INSERT INTO price_points VALUES ((1 << 43) + 1700000000000,1700000000000,'42000.125')")
+            assertTrue(deviceSync(unlinked).exchange(endpoint, remote, password).startsWith("Device sync complete."))
+            assertEquals(
+                "42000.125",
+                unlinked.db
+                    .query("SELECT value FROM price_points")
+                    .single()
+                    .single(),
             )
-            assertEquals(1, remote.version)
+            assertEquals(2, remote.version)
+            assertTrue(device.exchange(endpoint, remote, password).startsWith("Device sync complete."))
+            assertEquals(
+                "42000.125",
+                host.db
+                    .query("SELECT value FROM price_points")
+                    .single()
+                    .single(),
+            )
 
             val missing = Remote()
             assertTrue(device.exchange(endpoint, missing, password).contains("missing"))

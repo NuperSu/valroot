@@ -121,6 +121,7 @@ class BackupWorkflow(
         password: String,
         open: ((ByteSource) -> Unit) -> Unit,
         beforeSwap: ((PortfolioApplication, BundledSqliteDatabase) -> Unit)? = null,
+        allowCredentials: Boolean = true,
     ): String {
         val files = host.files
         var staging: String? = null
@@ -133,7 +134,12 @@ class BackupWorkflow(
             staging = files.createStaging()
             BundledSqliteDatabase(staging).use { stagingDb ->
                 host.onData {
-                    open { source -> host.current().backup.restoreToStaging(stagingDb, source, password.toCharArray()) }
+                    val secret = password.toCharArray()
+                    try {
+                        open { source -> host.current().backup.restoreToStaging(stagingDb, source, secret, allowCredentials) }
+                    } finally {
+                        secret.fill('\u0000')
+                    }
                 }
             }
             files.flush(staging)

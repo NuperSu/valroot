@@ -1,4 +1,4 @@
-# Encrypted backup format (version 3)
+# Encrypted backup format
 
 A Valroot backup file is an encryption envelope around a stream of table rows. Export and restore both stream: neither holds the whole backup in memory, so backup size is limited by storage, not by memory. Earlier formats are not readable; there were no public releases that produced them.
 
@@ -34,15 +34,17 @@ frames, repeated
 A sequence of fields. Each field is a 4-byte big-endian length followed by that many UTF-8 bytes; a length of -1 is a null value.
 
 ```
-"VALROOT-BACKUP" "3" <schema user_version> <table count>
+"VALROOT-BACKUP" <body version> <schema user_version> <table count>
 per durable table, in name order:
   <table> <column count> <column>...
   per row, in rowid order:  "R" <value>...
   "E" <row count>
+body version 4 only: "CREDENTIALS" ["C" <key> <secret>]... "E"
 "END"
 ```
 
 - Backups include durable tables. Device-local tables are excluded, including the Bitcoin scan scratch tables, market feed cache (`market_feed_cache`), device settings (`device_settings`), ledger revision (`ledger_revision`), holdings projection stamp (`holdings_projection_state`) and `android_metadata`. Tables with "secret" or "credential" in their names and binary columns are refused. Every other table is exported, so `BackupTest.everyTableIsDeliberatelyExportedOrExcluded` fails until a new table is either listed as exported there or added to an exclusion list in `PortableBackup`. A table holding device-only or private data must be excluded.
+- Portable backups use body version 4 and include provider credentials inside the encrypted envelope. Restore seals them with the destination device key. Version 3 portable backups remain readable. Device-sync archives use body version 3 and omit credentials.
 - **Export:** export runs inside one read transaction, so the snapshot is consistent, and pages rows by rowid.
 - **Restore checks:** restore writes into a new staging database created by the current application. It rejects:
   - a schema version other than the app's;

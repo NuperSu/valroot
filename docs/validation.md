@@ -1,5 +1,11 @@
 # Foundation validation
 
+## Device reconciliation and credential recovery — 2026-12-09
+
+The packaged desktop client merged independently refreshed Android and desktop snapshots over a disposable HTTPS WebDAV URL. Starting with either snapshot produced the same current ledger movements and prices. The merge retained the confirmed activity identities, raw source revisions and quote times from both inputs. SQLite integrity and foreign-key checks passed. A separate server probe verified locked updates and stale-write rejection.
+
+Portable backup tests cover provider and exchange credentials, resealing with a different device key, legacy backups and rejection of credential-bearing device snapshots. The live device pairing remains a separate check. See [device sync](device-sync.md) and [backup format](backup-format.md).
+
 ## Device sync — 2026-12-09
 
 Two isolated Valroot databases exchanged encrypted snapshots in both directions. Tests cover receiving into an empty portfolio, preserving device settings, rejecting an incorrect passphrase, and retaining both copies when the devices diverge. The Settings dialog was exercised in a virtual display. A localhost HTTPS server verified conditional file creation and replacement, download, and HTTP 412 for a stale write. The JVM and Android host suites passed 1,387 tests, and the Linux desktop JAR and Android debug APK built. A live transfer between Android and desktop remains to be checked. See [device sync](device-sync.md).

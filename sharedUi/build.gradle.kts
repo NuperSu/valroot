@@ -39,4 +39,7 @@ kotlin {
         implementation(libs.kotlinx.datetime)
         implementation(libs.atomicfu)
     }
+    sourceSets.named("jvmSharedMain") {
+        dependencies { implementation(libs.okhttp) }
+    }
 }

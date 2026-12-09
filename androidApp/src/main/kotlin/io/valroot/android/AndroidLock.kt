@@ -24,7 +24,10 @@ internal class AndroidLock(
             elapsedMillis = android.os.SystemClock::elapsedRealtime,
             application = { state.app.value },
             storeName = "Secure storage",
-            afterErase = { sync.reconcileRefreshPreferences(it) },
+            afterErase = {
+                io.valroot.ui.host.DeviceSyncWorkflow.forgetBaselines(state.file.toAbsolutePath().parent)
+                sync.reconcileRefreshPreferences(it)
+            },
             onErased = { state.dataRevision.update { it + 1 } },
             onRemoved = { biometrics.disable() },
             attempts = attempts,

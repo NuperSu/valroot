@@ -5,7 +5,7 @@ import io.valroot.core.model.isLowerIdentifier
 import io.valroot.core.storage.SqliteDatabase
 
 /**
- * Portable backup body, format 3: a stream of length-prefixed UTF-8 fields (see [FieldWriter]).
+ * Portable backup body, formats 3 and 4: a stream of length-prefixed UTF-8 fields (see [FieldWriter]).
  *
  * ```
  * "VALROOT-BACKUP" "3" <schema user_version> <table count>
@@ -13,17 +13,20 @@ import io.valroot.core.storage.SqliteDatabase
  *   <table> <column count> <column>...
  *   per row: "R" <value>...        (null values are encoded as null fields)
  *   "E" <row count>
+ * format 4 only: "CREDENTIALS", per credential: "C" <key> <plaintext>, then "E"
  * "END"
  * ```
  *
  * Rows stream in rowid order straight from the database and straight into the staging database, so memory use does not
- * grow with the backup. Integrity and confidentiality come from the [BackupEncryption] envelope around this body.
+ * grow with the backup. Format 3 excludes credentials; format 4 is reserved for password-encrypted portable export.
+ * Integrity and confidentiality come from the [BackupEncryption] envelope around this body.
  */
 class PortableBackup(
     internal val tables: List<String>,
 ) {
     companion object {
         const val FORMAT = "3"
+        private const val CREDENTIAL_FORMAT = "4"
         private const val MAGIC = "VALROOT-BACKUP"
 
         /** A backup with a table or column this build does not have was made by a later version. */
@@ -148,10 +151,11 @@ class PortableBackup(
         db: SqliteDatabase,
         sink: ByteSink,
         deviceSync: Boolean,
+        credentials: BackupCredentials? = null,
     ) = db.readTransaction {
         val out = FieldWriter(sink)
         out.field(MAGIC)
-        out.field(FORMAT)
+        out.field(if (credentials == null) FORMAT else CREDENTIAL_FORMAT)
         out.field(
             db
                 .query("PRAGMA user_version")
@@ -194,6 +198,7 @@ class PortableBackup(
             out.field("E")
             out.field(rows.toString())
         }
+        credentials?.write(db, out)
         out.field("END")
         out.flush()
     }
@@ -210,10 +215,18 @@ class PortableBackup(
     fun restoreToStaging(
         db: SqliteDatabase,
         source: ByteSource,
+    ) = restoreToStaging(db, source, credentials = null)
+
+    internal fun restoreToStaging(
+        db: SqliteDatabase,
+        source: ByteSource,
+        credentials: BackupCredentials?,
     ) {
         val input = FieldReader(source)
         require(input.next() == MAGIC) { "This is not a Valroot backup" }
-        require(input.next() == FORMAT) { "This backup was made by an unsupported Valroot version" }
+        val format = input.next()
+        require(format == FORMAT || format == CREDENTIAL_FORMAT) { "This backup was made by an unsupported Valroot version" }
+        require(format != CREDENTIAL_FORMAT || credentials != null) { "Provider credentials are not allowed in this snapshot" }
         val archiveVersion = input.number().toInt()
         val tableCount = input.number().toInt()
         require(tableCount >= 1) { "Backup table set mismatch" }
@@ -301,6 +314,7 @@ class PortableBackup(
                         require(rows == expectedVersions.getValue(table).size.toLong()) { "Subsystem schema mismatch" }
                     }
                 }
+                if (format == CREDENTIAL_FORMAT) requireNotNull(credentials).read(db, input)
                 require(input.required() == "END") { "Malformed backup" }
                 input.requireEnd()
                 // Only tables added after schema 6 began may be absent, from a backup made before they existed.

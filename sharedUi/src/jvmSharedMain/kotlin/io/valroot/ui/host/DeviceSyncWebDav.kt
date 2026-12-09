@@ -1,5 +1,9 @@
 package io.valroot.ui.host
 
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.file.Files
@@ -22,6 +26,7 @@ internal class DeviceSyncWebDav(
     url: String,
     username: String,
     password: String,
+    private val lockClient: OkHttpClient = LOCK_CLIENT,
     private val openConnection: (String) -> HttpURLConnection = { URI(it).toURL().openConnection() as HttpURLConnection },
 ) : DeviceSyncRemote {
     private val endpoint: String
@@ -54,7 +59,12 @@ internal class DeviceSyncWebDav(
     }
 
     /** Downloads the remote file to [destination], returning its strong ETag, or null when it is absent. */
-    override fun download(destination: Path): String? {
+    override fun download(destination: Path): String? = download(destination, weakEtagRetries = 1)
+
+    private fun download(
+        destination: Path,
+        weakEtagRetries: Int,
+    ): String? {
         val connection = connection("GET")
         val staging = Files.createTempFile(destination.toAbsolutePath().parent, ".valroot-download-", ".tmp")
         try {
@@ -64,7 +74,13 @@ internal class DeviceSyncWebDav(
                 "WebDAV authentication failed; check the username and password"
             }
             require(status == HttpURLConnection.HTTP_OK) { "WebDAV download failed (HTTP $status)" }
-            val etag = strongEtag(connection.getHeaderField("ETag"))
+            val responseEtag = connection.getHeaderField("ETag")
+            if (responseEtag?.startsWith("W/") == true && weakEtagRetries > 0) {
+                connection.disconnect()
+                Thread.sleep(1_100)
+                return download(destination, weakEtagRetries - 1)
+            }
+            val etag = strongEtag(responseEtag)
             connection.inputStream.use { input ->
                 Files.newOutputStream(staging, StandardOpenOption.TRUNCATE_EXISTING).use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)
@@ -94,18 +110,23 @@ internal class DeviceSyncWebDav(
         val size = Files.size(source)
         require(size <= MAX_FILE_BYTES) { "The WebDAV file exceeds the supported size limit" }
         val condition = if (previousEtag == null) null else strongEtag(previousEtag)
-        val connection =
-            connection("PUT").apply {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/octet-stream")
-                if (condition == null) {
-                    setRequestProperty("If-None-Match", "*")
-                } else {
-                    setRequestProperty("If-Match", condition)
-                }
-                setFixedLengthStreamingMode(size)
-            }
+        val lockToken = if (condition == null) null else acquireLock()
+        var put: HttpURLConnection? = null
+        var putFailure: Throwable? = null
         try {
+            val connection =
+                connection("PUT").apply {
+                    put = this
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/octet-stream")
+                    if (condition == null) {
+                        setRequestProperty("If-None-Match", "*")
+                    } else {
+                        setRequestProperty("If-Match", condition)
+                    }
+                    lockToken?.let { setRequestProperty("If", "($it)") }
+                    setFixedLengthStreamingMode(size)
+                }
             Files.newInputStream(source).use { input ->
                 connection.outputStream.use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)
@@ -128,9 +149,84 @@ internal class DeviceSyncWebDav(
                     throw IllegalArgumentException("WebDAV authentication failed; check the username and password")
                 else -> throw IllegalArgumentException("WebDAV upload failed (HTTP $status)")
             }
+        } catch (failure: Throwable) {
+            putFailure = failure
+            throw failure
         } finally {
-            connection.disconnect()
+            put?.disconnect()
+            if (lockToken != null) {
+                try {
+                    releaseLock(lockToken)
+                } catch (unlockFailure: Throwable) {
+                    if (putFailure != null) putFailure.addSuppressed(unlockFailure) else throw unlockFailure
+                }
+            }
         }
+    }
+
+    /** Class 2 servers serialize writes to an existing resource while ETag CAS detects stale copies. */
+    private fun acquireLock(): String? {
+        val options = connection("OPTIONS")
+        val class2 =
+            try {
+                options.responseCode in 200..299 &&
+                    options
+                        .getHeaderField("DAV")
+                        .orEmpty()
+                        .split(',')
+                        .any { it.trim() == "2" }
+            } finally {
+                options.disconnect()
+            }
+        if (!class2) return null
+
+        val lock =
+            lockRequest(
+                "LOCK",
+                mapOf(
+                    "Content-Type" to "application/xml; charset=utf-8",
+                    "Timeout" to "Second-300",
+                    "Depth" to "0",
+                ),
+                LOCK_BODY,
+            )
+        try {
+            val status = lock.code
+            require(status == HttpURLConnection.HTTP_OK || status == HttpURLConnection.HTTP_CREATED) {
+                "WebDAV server advertises class 2 locking but could not lock the existing file (HTTP $status)"
+            }
+            val token = lock.headers["Lock-Token"]
+            require(!token.isNullOrBlank() && token.startsWith("<") && token.endsWith(">")) {
+                "WebDAV server did not return a valid lock token"
+            }
+            return token
+        } finally {
+            lock.close()
+        }
+    }
+
+    private fun releaseLock(token: String) {
+        val unlock = lockRequest("UNLOCK", mapOf("Lock-Token" to token), null)
+        try {
+            val status = unlock.code
+            require(status == HttpURLConnection.HTTP_OK || status == HttpURLConnection.HTTP_NO_CONTENT) {
+                "WebDAV upload completed, but releasing its lock failed (HTTP $status)"
+            }
+        } finally {
+            unlock.close()
+        }
+    }
+
+    private fun lockRequest(
+        method: String,
+        headers: Map<String, String>,
+        body: ByteArray?,
+    ): okhttp3.Response {
+        val requestBody = body?.toRequestBody("application/xml; charset=utf-8".toMediaType())
+        val builder = Request.Builder().url(endpoint)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        authorization?.let { builder.header("Authorization", it) }
+        return lockClient.newCall(builder.method(method, requestBody).build()).execute()
     }
 
     private fun connection(method: String) =
@@ -160,5 +256,21 @@ internal class DeviceSyncWebDav(
         const val BUFFER_SIZE = 16 * 1024
         const val MAX_FILE_BYTES = 256L * 1024 * 1024
         const val TIMEOUT_MILLIS = 30_000
+        val LOCK_CLIENT =
+            OkHttpClient
+                .Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .connectTimeout(TIMEOUT_MILLIS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                .readTimeout(TIMEOUT_MILLIS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                .build()
+
+        val LOCK_BODY =
+            (
+                """<?xml version="1.0" encoding="utf-8"?><d:lockinfo xmlns:d="DAV:">""" +
+                    "<d:lockscope><d:exclusive/></d:lockscope><d:locktype><d:write/></d:locktype>" +
+                    "<d:owner>Valroot device sync</d:owner></d:lockinfo>"
+            ).encodeToByteArray()
     }
 }

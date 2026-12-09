@@ -1,6 +1,7 @@
 package io.valroot.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -8,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import io.valroot.core.backup.DeviceSyncConflict
 
 @Composable
 internal fun DeviceSyncDialog(
@@ -36,6 +39,8 @@ internal fun DeviceSyncDialog(
     var webDavPassword by remember { mutableStateOf("") }
     var encryptionPassword by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var conflicts by remember { mutableStateOf(emptyList<DeviceSyncConflict>()) }
+    var resolutions by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var running by remember { mutableStateOf(false) }
     var active by remember { mutableStateOf(true) }
     val work by host.backupWork.collectAsState()
@@ -57,7 +62,13 @@ internal fun DeviceSyncDialog(
     val authPairValid =
         (username.isBlank() && webDavPassword.isBlank()) ||
             (username.isNotBlank() && webDavPassword.isNotBlank())
-    val canSync = validUrl && authPairValid && encryptionPassword.length >= 12 && !running && work == null
+    val canSync =
+        validUrl &&
+            authPairValid &&
+            encryptionPassword.length >= 12 &&
+            !running &&
+            work == null &&
+            conflicts.all { it.id in resolutions }
 
     AlertDialog(
         onDismissRequest = { if (!running && work == null) close() },
@@ -76,6 +87,7 @@ internal fun DeviceSyncDialog(
                     },
                     label = { Text("HTTPS WebDAV URL") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     isError = url.isNotBlank() && !validUrl,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("device-sync-url"),
                 )
@@ -117,6 +129,22 @@ internal fun DeviceSyncDialog(
                     Text("Enter both WebDAV username and password, or leave both empty.")
                 }
                 error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+                conflicts.forEach { conflict ->
+                    Text(conflict.description, modifier = Modifier.padding(top = 12.dp))
+                    Row {
+                        FilterChip(
+                            selected = resolutions[conflict.id] == false,
+                            onClick = { resolutions = resolutions + (conflict.id to false) },
+                            label = { Text("This device") },
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                        FilterChip(
+                            selected = resolutions[conflict.id] == true,
+                            onClick = { resolutions = resolutions + (conflict.id to true) },
+                            label = { Text("Server") },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -130,7 +158,9 @@ internal fun DeviceSyncDialog(
                         username.trim(),
                         webDavPassword,
                         encryptionPassword,
-                    ) { message ->
+                        resolutions,
+                    ) { result ->
+                        val message = result.message
                         if (message.startsWith("Device sync complete")) {
                             val delivered = lasting?.trySend(message)?.isSuccess == true
                             if (active) {
@@ -139,13 +169,14 @@ internal fun DeviceSyncDialog(
                             }
                         } else if (active) {
                             running = false
+                            conflicts = result.conflicts
                             error = message
                         }
                     }
                 },
                 modifier = Modifier.testTag("device-sync-submit"),
             ) {
-                Text("Sync now")
+                Text(if (conflicts.isEmpty()) "Sync now" else "Apply choices")
             }
         },
         dismissButton = {

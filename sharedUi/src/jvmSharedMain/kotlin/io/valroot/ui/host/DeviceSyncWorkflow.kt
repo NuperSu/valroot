@@ -3,9 +3,15 @@ package io.valroot.ui.host
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.backup.BackupService
 import io.valroot.core.backup.ByteSink
+import io.valroot.core.backup.DeviceSyncConflict
+import io.valroot.core.backup.mergeDeviceSnapshots
+import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.core.storage.StorageCheck
+import io.valroot.ui.DeviceSyncResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 internal data class DeviceSyncBase(
@@ -56,14 +62,16 @@ class DeviceSyncWorkflow(
         username: String,
         webDavPassword: String,
         encryptionPassword: String,
-        onResult: (String) -> Unit,
+        resolutions: Map<String, Boolean>,
+        onResult: (DeviceSyncResult) -> Unit,
     ) {
         if (progress.value != null) {
-            onResult("Wait for the current backup or device sync to finish.")
+            onResult(DeviceSyncResult("Wait for the current backup or device sync to finish."))
             return
         }
         progress.value = "Syncing devices…"
-        var result = "Device sync could not finish. Check the connection and try again."
+        val failed = DeviceSyncResult("Device sync could not finish. Check the connection and try again.")
+        var result = failed
         val accepted =
             try {
                 exclusive({
@@ -71,11 +79,13 @@ class DeviceSyncWorkflow(
                         try {
                             require(encryptionPassword.length >= 12) { "Use an encryption passphrase of at least 12 characters." }
                             val remote = DeviceSyncWebDav(url.trim(), username.trim(), webDavPassword)
-                            exchange(url.trim(), remote, encryptionPassword)
+                            DeviceSyncResult(exchange(url.trim(), remote, encryptionPassword, resolutions))
+                        } catch (review: ReviewRequired) {
+                            DeviceSyncResult("Choose which version to keep for each of these records.", review.conflicts)
                         } catch (failure: IllegalArgumentException) {
-                            failure.message ?: result
+                            DeviceSyncResult(failure.message ?: failed.message)
                         } catch (_: Exception) {
-                            result
+                            failed
                         }
                 }) {
                     threads.main {
@@ -88,7 +98,7 @@ class DeviceSyncWorkflow(
             }
         if (!accepted) {
             progress.value = null
-            onResult("Wait for the current refresh to finish, then sync devices.")
+            onResult(DeviceSyncResult("Wait for the current refresh to finish, then sync devices."))
         }
     }
 
@@ -96,6 +106,7 @@ class DeviceSyncWorkflow(
         url: String,
         remote: DeviceSyncRemote,
         password: String,
+        resolutions: Map<String, Boolean> = emptyMap(),
     ): String {
         val archive = Files.createTempFile(directory, ".valroot-device-sync-", ".tmp")
         val secret = password.toCharArray()
@@ -122,8 +133,21 @@ class DeviceSyncWorkflow(
                 }
             return when (deviceSyncAction(base, local, remoteHash, canJoin)) {
                 DeviceSyncAction.MISSING -> "The previously synced file is missing on the server. Restore it or choose a new file URL."
-                DeviceSyncAction.CONFLICT -> "This device and the server have different changes. Both copies have been kept."
+                DeviceSyncAction.CONFLICT ->
+                    merge(
+                        key,
+                        base,
+                        local,
+                        requireNotNull(remoteHash),
+                        archive,
+                        requireNotNull(etag),
+                        remote,
+                        password,
+                        secret,
+                        resolutions,
+                    )
                 DeviceSyncAction.SAME -> {
+                    rememberArchive(key, archive)
                     saveBase(key, DeviceSyncBase(local, requireNotNull(remoteHash)))
                     "Device sync complete. No changes to transfer."
                 }
@@ -135,39 +159,161 @@ class DeviceSyncWorkflow(
                             }
                         }
                     remote.upload(archive, etag)
+                    rememberArchive(key, archive)
                     saveBase(key, DeviceSyncBase(uploaded, uploaded))
                     "Device sync complete. This device’s data was published."
                 }
-                DeviceSyncAction.DOWNLOAD -> {
-                    val downloaded = requireNotNull(remoteHash)
-                    val outcome =
-                        backups.restoreNow(
-                            password,
-                            open = { read ->
-                                Files.newInputStream(archive).buffered().use { input ->
-                                    read { bytes, offset, length -> input.read(bytes, offset, length) }
-                                }
-                            },
-                            beforeSwap = { live, staging ->
-                                require(localFingerprint(live) == local) { "This device changed during sync. Try again." }
-                                val stagedHash = fingerprint { live.backup.fingerprintStagedDeviceSnapshot(staging, it) }
-                                val baseAfterPull = DeviceSyncBase(stagedHash, downloaded)
-                                live.backup.carryDeviceSettings(staging, key, baseAfterPull.encode())
-                            },
-                        )
-                    when {
-                        outcome == "Backup restored" -> "Device sync complete. Applied the server copy."
-                        outcome.startsWith("Backup restored; ") ->
-                            "Device sync complete. Applied the server copy; ${outcome.substringAfter("; ")}."
-                        else -> outcome
-                    }
-                }
+                DeviceSyncAction.DOWNLOAD -> install(key, archive, local, requireNotNull(remoteHash), password, "Applied the server copy.")
             }
         } finally {
             secret.fill('\u0000')
             runCatching { Files.deleteIfExists(archive) }
         }
     }
+
+    private fun merge(
+        key: String,
+        base: DeviceSyncBase?,
+        local: String,
+        remoteHash: String,
+        archive: Path,
+        etag: String,
+        remote: DeviceSyncRemote,
+        password: String,
+        secret: CharArray,
+        resolutions: Map<String, Boolean>,
+    ): String {
+        val files = host.files
+        val localDb = files.createStaging()
+        var peerDb: String? = null
+        var ancestorDb: String? = null
+        var output: Path? = null
+        try {
+            val localArchive = Files.createTempFile(directory, ".valroot-device-input-", ".tmp")
+            try {
+                host.onData {
+                    val written = writeArchive(host.current(), localArchive, secret)
+                    require(written == local) { "This device changed during sync. Try again." }
+                }
+                restoreScratch(localArchive, localDb, secret)
+            } finally {
+                Files.deleteIfExists(localArchive)
+            }
+            val peerPath = files.createStaging().also { peerDb = it }
+            restoreScratch(archive, peerPath, secret)
+            val remembered = baselineFile(key)
+            if (base != null &&
+                Files.isRegularFile(remembered) &&
+                runCatching { hashArchive(remembered, secret) }.getOrNull() == base.remote
+            ) {
+                restoreScratch(remembered, files.createStaging().also { ancestorDb = it }, secret)
+            }
+            val mergedFile = Files.createTempFile(directory, ".valroot-device-output-", ".tmp").also { output = it }
+            val merged =
+                BundledSqliteDatabase(localDb).use { db ->
+                    val conflicts = mergeDeviceSnapshots(db, peerPath, ancestorDb, resolutions)
+                    if (conflicts.isNotEmpty()) throw ReviewRequired(conflicts)
+                    writeArchive(PortfolioApplication(db, System::currentTimeMillis, StorageCheck.NONE), mergedFile, secret)
+                }
+            if (merged == local && merged == remoteHash) {
+                rememberArchive(key, archive)
+                saveBase(key, DeviceSyncBase(local, remoteHash))
+                return "Device sync complete. No changes to transfer."
+            }
+            host.onData {
+                require(localFingerprint(host.current()) == local) { "This device changed during sync. Try again." }
+            }
+            if (merged != remoteHash) remote.upload(mergedFile, etag)
+            if (merged == local) {
+                rememberArchive(key, mergedFile)
+                saveBase(key, DeviceSyncBase(local, merged))
+                return "Device sync complete. Published the reconciled records."
+            }
+            return install(key, mergedFile, local, merged, password, "Reconciled this device with the server.")
+        } finally {
+            listOfNotNull(localDb, peerDb, ancestorDb).forEach { runCatching { files.delete(it) } }
+            output?.let { runCatching { Files.deleteIfExists(it) } }
+        }
+    }
+
+    private fun restoreScratch(
+        archive: Path,
+        destination: String,
+        secret: CharArray,
+    ) {
+        BundledSqliteDatabase(destination).use { db ->
+            host.onData {
+                Files.newInputStream(archive).buffered().use { input ->
+                    host.current().backup.restoreToStaging(db, input::read, secret, allowCredentials = false)
+                }
+            }
+        }
+    }
+
+    private fun install(
+        key: String,
+        archive: Path,
+        local: String,
+        remoteHash: String,
+        password: String,
+        detail: String,
+    ): String {
+        val outcome =
+            backups.restoreNow(
+                password,
+                open = { read -> Files.newInputStream(archive).buffered().use { input -> read(input::read) } },
+                beforeSwap = { live, staging ->
+                    require(localFingerprint(live) == local) { "This device changed during sync. Try again." }
+                    val stagedHash = fingerprint { live.backup.fingerprintStagedDeviceSnapshot(staging, it) }
+                    live.backup.carryDeviceSettings(staging, key, DeviceSyncBase(stagedHash, remoteHash).encode())
+                    rememberArchive(key, archive)
+                },
+                allowCredentials = false,
+            )
+        return when {
+            outcome == "Backup restored" -> "Device sync complete. $detail"
+            outcome.startsWith(
+                "Backup restored; ",
+            ) -> "Device sync complete. $detail ${outcome.substringAfter("; ").replaceFirstChar(Char::uppercaseChar)}."
+            else -> outcome
+        }
+    }
+
+    private fun baselineFile(key: String) = directory.resolve(".valroot-sync-base-${key.substringAfter(':')}.valroot")
+
+    private fun rememberArchive(
+        key: String,
+        archive: Path,
+    ) {
+        val temp = Files.createTempFile(directory, ".valroot-device-base-", ".tmp")
+        try {
+            Files.copy(archive, temp, StandardCopyOption.REPLACE_EXISTING)
+            Files.move(temp, baselineFile(key), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            Files.deleteIfExists(temp)
+        }
+    }
+
+    private fun writeArchive(
+        app: PortfolioApplication,
+        archive: Path,
+        secret: CharArray,
+    ): String =
+        Files.newOutputStream(archive).buffered().use { output ->
+            fingerprint { app.backup.deviceSnapshot(it, secret, ByteSink(output::write)) }
+        }
+
+    private fun hashArchive(
+        archive: Path,
+        secret: CharArray,
+    ): String =
+        fingerprint { sink ->
+            Files.newInputStream(archive).buffered().use { input -> hostSnapshotAuthentication(input, secret, sink) }
+        }
+
+    internal class ReviewRequired(
+        val conflicts: List<DeviceSyncConflict>,
+    ) : IllegalArgumentException("Review the differing records before syncing.")
 
     private fun saveBase(
         key: String,
@@ -194,5 +340,14 @@ class DeviceSyncWorkflow(
         val hash = MessageDigest.getInstance("SHA-256")
         write(ByteSink(hash::update))
         return hash.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        /** Encrypted sync ancestry is part of the device data cleared by erasure. */
+        fun forgetBaselines(directory: Path) {
+            Files.newDirectoryStream(directory, ".valroot-sync-base-*.valroot").use { files ->
+                files.forEach { file -> Files.deleteIfExists(file) }
+            }
+        }
     }
 }

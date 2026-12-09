@@ -5,7 +5,8 @@ import io.valroot.core.storage.DeviceSecrets
 import io.valroot.core.storage.SEALED_SECRET
 
 /**
- * API keys and secrets: device settings (never in backups) sealed with this device's key. A value this device cannot
+ * API keys and secrets: device settings sealed with this device's key. Portable encrypted backups carry known
+ * provider credentials; device sync excludes them. A value this device cannot
  * open reads as missing, so the app asks for it again.
  */
 internal class SecretSettings(

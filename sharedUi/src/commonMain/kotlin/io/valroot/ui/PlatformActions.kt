@@ -155,9 +155,10 @@ interface PlatformActions {
         username: String,
         webDavPassword: String,
         encryptionPassword: String,
-        onResult: (String) -> Unit,
+        resolutions: Map<String, Boolean>,
+        onResult: (DeviceSyncResult) -> Unit,
     ) {
-        onResult("Device sync is unavailable on this platform.")
+        onResult(DeviceSyncResult("Device sync is unavailable on this platform."))
     }
 
     /**
@@ -508,3 +509,8 @@ fun loadOrderBook(
     } catch (_: Exception) {
         OrderBookResult.Failed("Could not load Kraken's order book.")
     }
+
+data class DeviceSyncResult(
+    val message: String,
+    val conflicts: List<io.valroot.core.backup.DeviceSyncConflict> = emptyList(),
+)

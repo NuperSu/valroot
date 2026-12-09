@@ -9,6 +9,7 @@ import io.valroot.core.market.AssetIdentity
 import io.valroot.core.market.AssetKind
 import io.valroot.core.market.AssetMetadata
 import io.valroot.core.model.AccountId
+import io.valroot.core.model.ActivityId
 import io.valroot.core.model.SourceRecordId
 import io.valroot.core.storage.RawObservation
 import io.valroot.core.storage.sha256
@@ -296,6 +297,19 @@ class SolanaService internal constructor(
         return replay
     }
 
+    /** Rebuilds disputed wallet activities from accepted transactions and reward observations. */
+    internal fun rebuildDeviceSyncHistory(ids: Set<ActivityId>): Set<ActivityId> =
+        buildSet {
+            val wallets = ownership.load().targets.filter { it.identity.networkId == SolanaIds.NETWORK_ID && it.identity.kind == "address" }
+            wallets.forEach { target ->
+                val wallet = target.identity.canonicalKey
+                val wanted = ids.filterTo(mutableSetOf()) { it.value.endsWith(":$wallet") }
+                if (wanted.isEmpty()) return@forEach
+                val replay = db.transaction { projectInTransaction(target.accountId, wallet, transactions(wallet), null, wanted) }
+                addAll(replay.activities.map { it.id }.filter { it in wanted })
+            }
+        }
+
     /**
      * Replays [all] for [wallet], continuing [resume] (a replay and the transactions added after it) when possible.
      * A full replay supersedes the wallet's transaction activities it no longer produces, except those at or after a
@@ -306,6 +320,7 @@ class SolanaService internal constructor(
         wallet: String,
         all: List<SolanaTransaction>,
         resume: Pair<SolanaDecoder.Replay, List<SolanaTransaction>>?,
+        syncActivities: Set<ActivityId>? = null,
     ): SolanaDecoder.Replay {
         val sources = mutableMapOf<String, SourceRecordId>()
 
@@ -345,8 +360,9 @@ class SolanaService internal constructor(
                         certifiedMints.isEmpty() &&
                         SolanaDecoder.canContinue(replay, added, nfts, times)
                 }
-        val existing = if (memory == null) currentActivities(wallet) else emptyList()
-        val checkpoint = if (memory == null) solanaCheckpoints.restore(wallet, available, evidence, existing) else null
+        val existing = if (memory == null && syncActivities == null) currentActivities(wallet) else emptyList()
+        val checkpoint =
+            if (memory == null && syncActivities == null) solanaCheckpoints.restore(wallet, available, evidence, existing) else null
         val prefix = memory?.first ?: checkpoint
         val suffix = memory?.second ?: available.filter { it.slot > (prefix?.last?.slot ?: -1) }
         val projected =
@@ -368,6 +384,12 @@ class SolanaService internal constructor(
             } else {
                 projected
             }
+        if (syncActivities != null) {
+            replay.activities.filter { it.id in syncActivities }.forEach { activity ->
+                if (activities.currentById(activity.id) != activity) activities.saveInTransaction(activity)
+            }
+            return replay
+        }
         val fresh = replay.activities.drop(prefix?.activities?.size ?: 0)
         registerAssets(all, replay)
         fresh.forEach { activity -> if (activities.currentById(activity.id) != activity) activities.saveInTransaction(activity) }

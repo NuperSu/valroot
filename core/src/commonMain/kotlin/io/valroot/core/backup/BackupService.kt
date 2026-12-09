@@ -16,7 +16,7 @@ class BackupService internal constructor(
         output: ByteSink,
     ) {
         val encrypted = BackupEncryption.encrypt(output, password)
-        PortableBackup.discover(db).export(db, encrypted)
+        PortableBackup.discover(db).export(db, encrypted, deviceSync = false, credentials = BackupCredentials())
         encrypted.close()
     }
 
@@ -84,9 +84,14 @@ class BackupService internal constructor(
         staging: SqliteDatabase,
         input: ByteSource,
         password: CharArray,
+        allowCredentials: Boolean = true,
     ) {
         val replacement = PortfolioApplication(staging, now)
-        PortableBackup.discover(db).restoreToStaging(staging, BackupEncryption.decrypt(input, password))
+        PortableBackup.discover(db).restoreToStaging(
+            staging,
+            BackupEncryption.decrypt(input, password),
+            credentials = if (allowCredentials) BackupCredentials() else null,
+        )
         app.settings.lockDelayMillis()?.let(replacement.settings::setLockDelay)
     }
 

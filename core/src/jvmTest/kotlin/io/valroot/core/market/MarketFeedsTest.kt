@@ -122,7 +122,7 @@ class MarketFeedsTest {
         }
     }
 
-    @Test fun apiKeyAndFeedsStayOutOfBackupsWhileConsentIsKept() {
+    @Test fun portableBackupsRestoreApiKeyAndConsentButOmitFeedCache() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { 1_800_000_000_000L }
             app.market.setConsent(true)
@@ -133,7 +133,7 @@ class MarketFeedsTest {
             BundledSqliteDatabase(":memory:").use { staging ->
                 app.backup.restoreToStaging(staging, backup, "fixture-password".toCharArray())
                 val restored = PortfolioApplication(staging) { 1_800_000_000_000L }
-                assertNull(restored.market.coingeckoApiKey())
+                assertEquals("CG-abcdefghijklmnop", restored.market.coingeckoApiKey())
                 assertNull(restored.market.overview().markets)
                 assertTrue(restored.market.consent())
             }

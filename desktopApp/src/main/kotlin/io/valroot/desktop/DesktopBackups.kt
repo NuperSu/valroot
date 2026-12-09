@@ -217,6 +217,7 @@ internal class DesktopBackups(
         username: String,
         webDavPassword: String,
         encryptionPassword: String,
-        onResult: (String) -> Unit,
-    ) = deviceSync.sync(url, username, webDavPassword, encryptionPassword, onResult)
+        resolutions: Map<String, Boolean>,
+        onResult: (io.valroot.ui.DeviceSyncResult) -> Unit,
+    ) = deviceSync.sync(url, username, webDavPassword, encryptionPassword, resolutions, onResult)
 }

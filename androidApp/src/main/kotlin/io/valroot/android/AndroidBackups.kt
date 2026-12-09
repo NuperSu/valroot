@@ -218,6 +218,6 @@ internal class AndroidBackups(
 
     private val deviceSync = DeviceSyncWorkflow(state.file.toAbsolutePath().parent, restoreHost, state.threads, state.backupWork, workflow, ::runExclusive)
 
-    fun syncDevices(url: String, username: String, webDavPassword: String, encryptionPassword: String, onResult: (String) -> Unit) =
-        deviceSync.sync(url, username, webDavPassword, encryptionPassword, onResult)
+    fun syncDevices(url: String, username: String, webDavPassword: String, encryptionPassword: String, resolutions: Map<String, Boolean>, onResult: (io.valroot.ui.DeviceSyncResult) -> Unit) =
+        deviceSync.sync(url, username, webDavPassword, encryptionPassword, resolutions, onResult)
 }

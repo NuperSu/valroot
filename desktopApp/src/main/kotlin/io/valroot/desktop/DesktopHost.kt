@@ -67,7 +67,11 @@ internal class DesktopHost(
             elapsedMillis = LockClock()::elapsedMillis,
             application = { state.app.value },
             storeName = lockStore.vaultName,
-            afterErase = { reconcileRefreshPreferences() },
+            afterErase = {
+                io.valroot.ui.host.DeviceSyncWorkflow
+                    .forgetBaselines(state.file.toAbsolutePath().parent)
+                reconcileRefreshPreferences()
+            },
             onErased = { state.dataRevision.update { it + 1 } },
         )
     private val backups =
@@ -173,8 +177,9 @@ internal class DesktopHost(
         username: String,
         webDavPassword: String,
         encryptionPassword: String,
-        onResult: (String) -> Unit,
-    ) = backups.syncDevices(url, username, webDavPassword, encryptionPassword, onResult)
+        resolutions: Map<String, Boolean>,
+        onResult: (io.valroot.ui.DeviceSyncResult) -> Unit,
+    ) = backups.syncDevices(url, username, webDavPassword, encryptionPassword, resolutions, onResult)
 
     override fun restoreBackup(
         selection: io.valroot.ui.BackupSelection,

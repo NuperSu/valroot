@@ -111,8 +111,8 @@ internal fun ColumnScope.SecurityWorkflow(
                 "This password hides the app screen. It does not encrypt the local database. " +
                     "Use device or disk encryption for storage protection."
             else ->
-                "Your portable backup is encrypted and authenticated. " +
-                    "Keep the password somewhere safe; it cannot be recovered."
+                "Your encrypted backup includes saved provider and exchange API credentials. " +
+                    "Keep the backup and its password safe."
         },
         fontSize = 13.sp,
     )

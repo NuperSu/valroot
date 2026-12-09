@@ -30,13 +30,14 @@ class DeviceSyncSettingsTest {
                             username: String,
                             webDavPassword: String,
                             encryptionPassword: String,
-                            onResult: (String) -> Unit,
+                            resolutions: Map<String, Boolean>,
+                            onResult: (DeviceSyncResult) -> Unit,
                         ) {
                             assertEquals("https://sync.example/portfolio.valroot", url)
                             assertEquals("", username)
                             assertEquals("", webDavPassword)
                             assertEquals("long test passphrase", encryptionPassword)
-                            onResult("WebDAV authentication failed")
+                            onResult(DeviceSyncResult("WebDAV authentication failed"))
                         }
                     }
                 runDesktopComposeUiTest(width = 600, height = 900) {

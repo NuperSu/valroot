@@ -621,6 +621,7 @@ class ExchangeService internal constructor(
         uid: String,
         extraRows: List<io.valroot.core.exchange.ExchangeRow>,
         assets: Map<String, AssetId>,
+        syncActivities: Set<ActivityId>? = null,
     ): ExchangeDecoded {
         val history = ExchangeProviders.of(kind).history
         val saved = account?.let { exchangeSync.rows(it) }.orEmpty()
@@ -679,6 +680,7 @@ class ExchangeService internal constructor(
         account: AccountId,
         uid: String,
         assets: Map<String, AssetId>,
+        syncActivities: Set<ActivityId>? = null,
     ): ExchangeDecoded {
         val history = ExchangeProviders.of(kind).history
         val rows = exchangeSync.rows(account)
@@ -699,9 +701,34 @@ class ExchangeService internal constructor(
             ) { asset ->
                 market.metadataAt(asset, Long.MAX_VALUE)?.decimals ?: ExchangeAssets.DECIMALS
             }
-        saveDecode(kind, account, uid, decoded, recordsFrom, snapshot.keyExpiresAtMillis)
+        if (syncActivities == null) {
+            saveDecode(kind, account, uid, decoded, recordsFrom, snapshot.keyExpiresAtMillis)
+        } else {
+            decoded.activities.filter { it.id in syncActivities }.forEach { activity ->
+                if (activities.currentById(activity.id) != activity) activities.saveInTransaction(activity)
+            }
+        }
         return decoded
     }
+
+    /** Rebuilds disputed provider records without changing unrelated accepted activities or refresh state. */
+    internal fun rebuildDeviceSyncHistory(ids: Set<ActivityId>): Set<ActivityId> =
+        buildSet {
+            ownership.load().targets.filter { it.identity.kind == "uid" }.forEach { target ->
+                val kind =
+                    io.valroot.core.exchange.ExchangeKind
+                        .ofNetwork(target.identity.networkId) ?: return@forEach
+                val prefix = "${kind.id}:${target.identity.canonicalKey}:"
+                val wanted = ids.filterTo(mutableSetOf()) { it.value.startsWith(prefix) }
+                if (wanted.isEmpty()) return@forEach
+                val assets = historyAssets(kind, target.accountId)
+                val decoded =
+                    db.transaction {
+                        rederiveInTransaction(kind, target.accountId, target.identity.canonicalKey, assets, syncActivities = wanted)
+                    }
+                addAll(decoded.activities.map { it.id }.filter { it in wanted })
+            }
+        }
 
     /**
      * Saves an exchange account's derived activities in the caller's transaction: changed ones get a revision,
