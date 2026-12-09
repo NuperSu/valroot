@@ -239,6 +239,9 @@ class PriceService internal constructor(
             putSetting("price_source_consent", accepted.toString())
         }
 
+    /** Cancels an in-flight history download without setting consent. */
+    fun invalidateSourceRequests() = putSetting("price_source_generation", requestNonce())
+
     internal fun requestNonce() = "${kotlin.random.Random.nextLong()}:${kotlin.random.Random.nextLong()}"
 
     fun fetchHistory(

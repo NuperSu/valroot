@@ -272,6 +272,13 @@ internal fun ProductDialogs(
     if (dialog == "utxo") {
         UtxoReviewDialog(app, host) { setDialog(null) }
     }
+    if (dialog == "device-sync" && host.deviceSyncSupported) {
+        DeviceSyncDialog(
+            host = host,
+            close = { setDialog(null) },
+            notify = { setMessage(it) },
+        )
+    }
     if (csvImport) {
         // Closing an import opened from Add returns to Add's choices, as Back does from its other steps.
         CsvImportFlow(app, host, onClose = {
@@ -299,6 +306,7 @@ internal fun ProductDialogs(
     }
     if (dialog != null &&
         dialog != "wallet" &&
+        dialog != "device-sync" &&
         dialog != "add" &&
         dialog != ProductDialog.ACTIVITY.key &&
         snapshot != null

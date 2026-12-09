@@ -5,6 +5,7 @@ import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.core.storage.readBoundedText
 import io.valroot.ui.host.BackupWorkflow
+import io.valroot.ui.host.DeviceSyncWorkflow
 import io.valroot.ui.host.JvmDatabaseFiles
 import io.valroot.ui.host.RestoreHost
 import kotlinx.coroutines.flow.update
@@ -141,7 +142,7 @@ internal class DesktopBackups(
         onResult: (String) -> Unit,
     ) = workflow.restore(
         password,
-        { task, released -> state.syncQueue.tryStart(onReleased = released, task = task) },
+        ::runExclusive,
         { read -> Files.newInputStream(path).buffered().use { input -> read { b, o, l -> input.read(b, o, l) } } },
         onResult,
     )
@@ -202,4 +203,20 @@ internal class DesktopBackups(
         }
 
     private val workflow = BackupWorkflow(restoreHost, state.threads, state.backupWork)
+
+    private fun runExclusive(
+        task: () -> Unit,
+        released: () -> Unit,
+    ): Boolean = state.syncQueue.tryStart(onReleased = released, task = task)
+
+    private val deviceSync =
+        DeviceSyncWorkflow(state.file.toAbsolutePath().parent, restoreHost, state.threads, state.backupWork, workflow, ::runExclusive)
+
+    fun syncDevices(
+        url: String,
+        username: String,
+        webDavPassword: String,
+        encryptionPassword: String,
+        onResult: (String) -> Unit,
+    ) = deviceSync.sync(url, username, webDavPassword, encryptionPassword, onResult)
 }

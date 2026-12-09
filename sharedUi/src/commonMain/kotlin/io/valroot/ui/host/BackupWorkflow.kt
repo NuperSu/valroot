@@ -120,6 +120,7 @@ class BackupWorkflow(
     internal fun restoreNow(
         password: String,
         open: ((ByteSource) -> Unit) -> Unit,
+        beforeSwap: ((PortfolioApplication, BundledSqliteDatabase) -> Unit)? = null,
     ): String {
         val files = host.files
         var staging: String? = null
@@ -143,6 +144,10 @@ class BackupWorkflow(
             }
             host.onData {
                 host.underWriteGate {
+                    if (beforeSwap != null) {
+                        BundledSqliteDatabase(staging).use { beforeSwap(host.current(), it) }
+                        files.flush(staging)
+                    }
                     host.closeLive()
                     try {
                         // Another connection still holding a write-ahead log would replay it into the restored file.

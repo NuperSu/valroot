@@ -12,7 +12,7 @@ This page summarizes implemented product areas and open acceptance gates. Implem
 - **Exchanges and imports:** read-only Bybit, Binance and MEXC connections, HyperCore tracking through an EVM wallet, Valroot CSV import, exchange export import and Ledger Live operations import. See [exchange connections and HyperCore](exchanges.md), [exchange imports](exchange-imports.md) and [Ledger Live import](ledger-live-import.md).
 - **Portfolio and ledger:** exact asset quantities, transaction entry and correction, accounting projections, portfolio views and contextual asset/account details.
 - **Market data and reporting:** linked asset pricing, market feeds, portfolio insights and notifications, with definitions and provider limits documented in [market data](market-data.md), [insights](insights.md) and [notifications](notifications.md).
-- **Local data controls:** encrypted backup and restore, export, privacy lock, device settings and data removal.
+- **Local data controls:** encrypted backup and restore, export, privacy lock, device settings and data removal. Android and desktop can [sync encrypted snapshots through a WebDAV server](device-sync.md).
 
 These areas have differing levels of platform, provider and end-to-end evidence. Their presence does not imply every workflow or release gate has passed.
 

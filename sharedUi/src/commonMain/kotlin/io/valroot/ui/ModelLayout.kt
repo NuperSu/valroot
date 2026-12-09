@@ -342,6 +342,7 @@ internal fun ModelLayout(
                             hasAlchemyKey = hasAlchemyKey,
                             hasOneInchKey = hasOneInchKey,
                             hasEtherscanKey = hasEtherscanKey,
+                            deviceSyncSupported = host.deviceSyncSupported,
                         ),
                     notifications = { NotificationSettingsSection(app, host) },
                     csvImports = { CsvImportHistorySection(app, host, onChanged = { onRevision() }) },

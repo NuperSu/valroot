@@ -1,0 +1,56 @@
+package io.valroot.ui
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.onboarding.OnboardingAction
+import io.valroot.core.storage.BundledSqliteDatabase
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+@OptIn(ExperimentalTestApi::class)
+class DeviceSyncSettingsTest {
+    @Test
+    fun settingsStartsAnExplicitSyncAndKeepsErrorsVisible() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { platform ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                val host =
+                    object : PlatformActions by platform {
+                        override val deviceSyncSupported = true
+
+                        override fun syncDevices(
+                            url: String,
+                            username: String,
+                            webDavPassword: String,
+                            encryptionPassword: String,
+                            onResult: (String) -> Unit,
+                        ) {
+                            assertEquals("https://sync.example/portfolio.valroot", url)
+                            assertEquals("", username)
+                            assertEquals("", webDavPassword)
+                            assertEquals("long test passphrase", encryptionPassword)
+                            onResult("WebDAV authentication failed")
+                        }
+                    }
+                runDesktopComposeUiTest(width = 600, height = 900) {
+                    setContent { ValrootApp(app, host) }
+                    openSettings()
+                    openSettingsRow("settings-data")
+                    openSettingsRow("settings-device-sync")
+                    onNodeWithTag("device-sync-submit").assertIsNotEnabled()
+                    onNodeWithTag("device-sync-url").performTextInput("https://sync.example/portfolio.valroot")
+                    onNodeWithTag("device-sync-encryption-password").performTextInput("long test passphrase")
+                    onNodeWithTag("device-sync-submit").performClick()
+                    onNodeWithText("WebDAV authentication failed").assertExists()
+                }
+            }
+        }
+    }
+}

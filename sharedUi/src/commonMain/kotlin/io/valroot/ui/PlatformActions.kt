@@ -148,6 +148,18 @@ interface PlatformActions {
      */
     val backupWork: StateFlow<String?> get() = noBackupWork
 
+    val deviceSyncSupported: Boolean get() = false
+
+    fun syncDevices(
+        url: String,
+        username: String,
+        webDavPassword: String,
+        encryptionPassword: String,
+        onResult: (String) -> Unit,
+    ) {
+        onResult("Device sync is unavailable on this platform.")
+    }
+
     /**
      * Whether pulling a page down refreshes prices, as on a phone; there the header needs no refresh button. Off on
      * desktop, where a mouse or trackpad scroll would only reveal the indicator, and the refresh button stays.

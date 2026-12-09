@@ -1,5 +1,9 @@
 # Foundation validation
 
+## Device sync — 2026-12-09
+
+Two isolated Valroot databases exchanged encrypted snapshots in both directions. Tests cover receiving into an empty portfolio, preserving device settings, rejecting an incorrect passphrase, and retaining both copies when the devices diverge. The Settings dialog was exercised in a virtual display. A localhost HTTPS server verified conditional file creation and replacement, download, and HTTP 412 for a stale write. The JVM and Android host suites passed 1,387 tests, and the Linux desktop JAR and Android debug APK built. A live transfer between Android and desktop remains to be checked. See [device sync](device-sync.md).
+
 ## Large-wallet snapshot and history — 2026-12-03
 
 `./gradlew :core:bitcoinHeapStress -PbitcoinStressTransactions=100000` passed on JDK 25 with a 64 MiB heap cap. The fixture completes two Bitcoin refreshes, verifies 100,049 activity records and an exact 100,000-satoshi balance, then opens a 50-row snapshot. The last Bitcoin-filtered page returns 50 rows and the same total. The historical chart begins at the first confirmed activity and ends at the exact current holding. In this local run the cold snapshot took 6.2 s, the last filtered page 1.1 s, and the chart bounds and three samples 5.2 s. The expanded replay checks also completed in the same process.

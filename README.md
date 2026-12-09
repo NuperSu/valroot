@@ -6,6 +6,8 @@ Track [Bitcoin addresses, public descriptors and xpub wallets](docs/bitcoin-wall
 
 Valroot stores exact amounts in SQLite and keeps a versioned ledger with source records, ownership scopes, user corrections and reconciliation. It calculates historical holdings, values assets with saved prices, tracks FIFO lots and exports encrypted portable backups. See the [release limits and recovery instructions](docs/release.md), [Gate D audit](docs/gate-d-audit.md) and [roadmap status](docs/roadmap-status.md).
 
+[Sync Android and desktop using your WebDAV server](docs/device-sync.md).
+
 ## Build and run
 
 Use JDK 25 and an Android SDK with platform 37 (`platforms;android-37.0`) and build tools 36.0.0. Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in untracked `local.properties`.

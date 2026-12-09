@@ -85,6 +85,13 @@ class PortableBackup(
                 "bitcoin_graph_utxo_diffs",
             )
         private const val PAGE = 500
+
+        // Each installation projects these tables from the ledger at its own clock time.
+        private val deviceSyncDerivedTables = setOf("holdings_balances", "holdings_deltas", "holdings_events")
+        internal val deviceSyncLocalSettings =
+            "key IN ('device_name', 'hide_amounts', 'source_consent', 'refresh_automatic', 'refresh_wifi_only', " +
+                "'price_source_consent', 'price_source_generation', 'market_data_consent', 'order_book_consent', 'kraken_retry_after') " +
+                "OR key GLOB 'automatic_price_*'"
         private val excludedTables =
             (
                 BitcoinScanStage.SCRATCH_TABLES + io.valroot.core.market.MarketFeedRepository.LOCAL_TABLES +
@@ -135,6 +142,12 @@ class PortableBackup(
     fun export(
         db: SqliteDatabase,
         sink: ByteSink,
+    ) = export(db, sink, deviceSync = false)
+
+    internal fun export(
+        db: SqliteDatabase,
+        sink: ByteSink,
+        deviceSync: Boolean,
     ) = db.readTransaction {
         val out = FieldWriter(sink)
         out.field(MAGIC)
@@ -156,12 +169,18 @@ class PortableBackup(
             columns.forEach(out::field)
             var rows = 0L
             var after = Long.MIN_VALUE
+            val filter =
+                when {
+                    deviceSync && table in deviceSyncDerivedTables -> " AND 0"
+                    deviceSync && table == "application_settings" -> " AND NOT ($deviceSyncLocalSettings)"
+                    else -> ""
+                }
             while (true) {
                 val page =
                     db.query(
                         "SELECT rowid, ${columns.joinToString(
                             ",",
-                        )} FROM $table WHERE rowid > CAST(? AS INTEGER) ORDER BY rowid LIMIT $PAGE",
+                        )} FROM $table WHERE rowid > CAST(? AS INTEGER)$filter ORDER BY rowid LIMIT $PAGE",
                         listOf(after.toString()),
                     )
                 page.forEach { row ->

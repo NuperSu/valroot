@@ -135,6 +135,16 @@ internal class AndroidHost(
     /** The opened backup still waiting for the restore dialog, kept across activity recreation. */
     val pendingBackup: android.net.Uri? get() = state.openedBackupUri
 
+    override val deviceSyncSupported: Boolean get() = true
+
+    override fun syncDevices(
+        url: String,
+        username: String,
+        webDavPassword: String,
+        encryptionPassword: String,
+        onResult: (String) -> Unit,
+    ) = backups.syncDevices(url, username, webDavPassword, encryptionPassword, onResult)
+
     override fun restoreBackup(
         selection: io.valroot.ui.BackupSelection,
         password: String,

@@ -1,5 +1,6 @@
 package io.valroot.ui.host
 
+import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.backup.ByteArraySource
 import io.valroot.core.storage.BundledSqliteDatabase
@@ -9,6 +10,7 @@ import java.nio.file.Path
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -25,7 +27,9 @@ class BackupWorkflowTest {
         override fun main(block: () -> Unit) = block()
     }
 
-    private inner class Host : RestoreHost {
+    private class Host(
+        private val file: Path,
+    ) : RestoreHost {
         var db = BundledSqliteDatabase(file.toString())
         var app = PortfolioApplication(db) { 1_700_000_000_000 }
         var paused = false
@@ -66,7 +70,7 @@ class BackupWorkflowTest {
         }
     }
 
-    private val host = Host()
+    private val host = Host(file)
     private val progress = MutableStateFlow<String?>(null)
     private val workflow = BackupWorkflow(host, Immediate, progress)
 
@@ -226,5 +230,125 @@ class BackupWorkflowTest {
         val archive = backupOfDemoData("backup password")
         assertEquals("Wait for the active sync to finish, then restore", restore(archive, "backup password") { _, _ -> false })
         assertNull(progress.value)
+    }
+
+    private class Remote : DeviceSyncRemote {
+        var version = 0
+        private var archive: ByteArray? = null
+
+        override fun download(destination: Path): String? {
+            val current = archive ?: return null
+            Files.write(destination, current)
+            return version.toString()
+        }
+
+        override fun upload(
+            source: Path,
+            previousEtag: String?,
+        ) {
+            assertEquals(version.takeIf { archive != null }?.toString(), previousEtag)
+            archive = Files.readAllBytes(source)
+            version++
+        }
+    }
+
+    private fun deviceSync(target: Host): DeviceSyncWorkflow {
+        val backupWork = MutableStateFlow<String?>(null)
+        return DeviceSyncWorkflow(directory, target, Immediate, backupWork, BackupWorkflow(target, Immediate, backupWork)) { _, _ -> false }
+    }
+
+    @Test fun deviceSyncTransfersInBothDirectionsAndPreservesDeviceSettings() {
+        val remote = Remote()
+        val first = deviceSync(host)
+        val other = Host(directory.resolve("other.sqlite"))
+        try {
+            val second = deviceSync(other)
+            val endpoint = "https://sync.example/portfolio.valroot"
+            val password = "shared backup password"
+            host.app.demo.seed()
+            host.app.settings.setHideAmounts(true)
+            host.app.sources.setConsent(true)
+            host.app.backup.saveDeviceSyncState("first-device-key", "first")
+            other.app.backup.saveDeviceSyncState("second-device-key", "second")
+
+            assertTrue(first.exchange(endpoint, remote, password).contains("published"))
+            assertFailsWith<IllegalArgumentException> { second.exchange(endpoint, remote, "incorrect passphrase") }
+            assertTrue(
+                other.app
+                    .snapshot()
+                    .activities
+                    .isEmpty(),
+            )
+            assertTrue(second.exchange(endpoint, remote, password).contains("Applied"))
+            assertEquals(host.app.snapshot().activities, other.app.snapshot().activities)
+            assertEquals("second", other.app.backup.deviceSyncState("second-device-key"))
+            assertNull(other.app.backup.deviceSyncState("first-device-key"))
+            assertFalse(
+                other.app.settings
+                    .general()
+                    .hideAmounts,
+            )
+            assertFalse(other.app.sources.consent())
+            assertEquals("Device sync complete. No changes to transfer.", second.exchange(endpoint, remote, password))
+            assertEquals(1, remote.version)
+
+            other.app.settings.setCostBasisMethod(CostBasisMethod.AVERAGE)
+            assertTrue(second.exchange(endpoint, remote, password).contains("published"))
+            assertTrue(first.exchange(endpoint, remote, password).contains("Applied"))
+            assertEquals(
+                CostBasisMethod.AVERAGE,
+                host.app.settings
+                    .general()
+                    .costBasisMethod,
+            )
+            assertTrue(
+                host.app.settings
+                    .general()
+                    .hideAmounts,
+            )
+            assertTrue(host.app.sources.consent())
+            assertEquals("first", host.app.backup.deviceSyncState("first-device-key"))
+
+            host.app.settings.setTheme("light")
+            other.app.settings.setShowPortfolioChart(false)
+            assertTrue(second.exchange(endpoint, remote, password).contains("published"))
+            assertTrue(first.exchange(endpoint, remote, password).contains("different changes"))
+            assertEquals("light", host.app.settings.theme())
+            assertTrue(
+                host.app.settings
+                    .general()
+                    .showPortfolioChart,
+            )
+            assertEquals(3, remote.version)
+        } finally {
+            other.db.close()
+        }
+    }
+
+    @Test fun deviceSyncDoesNotReplaceAnUnlinkedPortfolioOrRecreateAMissingRemoteFile() {
+        val remote = Remote()
+        val device = deviceSync(host)
+        val endpoint = "https://sync.example/portfolio.valroot"
+        val password = "shared backup password"
+        host.app.demo.seed()
+        assertTrue(device.exchange(endpoint, remote, password).contains("published"))
+        val unlinked = Host(directory.resolve("unlinked.sqlite"))
+        try {
+            unlinked.app.demo.seed()
+            unlinked.app.settings.setShowPortfolioChart(false)
+            assertTrue(deviceSync(unlinked).exchange(endpoint, remote, password).contains("different changes"))
+            assertFalse(
+                unlinked.app.settings
+                    .general()
+                    .showPortfolioChart,
+            )
+            assertEquals(1, remote.version)
+
+            val missing = Remote()
+            assertTrue(device.exchange(endpoint, missing, password).contains("missing"))
+            assertEquals(0, missing.version)
+        } finally {
+            unlinked.db.close()
+        }
     }
 }

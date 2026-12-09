@@ -166,6 +166,16 @@ internal class DesktopHost(
         onResult: (String) -> Unit,
     ) = backups.saveBackup(password, onResult)
 
+    override val deviceSyncSupported: Boolean get() = true
+
+    override fun syncDevices(
+        url: String,
+        username: String,
+        webDavPassword: String,
+        encryptionPassword: String,
+        onResult: (String) -> Unit,
+    ) = backups.syncDevices(url, username, webDavPassword, encryptionPassword, onResult)
+
     override fun restoreBackup(
         selection: io.valroot.ui.BackupSelection,
         password: String,

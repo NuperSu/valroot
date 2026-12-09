@@ -76,6 +76,7 @@ internal data class SettingsDevice(
     val hasHeliusKey: Boolean = false,
     val hasOneInchKey: Boolean = false,
     val hasEtherscanKey: Boolean = false,
+    val deviceSyncSupported: Boolean = false,
 )
 
 private fun lockDelayLabel(millis: Long) =
@@ -465,6 +466,12 @@ internal fun ColumnScope.ProductSettings(
             SettingsSectionLabel("Backup and restore")
             SettingsActionRow("Create Encrypted Backup", tag = "settings-backup") { actions.onDialog("backup") }
             SettingsActionRow("Restore From Backup", tag = "settings-restore") { actions.onDialog("restore") }
+            if (device.deviceSyncSupported) {
+                SettingsActionRow(
+                    "Sync with another device",
+                    tag = "settings-device-sync",
+                ) { actions.onDialog("device-sync") }
+            }
             SettingsSectionLabel("History and files")
             SettingsActionRow("Full Transaction History", tag = "settings-history") { onAdvanced(Page.ACTIVITY) }
             SettingsActionRow("Export Data (CSV)", tag = "settings-export") { actions.onExportCsv() }

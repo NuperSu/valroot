@@ -43,6 +43,7 @@ internal enum class ProductDialog(
     RESTORE("restore"),
     RULE("rule"),
     SYNC("sync"),
+    DEVICE_SYNC("device-sync"),
     UTXO("utxo"),
     WALLET("wallet"),
     WIPE("wipe"),

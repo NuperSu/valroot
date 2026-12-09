@@ -4,6 +4,7 @@ import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.core.storage.readBoundedText
 import io.valroot.ui.host.BackupWorkflow
+import io.valroot.ui.host.DeviceSyncWorkflow
 import io.valroot.ui.host.JvmDatabaseFiles
 import io.valroot.ui.host.RestoreHost
 import kotlinx.coroutines.flow.update
@@ -137,16 +138,7 @@ internal class AndroidBackups(
         onResult: (String) -> Unit,
     ) = workflow.restore(
         password,
-        { task, released ->
-            RefreshWorker.syncExecutor.execute {
-                try {
-                    task()
-                } finally {
-                    released()
-                }
-            }
-            true
-        },
+        ::runExclusive,
         { read -> state.files.read(uri) { input -> read { b, o, l -> input.read(b, o, l) } } },
         onResult,
     )
@@ -175,7 +167,7 @@ internal class AndroidBackups(
                 AutomaticPriceGate.paused = true
                 PriceHistoryWorker.invalidate()
                 // This short transaction waits for earlier price commits and invalidates their consent generation.
-                app.prices.setSourceConsent(app.prices.sourceConsent())
+                app.prices.invalidateSourceRequests()
             }
 
             override fun resumeBackgroundWork() {
@@ -212,4 +204,20 @@ internal class AndroidBackups(
         }
 
     private val workflow = BackupWorkflow(restoreHost, state.threads, state.backupWork)
+
+    private fun runExclusive(task: () -> Unit, released: () -> Unit): Boolean {
+        RefreshWorker.syncExecutor.execute {
+            try {
+                task()
+            } finally {
+                released()
+            }
+        }
+        return true
+    }
+
+    private val deviceSync = DeviceSyncWorkflow(state.file.toAbsolutePath().parent, restoreHost, state.threads, state.backupWork, workflow, ::runExclusive)
+
+    fun syncDevices(url: String, username: String, webDavPassword: String, encryptionPassword: String, onResult: (String) -> Unit) =
+        deviceSync.sync(url, username, webDavPassword, encryptionPassword, onResult)
 }
