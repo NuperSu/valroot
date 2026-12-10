@@ -60,14 +60,19 @@ class AverageCostReplayTest {
     }
 
     @Test
-    fun interleavedHighPrecisionTradesRetainExactBasis() {
+    fun interleavedHighPrecisionTradesRetainExactBasis() = checkInterleavedBasis(400)
+
+    @Test
+    fun interleavedTradesWithDenominatorsOver65536BitsRetainExactBasis() = checkInterleavedBasis(1_300)
+
+    private fun checkInterleavedBasis(pairs: Int) {
         val account = AccountId("account")
         val asset = AssetId("asset")
         val quote = AssetId("quote")
         val quantity = ExactInteger.parse("1234567890123456789")
         val actions =
             buildList {
-                for (index in 1..400) {
+                for (index in 1..pairs) {
                     add(
                         AccountingAction.Acquisition(
                             ActivityId("buy-$index"),
@@ -102,16 +107,14 @@ class AverageCostReplayTest {
             )
         val consumed = Rational.sum(report.disposals.map { it.basis!! })
         val open = Rational.sum(report.lots.map { it.basis!! })
-        println("Average cost 400 interleaved precise pairs with exact aggregation: ${(System.nanoTime() - start) / 1_000_000} ms")
-        assertEquals(Rational.of("8079800"), consumed + open)
-        assertEquals(ExactInteger.parse("80200"), report.lots.fold(ExactInteger.ZERO) { sum, lot -> sum + lot.quantity })
+        println("Average cost $pairs interleaved precise pairs with exact aggregation: ${(System.nanoTime() - start) / 1_000_000} ms")
+        val remainder = pairs * (pairs + 1) / 2
+        assertEquals(Rational.of((19_999 * pairs + remainder).toString()), consumed + open)
+        assertEquals(ExactInteger.parse(remainder.toString()), report.lots.fold(ExactInteger.ZERO) { sum, lot -> sum + lot.quantity })
         assertEquals(Rational.of("20000") * Rational(quantity - ExactInteger.parse("1"), quantity), report.disposals.first().basis)
         assertEquals(
             true,
-            report.lots
-                .last()
-                .basis!!
-                .denominator.canonical.length > 6_000,
+            open.denominator.canonical.length > if (pairs == 400) 6_000 else 19_729,
         )
     }
 }

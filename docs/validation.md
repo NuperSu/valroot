@@ -11,6 +11,15 @@ A JDK 25 benchmark timed accounting reports and exact basis totals on the same i
 
 The alternating-trade fixture produces reduced fractions with more than 6,000 denominator digits and verifies exact conservation of quantity and basis across disposed and open lots. The arithmetic oracle checks batched totals against pairwise addition, including signed values with both shared and independent denominators. Accounting reads a consistent ledger and price snapshot before running replay and gains projections on a CPU worker.
 
+A larger JDK 25 run times the same exact replay and aggregation at 1,000 and 1,300 trade pairs. The baseline is one timed run on `9dd53975`. The current figures are medians of five runs per method. Both builds warmed up with two runs per method on the 400-pair fixture.
+
+| Trade pairs | FIFO baseline | FIFO current | Average cost baseline | Average cost current |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 18.1 ms | 11.9 ms | 655.0 ms | 637.4 ms |
+| 1,300 | 15.0 ms | 10.5 ms | 18,572.5 ms | 1,149.2 ms |
+
+The 1,300-pair test verifies exact basis and quantity with denominators above 65,536 bits. The JVM reducer allows large shared factors and splits independent groups into bounded batches.
+
 ## Device reconciliation and credential recovery — 2026-12-09
 
 The packaged desktop client merged independently refreshed Android and desktop snapshots over a disposable HTTPS WebDAV URL. Starting with either snapshot produced the same current ledger movements and prices. The merge retained the confirmed activity identities, raw source revisions and quote times from both inputs. SQLite integrity and foreign-key checks passed. A separate server probe verified locked updates and stale-write rejection.

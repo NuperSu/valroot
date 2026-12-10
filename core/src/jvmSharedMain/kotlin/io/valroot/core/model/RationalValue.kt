@@ -76,12 +76,22 @@ internal actual class RationalValue private constructor(
 
         actual fun sum(values: List<RationalValue>): RationalValue {
             if (values.size < 4 || values.none { it.d.bitLength() >= 128 }) return sumReduced(values)
-            // Accumulate over one least common denominator. Large shared denominators otherwise make each addition
-            // reduce an almost-coprime numerator again. Bound the intermediate when independent denominators grow.
+            return sumBatches(values, maxOf(65_536L, values.maxOf { it.d.bitLength() }.toLong() + 8_192))
+        }
+
+        private fun sumBatches(
+            values: List<RationalValue>,
+            maxBits: Long,
+        ): RationalValue {
+            if (values.size < 4) return sumReduced(values)
+            // Allow large shared denominators. Split when combining independent denominators adds too many bits.
             var denominator = BigInteger.ONE
             values.forEach { value ->
                 if (denominator != value.d) denominator = (denominator / denominator.gcd(value.d)) * value.d
-                if (denominator.bitLength() > 65_536) return sumReduced(values)
+                if (denominator.bitLength() > maxBits) {
+                    val middle = values.size / 2
+                    return sumBatches(values.subList(0, middle), maxBits).add(sumBatches(values.subList(middle, values.size), maxBits))
+                }
             }
             val numerator = values.fold(BigInteger.ZERO) { sum, value -> sum + value.n * (denominator / value.d) }
             return RationalValue(reduce(numerator, denominator))

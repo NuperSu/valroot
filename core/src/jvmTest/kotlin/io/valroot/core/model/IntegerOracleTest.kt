@@ -103,4 +103,17 @@ class IntegerOracleTest {
         assertEquals(values.fold(Rational.ZERO) { sum, value -> sum + value }, Rational.sum(values))
         assertEquals(Rational.ZERO, Rational.sum(emptyList()))
     }
+
+    @Test
+    fun batchSumRemainsExactWhenIndependentDenominatorsExceedTheBatchLimit() {
+        val primes = listOf(2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53)
+        val values =
+            primes.map { prime ->
+                val denominator = BigInteger.valueOf(prime.toLong()).pow(1_200)
+                Rational(ExactInteger.parse("1"), ExactInteger.parse(denominator.toString()))
+            }
+        val sum = values.fold(Rational.ZERO, Rational::plus)
+        assertEquals(sum, Rational.sum(values))
+        assertEquals(Rational.ZERO, Rational.sum(values + values.map { Rational.ZERO - it }))
+    }
 }
