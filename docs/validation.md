@@ -1,5 +1,11 @@
 # Foundation validation
 
+## Android dependency and build audit — 2026-12-10
+
+The Android release runtime graph resolves through Google Maven and Maven Central. The resolved modules and the compiled APK contain no Firebase, Google Play Services or Crashlytics. The APK bundles native libraries from AndroidX Graphics, AndroidX SQLite and ACINQ secp256k1. Its ZIP entries and the three native libraries' load segments pass 16 KiB alignment checks.
+
+OpenJDK 25 and the Gradle wrapper built the unsigned release from a clean source export using the local dependency cache. The export build and working-copy build agree on all ZIP entry payloads except Git revision metadata. The unsigned and debug-signed releases from the working copy contain identical ZIP entries and payloads. The signed APK's signature verifies and its signing block contains no Google Play dependency metadata. The default release signing guard rejected a missing configuration. See [build instructions](../README.md#build-and-run). F-Droid's scanner and build server have yet to validate the release.
+
 ## Average-cost replay — 2026-12-10
 
 A JDK 25 benchmark timed accounting reports and exact basis totals on the same inputs with build `a3c9d252` and the batched-total implementation. Each result is the median of seven timed runs per method after two warm-up runs, alternating between FIFO and average cost.

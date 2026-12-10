@@ -10,18 +10,28 @@ Valroot stores exact amounts in SQLite and keeps a versioned ledger with source 
 
 ## Build and run
 
-Use JDK 25 and an Android SDK with platform 37 (`platforms;android-37.0`) and build tools 36.0.0. Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in untracked `local.properties`.
+Use OpenJDK 25. To build Android from a terminal, install the Android SDK command-line tools, set `ANDROID_HOME` to the SDK directory, and run `sdkmanager` from its `cmdline-tools/latest/bin` directory or add it to your `PATH`. Either set `JAVA_HOME` to OpenJDK 25 or put its `bin` directory on your `PATH`.
 
 ```sh
-./gradlew -Pvalroot.signing=debug ktlintCheck :core:jvmTest :core:testAndroidHostTest :sharedUi:jvmTest :desktopApp:test :uiModel:test :androidApp:lintDebug :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest :androidApp:assembleRelease :desktopApp:packageUberJarForCurrentOS :desktopApp:createDistributable
+sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+sdkmanager --licenses
+./gradlew -Pvalroot.signing=unsigned :androidApp:assembleRelease
+```
+
+The unsigned APK is `androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk`. This is the standard release build for independent signing, including F-Droid packaging. Android Studio is optional. Valroot uses AndroidX WorkManager and Android system notifications. Its Android release has no Firebase or Google Play Services dependency.
+
+To run the checks and build both apps:
+
+```sh
+./gradlew -Pvalroot.signing=unsigned ktlintCheck :core:jvmTest :core:testAndroidHostTest :sharedUi:jvmTest :desktopApp:test :uiModel:test :androidApp:lintDebug :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest :androidApp:assembleRelease :desktopApp:packageUberJarForCurrentOS :desktopApp:createDistributable
 ./gradlew :desktopApp:run
 ```
 
 Headless shared UI tests need an X display. On Linux, use Xvfb with `SKIKO_RENDER_API=SOFTWARE`.
 
-For a fresh Android 8.0+ development install, use Android Studio or build the debug APK with `./gradlew :androidApp:assembleDebug`. The APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
+For a fresh Android 8.0+ development install, build the debug APK with `./gradlew :androidApp:assembleDebug`. The APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 
-To update a release installation and keep its data, configure the same signing key as the installed APK. The default configuration file is `~/.config/valroot-release/signing.properties`; `-Pvalroot.signing=<file>` names another. A release build fails without a key whose certificate matches `androidApp/release-certificate.sha256`. `-Pvalroot.signing=debug` signs it with the debug key instead, for checks only, as in the command above. See the [release signing and recovery instructions](docs/release.md#builds).
+To update a Valroot release installation and keep its data, configure the same signing key as the installed APK. The default configuration file is `~/.config/valroot-release/signing.properties`; `-Pvalroot.signing=<file>` names another. By default the release build requires a key whose certificate matches `androidApp/release-certificate.sha256`. See the [release signing and recovery instructions](docs/release.md#builds).
 
 Find the phone's serial with `adb devices -l`, then update Valroot in its current Android profile:
 

@@ -45,7 +45,7 @@ jobs:
         env:
           SKIKO_RENDER_API: SOFTWARE
         run: >-
-          xvfb-run -a ./gradlew --stacktrace --continue -Pvalroot.signing=debug
+          xvfb-run -a ./gradlew --stacktrace --continue -Pvalroot.signing=unsigned
           ktlintCheck
           :core:jvmTest
           :core:testAndroidHostTest
@@ -136,7 +136,7 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Test and build the installer
-        run: ./gradlew --stacktrace -Pvalroot.signing=debug :core:jvmTest :desktopApp:test :desktopApp:${{ matrix.installer }}
+        run: ./gradlew --stacktrace :core:jvmTest :desktopApp:test :desktopApp:${{ matrix.installer }}
 
       - name: Mount and smoke launch the macOS installer
         if: runner.os == 'macOS'

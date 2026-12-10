@@ -6,11 +6,10 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
-// Release builds are signed with the release key, which lives outside the repository, and fail without it.
-// `-Pvalroot.signing=debug` signs a release build with the debug key instead, for checks (CI) that never install over a
-// real installation; `-Pvalroot.signing=<file>` reads the key from another properties file.
+// Release builds use the pinned key by default. Distributors can request an unsigned APK for their own signing.
 val signingChoice: String? = providers.gradleProperty("valroot.signing").orNull
 val debugSignedRelease = signingChoice == "debug"
+val unsignedRelease = signingChoice == "unsigned"
 val releaseSigning = file(signingChoice ?: (System.getProperty("user.home") + "/.config/valroot-release/signing.properties"))
 
 // The certificate installed copies are signed with; any other key could not update them without erasing their data.
@@ -20,7 +19,7 @@ val pinnedCertificate = file("release-certificate.sha256").readText().trim().low
 var releaseKey: Properties? = null
 val releaseSigningProblem: String? =
     when {
-        debugSignedRelease -> null
+        debugSignedRelease || unsignedRelease -> null
         !releaseSigning.isFile -> "no release signing configuration at $releaseSigning"
         else -> {
             val values = Properties().apply { releaseSigning.inputStream().use { load(it) } }
@@ -96,11 +95,14 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Without a usable release key the packaging task below fails, unless debug signing was asked for.
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = if (debugSignedRelease) signingConfigs.getByName("debug") else signingConfigs.findByName("release")
         }
     }
     buildFeatures { compose = true }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
     lint {
         warningsAsErrors = true
         // The release targets phones only; ChromeOS's x86_64 laptops are not supported.
@@ -109,8 +111,8 @@ android {
 }
 val releaseSigningFailure =
     releaseSigningProblem?.let {
-        "Valroot release signing: $it. Configure the release key (docs/release.md), or pass -Pvalroot.signing=debug " +
-            "for a build that is never installed over a release copy."
+        "Valroot release signing: $it. Configure the release key (docs/release.md), use -Pvalroot.signing=unsigned " +
+            "for independent signing, or use -Pvalroot.signing=debug for local checks."
     }
 // The check runs first in every release build, before the slow shrinking step.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
