@@ -267,8 +267,8 @@ class InteractiveChartTest {
                 app.settings.setLandingPage(LandingPage.PORTFOLIO)
                 runDesktopComposeUiTest(width = 600, height = 1600) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-stats").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("Cost basis").assertExists()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("insights-cost-basis").assertDoesNotExist()
                     onNodeWithTag("portfolio-allocation").assertDoesNotExist()
                     // A portfolio's value is not traded, so it offers no candles.
                     onNodeWithTag("chart-style-candles").assertDoesNotExist()

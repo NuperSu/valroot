@@ -84,7 +84,7 @@ class ReleaseCaptureTest {
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitForIdle()
                     capture(prefix, "portfolio")
-                    scrollThrough(prefix, "portfolio", listOf("Performance", "Highest Holdings"))
+                    scrollThrough(prefix, "portfolio", listOf("Highest Holdings"))
                     if (state != State.EMPTY) {
                         onNodeWithTag("coin-BTC").performScrollTo().performClick()
                         waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-accounting-ready").fetchSemanticsNodes().isNotEmpty() }
@@ -103,7 +103,7 @@ class ReleaseCaptureTest {
                     scrollThrough(
                         prefix,
                         "insights",
-                        listOf("Portfolio Performance", "Portfolio Diversity", "Gains Reporting", "Asset Location", "Fees", "Asset Worth"),
+                        listOf("Cost basis and gains", "Portfolio Diversity", "Gains Reporting", "Asset Location", "Fees", "Asset Worth"),
                     )
                     openConnections()
                     waitForIdle()

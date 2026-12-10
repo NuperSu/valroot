@@ -65,7 +65,7 @@ class ModelPreviewTest {
                     }
                     if (page == ModelPage.INSIGHTS) {
                         for (heading in listOf(
-                            "Portfolio Performance",
+                            "Cost basis and gains",
                             "Portfolio Diversity",
                             "Gains Reporting",
                             "Asset Location",

@@ -448,7 +448,7 @@ internal fun ModelWorkspace(
     // The revision and time the report on screen was calculated at; moving between pages that show it reuses it.
     val accountingLoadedState = remember(app, selectedPortfolio, snapshot?.currency) { mutableStateOf<Pair<Long, Long>?>(null) }
     var accountingLoaded by accountingLoadedState
-    // The same report feeds Portfolio performance, Insights gains and an owned coin's cost and gains.
+    // The same report feeds Portfolio holding gains, Insights gains and an owned coin's cost and gains.
     LaunchedEffect(app, selectedPortfolio, snapshot?.currency, selectedAsset?.asset, dataRevision, page) {
         val ownedCoin = selectedAsset != null && snapshot?.valuations?.any { it.asset == selectedAsset.asset } == true
         val started = app.analytics.evaluationTimeMillis()
@@ -479,7 +479,7 @@ internal fun ModelWorkspace(
             mutableStateOf<InsightsData?>(null)
         }
     var insightsData by insightsDataState
-    // Insights calculations follow the history range on screen, so every section covers the same period.
+    // Period-specific Insights use the range selected in Portfolio.
     LaunchedEffect(app, page, selectedPortfolio, snapshot?.currency, period, rangeStart, rangeEnd, chartLoading, chartError, dataRevision) {
         if (!chartLoading && !chartError && page == Page.REPORTS && rangeStart != null && rangeEnd != null && rangeEnd > rangeStart) {
             insightsData =
@@ -494,7 +494,6 @@ internal fun ModelWorkspace(
                             null
                         }
                     InsightsData(
-                        part { app.analytics.moneyWeightedReturn(selectedPortfolio, rangeStart, rangeEnd) },
                         part { app.analytics.insights(selectedPortfolio, rangeStart, rangeEnd) },
                         part { app.analytics.report(rangeEnd, selectedPortfolio) },
                     )
@@ -731,7 +730,6 @@ internal fun ModelWorkspace(
                     onAssetPreference = onAssetPreference,
                     onPortfolio = onPortfolio,
                     onAdvanced = onAdvanced,
-                    onPortfolioChart = { onPage(Page.OVERVIEW) },
                     onSyncDetails = onSyncDetails,
                     onToggleAmounts = onToggleAmounts,
                     onAutomatic = onAutomatic,

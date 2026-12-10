@@ -52,6 +52,7 @@ import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
 import io.valroot.ui.model.ModelAllocationBar
 import io.valroot.ui.model.ModelAllocationSlice
+import io.valroot.ui.model.ModelCostBasisSummary
 import io.valroot.ui.model.ModelHoldingRow
 import io.valroot.ui.model.ModelInsights
 import io.valroot.ui.model.ModelInsightsAction
@@ -59,7 +60,6 @@ import io.valroot.ui.model.ModelMain
 import io.valroot.ui.model.ModelMainAction
 import io.valroot.ui.model.ModelPortfolioHoldings
 import io.valroot.ui.model.ModelPortfolioHoldingsState
-import io.valroot.ui.model.ModelPortfolioStats
 import io.valroot.ui.model.ModelPortfolioSummary
 import io.valroot.ui.model.ModelPortfolioSummaryState
 import io.valroot.ui.model.ModelSettings
@@ -97,7 +97,6 @@ internal fun ColumnScope.ModelPortfolioPages(
     onAssetPreference: (io.valroot.core.application.AssetListPreference) -> Unit,
     onPortfolio: (PortfolioId?) -> Unit,
     onAdvanced: (Page) -> Unit,
-    onPortfolioChart: () -> Unit,
     onSyncDetails: () -> Unit,
     onToggleAmounts: () -> Unit,
     onAutomatic: (Boolean) -> Unit,
@@ -133,15 +132,15 @@ internal fun ColumnScope.ModelPortfolioPages(
         data.balances.reportedBalanceDifferences
             .filter { key -> data.valuations.any { it.asset == key.asset } }
             .toSet()
-    val overviewAccounting = accounting?.takeIf { page == Page.OVERVIEW && it.report.quoteAsset == data.currency }
-    var accountingProjection by remember(overviewAccounting, data.valuations, data.currency, reportedDifferences) {
+    val scopedAccounting = accounting?.takeIf { (page == Page.OVERVIEW || page == Page.REPORTS) && it.report.quoteAsset == data.currency }
+    var accountingProjection by remember(scopedAccounting, data.valuations, data.currency, reportedDifferences) {
         mutableStateOf<PortfolioAccountingProjection?>(null)
     }
-    LaunchedEffect(overviewAccounting, data.valuations, data.currency, reportedDifferences) {
-        if (overviewAccounting != null) {
+    LaunchedEffect(scopedAccounting, data.valuations, data.currency, reportedDifferences) {
+        if (scopedAccounting != null) {
             accountingProjection =
                 withContext(Dispatchers.Default) {
-                    portfolioAccountingProjection(overviewAccounting, data.valuations, reportedDifferences, data.currency)
+                    portfolioAccountingProjection(scopedAccounting, data.valuations, reportedDifferences, data.currency)
                 }
         }
     }
@@ -454,43 +453,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                         },
                     )
                 },
-                performance = {
-                    val performance = accountingProjection?.performance
-                    if (performance != null) {
-                        fun amount(value: io.valroot.core.model.Rational?) =
-                            (value?.let { signedMoney(it, data.currency) } ?: "—").hiddenIf(amountsHidden)
-                        ModelPortfolioStats(
-                            listOf(
-                                ModelStat("Total gains", amount(performance.total), tone = tone(performance.total)),
-                                ModelStat(
-                                    "Unrealized",
-                                    amount(performance.unrealized),
-                                    performance.unrealizedPercent.takeIf { it != "—" },
-                                    tone(performance.unrealized),
-                                ),
-                                ModelStat("Realized", amount(performance.realized), tone = tone(performance.realized)),
-                                ModelStat(
-                                    "Cost basis",
-                                    (performance.basis?.asMoney(data.currency) ?: "—").hiddenIf(amountsHidden),
-                                ),
-                            ),
-                            wide,
-                            listOfNotNull(
-                                performance.differing.takeIf { it > 0 }?.let { count ->
-                                    "Cost basis and unrealized gains leave out $count ${if (count == 1) "holding" else "holdings"} " +
-                                        "whose current balance differs from ${if (count == 1) "its" else "their"} recorded history."
-                                },
-                                "Figures needing a missing classification show —.".takeIf {
-                                    performance.total == null || performance.basis == null
-                                },
-                                (
-                                    "Cost basis and gains leave out ${performance.leftOut} " +
-                                        "${if (performance.leftOut == 1) "holding" else "holdings"} without a past price."
-                                ).takeIf { performance.leftOut > 0 },
-                            ).joinToString(" ").ifEmpty { null },
-                            accounting?.report?.method?.label ?: CostBasisMethod.FIFO.label,
-                        )
-                    }
+                allocation = {
                     val shares = remember(data.valuations, coinLinks) { coinAllocation(data.valuations, coinLinks) }
                     if (shares.size > 1) {
                         val top = shares.take(5)
@@ -528,7 +491,6 @@ internal fun ColumnScope.ModelPortfolioPages(
                     data,
                     chart.takeUnless { chartLoading || chartError }.orEmpty(),
                     labels[period] ?: "",
-                    labels.values.toList(),
                     data.ownership.portfolios
                         .find { it.id == selectedPortfolio }
                         ?.label ?: "All portfolios",
@@ -537,20 +499,54 @@ internal fun ColumnScope.ModelPortfolioPages(
                     amountsHidden,
                     worthAsset,
                     chartLoading,
-                    historyError = chartError,
                     accountingError = accountingError,
-                    shortHistory = !chartLoading && !chartError && chart.map { it.atMillis }.distinct().size < 2,
                     coins = coinLinks,
                     hideSmall = hideSmall,
                     gainRows = gainRows.orEmpty(),
                 ),
                 wide,
+                gainsSummary = {
+                    val performance = accountingProjection?.performance
+                    if (performance != null) {
+                        fun amount(value: io.valroot.core.model.Rational?) =
+                            (value?.let { signedMoney(it, data.currency) } ?: "—").hiddenIf(amountsHidden)
+                        ModelCostBasisSummary(
+                            listOf(
+                                ModelStat("Total gains", amount(performance.total), tone = tone(performance.total)),
+                                ModelStat(
+                                    "Unrealized",
+                                    amount(performance.unrealized),
+                                    performance.unrealizedPercent.takeIf { it != "—" },
+                                    tone(performance.unrealized),
+                                ),
+                                ModelStat("Realized", amount(performance.realized), tone = tone(performance.realized)),
+                                ModelStat(
+                                    "Cost basis",
+                                    (performance.basis?.asMoney(data.currency) ?: "—").hiddenIf(amountsHidden),
+                                ),
+                            ),
+                            wide,
+                            listOfNotNull(
+                                performance.differing.takeIf { it > 0 }?.let { count ->
+                                    "Cost basis and unrealized gains leave out $count ${if (count == 1) "holding" else "holdings"} " +
+                                        "whose current balance differs from ${if (count == 1) "its" else "their"} recorded history."
+                                },
+                                "Figures needing a missing classification show —.".takeIf {
+                                    performance.total == null || performance.basis == null
+                                },
+                                (
+                                    "Cost basis and gains leave out ${performance.leftOut} " +
+                                        "${if (performance.leftOut == 1) "holding" else "holdings"} without a past price."
+                                ).takeIf { performance.leftOut > 0 },
+                            ).joinToString(" ").ifEmpty { null },
+                            accounting?.report?.method?.label ?: CostBasisMethod.FIFO.label,
+                        )
+                    }
+                },
             ) { action ->
                 when (action) {
-                    is ModelInsightsAction.Range -> labels.entries.find { it.value == action.label }?.let { onPeriod(it.key) }
                     is ModelInsightsAction.WorthAsset -> worthAsset = action.id
                     is ModelInsightsAction.OpenAsset -> data.valuations.find { it.asset.value == action.id }?.let(onAsset)
-                    ModelInsightsAction.OpenPortfolio -> onPortfolioChart()
                     ModelInsightsAction.OpenAccounting -> onAdvanced(Page.REPORTS)
                 }
             }
@@ -599,7 +595,7 @@ internal fun ColumnScope.ModelPortfolioPages(
 private fun PortfolioDashboard(
     value: @Composable ColumnScope.() -> Unit,
     holdings: @Composable ColumnScope.() -> Unit,
-    performance: @Composable ColumnScope.() -> Unit,
+    allocation: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = Arrangement.spacedBy(18.dp)
@@ -607,7 +603,7 @@ private fun PortfolioDashboard(
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Column(Modifier.weight(1.1f), verticalArrangement = gap) {
                     value()
-                    performance()
+                    allocation()
                 }
                 Column(Modifier.weight(1f), verticalArrangement = gap, content = holdings)
             }
@@ -615,7 +611,7 @@ private fun PortfolioDashboard(
             Column(verticalArrangement = gap) {
                 value()
                 holdings()
-                performance()
+                allocation()
             }
         }
     }

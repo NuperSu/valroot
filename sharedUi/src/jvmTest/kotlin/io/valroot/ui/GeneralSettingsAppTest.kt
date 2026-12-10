@@ -25,7 +25,7 @@ class GeneralSettingsAppTest {
                 app.settings.setShowPortfolioChart(false)
                 runDesktopComposeUiTest(width = 600, height = 900) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-stats").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
                     // Prices are in US dollars only, so there is no second currency to show.
                     onNodeWithTag("portfolio-secondary-balance").assertDoesNotExist()
                     onNodeWithTag("portfolio-chart").assertDoesNotExist()

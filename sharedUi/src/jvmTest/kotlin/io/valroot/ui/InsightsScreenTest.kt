@@ -5,15 +5,14 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.LandingPage
-import io.valroot.core.application.MoneyWeightedReturn
 import io.valroot.core.application.PortfolioApplication
-import io.valroot.core.application.ReturnStatus
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.onboarding.OnboardingAction
@@ -34,11 +33,11 @@ class InsightsScreenTest {
                 app.settings.setLandingPage(LandingPage.INSIGHTS)
                 runDesktopComposeUiTest(width = 600, height = 3200) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("insights-performance").fetchSemanticsNodes().isNotEmpty() }
-                    // The return either shows a rate or says why it cannot; it never stays "Calculating…".
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Calculating…").fetchSemanticsNodes().isEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("insights-cost-basis").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithText("Portfolio range").assertDoesNotExist()
+                    onNodeWithText("Portfolio Performance").assertDoesNotExist()
+                    onNodeWithText("FIFO").assertExists()
                     for (tag in listOf(
-                        "insights-history",
                         "insights-diversity",
                         "insights-gains",
                         "insights-location",
@@ -53,37 +52,14 @@ class InsightsScreenTest {
                     // The example has no trades in this period, so there is no trade card to show.
                     assertTrue(onAllNodesWithTag("insights-trades").fetchSemanticsNodes().isEmpty())
                     assertTrue(onAllNodesWithText("Unavailable").fetchSemanticsNodes().isEmpty())
-                    onNodeWithTag("insights-range-1Y").performScrollTo().performClick()
-                    waitUntil(
-                        timeoutMillis = 10_000,
-                    ) { onAllNodesWithText("MONEY-WEIGHTED RETURN · 1Y").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("insights-cost-basis").assertDoesNotExist()
+                    onNodeWithText("1Y").performScrollTo().performClick()
+                    onNodeWithTag("model-INSIGHTS").performClick()
+                    onNodeWithText("POSITION VALUE · QUANTITY × PRICE · 1Y").performScrollTo().assertExists()
                 }
             }
         }
-    }
-
-    @Test fun pricedAssetsShowPerformanceAndAShortCoverageNote() {
-        val result =
-            MoneyWeightedReturn(
-                startMillis = 0L,
-                endMillis = 86_400_000L,
-                currency = AssetId("USD"),
-                startValue = ExactDecimal.parse("100"),
-                endValue = ExactDecimal.parse("105"),
-                contributions = ExactDecimal.parse("0"),
-                withdrawals = ExactDecimal.parse("0"),
-                gain = ExactDecimal.parse("5"),
-                periodReturn = 0.05,
-                annualReturn = null,
-                status = ReturnStatus.OK,
-                leftOutAssets = 2,
-            )
-        val state = returnState(result, hidden = false)
-
-        assertTrue(state.available)
-        assertEquals("+5.00%", state.periodReturn)
-        assertEquals("The return leaves out 2 assets that lack a saved price at some point in this period.", state.status)
-        assertEquals("+$5.00", state.rows.single { it.label == "Investment gain" }.value)
     }
 
     /** A sold-out holding stays in Gains Reporting with its gain, or — when the gain is unknown; only a known zero leaves. */
@@ -143,7 +119,7 @@ class InsightsScreenTest {
                     },
                 )
                 app.transactions.saveTransaction(draft("out", io.valroot.core.application.TransactionType.SELL, 2000, sellPrice))
-                insightsState(app.snapshot(), emptyList(), "1M", emptyList(), "All", null, app.accounting.report(), false, null, false)
+                insightsState(app.snapshot(), emptyList(), "1M", "All", null, app.accounting.report(), false, null, false)
                     .gains
                     .singleOrNull { it.id == btc.value }
                     ?.realized
@@ -210,7 +186,6 @@ class InsightsScreenTest {
                     app.snapshot(),
                     emptyList(),
                     "1M",
-                    emptyList(),
                     "All",
                     null,
                     app.accounting.report(),
@@ -303,7 +278,6 @@ class InsightsScreenTest {
                     app.snapshot(),
                     chart,
                     "1M",
-                    emptyList(),
                     "All",
                     null,
                     null,
@@ -372,7 +346,7 @@ class InsightsScreenTest {
         }
     }
 
-    @Test fun sparseInsightsKeepsRecoveryAndReportingActionsWithoutDecorativeDonuts() {
+    @Test fun sparseInsightsKeepsReportingActionsWithoutDecorativeDonuts() {
         val actions = mutableListOf<io.valroot.ui.model.ModelInsightsAction>()
         val slice =
             io.valroot.ui.model
@@ -382,11 +356,6 @@ class InsightsScreenTest {
                 androidx.compose.foundation.layout.Column {
                     io.valroot.ui.model.ModelInsights(
                         io.valroot.ui.model.ModelInsightsState(
-                            performance =
-                                io.valroot.ui.model.ModelReturnState(
-                                    status = "Not enough history",
-                                    recovery = "Review history",
-                                ),
                             diversity = listOf(slice),
                             location = listOf(slice),
                         ),
@@ -397,11 +366,10 @@ class InsightsScreenTest {
             assertTrue(onAllNodesWithTag("diversity-donut").fetchSemanticsNodes().isEmpty())
             assertTrue(onAllNodesWithTag("location-donut").fetchSemanticsNodes().isEmpty())
             assertTrue(onAllNodesWithText("Value at start").fetchSemanticsNodes().isEmpty())
-            onAllNodesWithText("Review history")[0].performClick()
             onAllNodesWithText("Cost basis records, classification and export")[0].performClick()
             assertEquals(
-                listOf(io.valroot.ui.model.ModelInsightsAction.OpenPortfolio, io.valroot.ui.model.ModelInsightsAction.OpenAccounting),
-                actions,
+                io.valroot.ui.model.ModelInsightsAction.OpenAccounting,
+                actions.single(),
             )
             assertTrue(onAllNodesWithText("No fees recorded in this period").fetchSemanticsNodes().isNotEmpty())
         }
@@ -412,20 +380,6 @@ class InsightsScreenTest {
         assertEquals("12.3%", sharePercent(0.1234f))
         assertEquals("<0.1%", sharePercent(0.0004f))
         assertEquals("0.0%", sharePercent(0f))
-    }
-
-    @Test fun aFailedReturnIsUnavailableRatherThanCalculating() {
-        assertEquals("Calculating…", returnState(null, hidden = false).status)
-        assertEquals("The return could not be calculated for this period.", returnState(null, hidden = false, failed = true).status)
-    }
-
-    @Test fun historyWithoutTwoMomentsSaysSoInsteadOfCalculating() {
-        BundledSqliteDatabase(":memory:").use { db ->
-            val app = PortfolioApplication(db) { 1_800_000_000_000L }
-            val state =
-                insightsState(app.snapshot(), emptyList(), "1H", emptyList(), "All", null, null, false, null, false, shortHistory = true)
-            assertEquals("There is not enough history in this period to calculate a return.", state.performance.status)
-        }
     }
 
     @Test fun chartsStillLoadingSayHistoryIsUpdatingNotUnavailable() {
@@ -442,8 +396,7 @@ class InsightsScreenTest {
                     }
                 }
                 val updating = onAllNodesWithText("Updating history…").fetchSemanticsNodes().size
-                val unavailable = onAllNodesWithText("History unavailable").fetchSemanticsNodes().size
-                kotlin.test.assertEquals(if (loading) 2 to 0 else 0 to 1, updating to unavailable)
+                assertEquals(if (loading) 1 else 0, updating)
             }
         }
     }

@@ -86,6 +86,12 @@ Coin charts can show candles: the open, high, low and close prices traded in eac
 - **Loading:** candles load when the Candles style is chosen on a coin's General tab, and for the line of 4H, 12H and 1D, whose line is drawn from the candles: the first open, then each close, with the price change across them and the candle source in the note. Saved prices are hourly at best, too coarse for those ranges; other ranges draw saved prices. Market-only coins with a cached 7-day sparkline open at 1W. Users can switch to a short range and see its loading or failure message while that range stays selected. Recently loaded candles are reused when switching back to a range.
 - **Portfolio and Insights charts** are always lines: a portfolio's value is not traded, so it has no candles, and adding up each coin's highs would overstate its high.
 
+### Portfolio value history
+
+The chart shows a gap when it lacks a fresh price for a holding. Hyperliquid perpetuals in pooled accounts use replayed first-DEX positions and the last saved perpetual candle close at or before each sample. Missing fill history leaves the position uncertain until a fill establishes a known entry or flat position. A range change requires complete perpetual P&L at both endpoints. Fees and closed P&L count once, and funding contributes at each settlement.
+
+The current point uses the latest reported HyperEVM and HyperCore balances, including current unrealized P&L from HyperCore. When the current balance differs from the recorded history, the chart plots the current point separately and names the affected assets.
+
 ## Logos
 
 - **Source:** each coin's logo is the `image` URL from the market list, or `small` from trending, converted to CoinGecko's small size. Only `https://coin-images.coingecko.com` and `https://assets.coingecko.com` image URLs are accepted.

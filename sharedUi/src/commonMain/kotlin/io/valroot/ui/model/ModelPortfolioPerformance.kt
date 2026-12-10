@@ -43,7 +43,7 @@ data class ModelAllocationSlice(
 
 /** Performance figures reflow to preserve their full values at narrow widths and larger text sizes. */
 @Composable
-fun ModelPortfolioStats(
+fun ModelCostBasisSummary(
     stats: List<ModelStat>,
     wide: Boolean,
     note: String? = null,
@@ -52,13 +52,13 @@ fun ModelPortfolioStats(
 ) {
     val c = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("portfolio-stats")) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("insights-cost-basis")) {
         val gap = 8.dp
         val cardWidth = 168.dp * fontScale
         val fits = ((maxWidth + gap) / (cardWidth + gap)).toInt().coerceIn(1, if (wide) 4 else 2)
         val columns = if (fits == 3 && stats.size == 4) 2 else fits
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-            MarketHeading("Performance", "COST BASIS AND GAINS · ${method.uppercase()}")
+            MarketHeading("Cost basis and gains", method.uppercase())
             stats.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { stat ->

@@ -111,7 +111,7 @@ class ModelProductionCaptureTest {
                         onNodeWithTag("model-INSIGHTS").performClick()
                         capture("insights")
                         for (heading in listOf(
-                            "Portfolio Performance",
+                            "Cost basis and gains",
                             "Portfolio Diversity",
                             "Gains Reporting",
                             "Asset Location",

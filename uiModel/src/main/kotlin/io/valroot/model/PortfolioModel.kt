@@ -33,6 +33,7 @@ import io.valroot.ui.model.ModelCoinDetailActions
 import io.valroot.ui.model.ModelCoinDetailState
 import io.valroot.ui.model.ModelCoinIdentity
 import io.valroot.ui.model.ModelCoinTab
+import io.valroot.ui.model.ModelCostBasisSummary
 import io.valroot.ui.model.ModelDraftField
 import io.valroot.ui.model.ModelFeeRow
 import io.valroot.ui.model.ModelGainRow
@@ -49,12 +50,12 @@ import io.valroot.ui.model.ModelPortfolioHoldings
 import io.valroot.ui.model.ModelPortfolioHoldingsState
 import io.valroot.ui.model.ModelPortfolioSummary
 import io.valroot.ui.model.ModelPortfolioSummaryState
-import io.valroot.ui.model.ModelReturnState
 import io.valroot.ui.model.ModelSettings
 import io.valroot.ui.model.ModelSettingsState
 import io.valroot.ui.model.ModelShell
 import io.valroot.ui.model.ModelShellState
 import io.valroot.ui.model.ModelSlice
+import io.valroot.ui.model.ModelStat
 import io.valroot.ui.model.ModelTheme
 import io.valroot.ui.model.ModelTransactionCard
 import io.valroot.ui.model.ModelTransactionDialog
@@ -306,14 +307,6 @@ private fun InsightsContent(wide: Boolean) {
         )
     ModelInsights(
         ModelInsightsState(
-            balance = "77.52 $",
-            history = history,
-            performance =
-                ModelReturnState(
-                    periodReturn = "+10.74%",
-                    tone = ModelChangeTone.POSITIVE,
-                    rows = listOf(ModelMetric("Value at start", "$70.00"), ModelMetric("Value at end", "$77.52")),
-                ),
             portfolio = "Main Portfolio",
             diversity = listOf(bitcoin),
             gains = listOf(ModelGainRow("BTC", "₿ BTC", "0.0009934", "$0.00", "+$7.52", ModelChangeTone.POSITIVE)),
@@ -328,6 +321,17 @@ private fun InsightsContent(wide: Boolean) {
             worth = history,
         ),
         wide,
+        gainsSummary = {
+            ModelCostBasisSummary(
+                listOf(
+                    ModelStat("Total gains", "+$7.52", tone = ModelChangeTone.POSITIVE),
+                    ModelStat("Unrealized", "+$7.52", tone = ModelChangeTone.POSITIVE),
+                    ModelStat("Realized", "$0.00"),
+                    ModelStat("Cost basis", "$70.00"),
+                ),
+                wide,
+            )
+        },
     ) {}
 }
 

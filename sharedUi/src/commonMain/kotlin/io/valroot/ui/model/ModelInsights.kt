@@ -58,17 +58,6 @@ data class ModelSlice(
     val name: String? = null,
 )
 
-/** The money-weighted return card, already formatted; [status] explains a missing rate. */
-data class ModelReturnState(
-    val periodReturn: String = "—",
-    val annualReturn: String? = null,
-    val tone: ModelChangeTone = ModelChangeTone.NEUTRAL,
-    val rows: List<ModelMetric> = emptyList(),
-    val status: String? = null,
-    val available: Boolean = false,
-    val recovery: String? = null,
-)
-
 data class ModelGainRow(
     val id: String,
     val asset: String,
@@ -91,13 +80,8 @@ data class ModelFeeRow(
 )
 
 data class ModelInsightsState(
-    val balance: String = "—",
     val portfolio: String = "All portfolios",
     val range: String = "1M",
-    val ranges: List<String> = emptyList(),
-    val history: ChartData? = null,
-    val historyNote: String? = null,
-    val performance: ModelReturnState = ModelReturnState(),
     val diversity: List<ModelSlice> = emptyList(),
     val diversityNote: String? = null,
     val gains: List<ModelGainRow> = emptyList(),
@@ -120,13 +104,7 @@ data class ModelInsightsState(
 )
 
 sealed interface ModelInsightsAction {
-    data object OpenPortfolio : ModelInsightsAction
-
     data object OpenAccounting : ModelInsightsAction
-
-    data class Range(
-        val label: String,
-    ) : ModelInsightsAction
 
     data class OpenAsset(
         val id: String,
@@ -141,76 +119,13 @@ sealed interface ModelInsightsAction {
 fun ModelInsights(
     state: ModelInsightsState,
     wide: Boolean,
+    gainsSummary: @Composable () -> Unit = {},
     onAction: (ModelInsightsAction) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
         Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp)
-        // The balance and the range that every section below uses; Portfolio shows the value's chart.
-        MarketSection("Portfolio range", "APPLIES TO EVERY SECTION") {
-            MarketCard(Modifier.testTag("insights-history")) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text("Balance", color = c.onSurfaceVariant, fontSize = 12.sp)
-                        Text(state.balance, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                    }
-                }
-                if (state.history ==
-                    null
-                ) {
-                    Text(if (state.loading) "Updating history…" else "History unavailable", color = c.onSurfaceVariant)
-                }
-                state.historyNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
-                RangeRow(state.ranges, state.range) { onAction(ModelInsightsAction.Range(it)) }
-                TextButton(onClick = { onAction(ModelInsightsAction.OpenPortfolio) }) { Text("View Portfolio chart · ${state.range}") }
-            }
-        }
-        MarketSection("Portfolio Performance", "MONEY-WEIGHTED RETURN · ${state.range}") {
-            MarketCard(Modifier.testTag("insights-performance")) {
-                val tint =
-                    when (state.performance.tone) {
-                        ModelChangeTone.POSITIVE -> c.primary
-                        ModelChangeTone.NEGATIVE -> c.error
-                        ModelChangeTone.NEUTRAL -> c.onSurface
-                    }
-                if (state.performance.available) {
-                    Text(state.performance.periodReturn, color = tint, fontWeight = FontWeight.Bold, fontSize = 30.sp)
-                    state.performance.annualReturn?.let { Text(it, color = tint, fontSize = 14.sp) }
-                }
-                state.performance.status?.let { Text(it, color = c.onSurfaceVariant, fontSize = 13.sp) }
-                if (state.performance.available) {
-                    MetricRows(state.performance.rows)
-                    Text(
-                        "Deposits and withdrawals count by when they happened, so the rate reflects your timing. Trades, fees and " +
-                            "rewards are part of the return.",
-                        color = c.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    )
-                }
-                state.performance.recovery?.let { label ->
-                    TextButton(onClick = { onAction(ModelInsightsAction.OpenPortfolio) }) { Text(label) }
-                }
-            }
-        }
-        MarketSection("Portfolio Diversity", "SHARE OF PRICED VALUE") {
-            MarketCard(Modifier.testTag("insights-diversity")) {
-                var chosen by remember(state.diversity.map { it.id }) { mutableStateOf<String?>(null) }
-                if (state.diversity.size > 1) {
-                    SliceDonut(
-                        state.diversity,
-                        chosen,
-                        { chosen = it },
-                        Modifier.align(Alignment.CenterHorizontally).size(if (wide) 240.dp else 200.dp).testTag("diversity-donut"),
-                    )
-                }
-                SliceLegend(state.diversity, chosen) { onAction(ModelInsightsAction.OpenAsset(it)) }
-                state.diversityNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
-            }
-        }
+        gainsSummary()
         MarketSection(
             "Gains Reporting",
             listOfNotNull(state.gainsMethod?.uppercase(), "REALIZED AND UNREALIZED").joinToString(" · "),
@@ -298,6 +213,21 @@ fun ModelInsights(
                 }
             }
         }
+        MarketSection("Portfolio Diversity", "SHARE OF PRICED VALUE") {
+            MarketCard(Modifier.testTag("insights-diversity")) {
+                var chosen by remember(state.diversity.map { it.id }) { mutableStateOf<String?>(null) }
+                if (state.diversity.size > 1) {
+                    SliceDonut(
+                        state.diversity,
+                        chosen,
+                        { chosen = it },
+                        Modifier.align(Alignment.CenterHorizontally).size(if (wide) 240.dp else 200.dp).testTag("diversity-donut"),
+                    )
+                }
+                SliceLegend(state.diversity, chosen) { onAction(ModelInsightsAction.OpenAsset(it)) }
+                state.diversityNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
+            }
+        }
         MarketSection("Asset Location", "VALUE BY ACCOUNT") {
             MarketCard(Modifier.testTag("insights-location")) {
                 var chosen by remember(state.location.map { it.id }) { mutableStateOf<String?>(null) }
@@ -346,7 +276,7 @@ fun ModelInsights(
                 state.fees.forEach { Text("${it.amount} · ${it.value}", color = c.onSurfaceVariant, fontSize = 12.sp) }
             }
         }
-        MarketSection("Asset Worth", "POSITION VALUE · QUANTITY × PRICE") {
+        MarketSection("Asset Worth", "POSITION VALUE · QUANTITY × PRICE · ${state.range}") {
             MarketCard(Modifier.testTag("insights-worth")) {
                 ModelScrollRow(wide, tag = "insights-worth-scroll") {
                     state.worthAssets.forEach { asset ->

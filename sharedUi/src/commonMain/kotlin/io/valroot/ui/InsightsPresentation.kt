@@ -5,25 +5,20 @@ import io.valroot.core.application.AccountingView
 import io.valroot.core.application.ActivityInsights
 import io.valroot.core.application.AnalyticsSnapshot
 import io.valroot.core.application.HistoryPoint
-import io.valroot.core.application.MoneyWeightedReturn
 import io.valroot.core.application.PortfolioSnapshot
-import io.valroot.core.application.ReturnStatus
 import io.valroot.core.market.PriceStatus
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.Rational
 import io.valroot.ui.model.ChartData
-import io.valroot.ui.model.ModelChangeTone
 import io.valroot.ui.model.ModelFeeRow
 import io.valroot.ui.model.ModelGainRow
 import io.valroot.ui.model.ModelInsightsState
 import io.valroot.ui.model.ModelMetric
-import io.valroot.ui.model.ModelReturnState
 import io.valroot.ui.model.ModelSlice
 
 /** Calculations behind Insights for one range, once loaded; a null part failed and is shown as unavailable. */
 internal data class InsightsData(
-    val performance: MoneyWeightedReturn?,
     val activity: ActivityInsights?,
     val analytics: AnalyticsSnapshot?,
 )
@@ -34,90 +29,17 @@ private const val SLICES = 6
 
 private fun Rational.signed(currency: AssetId) = signedMoney(this, currency)
 
-private fun ExactDecimal.rational() = Rational.fromDecimal(this)
-
-internal fun returnState(
-    result: MoneyWeightedReturn?,
-    hidden: Boolean,
-    failed: Boolean = false,
-): ModelReturnState {
-    if (result == null) {
-        return ModelReturnState(
-            status = if (failed) "The return $UNAVAILABLE_LOWER" else "Calculating…",
-            recovery = if (failed) "Review Portfolio history or change the range" else null,
-        )
-    }
-    val currency = result.currency
-
-    fun amount(value: ExactDecimal?) = (value?.let { money(it, currency) } ?: "—").hiddenIf(hidden)
-    val rows =
-        listOf(
-            ModelMetric("Value at start", amount(result.startValue)),
-            ModelMetric("Money in", amount(result.contributions)),
-            ModelMetric("Money out", amount(result.withdrawals)),
-            ModelMetric("Value at end", amount(result.endValue)),
-            ModelMetric("Investment gain", (result.gain?.rational()?.signed(currency) ?: "—").hiddenIf(hidden)),
-        )
-    val leftOut =
-        result.leftOutAssets.takeIf { it > 0 }?.let { count ->
-            if (count == 1) {
-                "The return leaves out 1 asset that lacks a saved price at some point in this period."
-            } else {
-                "The return leaves out $count assets that lack a saved price at some point in this period."
-            }
-        }
-    val incomplete =
-        result.incompleteHistoryAssets.takeIf { it > 0 }?.let { count ->
-            "Excludes affected holdings in $count ${if (count == 1) "coin" else "coins"} with incomplete activity history."
-        }
-    val status =
-        when (result.status) {
-            ReturnStatus.OK -> leftOut
-            ReturnStatus.NO_INVESTMENT ->
-                listOfNotNull(
-                    if (incomplete == null) "Nothing was invested during this period." else "No measured investment during this period.",
-                    leftOut,
-                ).joinToString(" ")
-            ReturnStatus.MISSING_PRICES -> "No rate: no coin has a saved price at every point this period needs."
-            ReturnStatus.NO_UNIQUE_RATE -> listOfNotNull("No single rate fits these deposits and withdrawals.", leftOut).joinToString(" ")
-            ReturnStatus.UNVERIFIED_RATE, ReturnStatus.NO_CONVERGENCE ->
-                listOfNotNull(
-                    "The rate could not be determined for these cash flows.",
-                    leftOut,
-                ).joinToString(" ")
-        }
-    val period = result.periodReturn
-    return ModelReturnState(
-        periodReturn = percentChange(period?.times(100)),
-        annualReturn = result.annualReturn?.let { "${percentChange(it * 100)} a year" },
-        tone =
-            when {
-                period == null || period == 0.0 -> ModelChangeTone.NEUTRAL
-                period > 0 -> ModelChangeTone.POSITIVE
-                else -> ModelChangeTone.NEGATIVE
-            },
-        rows = if (period != null) rows else emptyList(),
-        available = period != null,
-        recovery = if (period == null) "Review Portfolio history or change the range" else null,
-        status = listOfNotNull(status, incomplete).joinToString(" ").ifEmpty { null },
-    )
-}
-
 internal fun insightsState(
     data: PortfolioSnapshot,
     chart: List<HistoryPoint>,
     range: String,
-    ranges: List<String>,
     portfolio: String,
     insights: InsightsData?,
     accounting: AccountingView?,
     hidden: Boolean,
     worthSelected: String?,
     loading: Boolean,
-    historyError: Boolean = false,
     accountingError: Boolean = false,
-    /** The loaded history has fewer than two moments, so there is no period to calculate over. */
-    shortHistory: Boolean = false,
     /** The coin each linked asset is, so a coin held through several assets is one entry ([coinKey]). */
     coins: Map<AssetId, String> = emptyMap(),
     /** "Hide small holdings" is on: coins worth less than one unit with little realized result fold away. */
@@ -246,27 +168,8 @@ internal fun insightsState(
             }
         }
     return ModelInsightsState(
-        balance = (summary.total?.let { money(it, currency) } ?: "—").hiddenIf(hidden),
         portfolio = portfolio,
         range = range,
-        ranges = ranges,
-        history = portfolioChartData(chart, currency, hidden),
-        historyNote =
-            listOfNotNull(
-                reportedChangeNote(chart, currency, hidden),
-                historicalPerpPnlNote(chart),
-            ).joinToString(" ").ifEmpty { null },
-        performance =
-            if (historyError) {
-                ModelReturnState(status = "Historical values could not be loaded for this period.", recovery = "Review Portfolio history")
-            } else if (shortHistory) {
-                ModelReturnState(
-                    status = "There is not enough history in this period to calculate a return.",
-                    recovery = "View Portfolio history and choose a wider range",
-                )
-            } else {
-                returnState(insights?.performance, hidden, failed = insights != null)
-            },
         diversity = diversity,
         diversityNote =
             when (summary.missing) {
