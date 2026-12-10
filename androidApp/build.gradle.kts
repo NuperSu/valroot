@@ -114,6 +114,11 @@ val releaseSigningFailure =
         "Valroot release signing: $it. Configure the release key (docs/release.md), use -Pvalroot.signing=unsigned " +
             "for independent signing, or use -Pvalroot.signing=debug for local checks."
     }
+if (debugSignedRelease) {
+    androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { it.outputFileName.set("androidApp-release-debug-signed.apk") }
+    }
+}
 // The check runs first in every release build, before the slow shrinking step.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val failure = releaseSigningFailure
