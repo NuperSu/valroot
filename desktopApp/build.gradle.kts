@@ -29,7 +29,7 @@ compose.desktop {
             )
             modules("java.instrument", "jdk.unsupported", "java.net.http")
             packageName = "Valroot"
-            packageVersion = "1.0.0"
+            packageVersion = "1.1.0"
             description = "Local-first, watch-only crypto portfolio tracker"
             vendor = "NuperSu"
             linux { iconFile.set(project.file("valroot-icon.png")) }
