@@ -711,8 +711,11 @@ class ExchangeService internal constructor(
         return decoded
     }
 
-    /** Rebuilds disputed provider records without changing unrelated accepted activities or refresh state. */
-    internal fun rebuildDeviceSyncHistory(ids: Set<ActivityId>): Set<ActivityId> =
+    /** Rebuilds disputed provider records and accounts with changed evidence. */
+    internal fun rebuildDeviceSyncHistory(
+        ids: Set<ActivityId>,
+        sourcesByAccount: Map<String, Set<String>>,
+    ): Set<ActivityId> =
         buildSet {
             ownership.load().targets.filter { it.identity.kind == "uid" }.forEach { target ->
                 val kind =
@@ -720,12 +723,28 @@ class ExchangeService internal constructor(
                         .ofNetwork(target.identity.networkId) ?: return@forEach
                 val prefix = "${kind.id}:${target.identity.canonicalKey}:"
                 val wanted = ids.filterTo(mutableSetOf()) { it.value.startsWith(prefix) }
-                if (wanted.isEmpty()) return@forEach
+                val sources = sourcesByAccount[target.accountId.value].orEmpty()
+                if (wanted.isEmpty() && sources.isEmpty()) return@forEach
                 val assets = historyAssets(kind, target.accountId)
                 val decoded =
                     db.transaction {
-                        rederiveInTransaction(kind, target.accountId, target.identity.canonicalKey, assets, syncActivities = wanted)
+                        rederiveInTransaction(kind, target.accountId, target.identity.canonicalKey, assets, syncActivities = emptySet())
                     }
+                if (sources.isNotEmpty()) {
+                    val removed = removeUndecodedSyncRows(db, activities, prefix, sources, decoded)
+                    addAll(removed.filter { it in wanted })
+                }
+                decoded.activities.filter { sources.isNotEmpty() || it.id in wanted }.forEach { activity ->
+                    if (activities.currentById(activity.id) != activity) activities.saveInTransaction(activity)
+                }
+                decoded.transfers.forEach { (id, transfer) ->
+                    if (sources.isNotEmpty() || id in wanted) {
+                        db.execute(
+                            "INSERT OR REPLACE INTO exchange_transfers VALUES (?,?,?,?)",
+                            listOf(id.value, target.accountId.value, transfer.chain, transfer.txId),
+                        )
+                    }
+                }
                 addAll(decoded.activities.map { it.id }.filter { it in wanted })
             }
         }

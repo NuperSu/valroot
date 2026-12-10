@@ -8,7 +8,11 @@ internal class DeviceSyncTables(
     private val choices: DeviceSyncChoices,
     private val hasAncestor: Boolean,
 ) {
+    val affectedExchangeSources = mutableMapOf<String, MutableSet<String>>()
+
     fun merge() {
+        applyRecords("exchange_rows", "Exchange source record", fieldsToCompare = setOf("at", "payload"))
+        applyRecords("futures_records", "Futures source record")
         manual.forEach { (table, label) -> applyRecords(table, label) }
         mergeHistory("Transaction correction", listOf("overlay_revisions", "overlay_amounts"), listOf("activity_id"))
         mergeHistory("Accounting classification rule", listOf("classification_rules"), listOf("id"))
@@ -18,7 +22,7 @@ internal class DeviceSyncTables(
         applyRecords("price_alerts", "Price alert", fieldsToCompare = alertFields)
         newest.forEach { (table, condition) -> union(table, condition) }
         immutable.forEach { table -> union(table) }
-        mergeBitcoinGraph()
+        mergeDeviceSyncBitcoinGraph(db)
         // Resume Solana from the merged accepted stream rows, rather than from an interrupted scan's private work.
         db.execute("DELETE FROM main.solana_scan_state")
         db.execute("DELETE FROM main.solana_replay_checkpoints")
@@ -41,15 +45,6 @@ internal class DeviceSyncTables(
         val merge = if (condition == null || update.isEmpty()) "DO NOTHING" else "DO UPDATE SET $update WHERE $condition"
         val conflict = if (spec.key.isEmpty()) "" else "(${spec.key.joinToString(",")})"
         db.execute("INSERT INTO main.$table ($names) SELECT $names FROM peer.$table WHERE 1 ON CONFLICT $conflict $merge")
-    }
-
-    /** Graph snapshot IDs and validity intervals belong to one accepted graph, not a global identity. */
-    private fun mergeBitcoinGraph() {
-        val local = db.query("SELECT MAX(observed_at) FROM main.bitcoin_graph_snapshots").single().single()
-        val remote = db.query("SELECT MAX(observed_at) FROM peer.bitcoin_graph_snapshots").single().single()
-        if (remote == null || local != null && local >= remote) return
-        bitcoinGraph.asReversed().forEach { db.execute("DELETE FROM main.$it") }
-        bitcoinGraph.forEach { db.execute("INSERT INTO main.$it SELECT * FROM peer.$it") }
     }
 
     private fun applyRecords(
@@ -103,8 +98,16 @@ internal class DeviceSyncTables(
                             rowDescription(description, spec, local ?: remote.orEmpty()),
                             localValue.orEmpty(),
                             remoteValue.orEmpty(),
+                            deviceSyncRowPreview(db, "main", table, spec.all, local),
+                            deviceSyncRowPreview(db, "peer", table, spec.all, remote),
                         )
                 }
+            if (table == "exchange_rows" && local != remote) {
+                val sources = affectedExchangeSources.getOrPut(key.first()!!) { mutableSetOf() }
+                val sourceIndex = spec.all.indexOf("source")
+                local?.get(sourceIndex)?.let(sources::add)
+                remote?.get(sourceIndex)?.let(sources::add)
+            }
             if (usePeer && remote == null) db.execute("DELETE FROM main.$table WHERE $where", key)
             if (usePeer && remote != null) db.execute(upsert, remote)
         }
@@ -138,7 +141,15 @@ internal class DeviceSyncTables(
                     local == peer -> false
                     peer == before -> false
                     local == before -> true
-                    else -> choices.preferPeer("$head:$key", description, compared(local), compared(peer))
+                    else ->
+                        choices.preferPeer(
+                            "$head:$key",
+                            description,
+                            compared(local),
+                            compared(peer),
+                            deviceSyncHistoryPreview(db, "main", head, columns(head).all, local),
+                            deviceSyncHistoryPreview(db, "peer", head, columns(head).all, peer),
+                        )
                 }
             if (takePeer) {
                 tables.asReversed().forEach { db.execute("DELETE FROM main.$it WHERE $predicate", key) }
@@ -218,8 +229,6 @@ internal class DeviceSyncTables(
                 "evm_chains" to "COALESCE(excluded.last_success,0)>COALESCE(evm_chains.last_success,0)",
                 "exchange_accounts" to "COALESCE(excluded.checked_at,0)>COALESCE(exchange_accounts.checked_at,0)",
                 "futures_snapshots" to "COALESCE(excluded.taken_at,0)>COALESCE(futures_snapshots.taken_at,0)",
-                "exchange_rows" to "excluded.at>exchange_rows.at",
-                "futures_records" to "excluded.at>futures_records.at",
                 "exchange_snapshots" to
                     "CAST(json_extract(excluded.payload,'$.at') AS INTEGER)>" +
                     "CAST(json_extract(exchange_snapshots.payload,'$.at') AS INTEGER)",
@@ -242,26 +251,6 @@ internal class DeviceSyncTables(
                 "balance_observations",
                 "futures_coverage",
                 "notification_history",
-            )
-        val bitcoinGraph =
-            listOf(
-                "bitcoin_graph_snapshots",
-                "bitcoin_graph_scope",
-                "bitcoin_graph_transactions",
-                "bitcoin_graph_conflicts",
-                "bitcoin_graph_inputs",
-                "bitcoin_graph_outputs",
-                "bitcoin_graph_owned_outputs",
-                "bitcoin_graph_replacements",
-                "bitcoin_graph_missing_parents",
-                "bitcoin_graph_utxo_diffs",
-                "bitcoin_graph_revisions",
-                "bitcoin_graph_revision_inputs",
-                "bitcoin_graph_revision_outputs",
-                "bitcoin_graph_delta_scopes",
-                "bitcoin_graph_delta_snapshots",
-                "bitcoin_graph_facts",
-                "bitcoin_graph_membership",
             )
     }
 }

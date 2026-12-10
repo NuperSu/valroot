@@ -20,13 +20,15 @@ fun mergeDeviceSnapshots(
         try {
             db.transaction {
                 db.execute("PRAGMA defer_foreign_keys = ON")
-                DeviceSyncTables(db, choices, ancestor != null).merge()
+                val tables = DeviceSyncTables(db, choices, ancestor != null)
+                tables.merge()
                 val pending = mergeDeviceSyncLedger(db, choices)
                 mergeDeviceSyncPrices(db, choices)
                 if (choices.conflicts.isNotEmpty()) throw UnresolvedDeviceSync()
-                if (pending.isNotEmpty()) {
+                if (pending.isNotEmpty() || tables.affectedExchangeSources.isNotEmpty()) {
                     val application = PortfolioApplication(db, { Clock.System.now().toEpochMilliseconds() }, StorageCheck.NONE)
-                    val replayed = rebuildDeviceSyncProviders(application, pending.mapTo(mutableSetOf()) { it.id })
+                    val replayed =
+                        rebuildDeviceSyncProviders(application, pending.mapTo(mutableSetOf()) { it.id }, tables.affectedExchangeSources)
                     pending.filterNot { it.id in replayed }.forEach { it.resolveWithoutReplay() }
                     if (choices.conflicts.isNotEmpty()) throw UnresolvedDeviceSync()
                 }

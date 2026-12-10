@@ -6,10 +6,40 @@ import io.valroot.core.storage.RawObservation
 import io.valroot.core.storage.Store
 import io.valroot.core.storage.sha256
 import java.nio.file.Files
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class DeviceSyncMergeTest {
+    @Test
+    fun manualConflictShowsExactAmountsAndAccountNamesForBothChoices() {
+        val directory = createTempDirectory("valroot-conflict-preview").toFile()
+        try {
+            val local = directory.resolve("local.sqlite").path
+            val peer = directory.resolve("peer.sqlite").path
+            BundledSqliteDatabase(local).use { db ->
+                PortfolioApplication(db) { 1_700_000_000_000L }.demo.seed()
+                BundledSqliteDatabase(peer).use { other ->
+                    PortfolioApplication(other) { 1_700_000_000_000L }.demo.seed()
+                    other.execute("UPDATE ledger_movements SET units='150000000' WHERE activity_id='demo-deposit'")
+                }
+                val conflict = mergeDeviceSnapshots(db, peer, null, emptyMap()).single()
+                assertTrue(("Date" to "2023-11-14T22:13:20Z") in conflict.localPreview)
+                assertTrue(("Account" to "Example wallet") in conflict.localPreview)
+                assertTrue(("Amount" to "1.25000000 BTC") in conflict.localPreview)
+                assertTrue(("Amount" to "1.50000000 BTC") in conflict.remotePreview)
+                assertEquals(emptyList(), mergeDeviceSnapshots(db, peer, null, mapOf(conflict.id to true)))
+                assertEquals(
+                    listOf("150000000"),
+                    db.query("SELECT units FROM ledger_movements WHERE activity_id='demo-deposit' ORDER BY revision DESC LIMIT 1").single(),
+                )
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun sourceRevisionsAndQuotesFromBothDevicesSurviveAnUnlinkedMerge() {
         val directory = Files.createTempDirectory("valroot-sync-merge").toFile()

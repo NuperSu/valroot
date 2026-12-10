@@ -1,5 +1,7 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +12,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -84,6 +89,8 @@ internal fun DeviceSyncDialog(
                     onValueChange = {
                         url = it
                         error = null
+                        conflicts = emptyList()
+                        resolutions = emptyMap()
                     },
                     label = { Text("HTTPS WebDAV URL") },
                     singleLine = true,
@@ -130,19 +137,8 @@ internal fun DeviceSyncDialog(
                 }
                 error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
                 conflicts.forEach { conflict ->
-                    Text(conflict.description, modifier = Modifier.padding(top = 12.dp))
-                    Row {
-                        FilterChip(
-                            selected = resolutions[conflict.id] == false,
-                            onClick = { resolutions = resolutions + (conflict.id to false) },
-                            label = { Text("This device") },
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
-                        FilterChip(
-                            selected = resolutions[conflict.id] == true,
-                            onClick = { resolutions = resolutions + (conflict.id to true) },
-                            label = { Text("Server") },
-                        )
+                    DeviceSyncComparison(conflict, resolutions[conflict.id], !running && work == null) { useServer ->
+                        resolutions = resolutions + (conflict.id to useServer)
                     }
                 }
             }
@@ -182,5 +178,66 @@ internal fun DeviceSyncDialog(
         dismissButton = {
             TextButton(onClick = close, enabled = !running && work == null) { Text("Cancel") }
         },
+    )
+}
+
+@Composable
+private fun DeviceSyncComparison(
+    conflict: DeviceSyncConflict,
+    choice: Boolean?,
+    enabled: Boolean,
+    choose: (Boolean) -> Unit,
+) {
+    HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 12.dp))
+    Text(conflict.description, style = MaterialTheme.typography.titleSmall)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        if (maxWidth >= 380.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    SyncVersion("This device", conflict.localPreview, conflict.remotePreview, choice == false, enabled) { choose(false) }
+                }
+                Column(Modifier.weight(1f)) {
+                    SyncVersion("Server", conflict.remotePreview, conflict.localPreview, choice == true, enabled) { choose(true) }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SyncVersion("This device", conflict.localPreview, conflict.remotePreview, choice == false, enabled) { choose(false) }
+                SyncVersion("Server", conflict.remotePreview, conflict.localPreview, choice == true, enabled) { choose(true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncVersion(
+    source: String,
+    fields: List<Pair<String, String>>,
+    otherFields: List<Pair<String, String>>,
+    selected: Boolean,
+    enabled: Boolean,
+    choose: () -> Unit,
+) {
+    val hidden = LocalAmountsHidden.current
+    val other = otherFields.toMap()
+    Text(source, style = MaterialTheme.typography.labelLarge)
+    if (fields.isEmpty()) {
+        Text("Saved version", style = MaterialTheme.typography.bodySmall)
+    }
+    fields.forEach { (label, value) ->
+        val private = label.startsWith("Amount") || label.startsWith("Price") || label == "Threshold"
+        Text(
+            "$label · ${readableTimes(value).hiddenIf(private && hidden)}",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (other[label] != value) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+    val removed = fields.any { it == ("Record" to "Removed") }
+    FilterChip(
+        selected = selected,
+        enabled = enabled,
+        onClick = choose,
+        label = { Text(if (removed) "Remove record" else "Use this version") },
+        modifier = Modifier.testTag(if (source == "Server") "sync-use-server" else "sync-use-local"),
     )
 }

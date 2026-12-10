@@ -1,7 +1,9 @@
 package io.valroot.core.market
 
 import io.valroot.core.backup.DeviceSyncChoices
+import io.valroot.core.bitcoin.BITCOIN_ASSET
 import io.valroot.core.storage.SqliteDatabase
+import kotlin.time.Instant
 
 /** Merges price observations from the attached `peer` snapshot into the destination snapshot. */
 internal fun mergeDeviceSyncPrices(
@@ -9,18 +11,20 @@ internal fun mergeDeviceSyncPrices(
     choices: DeviceSyncChoices,
 ) {
     val seriesJoin = "JOIN main.price_series dst ON dst.provider=src.provider AND dst.quote=src.quote AND dst.key=src.key"
+    val bits = ProviderPriceStore.TIME_BITS
+    val mask = ProviderPriceStore.MAX_TIME - 1
     db.execute(
         "INSERT INTO main.price_series(provider, quote, key) SELECT provider, quote, key FROM peer.price_series " +
             "WHERE 1 ORDER BY provider, quote, key ON CONFLICT(provider, quote, key) DO NOTHING",
     )
-    // Distinct series remain available by their provider identity. Existing asset bindings are kept when they differ.
+    importPeerAssetOwnedPriceSeries(db)
+    // Copy bindings first; the effective coin links below decide which shared series an asset can read.
     db.execute(
         "INSERT INTO main.price_series_assets(asset, quote, provider, series) " +
             "SELECT m.asset, m.quote, m.provider, dst.id FROM peer.price_series_assets m " +
             "JOIN peer.price_series src ON src.id=m.series $seriesJoin WHERE 1 ON CONFLICT(asset, quote, provider) DO NOTHING",
     )
-    val bits = ProviderPriceStore.TIME_BITS
-    val mask = ProviderPriceStore.MAX_TIME - 1
+
     db.execute(
         "INSERT INTO main.price_points(id, observed_at, value) " +
             "SELECT (dst.id << $bits) + (p.id & $mask), p.observed_at, p.value FROM peer.price_points p " +
@@ -30,8 +34,9 @@ internal fun mergeDeviceSyncPrices(
             "OR (excluded.observed_at=price_points.observed_at AND excluded.value>price_points.value)",
     )
 
-    // Manual rows are durable user edits. Preserve withdrawal history and report an ID collision for the caller's
-    // conflict resolver; provider rows in this legacy table are selected by their logical observation key below.
+    reconcileDeviceSyncPriceBindings(db)
+
+    // Preserve manual rows and their conflict handling before merging legacy provider rows.
     for (row in db.query(
         "SELECT id, base_asset, quote_asset, value, provider, valid_at, observed_at, manual, revision FROM peer.market_prices WHERE manual=1 ORDER BY id",
     )) {
@@ -44,12 +49,29 @@ internal fun mergeDeviceSyncPrices(
                 ).singleOrNull()
         val payload = row.drop(1)
         if (previous != null && previous != payload) {
+            fun preview(values: List<String?>): List<Pair<String, String>> {
+                fun assetLabel(id: String?): String {
+                    if (id == null) return "Unknown"
+                    return db
+                        .query("SELECT symbol FROM market_metadata WHERE asset_id=? ORDER BY effective_at DESC LIMIT 1", listOf(id))
+                        .singleOrNull()
+                        ?.single() ?: id
+                }
+                return listOf(
+                    "Date" to Instant.fromEpochMilliseconds(values[4]!!.toLong()).toString(),
+                    "Asset" to assetLabel(values[0]),
+                    "Currency" to assetLabel(values[1]),
+                    "Price" to values[2].orEmpty(),
+                )
+            }
             val preferPeer =
                 choices.preferPeer(
                     "manual-market-price:$id",
                     "Manual price at ${row[5]}",
                     previous,
                     payload,
+                    preview(previous),
+                    preview(payload),
                 )
             if (preferPeer) {
                 db.execute(
@@ -68,6 +90,8 @@ internal fun mergeDeviceSyncPrices(
             listOf(id, row[1], row[2], row[3], row[4], row[5], row[6], row[8]),
         )
     }
+
+    // Carry withdrawal history only when its manual price is present in the merged database.
     for (row in db.query(
         "SELECT price_id, effective_at, observed_at FROM peer.market_override_withdrawals ORDER BY price_id, effective_at, observed_at",
     )) {
@@ -105,3 +129,75 @@ internal fun mergeDeviceSyncPrices(
         )
     }
 }
+
+/** Keeps peer asset-owned observations reachable when a local shared binding wins the asset/provider key conflict. */
+internal fun importPeerAssetOwnedPriceSeries(db: SqliteDatabase) {
+    val bits = ProviderPriceStore.TIME_BITS
+    val mask = ProviderPriceStore.MAX_TIME - 1
+    db.execute(
+        "INSERT OR IGNORE INTO main.price_series(provider, quote, key) " +
+            "SELECT DISTINCT m.provider, m.quote, 'coingecko:' || l.coin_id FROM peer.price_series_assets m " +
+            "JOIN peer.price_series own ON own.id=m.series AND own.key=m.asset " +
+            "JOIN $effectivePriceLinks l ON l.asset_id=m.asset " +
+            "WHERE m.provider IN ('coingecko','defillama')",
+    )
+    db.execute(
+        "INSERT INTO main.price_points(id, observed_at, value) " +
+            "SELECT (target.id << $bits) + (p.id & $mask), p.observed_at, p.value " +
+            "FROM peer.price_series_assets m JOIN peer.price_series own ON own.id=m.series AND own.key=m.asset " +
+            "JOIN $effectivePriceLinks l ON l.asset_id=m.asset " +
+            "JOIN main.price_series target ON target.provider=m.provider AND target.quote=m.quote " +
+            "AND target.key='coingecko:' || l.coin_id JOIN peer.price_points p " +
+            "ON p.id >= (own.id << $bits) AND p.id < ((own.id + 1) << $bits) " +
+            "WHERE m.provider IN ('coingecko','defillama') " +
+            "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value " +
+            "WHERE excluded.observed_at>price_points.observed_at " +
+            "OR (excluded.observed_at=price_points.observed_at AND excluded.value>price_points.value)",
+    )
+}
+
+/** Reconciles bindings using the effective coin links selected by DeviceSyncTables.merge(). */
+internal fun reconcileDeviceSyncPriceBindings(db: SqliteDatabase) {
+    val bits = ProviderPriceStore.TIME_BITS
+    val mask = ProviderPriceStore.MAX_TIME - 1
+    // A peer can contribute a shared coin series while the destination still binds this asset to its previous
+    // CoinGecko coin. Asset-owned observations join the selected series; a different coin's points stay isolated.
+    db.execute(
+        "INSERT OR IGNORE INTO main.price_series(provider, quote, key) " +
+            "SELECT DISTINCT m.provider, m.quote, 'coingecko:' || l.coin_id FROM main.price_series_assets m " +
+            "JOIN main.price_series s ON s.id=m.series JOIN $effectivePriceLinks l ON l.asset_id=m.asset " +
+            "WHERE m.provider IN ('coingecko','defillama') AND (s.key=m.asset OR s.key LIKE 'coingecko:%')",
+    )
+    // Fold only an asset's private series into its newly selected shared series. A shared old coin series may still
+    // serve other assets, so rebinding this asset must not move any of those observations.
+    db.execute(
+        "INSERT INTO main.price_points(id, observed_at, value) " +
+            "SELECT (target.id << $bits) + (p.id & $mask), p.observed_at, p.value " +
+            "FROM main.price_series_assets m JOIN main.price_series own ON own.id=m.series AND own.key=m.asset " +
+            "JOIN $effectivePriceLinks l ON l.asset_id=m.asset " +
+            "JOIN main.price_series target ON target.provider=m.provider AND target.quote=m.quote " +
+            "AND target.key='coingecko:' || l.coin_id JOIN main.price_points p " +
+            "ON p.id >= (own.id << $bits) AND p.id < ((own.id + 1) << $bits) " +
+            "WHERE m.provider IN ('coingecko','defillama') " +
+            "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value " +
+            "WHERE excluded.observed_at>price_points.observed_at " +
+            "OR (excluded.observed_at=price_points.observed_at AND excluded.value>price_points.value)",
+    )
+    db.execute(
+        "UPDATE main.price_series_assets SET series=(SELECT target.id FROM main.price_series own " +
+            "JOIN $effectivePriceLinks l ON l.asset_id=price_series_assets.asset " +
+            "JOIN main.price_series target ON target.provider=price_series_assets.provider " +
+            "AND target.quote=price_series_assets.quote AND target.key='coingecko:' || l.coin_id " +
+            "WHERE own.id=price_series_assets.series AND price_series_assets.provider IN ('coingecko','defillama') " +
+            "AND (own.key=price_series_assets.asset OR own.key LIKE 'coingecko:%')) " +
+            "WHERE EXISTS (SELECT 1 FROM main.price_series own JOIN $effectivePriceLinks l " +
+            "ON l.asset_id=price_series_assets.asset WHERE own.id=price_series_assets.series " +
+            "AND price_series_assets.provider IN ('coingecko','defillama') " +
+            "AND (own.key=price_series_assets.asset OR own.key LIKE 'coingecko:%'))",
+    )
+}
+
+// Bitcoin's built-in link applies even without a row in asset_coin_links.
+private val effectivePriceLinks =
+    "(SELECT asset_id,coin_id FROM main.asset_coin_links WHERE asset_id<>'${BITCOIN_ASSET.value}' " +
+        "UNION ALL SELECT '${BITCOIN_ASSET.value}','bitcoin')"

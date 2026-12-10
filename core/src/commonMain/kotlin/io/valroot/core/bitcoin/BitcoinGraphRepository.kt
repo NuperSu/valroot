@@ -376,14 +376,12 @@ class BitcoinGraphRepository(
         limit: Int = 100,
     ): List<BitcoinBlockAnchor> {
         require(limit > 0)
-        val baseline =
-            db
-                .query(
-                    "SELECT COALESCE(MAX(CAST(value AS INTEGER)),0) FROM application_settings WHERE key GLOB 'bitcoin_graph_baseline:*'",
-                ).single()
-                .single()!!
-        val where = " WHERE id>=?" + if (ownedAddresses == null) "" else " AND scope_key=?"
-        val args = listOf(baseline) + listOfNotNull(ownedAddresses?.let(::scopeKey))
+        val where =
+            " WHERE id>=COALESCE((SELECT CAST(value AS INTEGER) FROM application_settings " +
+                "WHERE key='bitcoin_graph_baseline:all'),0) AND id>=COALESCE((SELECT CAST(value AS INTEGER) " +
+                "FROM application_settings WHERE key='bitcoin_graph_baseline:scope:' || scope_key),0)" +
+                if (ownedAddresses == null) "" else " AND scope_key=?"
+        val args = listOfNotNull(ownedAddresses?.let(::scopeKey))
         val candidates =
             """
             SELECT anchor_height AS height,anchor_hash AS hash,id AS snapshot_id FROM bitcoin_graph_snapshots$where

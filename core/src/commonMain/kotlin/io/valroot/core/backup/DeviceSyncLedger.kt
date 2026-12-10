@@ -91,6 +91,8 @@ internal fun mergeDeviceSyncLedger(
                             "Activity ${sha256(id).take(12)} has different edits or provider outcomes",
                             localCurrent.conflictContent(),
                             peerCurrent.conflictContent(),
+                            deviceSyncLedgerPreview(db, "main", localCurrent.fields, localCurrent.movements),
+                            deviceSyncLedgerPreview(db, "peer", peerCurrent.fields, peerCurrent.movements),
                         )
                 val selected =
                     when {
@@ -131,6 +133,8 @@ internal fun mergeDeviceSyncLedger(
                                     "Activity ${sha256(id).take(12)} has different provider outcomes",
                                     localCurrent.conflictContent(),
                                     peerCurrent.conflictContent(),
+                                    deviceSyncLedgerPreview(db, "main", localCurrent.fields, localCurrent.movements),
+                                    deviceSyncLedgerPreview(db, "peer", peerCurrent.fields, peerCurrent.movements),
                                 )
                             ) {
                                 writeSyncActivity(db, id, history.maxOf { it.revision.toInt() } + 2, peerCurrent)

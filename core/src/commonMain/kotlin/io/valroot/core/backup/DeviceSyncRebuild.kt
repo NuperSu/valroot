@@ -7,9 +7,10 @@ import io.valroot.core.model.ActivityId
 internal fun rebuildDeviceSyncProviders(
     app: PortfolioApplication,
     records: Set<String>,
+    exchangeSources: Map<String, Set<String>>,
 ): Set<String> {
     val ids = records.mapTo(mutableSetOf(), ::ActivityId)
-    val replayed = app.solana.rebuildDeviceSyncHistory(ids) + app.exchanges.rebuildDeviceSyncHistory(ids)
+    val replayed = app.solana.rebuildDeviceSyncHistory(ids) + app.exchanges.rebuildDeviceSyncHistory(ids, exchangeSources)
     app.reload()
     return replayed.mapTo(mutableSetOf()) { it.value }
 }

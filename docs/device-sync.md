@@ -7,9 +7,9 @@ Android and desktop can share encrypted Valroot data through a WebDAV server you
 1. Update both devices to the same Valroot version. Choose a file URL in an existing folder on your WebDAV server, for example `https://dav.example.com/portfolios/valroot.valroot`.
 2. On the first device, enter the URL, WebDAV credentials if required, and an encryption passphrase of at least 12 characters. Sync to publish the first copy.
 3. Enter the same URL and passphrase on the second device. Valroot can join a populated installation, including a portfolio restored from an earlier backup.
-4. When a sync asks about particular records, choose the device or server version for each and select **Apply choices**. Valroot verifies that those versions still match the ones you reviewed.
+4. When a sync asks about particular records, compare the device and server versions, including any removal. Choose a version for each record and select **Apply choices**. Valroot verifies that the versions still match the ones you reviewed.
 
-Sync combines shared source evidence and ledger revisions by record identity. Solana and supported exchange wallet activities are projected again from saved provider evidence. Valroot combines historical prices by provider series and observation time. Latest futures snapshots and refresh timestamps can differ independently. Source checkpoints follow their accepted records and may cause a later refresh to read a period again.
+Sync combines shared source evidence and ledger revisions by record identity. Exchange history corrections are compared with the last shared record, including corrections that keep the event’s original time. Solana and supported exchange wallet activities are projected from accepted evidence. Bitcoin graph snapshots are reconciled per wallet scope. Valroot combines historical prices by provider series and observation time, and the active CoinGecko series follows the accepted coin link. Latest futures snapshots and refresh timestamps can differ independently. Source checkpoints follow their accepted records and may cause a later refresh to read a period again.
 
 Provider credentials, privacy lock and refresh consent stay with each installation. An encrypted portable backup can carry provider credentials for recovery. Each device asks for the WebDAV credentials and encryption passphrase at sync time.
 
