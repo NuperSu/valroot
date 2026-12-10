@@ -1,6 +1,6 @@
-# Release 1.0.0 — limits and recovery
+# Release builds and recovery
 
-Valroot 1.0.0 is a local-first, watch-only portfolio tracker for Android 8.0 and later and Linux desktop; macOS (26 or later, Apple silicon) and Windows (x64) desktop builds are being validated for a later release. It runs without a Valroot account or a Valroot server.
+Valroot is a local-first, watch-only portfolio tracker for Android 8.0 and later, Linux, Windows x64 and macOS 26 or later on Apple silicon. It runs without a Valroot account or server.
 
 ## Builds
 
@@ -10,6 +10,8 @@ Valroot 1.0.0 is a local-first, watch-only portfolio tracker for Android 8.0 and
 - **macOS and Windows.** `packageDmg` (on a Mac with Apple silicon; `scripts/build-macos-dmg.sh` checks the Mac, finds or installs JDK 25 and builds it) and `packageMsi` (on Windows x64) build installers with their own Java runtime; each must be built on its own system. Intel Macs and Windows on ARM are not supported: the bundled SQLite has no native library for them. The Mac build needs macOS 26 or later, because the bundled secp256k1 library is built for it. Data lives in `~/Library/Application Support/Valroot/Data` on macOS and `%LOCALAPPDATA%\Valroot\Data` on Windows. The privacy lock is kept in the macOS keychain and, on Windows, encrypted with the user's data protection key. Notifications use Notification Centre on macOS and a tray notification on Windows. The installers are not signed: macOS asks to confirm the first start (System Settings › Privacy & Security › Open Anyway), and Windows SmartScreen asks to confirm (More info › Run anyway).
 
 For F-Droid build metadata, use `androidApp` as the Gradle subdirectory and pass `valroot.signing=unsigned` in `gradleprops`. See the [F-Droid build metadata reference](https://f-droid.org/docs/Build_Metadata_Reference/#Builds.gradleprops).
+
+The main GitHub Actions workflow verifies Android, Linux and Windows builds. Run the separate macOS installer workflow manually when you need a DMG and a macOS launch check.
 
 ## F-Droid listing
 

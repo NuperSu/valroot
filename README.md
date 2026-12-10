@@ -45,7 +45,7 @@ phone_user=$(adb shell am get-current-user) || exit
 
 If Gradle selects a different SDK from the one you prepared, set `sdk.dir=/absolute/path/to/sdk` in local `local.properties`. The selected SDK must contain the required platform, build tools and accepted licenses. Keep `ANDROID_HOME` and `ANDROID_SDK_ROOT` consistent when setting both.
 
-The wrapper pins Gradle 9.8.1 with a distribution checksum. Dependency versions are in `gradle/libs.versions.toml`. CI uses JDK 25, installs the required SDK, validates the wrapper, runs checks, and compiles the shared iOS libraries. Successful runs upload the Android debug APK, Linux desktop JAR and self-contained Linux archive. Separate macOS and Windows jobs run the core and desktop tests on those systems and upload an unsigned DMG and MSI. The Android instrumentation APK is built for device testing.
+The wrapper pins Gradle 9.8.1 with a distribution checksum. Dependency versions are in `gradle/libs.versions.toml`. CI uses JDK 25, installs the required SDK, validates the wrapper, runs checks, and compiles the shared iOS libraries. Successful runs upload the Android debug APK, Linux desktop JAR and self-contained Linux archive. The main workflow runs the Windows desktop checks and uploads an unsigned MSI. The manual macOS installer workflow runs the macOS desktop checks, smoke-tests startup and uploads an unsigned DMG. The Android instrumentation APK is built for device testing.
 
 ## Structure
 

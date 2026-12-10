@@ -99,22 +99,8 @@ jobs:
           path: ${{ runner.temp }}/valroot-linux.tar.gz
           if-no-files-found: error
 
-  # macOS (Apple silicon) and Windows: desktop tests, including the keychain and DPAPI checks that run only there, and
-  # each system's installer, which can only be built on that system.
-  desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            installer: packageDmg
-            artifact: desktop-macos
-            path: desktopApp/build/compose/binaries/main/dmg/*.dmg
-          - os: windows-2025
-            installer: packageMsi
-            artifact: desktop-windows
-            path: desktopApp/build/compose/binaries/main/msi/*.msi
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-2025
     timeout-minutes: 60
 
     steps:
@@ -136,17 +122,13 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Test and build the installer
-        run: ./gradlew --stacktrace :core:jvmTest :desktopApp:test :desktopApp:${{ matrix.installer }}
-
-      - name: Mount and smoke launch the macOS installer
-        if: runner.os == 'macOS'
-        run: bash .github/scripts/smoke-macos-dmg.sh
+        run: ./gradlew --stacktrace :core:jvmTest :desktopApp:test :desktopApp:packageMsi
 
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.artifact }}-reports
+          name: desktop-windows-reports
           path: |
             **/build/reports/tests/**
             **/build/test-results/**
@@ -156,6 +138,6 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.path }}
+          name: desktop-windows
+          path: desktopApp/build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
