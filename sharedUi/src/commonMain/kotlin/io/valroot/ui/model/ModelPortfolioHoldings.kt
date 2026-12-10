@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -162,7 +160,6 @@ fun ColumnScope.ModelPortfolioHoldings(
             }
         }
     }
-    Spacer(Modifier.height(110.dp))
     if (unpricedCount > 0) {
         androidx.compose.material3.TextButton(onClick = onUnpriced, modifier = Modifier.testTag("holdings-unpriced-toggle")) {
             Text(
