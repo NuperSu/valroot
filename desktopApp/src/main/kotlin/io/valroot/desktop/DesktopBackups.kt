@@ -63,6 +63,7 @@ internal class DesktopBackups(
 
     fun saveBackup(
         password: String,
+        allowedOmissions: Set<String>,
         onResult: (String) -> Unit,
     ) {
         SwingUtilities.invokeLater {
@@ -90,6 +91,7 @@ internal class DesktopBackups(
                         Files.deleteIfExists(temp)
                     }
                 },
+                allowedOmissions,
                 onResult,
             )
         }

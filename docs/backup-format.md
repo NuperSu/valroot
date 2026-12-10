@@ -44,7 +44,7 @@ body version 4 only: "CREDENTIALS" ["C" <key> <secret>]... "E"
 ```
 
 - Backups include durable tables. Device-local tables are excluded, including the Bitcoin scan scratch tables, market feed cache (`market_feed_cache`), device settings (`device_settings`), ledger revision (`ledger_revision`), holdings projection stamp (`holdings_projection_state`) and `android_metadata`. Tables with "secret" or "credential" in their names and binary columns are refused. Every other table is exported, so `BackupTest.everyTableIsDeliberatelyExportedOrExcluded` fails until a new table is either listed as exported there or added to an exclusion list in `PortableBackup`. A table holding device-only or private data must be excluded.
-- Portable backups use body version 4 and include provider credentials inside the encrypted envelope. Restore seals them with the destination device key. Version 3 portable backups remain readable. Device-sync archives use body version 3 and omit credentials.
+- Portable backups use body version 4 and include provider credentials inside the encrypted envelope. Restore seals them with the destination device key. If this device cannot open a saved credential, Valroot names the provider and asks for confirmation before saving a backup without that credential. Version 3 portable backups remain readable. Device-sync archives use body version 3 and omit credentials.
 - **Export:** export runs inside one read transaction, so the snapshot is consistent, and pages rows by rowid.
 - **Restore checks:** restore writes into a new staging database created by the current application. It rejects:
   - a schema version other than the app's;
@@ -60,7 +60,7 @@ body version 4 only: "CREDENTIALS" ["C" <key> <secret>]... "E"
 
 ## Hosts
 
-`PlatformActions.saveBackup(password)` and `restoreBackup(password)` ask for a file and stream it on a background thread.
+The save and restore workflows ask for a file and stream it on a background thread.
 
 - **Desktop:** a backup is written to a temporary file in the destination folder and moved into place, so a failure never leaves a partial backup.
 - **Android:** a backup streams into the Storage Access Framework document, which is deleted if the export fails.

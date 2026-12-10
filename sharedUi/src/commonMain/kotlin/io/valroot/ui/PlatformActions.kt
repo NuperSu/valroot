@@ -198,6 +198,14 @@ interface PlatformActions {
         onResult: (String) -> Unit,
     )
 
+    fun saveBackup(
+        password: String,
+        allowedOmissions: Set<String>,
+        onResult: (String) -> Unit,
+    ) {
+        if (allowedOmissions.isEmpty()) saveBackup(password, onResult) else onResult("Could not save backup")
+    }
+
     /** Streams the selected backup into a staging database and replaces local data only if it is valid. */
     fun restoreBackup(
         selection: BackupSelection,

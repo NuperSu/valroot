@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.valroot.core.application.PortfolioApplication
+import kotlinx.coroutines.withContext
 
 /**
  * Messages that outlive the product screens: a restored backup replaces the application and so rebuilds the screens,
@@ -75,6 +76,7 @@ internal fun BackupWorkDialog(host: PlatformActions) {
 @Composable
 internal fun ColumnScope.SecurityWorkflow(
     type: String,
+    app: PortfolioApplication,
     host: PlatformActions,
     passwordState: MutableState<String>,
     confirmationState: MutableState<String>,
@@ -92,7 +94,21 @@ internal fun ColumnScope.SecurityWorkflow(
     var confirmation by confirmationState
     var acceptedBackup by remember(openedBackup) { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var credentialCheck by remember(app) { mutableStateOf<Set<String>?>(null) }
+    var checkVersion by remember { mutableStateOf(0) }
+    var acceptOmissions by remember(credentialCheck) { mutableStateOf(false) }
     var error by errorState
+
+    LaunchedEffect(app, type, checkVersion) {
+        if (type == "backup") {
+            credentialCheck =
+                catchingFailures { withContext(host.dispatcher) { app.backup.unreadableCredentials() } }.getOrElse {
+                    error = "Could not check saved credentials. Close the dialog and try again."
+                    null
+                }
+        }
+    }
 
     LaunchedEffect(openedBackup) {
         if (type == "restore") {
@@ -149,8 +165,23 @@ internal fun ColumnScope.SecurityWorkflow(
                 }
             }
             else -> {
-                host.saveBackup(password) { notify(it) }
-                close()
+                val unavailable = credentialCheck ?: return
+                if (saving || backupWork != null || (unavailable.isNotEmpty() && !acceptOmissions)) return
+                saving = true
+                error = null
+                host.saveBackup(password, unavailable) { message ->
+                    if (active) {
+                        saving = false
+                        if (message.startsWith("Backup saved") || message == "Backup was not saved") {
+                            notify(message)
+                            close()
+                        } else {
+                            error = message
+                            credentialCheck = null
+                            checkVersion++
+                        }
+                    }
+                }
             }
         }
     }
@@ -180,6 +211,21 @@ internal fun ColumnScope.SecurityWorkflow(
     // Enter moves from the password to its confirmation (or the restore checkbox), and confirms on the last field.
     SecretField("Password (at least 8 characters)", password) { password = it }
     if (type != "restore") SecretField("Confirm password", confirmation, onDone = ::submit) { confirmation = it }
+    if (type == "backup") {
+        val unavailable = credentialCheck
+        if (unavailable == null && error == null) Text("Checking saved credentials…", fontSize = 13.sp)
+        if (!unavailable.isNullOrEmpty()) {
+            Text(
+                "Valroot could not read saved credentials for ${unavailable.sorted().joinToString()}. " +
+                    "Re-enter them before backing up, or save the portfolio without those credentials.",
+                fontSize = 13.sp,
+            )
+            Row(Modifier.toggleable(value = acceptOmissions, enabled = !saving, role = Role.Checkbox) { acceptOmissions = it }) {
+                Checkbox(checked = acceptOmissions, onCheckedChange = null, enabled = !saving)
+                Text("Save without the unreadable credentials", Modifier.weight(1f).padding(top = 8.dp), fontSize = 13.sp)
+            }
+        }
+    }
     if (type ==
         "restore"
     ) {
@@ -198,8 +244,13 @@ internal fun ColumnScope.SecurityWorkflow(
             password.length >= 8 &&
                 !selecting &&
                 !restoring &&
+                !saving &&
                 backupWork == null &&
-                (if (type == "restore") acceptedBackup && openedBackup != null else password == confirmation),
+                when (type) {
+                    "restore" -> acceptedBackup && openedBackup != null
+                    "backup" -> password == confirmation && credentialCheck?.let { it.isEmpty() || acceptOmissions } == true
+                    else -> password == confirmation
+                },
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(

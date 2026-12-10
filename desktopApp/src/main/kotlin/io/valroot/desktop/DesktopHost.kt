@@ -168,7 +168,13 @@ internal class DesktopHost(
     override fun saveBackup(
         password: String,
         onResult: (String) -> Unit,
-    ) = backups.saveBackup(password, onResult)
+    ) = saveBackup(password, emptySet(), onResult)
+
+    override fun saveBackup(
+        password: String,
+        allowedOmissions: Set<String>,
+        onResult: (String) -> Unit,
+    ) = backups.saveBackup(password, allowedOmissions, onResult)
 
     override val deviceSyncSupported: Boolean get() = true
 

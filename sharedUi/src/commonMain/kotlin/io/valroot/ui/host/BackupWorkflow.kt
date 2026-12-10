@@ -3,6 +3,7 @@ package io.valroot.ui.host
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.backup.ByteSink
 import io.valroot.core.backup.ByteSource
+import io.valroot.core.backup.UnreadableBackupCredentials
 import io.valroot.core.storage.BundledSqliteDatabase
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -68,6 +69,7 @@ class BackupWorkflow(
     fun save(
         password: String,
         write: ((ByteSink) -> Unit) -> Unit,
+        allowedOmissions: Set<String>,
         onResult: (String) -> Unit,
     ) {
         progress.value = "Saving backup…"
@@ -75,8 +77,18 @@ class BackupWorkflow(
             val secret = password.toCharArray()
             val message =
                 try {
-                    write { sink -> host.current().backup.export(secret, sink) }
-                    "Backup saved"
+                    val backup = host.current().backup
+                    val unreadable = backup.unreadableCredentials()
+                    val unexpected = unreadable - allowedOmissions
+                    if (unexpected.isNotEmpty()) throw UnreadableBackupCredentials(unexpected)
+                    write { sink -> backup.export(secret, sink, allowedOmissions) }
+                    if (unreadable.isEmpty()) {
+                        "Backup saved"
+                    } else {
+                        "Backup saved without unreadable credentials for ${unreadable.sorted().joinToString()}."
+                    }
+                } catch (unreadable: UnreadableBackupCredentials) {
+                    unreadable.message!!
                 } catch (_: Exception) {
                     "Could not save backup"
                 } finally {

@@ -253,6 +253,7 @@ internal fun WorkflowDialog(
             "backup", "restore", "lock" ->
                 SecurityWorkflow(
                     type = type,
+                    app = app,
                     host = host,
                     passwordState = passwordState,
                     confirmationState = confirmationState,

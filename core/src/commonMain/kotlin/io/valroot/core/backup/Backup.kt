@@ -152,7 +152,9 @@ class PortableBackup(
         sink: ByteSink,
         deviceSync: Boolean,
         credentials: BackupCredentials? = null,
+        allowedOmissions: Set<String> = emptySet(),
     ) = db.readTransaction {
+        val writeCredentials = credentials?.prepare(db, allowedOmissions)
         val out = FieldWriter(sink)
         out.field(MAGIC)
         out.field(if (credentials == null) FORMAT else CREDENTIAL_FORMAT)
@@ -198,7 +200,7 @@ class PortableBackup(
             out.field("E")
             out.field(rows.toString())
         }
-        credentials?.write(db, out)
+        writeCredentials?.invoke(out)
         out.field("END")
         out.flush()
     }

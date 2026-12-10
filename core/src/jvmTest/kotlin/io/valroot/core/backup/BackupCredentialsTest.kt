@@ -62,16 +62,25 @@ class BackupCredentialsTest {
         }
     }
 
-    @Test fun portableBackupWithoutReadableCredentialsRestores() {
+    @Test fun portableBackupRequiresExplicitPermissionToOmitUnreadableCredentials() {
         BundledSqliteDatabase(":memory:").use { source ->
             PortfolioApplication(source, { 1L })
             source.execute("INSERT INTO device_settings (key, value) VALUES (?, ?)", listOf("helius_api_key", "sealed1:lost-key"))
             val backup = PortableBackup.discover(source)
-            val body = ByteArraySink().also { backup.export(source, it, false, BackupCredentials(open = { null })) }.toByteArray()
+            source.execute("INSERT INTO device_settings (key, value) VALUES ('alchemy_api_key', 'sealed1:readable-fixture')")
+            val credentials = BackupCredentials(open = { value -> "readable-fixture".takeIf { value == "sealed1:readable-fixture" } })
+            val sink = ByteArraySink()
+            val failure = assertFailsWith<UnreadableBackupCredentials> { backup.export(source, sink, false, credentials) }
+            assertEquals(setOf("Helius"), failure.providers)
+            assertTrue(sink.toByteArray().isEmpty())
+            backup.export(source, sink, false, credentials, allowedOmissions = failure.providers)
             BundledSqliteDatabase(":memory:").use { target ->
                 PortfolioApplication(target, { 1L })
-                backup.restoreToStaging(target, ByteArraySource(body), BackupCredentials(seal = { error("No credentials expected") }))
-                assertTrue(target.query("SELECT * FROM device_settings").isEmpty())
+                backup.restoreToStaging(target, ByteArraySource(sink.toByteArray()), BackupCredentials(seal = { "sealed1:target:$it" }))
+                assertEquals(
+                    listOf(listOf("alchemy_api_key", "sealed1:target:readable-fixture")),
+                    target.query("SELECT * FROM device_settings"),
+                )
             }
         }
     }

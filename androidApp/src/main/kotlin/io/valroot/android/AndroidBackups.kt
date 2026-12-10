@@ -57,6 +57,7 @@ internal class AndroidBackups(
 
     fun saveBackup(
         password: String,
+        allowedOmissions: Set<String>,
         onResult: (String) -> Unit,
     ) {
         state.main.post {
@@ -64,7 +65,12 @@ internal class AndroidBackups(
                 if (uri == null) {
                     onResult("Backup was not saved")
                 } else {
-                    workflow.save(password, { export -> state.files.write(uri) { out -> export { b, o, l -> out.write(b, o, l) } } }, onResult)
+                    workflow.save(
+                        password,
+                        { export -> state.files.write(uri) { out -> export { b, o, l -> out.write(b, o, l) } } },
+                        allowedOmissions,
+                        onResult,
+                    )
                 }
             }
         }

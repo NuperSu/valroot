@@ -106,7 +106,13 @@ internal class AndroidHost(
     override fun saveBackup(
         password: String,
         onResult: (String) -> Unit,
-    ) = backups.saveBackup(password, onResult)
+    ) = saveBackup(password, emptySet(), onResult)
+
+    override fun saveBackup(
+        password: String,
+        allowedOmissions: Set<String>,
+        onResult: (String) -> Unit,
+    ) = backups.saveBackup(password, allowedOmissions, onResult)
 
     override val openedBackup: kotlinx.coroutines.flow.StateFlow<io.valroot.ui.BackupSelection?> get() = state.openedBackup
 

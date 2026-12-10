@@ -14,14 +14,21 @@ class BackupService internal constructor(
     fun export(
         password: CharArray,
         output: ByteSink,
+        allowedOmissions: Set<String> = emptySet(),
     ) {
         val encrypted = BackupEncryption.encrypt(output, password)
-        PortableBackup.discover(db).export(db, encrypted, deviceSync = false, credentials = BackupCredentials())
+        PortableBackup
+            .discover(
+                db,
+            ).export(db, encrypted, deviceSync = false, credentials = BackupCredentials(), allowedOmissions = allowedOmissions)
         encrypted.close()
     }
 
     /** In-memory form of [export], for small data and tests. */
     fun export(password: CharArray): ByteArray = ByteArraySink().also { export(password, it) }.toByteArray()
+
+    /** Provider names for credentials that this device cannot export. */
+    fun unreadableCredentials(): Set<String> = BackupCredentials().unreadable(db)
 
     /** Streams the transferable rows into a fingerprint and, optionally, an encrypted snapshot. */
     fun deviceSnapshot(
