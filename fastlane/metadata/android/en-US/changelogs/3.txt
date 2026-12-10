@@ -1,0 +1,1 @@
+Insights now opens with cost basis and gains. Connect Android and desktop through your WebDAV server. Encrypted backups include exchange and provider credentials. This update also improves average-cost accounting and reconstructs historical Hyperliquid futures profit and loss in the portfolio chart.
