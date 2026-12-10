@@ -1,0 +1,1 @@
+Erste öffentliche Version. Verfolge unterstützte Wallets und Börsen, importiere Transaktionsdateien, prüfe Bestände und Gewinne und exportiere Berichte oder verschlüsselte Sicherungen.

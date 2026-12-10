@@ -1,0 +1,1 @@
+First public release. Track supported wallets and exchanges, import transaction files, view balances and gains, and export reports or encrypted backups.

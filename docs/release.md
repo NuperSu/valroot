@@ -11,6 +11,12 @@ Valroot 1.0.0 is a local-first, watch-only portfolio tracker for Android 8.0 and
 
 For F-Droid build metadata, use `androidApp` as the Gradle subdirectory and pass `valroot.signing=unsigned` in `gradleprops`. See the [F-Droid build metadata reference](https://f-droid.org/docs/Build_Metadata_Reference/#Builds.gradleprops).
 
+## F-Droid listing
+
+The [Fastlane listing](../fastlane/metadata/android/) contains English and German text. Name each release note after the Android `versionCode`. Use the root [AGPL-3.0 license](../LICENSE) for the F-Droid license field. Capture screenshots from a fresh emulator with synthetic records and the example-data label visible where the app displays it.
+
+Include the listing in the source revision selected for the F-Droid build. Leave the separate `Name`, `Summary` and `Description` fields out of the F-Droid recipe so the localized text comes from the repository. See [F-Droid listing metadata](https://f-droid.org/docs/All_About_Descriptions_Graphics_and_Screenshots/).
+
 ## Supported sources
 
 All sources are read-only. Each source's coverage is shown on its account, and amounts whose history is incomplete stay out of measured values and returns.
