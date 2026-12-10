@@ -13,7 +13,7 @@ For F-Droid build metadata, use `androidApp` as the Gradle subdirectory and pass
 
 ## F-Droid listing
 
-The [Fastlane listing](../fastlane/metadata/android/) contains English and German text. Name each release note after the Android `versionCode`. Use the root [AGPL-3.0 license](../LICENSE) for the F-Droid license field. Capture screenshots from a fresh emulator with synthetic records and the example-data label visible where the app displays it.
+The [Fastlane listing](../fastlane/metadata/android/) contains English and Russian text. Name each release note after the Android `versionCode`. Use the root [AGPL-3.0 license](../LICENSE) for the F-Droid license field. Capture screenshots from a fresh emulator with synthetic records and the example-data label visible where the app displays it.
 
 Include the listing in the source revision selected for the F-Droid build. Leave the separate `Name`, `Summary` and `Description` fields out of the F-Droid recipe so the localized text comes from the repository. See [F-Droid listing metadata](https://f-droid.org/docs/All_About_Descriptions_Graphics_and_Screenshots/).
 
