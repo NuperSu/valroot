@@ -265,7 +265,7 @@ New regression evidence covers market prices without holdings or ownership, exac
 
 At source commit `11f91ea`, formatting and strict lint passed. The full shared UI and desktop run from the preceding visual polish passed 95 shared UI and 28 desktop tests; the latest focused form, restoration and production-capture run passed 12 tests. The separate model capture test passed and generated 140 fixture PNGs. Android debug lint and APK assembly, plus desktop packaging, passed. Latest logs: `/tmp/eth-outline-format.log`, `/tmp/eth-outline-lint.log`, `/tmp/eth-outline-tests.log`, `/tmp/eth-outline-model.log`, and `/tmp/eth-outline-platform.log`.
 
-The [comparison gallery](/tmp/valroot-phase1-comparison/index.html) provides 140 mapped Phase 0/current fixture comparisons, 140 directly linked current model previews, and 108 production binding captures. All mappings are marked compared, and archive CRC validation passed for `/tmp/valroot-phase1-comparison.zip`. User visual review is pending; Phase 1 exit is not complete. No Android device execution or native desktop interaction review is claimed. See [Phase 1 evidence](ui-model-phases/phase-1-evidence.md) for the current scope and remaining gates.
+The local comparison gallery contained 140 mapped Phase 0/current fixture comparisons, 140 directly linked current model previews, and 108 production binding captures. All mappings are marked compared, and archive CRC validation passed for `/tmp/valroot-phase1-comparison.zip`. User visual review is pending; Phase 1 exit is not complete. No Android device execution or native desktop interaction review is claimed. See [Phase 1 evidence](ui-model-phases/phase-1-evidence.md) for the current scope and remaining gates.
 
 ## Frontend Phase 2 — 2026-11-03
 

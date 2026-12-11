@@ -1,6 +1,6 @@
 # UI map
 
-Main, Portfolio and Insights appear in the bottom navigation on compact screens and the sidebar on desktop. The menu opens Accounts, Settings and Advanced tools. See [Frontend and refresh behavior](frontend-rewrite.md) for data bindings, saved screen state and refresh.
+Main, Portfolio and Insights appear in the bottom navigation on compact screens and the sidebar on desktop. Open Settings with the gear. Connections lists the accounts and their sync status. See [Frontend and refresh behavior](frontend-rewrite.md) for data bindings, saved screen state and refresh.
 
 - Main presents CoinGecko top coins (stablecoins left out), trending searches, gainers/losers within the top 250, saved prices and favorites, with consent and cache status. Search starts with holdings and saved prices and adds a separate CoinGecko catalog section when market data is enabled.
 - Portfolio shows the priced balance, chart and holdings for the selected portfolio and currency. Holdings sit beside the chart on wide screens. An empty portfolio offers **Add your first source**.

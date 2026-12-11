@@ -26,6 +26,6 @@ Source commits `6803895` (core) and `f0163f6` (shared UI) passed final verificat
 
 The connected Android test phone was checked for the active Android profile and idle Valroot services before updates. Both APKs were updated with `-r`; no app data was cleared. The disposable native suite passed **18 checks, zero failures**, including `manualTransactionWorkflow` (`/tmp/phase3-delivery-native.log`). The app was then launched in the active Android profile and MainActivity was confirmed resumed. Native checks cover disposable stores. The user owns interactive Android visual approval.
 
-[Review gallery](/tmp/valroot-phase3-review/index.html) and [ZIP](/tmp/valroot-phase3-review.zip) contain the 117 seeded captures. They are test data, not personal-wallet screenshots.
+The local review gallery contained 117 seeded captures. They are test data, not personal-wallet screenshots.
 
 User visual review remains pending. Later account reliability, discovery, Insights, alerts/order books/import and full release gates remain separate.

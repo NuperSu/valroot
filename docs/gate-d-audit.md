@@ -1,5 +1,7 @@
 # Gate D requirement audit — 2026-11-08
 
+This is a dated record. See [validation](validation.md) for subsequent runs and [Milestone D](milestone-d.md) for open checks.
+
 This audit checks the open Gate D items and the M6 release requirements against the original roadmap, at branch `review-fixes`. "Met" means the stated acceptance criterion has code and a test or recorded run; it is not a security certification.
 
 ## Open Gate D items
