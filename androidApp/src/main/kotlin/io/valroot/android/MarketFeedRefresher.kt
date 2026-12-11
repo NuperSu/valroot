@@ -73,28 +73,36 @@ internal object MarketFeedRefresher {
      */
     fun queueHistory(
         context: Context,
-        periodic: Boolean = false,
+        automaticWifiOnly: Boolean? = null,
     ) {
+        if (automaticWifiOnly != null) {
+            AutomaticHistoryWorker.schedule(context, automaticWifiOnly)
+            return
+        }
         if (!historyQueued.compareAndSet(false, true)) return
-        val path = context.applicationContext.getDatabasePath("portfolio.sqlite").path
         historyExecutor.execute {
             historyQueued.set(false)
-            // One step that reports no work, so the downloads below start without a wait.
-            historySteps(path, 1, periodic) { app ->
-                app.market.compactPriceHistory()
-                0 to 0L
-            }
-            val usd =
-                historySteps(path, USD_HISTORY_REQUESTS_PER_RUN, periodic) { app ->
-                    app.linkedCoins.backfillUsdHistory(defiLlama::get, maxRequests = 1) to USD_HISTORY_INTERVAL_MILLIS
-                }
-            val coingecko =
-                historySteps(path, HISTORY_REQUESTS_PER_RUN, periodic, yieldToScreen = true) { app ->
-                    app.linkedCoins.backfillHistory({ url, key -> transport.get(url, key.orEmpty()) }, maxRequests = 1) to
-                        app.linkedCoins.historyIntervalMillis()
-                }
-            if (usd || coingecko) RefreshWorker.dataRevision.update { it + 1 }
+            runHistory(context) { true }
         }
+    }
+
+    fun runHistory(context: Context, allowed: (PortfolioApplication) -> Boolean) {
+        val path = context.applicationContext.getDatabasePath("portfolio.sqlite").path
+        // One step that reports no work, so the downloads below start without a wait.
+        historySteps(path, 1, allowed) { app ->
+            app.market.compactPriceHistory()
+            0 to 0L
+        }
+        val usd =
+            historySteps(path, USD_HISTORY_REQUESTS_PER_RUN, allowed) { app ->
+                app.linkedCoins.backfillUsdHistory(defiLlama::get, maxRequests = 1) to USD_HISTORY_INTERVAL_MILLIS
+            }
+        val coingecko =
+            historySteps(path, HISTORY_REQUESTS_PER_RUN, allowed, yieldToScreen = true) { app ->
+                app.linkedCoins.backfillHistory({ url, key -> transport.get(url, key.orEmpty()) }, maxRequests = 1) to
+                    app.linkedCoins.historyIntervalMillis()
+            }
+        if (usd || coingecko) RefreshWorker.dataRevision.update { it + 1 }
     }
 
     /**
@@ -106,13 +114,13 @@ internal object MarketFeedRefresher {
     private fun historySteps(
         path: String,
         steps: Int,
-        periodic: Boolean,
+        allowed: (PortfolioApplication) -> Boolean,
         yieldToScreen: Boolean = false,
         step: (PortfolioApplication) -> Pair<Int, Long>,
     ): Boolean {
         var changed = false
         var limits = 0
-        repeat(steps) {
+        repeat(steps) { index ->
             if (yieldToScreen && !io.valroot.core.market.CoingeckoPriority.backgroundMayRun(System.currentTimeMillis())) return changed
             val (done, wait) =
                 try {
@@ -123,7 +131,7 @@ internal object MarketFeedRefresher {
                                 io.valroot.core.storage.ProcessStorageCheck.open { check ->
                                     PortfolioApplication(db, System::currentTimeMillis, check)
                                 }
-                            if (!app.market.consent() || (periodic && app.settings.automaticRefresh() != true)) return changed
+                            if (!app.market.consent() || !allowed(app)) return changed
                             step(app)
                         }
                     }
@@ -138,7 +146,7 @@ internal object MarketFeedRefresher {
                 }
             if (done == 0) return changed
             changed = true
-            Thread.sleep(wait)
+            if (index + 1 < steps) Thread.sleep(wait)
         }
         return changed
     }

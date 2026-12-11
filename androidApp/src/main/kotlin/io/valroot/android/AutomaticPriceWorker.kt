@@ -113,7 +113,7 @@ class AutomaticPriceWorker(
                             )
                         }
                         MarketFeedRefresher.refreshCatalogAndPrices(app) { check(mayContinue() && app.market.consent()) }
-                        if (mayContinue() && app.market.consent()) MarketFeedRefresher.queueHistory(applicationContext, periodic)
+                        if (mayContinue() && app.market.consent()) MarketFeedRefresher.queueHistory(applicationContext, if (periodic) app.settings.wifiOnlyRefresh() else null)
                     }
                     providerFailure?.let { throw it }
                 } catch (failure: Exception) {

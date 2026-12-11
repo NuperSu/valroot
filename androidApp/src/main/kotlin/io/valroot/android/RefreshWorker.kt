@@ -65,6 +65,7 @@ class RefreshWorker(
                     status =
                         performRefresh(
                             context,
+                            periodic = true,
                             ensureActive = {
                                 if (stopped()) throw BitcoinProviderException(BitcoinProviderFailure.CANCELLED)
                             },
@@ -100,6 +101,7 @@ class RefreshWorker(
             onProgress: (String) -> Unit = {},
             withoutBitcoin: Boolean = false,
             account: io.valroot.core.model.AccountId? = null,
+            periodic: Boolean = false,
             shouldStart: (PortfolioApplication) -> Boolean = { true },
         ): SyncStatus {
             // The stage and exception class name the failing step without revealing addresses or provider payloads.
@@ -178,7 +180,7 @@ class RefreshWorker(
                         // Once a chain has refreshed, new tokens are linked to coins and priced.
                         if (plan.catalogChanged(outcomes)) {
                             MarketFeedRefresher.refreshCatalogAndPrices(app)
-                            MarketFeedRefresher.queueHistory(context)
+                            MarketFeedRefresher.queueHistory(context, if (periodic) app.settings.wifiOnlyRefresh() else null)
                         }
                         val summary = plan.summary(outcomes, recoverHistory, listOfNotNull(discoveryNotice))
                         SyncStatus(

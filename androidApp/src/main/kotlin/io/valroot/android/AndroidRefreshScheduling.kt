@@ -32,7 +32,7 @@ internal object AndroidRefreshScheduling {
             .setConstraints(constraints(wifiOnly))
             .build()
 
-    private fun constraints(wifiOnly: Boolean) =
+    fun constraints(wifiOnly: Boolean) =
         Constraints
             .Builder()
             .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)

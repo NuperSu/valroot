@@ -132,6 +132,7 @@ internal fun Instrumentation.backgroundChecks(): List<ReliabilityCheck> =
                     .toString()
             val wallet = "valroot-fixture-history-$suffix"
             val price = "valroot-fixture-price-$suffix"
+            val backfill = "valroot-fixture-backfill-$suffix"
             val deferred =
                 java.util.concurrent.TimeUnit.DAYS
                     .toMillis(1)
@@ -154,6 +155,10 @@ internal fun Instrumentation.backgroundChecks(): List<ReliabilityCheck> =
                         deferred,
                     ).result
                     .get(10, java.util.concurrent.TimeUnit.SECONDS)
+                AutomaticHistoryWorker.schedule(targetContext, true, backfill, deferred).result.get()
+                val job = manager.getWorkInfosForUniqueWork(backfill).get().single()
+                check(job.constraints.requiredNetworkType == androidx.work.NetworkType.UNMETERED)
+                check(job.periodicityInfo == null && job.initialDelayMillis == deferred)
                 val history = manager.getWorkInfosForUniqueWork(wallet).get().single()
                 val prices = manager.getWorkInfosForUniqueWork(price).get().single()
                 check(history.constraints.requiredNetworkType == androidx.work.NetworkType.UNMETERED)
@@ -201,6 +206,7 @@ internal fun Instrumentation.backgroundChecks(): List<ReliabilityCheck> =
                 check(manager.getWorkInfosForUniqueWork(wallet).get().all { it.state == androidx.work.WorkInfo.State.CANCELLED })
                 check(manager.getWorkInfosForUniqueWork(price).get().all { it.state == androidx.work.WorkInfo.State.CANCELLED })
             } finally {
+                manager.cancelUniqueWork(backfill).result.get()
                 manager.cancelUniqueWork(wallet).result.get()
                 manager.cancelUniqueWork(price).result.get()
             }
