@@ -28,14 +28,7 @@ class BackupFiles {
         }
     }
 
-    fun save(
-        name: String,
-        bytes: ByteArray,
-    ): Boolean {
-        val path = choose(FileDialog.SAVE, "Export file", name) ?: return false
-        writePrivately(path, bytes)
-        return true
-    }
+    fun chooseExportDestination(name: String): Path? = choose(FileDialog.SAVE, "Export file", name)
 
     fun chooseBackupDestination(): Path? =
         choose(

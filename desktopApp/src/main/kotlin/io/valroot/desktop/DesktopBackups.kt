@@ -35,12 +35,23 @@ internal class DesktopBackups(
         onResult: (String) -> Unit,
     ) {
         SwingUtilities.invokeLater {
-            runCatching {
-                files.save(
-                    name,
-                    bytes,
-                )
-            }.fold({ onResult(if (it) "File saved" else "Cancelled") }, { onResult("Could not save file") })
+            val destination =
+                runCatching { files.chooseExportDestination(name) }.getOrElse {
+                    onResult("Could not open file picker")
+                    return@invokeLater
+                }
+            if (destination == null) {
+                onResult("Cancelled")
+                return@invokeLater
+            }
+            try {
+                state.executor.execute {
+                    val result = runCatching { writePrivately(destination, bytes) }
+                    SwingUtilities.invokeLater { onResult(if (result.isSuccess) "File saved" else "Could not save file") }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                onResult("Could not save file")
+            }
         }
     }
 
