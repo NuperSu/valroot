@@ -699,7 +699,7 @@ class AnalyticsService internal constructor(
         return (listOfNotNull(bitcoin, checked, exchange) + chains).maxOrNull()
     }
 
-    private companion object {
+    internal companion object {
         /** A chart takes "now" just before it queries, so its last sample counts as the present one within this slack. */
         const val CURRENT_SAMPLE_SLACK_MILLIS = 60_000L
     }

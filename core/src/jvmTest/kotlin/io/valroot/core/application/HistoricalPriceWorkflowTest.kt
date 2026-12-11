@@ -101,6 +101,8 @@ class HistoricalPriceWorkflowTest {
             val earlier = saved + 3 * 3_600_000L
             val points = app.analytics.historySeries(listOf(earlier, clock))
             assertEquals(PriceStatus.FRESH, points[0].valuations.single().priceStatus)
+            assertEquals(points[0].valuations, app.analytics.history(earlier))
+            assertEquals(points[1].valuations, app.analytics.history(clock))
             assertEquals(PriceStatus.STALE, points[1].valuations.single().priceStatus)
             assertEquals(
                 PriceStatus.STALE,

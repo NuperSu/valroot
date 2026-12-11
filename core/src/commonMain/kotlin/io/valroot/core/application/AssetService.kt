@@ -240,8 +240,8 @@ class AssetService internal constructor(
         balance: BalanceView,
         currency: AssetId,
         knownAt: Long,
-        // Same rule everywhere: a balance within 24 hours of now uses the short current-price window.
-        policy: PricePolicy = app.prices.policy(current = balance.atMillis >= knownAt - 86_400_000L),
+        // The present sample uses the short current-price window; earlier samples use historical freshness.
+        policy: PricePolicy = app.prices.policy(current = balance.atMillis >= knownAt - AnalyticsService.CURRENT_SAMPLE_SLACK_MILLIS),
         // Series callers pass prices and metadata resolved in bulk; the results are the same as the per-asset queries.
         priceAt: ((AssetId) -> PriceResult?)? = null,
         metadataAt: ((AssetId) -> AssetMetadata?)? = null,

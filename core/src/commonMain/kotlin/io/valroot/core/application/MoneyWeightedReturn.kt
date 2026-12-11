@@ -108,7 +108,9 @@ object InternalRate {
                 .filter { it.amount != 0.0 }
                 .sortedBy { it.years }
         if (flows.any { !it.amount.isFinite() || !it.years.isFinite() }) return null to ReturnStatus.NO_CONVERGENCE
-        if (flows.none { it.amount < 0 } || flows.none { it.amount > 0 }) return null to ReturnStatus.NO_INVESTMENT
+        if (flows.none { it.amount < 0 }) return null to ReturnStatus.NO_INVESTMENT
+        // Capital invested with no proceeds has a complete loss, including deposits made during the range.
+        if (flows.none { it.amount > 0 }) return -1.0 to ReturnStatus.OK
 
         val roots = isolateRoots(flows) ?: return null to ReturnStatus.UNVERIFIED_RATE
         return when (roots.size) {

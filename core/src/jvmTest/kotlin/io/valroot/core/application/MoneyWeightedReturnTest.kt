@@ -51,6 +51,24 @@ class MoneyWeightedReturnTest {
         assertEquals(ReturnStatus.NO_INVESTMENT, InternalRate.solve(listOf(DatedFlow(0.0, 5.0), DatedFlow(1.0, 6.0))).second)
     }
 
+    @Test fun investmentsWithoutAnyRecoveryHaveACompleteLoss() {
+        for (end in listOf(0.1, 1.0, 2.0)) {
+            val flows = listOf(DatedFlow(0.0, -100.0), DatedFlow(end / 2, -50.0), DatedFlow(end, 0.0))
+            assertEquals(-1.0 to ReturnStatus.OK, InternalRate.solve(flows))
+        }
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            app.transactions.saveTransaction(draft("capital", TransactionType.DEPOSIT, usd, "100", 10))
+            app.transactions.saveTransaction(draft("loss", TransactionType.FEE, usd, "100", 20))
+            for (start in listOf(5 * day, 15 * day)) {
+                val result = app.analytics.moneyWeightedReturn(null, start, now)
+                assertEquals(ReturnStatus.OK, result.status)
+                assertEquals(-1.0, result.periodReturn)
+                assertEquals(-1.0, result.annualReturn)
+            }
+        }
+    }
+
     @Test fun closelySpacedAndTangentRootsAreNeverCertifiedUnique() {
         // With x = 1 / (1+r), these polynomials have nearby roots and a repeated root.
         for (roots in listOf(listOf(1.1, 1.10001, 2.0), listOf(1.1, 1.1))) {
