@@ -13,7 +13,6 @@ import io.valroot.core.futures.imports.BybitFuturesRows
 import io.valroot.core.futures.imports.BybitLogLine
 import io.valroot.core.futures.imports.FuturesImports
 import io.valroot.core.model.ExactDecimal
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -78,7 +77,7 @@ internal object BybitFutures {
     private fun cursorOf(cursor: String?) = if (cursor.isNullOrEmpty()) emptyList() else listOf("cursor" to cursor)
 
     /**
-     * A page's items and the cursor of the next page, null on the last: a page Bybit listed nothing on. A page whose
+     * A page's items and the cursor of the next page, null when Bybit supplies no next cursor. A page whose
      * every entry [item] leaves out (funding executions) is not the last.
      */
     fun <T> page(
@@ -86,8 +85,8 @@ internal object BybitFutures {
         item: (JsonObject) -> T?,
     ): Pair<List<T>, String?> {
         val result = Bybit.result(payload)
-        val list = (result["list"] as? JsonArray).orEmpty()
-        return list.mapNotNull { item(it.jsonObject) } to result.text("nextPageCursor").takeIf { it.isNotEmpty() && list.isNotEmpty() }
+        val list = with(Bybit) { result.array("list") }
+        return list.mapNotNull { item(it.jsonObject) } to result.text("nextPageCursor").takeIf { it.isNotEmpty() }
     }
 
     private fun product(category: String) = if (category == "inverse") FuturesProduct.INVERSE else FuturesProduct.LINEAR

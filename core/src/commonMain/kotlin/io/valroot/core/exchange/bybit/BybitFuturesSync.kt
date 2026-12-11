@@ -28,19 +28,19 @@ internal class BybitFuturesSync(
     /** Reads positions and working orders; a complete empty answer clears them, a failed read keeps the last ones. */
     fun snapshot() {
         try {
-            var complete = true
-
             fun <T> all(read: (cursor: String?) -> Pair<List<T>, String?>): List<T> {
                 val items = mutableListOf<T>()
                 var cursor: String? = null
                 var pages = 0
+                val pagination = BybitPagination()
                 do {
                     val (page, next) = read(cursor)
                     items += page
                     pages++
-                    cursor = next?.takeIf { it != cursor }
+                    check(pagination.advance(next)) { "Bybit pagination repeated a cursor" }
+                    cursor = next
                 } while (cursor != null && pages < MAX_PAGES)
-                if (cursor != null) complete = false
+                check(cursor == null) { "Bybit snapshot pagination limit reached" }
                 return items
             }
             val positions =
@@ -62,10 +62,12 @@ internal class BybitFuturesSync(
             app.futures.saveSnapshot(
                 account,
                 FuturesSource.API,
-                FuturesSnapshot(ExchangeKind.BYBIT, now, complete, emptyMap(), positions, orders),
+                FuturesSnapshot(ExchangeKind.BYBIT, now, true, emptyMap(), positions, orders),
             )
         } catch (e: Exception) {
-            app.futures.saveSnapshotFailure(account, FuturesSource.API, now, "Positions could not be read: ${failure(e)}")
+            if (e is CancellationException || e is RefreshCancelled) throw e
+            app.futures.saveSnapshotFailure(account, FuturesSource.API, now, "Positions could not be read: ${e.message ?: "unknown error"}")
+            if (e is ExchangeApiException && e.stopsRefresh) throw e
         }
     }
 

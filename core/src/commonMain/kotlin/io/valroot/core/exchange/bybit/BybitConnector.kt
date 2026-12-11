@@ -216,7 +216,7 @@ class BybitConnector(
                         }
                 }
             app.exchanges.saveRows(ExchangeKind.BYBIT, account, uid, page, BybitDecoder.VERSION)
-            page.size to next?.takeIf { page.isNotEmpty() }
+            page.size to next
         }
 
     /**
@@ -298,6 +298,7 @@ class BybitConnector(
             val done: Long,
             val end: Long? = null,
             val cursor: String? = null,
+            val seen: Set<String> = emptySet(),
         )
 
         /**
@@ -326,20 +327,28 @@ class BybitConnector(
             var done = saved?.done ?: from
             var end = saved?.end
             var cursor = saved?.cursor
+            var pagination = BybitPagination(saved?.seen.orEmpty() + listOfNotNull(cursor))
             // A resumed window had records on its earlier pages.
             var count = if (saved != null) 1 else 0
             while (done < to) {
                 val partEnd = end?.takeIf { cursor != null && it in (done + 1)..to } ?: to
-                if (partEnd != end) cursor = null
+                if (partEnd != end) {
+                    cursor = null
+                    pagination = BybitPagination()
+                }
                 do {
                     if (budget.spent) {
-                        save(WindowProgress(done, partEnd.takeIf { cursor != null }, cursor))
+                        save(WindowProgress(done, partEnd.takeIf { cursor != null }, cursor, pagination.seen))
                         return null
                     }
                     val (size, next) = read(done, partEnd, cursor)
                     count += size
-                    cursor = next?.takeIf { it != cursor }
-                    if (cursor != null) save(WindowProgress(done, partEnd, cursor))
+                    if (!pagination.advance(next)) {
+                        save(WindowProgress(done, partEnd, cursor, pagination.seen))
+                        return null
+                    }
+                    cursor = next
+                    if (cursor != null) save(WindowProgress(done, partEnd, cursor, pagination.seen))
                 } while (cursor != null)
                 done = partEnd
                 end = null
@@ -358,14 +367,14 @@ class BybitConnector(
                 .orEmpty()
                 .lines()
                 .mapNotNull { line ->
-                    val parts = line.split('|', limit = 4)
+                    val parts = line.split('|', limit = 5)
                     val from = parts[0].toLongOrNull() ?: return@mapNotNull null
                     when (parts.size) {
                         3 ->
                             parts[1].toLongOrNull()?.takeIf { parts[2].isNotEmpty() }?.let { end ->
                                 from to if (parts[2] == WINDOW_READ) WindowProgress(end) else WindowProgress(from, end, parts[2])
                             }
-                        4 ->
+                        4, 5 ->
                             parts[1].toLongOrNull()?.let { done ->
                                 val end = parts[2].toLongOrNull()
                                 from to
@@ -376,6 +385,7 @@ class BybitConnector(
                                             end !=
                                                 null
                                         },
+                                        parts.getOrNull(4)?.let(BybitPagination::decode).orEmpty(),
                                     )
                             }
                         else -> null
@@ -386,7 +396,9 @@ class BybitConnector(
             windows.entries
                 .toList()
                 .takeLast(OPEN_WINDOWS)
-                .joinToString("\n") { (from, p) -> "$from|${p.done}|${p.end ?: ""}|${p.cursor.orEmpty()}" }
+                .joinToString(
+                    "\n",
+                ) { (from, p) -> "$from|${p.done}|${p.end ?: ""}|${p.cursor.orEmpty()}|${BybitPagination.encode(p.seen)}" }
 
         /** Coins whose contracts are looked up per refresh; the rest follow on later refreshes. */
         const val MAX_COIN_LOOKUPS = 50

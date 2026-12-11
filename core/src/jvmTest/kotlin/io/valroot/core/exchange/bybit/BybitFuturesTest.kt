@@ -695,4 +695,88 @@ class BybitFuturesTest {
         assertEquals(FuturesCoverageState.GAP, week.state)
         assertTrue("2027-01-08 08:00 UTC to 2027-01-14 08:00 UTC" in week.note, week.note)
     }
+
+    @Test
+    fun repeatedAndCyclicCursorsKeepTheWindowIncompleteAcrossRefreshes() {
+        for (cycle in listOf(listOf("same", "same"), listOf("a", "b", "a"))) {
+            val app = setUp()
+            var index = 0
+            val budget = RequestBudget<Unit>(10) { "" }
+            val result =
+                BybitConnector.pagedWindow(app, account, "cycle", now - day, now, budget) { _, _, _ ->
+                    budget.send(Unit)
+                    1 to cycle[index++]
+                }
+            assertEquals(null, result)
+            val saved = BybitConnector.openWindows(app.exchanges.cursors(account)[BybitConnector.WINDOW_CURSOR + "cycle"])
+            assertEquals(now - day, saved.getValue(now - day).done)
+            val resume = RequestBudget<Unit>(2) { "" }
+            assertEquals(
+                null,
+                BybitConnector.pagedWindow(app, account, "cycle", now - day, now, resume) { _, _, _ ->
+                    resume.send(Unit)
+                    1 to cycle.first()
+                },
+            )
+        }
+    }
+
+    @Test
+    fun malformedOrUnfinishedSnapshotsKeepLastGoodPositions() {
+        val app = setUp()
+        val fake = fake()
+        refresh(app, fake)
+        val original =
+            app.futures
+                .snapshots(listOf(account))
+                .single()
+                .snapshot
+        for (payload in listOf(
+            """{"retCode":0,"result":{}}""",
+            """{"retCode":0,"result":{"list":{},"nextPageCursor":""}}""",
+            """{"retCode":0,"result":{"list":[],"nextPageCursor":"stalled"}}""",
+        )) {
+            val budget = RequestBudget<BybitRequest>(50) { payload }
+            val sync = BybitFuturesSync(app, account, budget, now + 1)
+            if ("stalled" in payload) sync.snapshot() else kotlin.test.assertFailsWith<BybitException> { sync.snapshot() }
+            val saved = app.futures.snapshots(listOf(account)).single()
+            assertEquals(original, saved.snapshot)
+            assertTrue(saved.error != null)
+        }
+    }
+
+    @Test
+    fun snapshotPageLimitKeepsLastGoodPositions() {
+        val app = setUp()
+        val fake = fake()
+        refresh(app, fake)
+        val original =
+            app.futures
+                .snapshots(listOf(account))
+                .single()
+                .snapshot
+        var page = 0
+        val budget =
+            RequestBudget<BybitRequest>(50) {
+                page++
+                """{"retCode":0,"result":{"list":[],"nextPageCursor":"page-$page"}}"""
+            }
+        BybitFuturesSync(app, account, budget, now + 1).snapshot()
+        val saved = app.futures.snapshots(listOf(account)).single()
+        assertEquals(original, saved.snapshot)
+        assertTrue(saved.error!!.contains("pagination limit"))
+        assertEquals(BybitFuturesSync.MAX_PAGES, page)
+    }
+
+    @Test
+    fun reviewStalledCursor() {
+        val app = setUp()
+        val budget = RequestBudget<Unit>(4) { "" }
+        val finished =
+            BybitConnector.pagedWindow(app, account, "review", now - day, now, budget) { _, _, _ ->
+                budget.send(Unit)
+                1 to "still-here"
+            }
+        assertEquals(null, finished)
+    }
 }

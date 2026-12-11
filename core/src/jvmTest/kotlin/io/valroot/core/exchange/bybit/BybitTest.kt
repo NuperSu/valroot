@@ -208,4 +208,19 @@ class BybitTest {
         )
         assertEquals(listOf("coin" to "MNT"), Bybit.coin("mnt").query)
     }
+
+    @Test
+    fun successfulResponsesRequireTheirExpectedArrays() {
+        for (payload in listOf(
+            """{"retCode":0}""",
+            """{"retCode":0,"result":{}}""",
+            """{"retCode":0,"result":{"list":null}}""",
+            """{"retCode":0,"result":{"list":{}}}""",
+        )) {
+            assertFailsWith<BybitException> { Bybit.parseTransactionLog(payload) }
+            assertFailsWith<BybitException> { Bybit.parseUnifiedBalance(payload) }
+            assertFailsWith<BybitException> { BybitFutures.page(payload) { it } }
+        }
+        assertTrue(Bybit.parseTransactionLog("""{"retCode":0,"result":{"list":[]}}""").items.isEmpty())
+    }
 }

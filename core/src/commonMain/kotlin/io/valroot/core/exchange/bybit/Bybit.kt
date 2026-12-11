@@ -285,7 +285,7 @@ object Bybit {
         val root = json.parseBounded(payload).jsonObject
         val code = root.int("retCode") ?: throw BybitException(-1, "Unexpected response from Bybit")
         if (code != 0) throw BybitException(code, root.text("retMsg").ifBlank { "Bybit error $code" })
-        return root["result"] as? JsonObject ?: JsonObject(emptyMap())
+        return root["result"] as? JsonObject ?: throw BybitException(-1, "Unexpected result from Bybit")
     }
 
     fun parseServerTime(payload: String): Long =
@@ -337,7 +337,20 @@ object Bybit {
             val account = element.jsonObject
             val type = account.text("accountType")
             if (type == "FundingAccount" || type == "UnifiedTradingAccount") return@flatMap emptyList()
-            val details = account.array("coinDetail") + account.array("categories").flatMap { it.jsonObject.array("coinDetail") }
+            if ("coinDetail" !in account && "categories" !in account) {
+                throw BybitException(-1, "Unexpected balance details from Bybit")
+            }
+            val details =
+                (if ("coinDetail" in account) account.array("coinDetail") else emptyList()) +
+                    (
+                        if ("categories" in
+                            account
+                        ) {
+                            account.array("categories")
+                        } else {
+                            emptyList()
+                        }
+                    ).flatMap { it.jsonObject.array("coinDetail") }
             details.mapNotNull { detail ->
                 val o = detail.jsonObject
                 decimal(o.text("equity"))?.let { BybitBalance(type, o.text("coin"), it) }
@@ -465,7 +478,8 @@ object Bybit {
 
     private fun JsonObject.int(name: String): Int? = (this[name] as? JsonPrimitive)?.content?.toIntOrNull()
 
-    private fun JsonObject.array(name: String): List<JsonElement> = (this[name] as? JsonArray).orEmpty()
+    internal fun JsonObject.array(name: String): List<JsonElement> =
+        this[name] as? JsonArray ?: throw BybitException(-1, "Unexpected $name array from Bybit")
 
     private fun decimal(text: String): ExactDecimal? =
         text

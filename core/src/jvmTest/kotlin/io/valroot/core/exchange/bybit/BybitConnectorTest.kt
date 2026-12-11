@@ -509,7 +509,14 @@ class BybitConnectorTest {
             val connector = BybitConnector { _, request -> bybit.get(request) }
             assertEquals(listOf(JobState.FAILED), connector.refresh(app, SourceRefreshOptions()).jobs)
             val saved = app.exchanges.cursors(account).getValue(BybitConnector.WINDOW_CURSOR + BybitDecoder.LOG)
-            assertTrue(saved.endsWith("|2"))
+            assertEquals(
+                "2",
+                BybitConnector
+                    .openWindows(saved)
+                    .values
+                    .single()
+                    .cursor,
+            )
             val from = saved.substringBefore('|')
             bybit.requests.clear()
             assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
