@@ -473,14 +473,7 @@ class EvmConnector(
     ): Boolean {
         val fetch = oneInch ?: return false
         val recovered = app.evm.recovered()
-        val events = mutableListOf<OneInchEvent>()
-        var before: Long? = null
-        do {
-            require(events.size < OneInch.HISTORY_LIMIT * OneInch.MAX_HISTORY_PAGES) { "1inch history is too long" }
-            val page = OneInch.parseHistory(fetch(OneInch.historyPath(address, chain, before)), address)
-            events += page
-            before = page.minOfOrNull { it.timestampMillis }?.minus(1)
-        } while (page.size >= OneInch.HISTORY_LIMIT)
+        val events = OneInch.history(address, chain, fetch)
         val traced = recovered.traces(address, chain)
         val due = if (internalListed) emptyList() else events.filter { it.contractPayment && it.hash !in traced }.distinctBy { it.hash }
         var paid = false
@@ -519,7 +512,8 @@ class EvmConnector(
     ): List<EvmTransaction> {
         val recovered = app.evm.recovered()
         val searched = recovered.nonces(address, chain)
-        val gap = sent - known.size - searched.size
+        val accounted = known + searched.values.filterNotNull().map { it.hash }
+        val gap = sent - accounted.size - searched.count { it.value == null }
         if (gap > 0) {
             val nonces =
                 known
@@ -527,7 +521,12 @@ class EvmConnector(
                     .chunked(Alchemy.RECEIPT_BATCH)
                     .flatMap { batch -> Alchemy.parseNonces(post(Alchemy.rpcUrl(chain), Alchemy.transactionsBody(batch)), batch).values }
                     .toSet()
-            val missing = (0 until sent).filter { it !in nonces && it !in searched }.take(MAX_NONCE_SEARCHES)
+            val missing =
+                (0 until sent)
+                    .asSequence()
+                    .filter { it !in nonces && it !in searched }
+                    .take(MAX_NONCE_SEARCHES)
+                    .toList()
             if (missing.isNotEmpty()) {
                 val latest = Alchemy.parseQuantity(post(Alchemy.rpcUrl(chain), Alchemy.blockNumberBody()))
                 missing.forEach { nonce ->

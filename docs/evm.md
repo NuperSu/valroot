@@ -22,7 +22,7 @@ Supported chains: Ethereum, BNB Smart Chain, Base, Polygon, Arbitrum One, OP Mai
 
 A 1inch key (free from business.1inch.com, Settings › Provider access) adds what Alchemy does not list. It is a device setting like the Alchemy key. 1inch receives the address and the device's IP address. Requests are spaced 1.1 seconds apart, within the free plan's 60 a minute. 1inch's public API terms limit free use to personal use; each user brings their own key.
 
-- **History** (`/history/v2.0/history/{address}/events`, up to 10,000 events per request, paged by time) finds transactions in which a contract paid the address native coin, and lists the tokens 1inch shows for the address.
+- **History** (`/history/v2.0/history/{address}/events`, up to 10,000 events per request, paged by time) finds transactions in which a contract paid the address native coin, and lists the tokens 1inch shows for the address. Valroot repeats the boundary timestamp between pages. If a full page cannot advance past that timestamp, the refresh reports a gap.
 - **Traces** (`/traces/v1.0/chain/{chain}/block-trace/{block}/tx-hash/{hash}`) give every call of such a transaction with its value.
 - **Not used:** 1inch's fees and amounts. Checked against receipts, its fees differed on BNB Smart Chain and Arbitrum and left out the L1 data fee on Base and OP, and its history missed a 23.3 POL payment on Polygon.
 - Served on Ethereum, BNB Smart Chain, Polygon, OP, Arbitrum, Gnosis and Base; not on Celo or Ronin.

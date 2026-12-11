@@ -54,6 +54,27 @@ object OneInch {
             (beforeMillis?.let { "&toTimestampMs=$it" } ?: "")
     }
 
+    /** Overlaps timestamp boundaries; a saturated timestamp cannot prove complete history. */
+    internal fun history(
+        address: String,
+        chainId: Long,
+        fetch: (String) -> String,
+    ): List<OneInchEvent> {
+        val events = linkedSetOf<OneInchEvent>()
+        var before: Long? = null
+        repeat(MAX_HISTORY_PAGES) {
+            val page = parseHistory(fetch(historyPath(address, chainId, before)), address)
+            events.addAll(page)
+            if (page.size < HISTORY_LIMIT) return events.toList()
+            val boundary = page.minOf { it.timestampMillis }
+            require(before == null || boundary < before!!) {
+                "1inch history gap: a full timestamp boundary cannot be paged completely"
+            }
+            before = boundary
+        }
+        error("1inch history gap: history exceeds the page limit")
+    }
+
     fun tracePath(
         chainId: Long,
         blockNumber: Long,
