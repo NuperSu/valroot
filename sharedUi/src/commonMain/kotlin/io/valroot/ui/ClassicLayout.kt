@@ -33,15 +33,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.core.application.ActivityFilter
-import io.valroot.core.application.AssetListPreference
-import io.valroot.core.application.AssetValuation
-import io.valroot.core.application.HistoryPoint
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
-import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.TrackingTarget
@@ -54,8 +50,6 @@ internal fun ClassicLayout(
     setPage: (Page) -> Unit,
     onPrimaryPage: (Page) -> Unit,
     selectedPortfolio: PortfolioId?,
-    setSelectedAsset: (AssetValuation?) -> Unit,
-    period: Int,
     search: String,
     kind: ActivityKind?,
     offset: Int,
@@ -63,12 +57,9 @@ internal fun ClassicLayout(
     activityNetwork: String?,
     selectedAccount: AccountId?,
     setDialog: (String?) -> Unit,
-    message: String?,
-    preferences: RefreshPreferences,
     menuOpen: Boolean,
     setMenuOpen: (Boolean) -> Unit,
     setSnackbarHeight: (Int) -> Unit,
-    chart: List<HistoryPoint>,
     revision: Int,
     app: PortfolioApplication,
     host: PlatformActions,
@@ -76,34 +67,22 @@ internal fun ClassicLayout(
     data: PortfolioSnapshot?,
     snapshotFilter: ActivityFilter,
     compact: Boolean,
-    wide: Boolean,
-    homeScroll: LazyListState,
     moreScroll: LazyListState,
-    overviewScroll: LazyListState,
     activityScroll: LazyListState,
     accountScroll: LazyListState,
     reportScroll: LazyListState,
-    settingsScroll: LazyListState,
     syncStatus: SyncStatus,
     pricePhase: PriceRefreshPhase,
     busy: Boolean,
     snackbar: SnackbarHostState,
     snackbarInset: Dp,
     appearance: AppearanceTheme,
-    assetPreference: AssetListPreference,
-    onAssetPreference: (AssetListPreference) -> Unit,
-    onAppearance: (AppearanceTheme) -> Unit,
-    onAutomaticSwitch: (Boolean) -> Unit,
     execute: (String, () -> Unit) -> Unit,
     refreshPrices: (Boolean) -> Unit,
     showPriceRefreshDetails: (String) -> Unit,
     onReturnFromAdvanced: () -> Unit,
-    onSetup: (Boolean) -> Unit,
-    setupError: String?,
     hostRevision: Long,
-    onCurrency: (AssetId) -> Unit,
     setSelectedPortfolio: (PortfolioId?) -> Unit,
-    setPeriod: (Int) -> Unit,
     setMessage: (String?) -> Unit,
     onRevision: () -> Unit,
     setSearch: (String) -> Unit,
@@ -116,7 +95,6 @@ internal fun ClassicLayout(
     setRemoveAccount: (Account?) -> Unit,
     setAddressWallet: (TrackingTarget?) -> Unit,
     setSourceScanTarget: (TrackingTarget?) -> Unit,
-    updatePreferences: ((RefreshPreferences) -> RefreshPreferences) -> RefreshPreferences,
 ) {
     io.valroot.ui.model.ModelShell(
         state =
@@ -198,13 +176,11 @@ internal fun ClassicLayout(
                     .testTag("page-content"),
                 state =
                     when (page) {
-                        Page.HOME -> homeScroll
                         Page.MORE -> moreScroll
-                        Page.OVERVIEW -> overviewScroll
                         Page.ACTIVITY -> activityScroll
                         Page.ACCOUNTS -> accountScroll
                         Page.REPORTS -> reportScroll
-                        Page.SETTINGS -> settingsScroll
+                        else -> activityScroll
                     },
                 contentPadding =
                     PaddingValues(
@@ -219,15 +195,6 @@ internal fun ClassicLayout(
                     item { EmptyCard("Opening your portfolio", "Your local data stays on this device.") }
                 } else {
                     when (page) {
-                        Page.HOME -> {
-                            item {
-                                RevisedMain(app, host, data) { coin ->
-                                    setSelectedAsset(
-                                        data.valuations.find { it.asset == coin.asset } ?: coin.detailValuation(),
-                                    )
-                                }
-                            }
-                        }
                         Page.MORE -> {
                             item {
                                 Panel {
@@ -247,26 +214,6 @@ internal fun ClassicLayout(
                             }
                             item { PrivacyFootnote() }
                         }
-                        Page.OVERVIEW ->
-                            classicOverviewItems(
-                                setPage = setPage,
-                                selectedPortfolio = selectedPortfolio,
-                                setSelectedPortfolio = setSelectedPortfolio,
-                                setSelectedAsset = setSelectedAsset,
-                                period = period,
-                                setPeriod = setPeriod,
-                                setDialog = setDialog,
-                                chart = chart,
-                                app = app,
-                                data = data,
-                                compact = compact,
-                                wide = wide,
-                                presenter = presenter,
-                                assetPreference = assetPreference,
-                                busy = busy,
-                                execute = execute,
-                                onAssetPreference = onAssetPreference,
-                            )
                         Page.ACTIVITY ->
                             classicActivityItems(
                                 search = search,
@@ -319,24 +266,7 @@ internal fun ClassicLayout(
                                 onActivity = setSelectedActivity,
                                 execute = execute,
                             )
-                        Page.SETTINGS ->
-                            classicSettingsItems(
-                                setDialog = setDialog,
-                                setMessage = setMessage,
-                                preferences = preferences,
-                                updatePreferences = updatePreferences,
-                                onRevision = onRevision,
-                                app = app,
-                                host = host,
-                                data = data,
-                                appearance = appearance,
-                                onAppearance = onAppearance,
-                                execute = execute,
-                                onAutomaticSwitch = onAutomaticSwitch,
-                                onCurrency = onCurrency,
-                                onSetup = onSetup,
-                                setupError = setupError,
-                            )
+                        else -> Unit
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }

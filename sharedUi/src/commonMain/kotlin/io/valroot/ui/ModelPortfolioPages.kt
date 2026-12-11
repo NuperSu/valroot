@@ -585,7 +585,6 @@ internal fun ColumnScope.ModelPortfolioPages(
                 onClick = onSyncDetails,
                 modifier = Modifier.testTag("settings-wallet-history"),
             ) { Text("Wallet history and recovery") }
-            TextButton(onClick = { onAdvanced(Page.SETTINGS) }) { Text("Appearance, privacy, backup and price settings") }
         }
         else -> Unit
     }

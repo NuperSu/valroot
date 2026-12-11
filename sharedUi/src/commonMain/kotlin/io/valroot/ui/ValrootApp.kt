@@ -240,13 +240,10 @@ internal fun Product(
             onWorkflowOpened()
         }
     }
-    val homeScroll = rememberLazyListState()
     val moreScroll = rememberLazyListState()
-    val overviewScroll = rememberLazyListState()
     val activityScroll = rememberLazyListState()
     val accountScroll = rememberLazyListState()
     val reportScroll = rememberLazyListState()
-    val settingsScroll = rememberLazyListState()
     val hostRevision by host.dataRevision.collectAsState()
     val syncStatus by host.syncStatus.collectAsState()
     val pricePhase by host.priceRefreshStatus.collectAsState()
@@ -660,8 +657,6 @@ internal fun Product(
                         page = it
                     },
                     selectedPortfolio = selectedPortfolio,
-                    setSelectedAsset = { selectedAsset = it },
-                    period = period,
                     search = search,
                     kind = kind,
                     offset = offset,
@@ -669,12 +664,9 @@ internal fun Product(
                     activityNetwork = activityNetwork,
                     selectedAccount = selectedAccount,
                     setDialog = { dialog = it },
-                    message = message,
-                    preferences = preferences,
                     menuOpen = menuOpen,
                     setMenuOpen = { menuOpen = it },
                     setSnackbarHeight = { snackbarHeight = it },
-                    chart = chart,
                     revision = revision,
                     app = app,
                     host = host,
@@ -682,34 +674,22 @@ internal fun Product(
                     data = pageData,
                     snapshotFilter = snapshotFilter,
                     compact = compact,
-                    wide = wide,
-                    homeScroll = homeScroll,
                     moreScroll = moreScroll,
-                    overviewScroll = overviewScroll,
                     activityScroll = activityScroll,
                     accountScroll = accountScroll,
                     reportScroll = reportScroll,
-                    settingsScroll = settingsScroll,
                     syncStatus = syncStatus,
                     pricePhase = pricePhase,
                     busy = busy,
                     snackbar = snackbar,
                     snackbarInset = snackbarInset,
                     appearance = appearance,
-                    assetPreference = assetPreference,
-                    onAssetPreference = ::saveAssetPreference,
-                    onAppearance = onAppearance,
-                    onAutomaticSwitch = ::onAutomaticSwitch,
                     execute = { success, action -> execute(success, action) },
                     refreshPrices = { refreshPrices(it) },
                     showPriceRefreshDetails = ::showPriceRefreshDetails,
                     onReturnFromAdvanced = ::returnFromAdvanced,
-                    onSetup = onSetup,
-                    setupError = setupError,
                     hostRevision = hostRevision,
-                    onCurrency = { currency -> execute { app.assets.setCurrency(currency) } },
                     setSelectedPortfolio = { selectedPortfolio = it },
-                    setPeriod = { period = it },
                     setMessage = { message = it },
                     onRevision = { revision++ },
                     setSearch = { search = it },
@@ -722,7 +702,6 @@ internal fun Product(
                     setRemoveAccount = { removeAccount = it },
                     setAddressWallet = { addressWallet = it },
                     setSourceScanTarget = { sourceScanTarget = it },
-                    updatePreferences = { change -> change(preferences).also { preferences = it } },
                 )
             }
             ProductDialogs(
