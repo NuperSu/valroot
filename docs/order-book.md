@@ -18,6 +18,6 @@ Loading needs a one-time consent: Kraken receives the pair and the device's IP a
 
 While the tab is open, the app fetches a complete 10-level snapshot every 10 seconds and stops when the tab closes. Each snapshot replaces the previous one, so there are no incremental updates that a gap could corrupt; a missed or failed request is recovered by the next snapshot.
 
-Every snapshot is validated: no Kraken error, positive prices and volumes, bids strictly descending, asks strictly ascending and best bid below best ask. A failed request keeps the last book, marks it out of date once it is older than 30 seconds, and offers a retry. Values are shown exactly as Kraken sent them, with thousands grouped and trailing zeros dropped, in two aligned pairs, bid amount and price and ask price and amount. Headings show the base and quote units and stay visible while the book levels scroll.
+Valroot rejects an error response, nonpositive prices or amounts, bids out of descending order, asks out of ascending order, and any book whose best bid meets or exceeds its best ask. A failed request keeps the last book, offers Retry and marks the book stale after 30 seconds. Each side pairs its price with its amount. Values keep Kraken's precision, with digit grouping and trailing zeros removed. Column headings show both units and stay visible while the levels scroll.
 
 At narrow widths or larger text sizes, each bid and ask stacks its amount under its price. Long values can wrap.

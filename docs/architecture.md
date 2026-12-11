@@ -1,6 +1,6 @@
 # Architecture and inception decisions
 
-Valroot is an AGPL-3.0 local-first, watch-only portfolio tracker. Initial validation targets are Android API 26+ and Linux x86-64 desktop; macOS 26 or later on Apple silicon and Windows x64 are also built. This repository is independent of the adjacent Rotki checkout.
+Valroot is an AGPL-3.0 local-first, watch-only portfolio tracker. It runs on Android API 26+, Linux x86-64, Windows x64, and macOS 26 or later on Apple silicon.
 
 ## Boundaries
 
@@ -12,13 +12,23 @@ With consent, Valroot fetches Bitcoin mainnet history for public addresses from 
 
 Valroot stores user data on the device. Public explorer requests disclose watched addresses and network metadata to the configured endpoint. Valroot never accepts seeds or private keys, signs or broadcasts transactions, or requires a cloud account. Malware, access to an unlocked device, backups and diagnostic output can expose financial information.
 
-The live SQLite database is plaintext. The privacy lock covers the screen and Valroot encrypts portable backups. The lock verifier is kept in the Android Keystore, the Linux Secret Service, the macOS keychain or, on Windows, encrypted with the user's data protection key (DPAPI); a marker file in the data folder keeps the screen locked when that store is unavailable. Password-encrypted portable backups include known provider credentials, including exchange API keys and secrets and keys for Alchemy, Etherscan, Helius, 1inch and CoinGecko. Restore reseals them with the receiving device’s key before writing them to SQLite. Device sync snapshots exclude credentials and reject credential-bearing backups; privacy-lock and WebDAV credentials remain device-local. `DeviceSecrets` seals these credentials in device settings with AES-256-GCM. On Android the device key stays in the Keystore and cannot be exported. On desktop a random key lives outside the data folder: `~/.config/valroot/device-secret.key` on Linux, `~/Library/Application Support/Valroot/Secrets/device-secret.key` on macOS and `%LOCALAPPDATA%\Valroot\Secrets\device-secret.key` on Windows (`DesktopPaths`). The file is owner-only and needs no password. A copy of the database alone cannot reveal the credentials. A process running as the desktop user can still read the key file. If Valroot cannot open a saved credential, it asks for it again. Diagnostic events must exclude addresses, payloads, credentials and arbitrary exception text.
+The live SQLite database is plaintext. The privacy lock covers the screen. Android Keystore, Linux Secret Service and the macOS keychain protect the lock verifier. Windows encrypts it with the user's data protection key (DPAPI). A marker file in the data folder keeps the screen locked if the credential store is unavailable.
+
+`DeviceSecrets` seals saved API credentials with AES-256-GCM. The Android device key stays in the Keystore. On desktop, `DesktopPaths` keeps the key in an owner-only file outside the data folder. A process running as the desktop user can read that file.
+
+| Platform | Device key |
+| --- | --- |
+| Linux | `~/.config/valroot/device-secret.key` |
+| macOS | `~/Library/Application Support/Valroot/Secrets/device-secret.key` |
+| Windows | `%LOCALAPPDATA%\Valroot\Secrets\device-secret.key` |
+
+Password-encrypted portable backups include exchange API credentials and keys for Alchemy, Etherscan, Helius, 1inch and CoinGecko. Restore seals the credentials with the destination device key before writing them to SQLite. Device sync excludes credentials and rejects credential-bearing backups. Privacy-lock and WebDAV credentials stay on the device. If Valroot cannot open a saved API credential, it asks for it again. Diagnostic events must exclude addresses, payloads, credentials and arbitrary exception text.
 
 Files the user picks (backups, exchange exports, CSV and Ledger Live files) and provider answers are untrusted input. A file is read or refused with a message (an `IllegalArgumentException`), within import limits (`ImportLimits`), and a refused restore leaves its staging database empty. Workbooks with a document type declaration are refused. JSON is read through `parseBounded`, which refuses nesting deeper than `MAX_JSON_DEPTH`, so a hostile answer cannot overflow a thread's stack. Seeded fuzz tests (`core/src/jvmTest/.../fuzz`) check these rules; `VALROOT_FUZZ_ITERATIONS` raises their input count for longer runs.
 
 ## Decisions
 
-Five modules separate platform entry points from shared UI and core; `uiModel` is a fixture host for previewing the shared presentation layer. The Gradle wrapper and dependency versions are pinned; JDK 25 is the development baseline. Linux and Android are the initial acceptance targets. macOS and Windows tests, including the keychain and DPAPI checks, run only on those systems (the CI `desktop` job); the manual checks for them are in [release](release.md). [Validation evidence](validation.md) distinguishes automated checks from device and hosted CI verification.
+Five modules separate core, shared UI, platform hosts and `uiModel`, the fixture host for UI previews. Development uses JDK 25 and pinned Gradle and dependency versions. Keychain and DPAPI tests run on macOS and Windows, respectively. See [Release builds and recovery](release.md) for the workflows and [Validation](validation.md) for test results.
 
 ## Code layout
 

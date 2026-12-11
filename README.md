@@ -1,6 +1,6 @@
 # Valroot
 
-Valroot is a watch-only cryptocurrency portfolio tracker for Android and desktop (Linux, macOS 26 or later on Apple silicon, and Windows), built with Kotlin Multiplatform. Main, Portfolio and Insights share the same interface across both platforms. The menu opens accounts, public Bitcoin addresses, activity, reports and settings.
+Valroot is a watch-only cryptocurrency portfolio tracker for Android, Linux, Windows x64, and macOS 26 or later on Apple silicon. It uses Kotlin Multiplatform to share Main, Portfolio and Insights across platforms. The menu opens accounts, public Bitcoin addresses, activity, reports and settings.
 
 Track [Bitcoin addresses, public descriptors and xpub wallets](docs/bitcoin-wallets.md) through Esplora, [EVM addresses](docs/evm.md) through Alchemy, and [Solana SOL, fungible tokens and native staking](docs/solana.md) through Helius. Address discovery for descriptors and xpubs has a scan limit. [Connect Bybit, Binance or MEXC](docs/exchanges.md) with read-only API keys, or track Hyperliquid spot by public address. Valroot does not sign transactions or accept private keys.
 
@@ -18,7 +18,7 @@ sdkmanager --licenses
 ./gradlew -Pvalroot.signing=unsigned :androidApp:assembleRelease
 ```
 
-The unsigned APK is `androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk`. This is the standard release build for independent signing, including F-Droid packaging. Android Studio is optional. Valroot uses AndroidX WorkManager and Android system notifications. Its Android release has no Firebase or Google Play Services dependency.
+The command writes `androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk` for independent signing. Android Studio is optional. Valroot uses AndroidX WorkManager and Android system notifications. Its Android release has no Firebase or Google Play Services dependency.
 
 To run the checks and build both apps:
 
@@ -31,7 +31,7 @@ Headless shared UI tests need an X display. On Linux, use Xvfb with `SKIKO_RENDE
 
 For a fresh Android 8.0+ development install, build the debug APK with `./gradlew :androidApp:assembleDebug`. The APK is `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 
-To update a Valroot release installation and keep its data, configure the same signing key as the installed APK. The default configuration file is `~/.config/valroot-release/signing.properties`; `-Pvalroot.signing=<file>` names another. By default the release build requires a key whose certificate matches `androidApp/release-certificate.sha256`. See the [release signing and recovery instructions](docs/release.md#builds).
+To update a Valroot release installation and keep its data, configure the same signing key as the installed APK. By default, Gradle reads `~/.config/valroot-release/signing.properties`. Use `-Pvalroot.signing=<file>` to supply another file. By default the release build requires a key whose certificate matches `androidApp/release-certificate.sha256`. See the [release signing and recovery instructions](docs/release.md#builds).
 
 Find the phone's serial with `adb devices -l`, then update Valroot in its current Android profile:
 

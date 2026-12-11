@@ -2,7 +2,7 @@
 
 Valroot keeps read-only futures records for exchange accounts. Open Futures from Portfolio to see the selected portfolio's non-archived exchange accounts, or from an exchange account's details to see that account. The API gives the latest information and file imports add older history. Either source can work on its own. Coverage gaps appear next to the figures. See the [exchange futures roadmap](exchange-futures-roadmap.md) for planned work.
 
-Futures records stay out of holdings and cost basis. Portfolio and Insights value charts use Hyperliquid fills only to estimate historical open-position P&L for pooled accounts. Hyperliquid perps count in current USDC holdings (see [exchanges](exchanges.md#hyperliquid-hypercore)), Bybit's Unified balance includes its collateral, and transfers between spot or funding wallets and futures are shown as futures flows.
+Futures records stay out of holdings and cost basis. The Portfolio value chart uses Hyperliquid fills to estimate historical open-position P&L for pooled accounts. Hyperliquid perps count in current USDC holdings (see [exchanges](exchanges.md#hyperliquid-hypercore)), Bybit's Unified balance includes its collateral, and transfers between spot or funding wallets and futures are shown as futures flows.
 
 ## Sources
 
@@ -12,10 +12,6 @@ Futures records stay out of holdings and cost basis. Portfolio and Insights valu
 | Bybit | Positions and working orders (linear by USDT and USDC, inverse), the Unified transaction log's derivative entries as the ledger, and executions, closed P&L and order history in 7-day windows back two years, read only for windows in which the log shows trades of that category. Each refresh first reads each category's recent order history, before older history can spend its requests: Bybit lists closed orders without fills for a week, and cancelled or rejected ones for a day. Each category keeps a queue of fixed windows, with its own share of requests: each refresh adds one from where the last ended (after any window still being read) to now, with the last day a window of its own, and saves it with its checkpoint in one write. New orders get a capped first pass. Saved windows then get priority over further new pages, with the ones still inside the short retention period read first. A bounded replay revisits recent pages for late-listed orders when forward reading resumes a saved cursor. A failed request pauses that category until the next refresh and preserves the queued pages. A window keeps its bounds and next page until it is read, and is dropped once Bybit lists nothing of it; coverage names every period since the queue began that was not read, and a window counts only what Bybit still listed when it was finished. Coverage shows the periods read for each; a period not read is still to read while Bybit lists it, and a gap after that. Paged windows and replays keep their cursors between refreshes | Derivatives transaction log, Unified log derivative rows, trade histories, closed P&L and copy-trading reports |
 | Binance | Not read: Valroot accepts only keys without trading permissions, and whether `/fapi` and `/dapi` account reads work without Enable Futures is unverified. Check with a read-only key against `/fapi/v3/positionRisk` before adding them. | USDⓈ-M and COIN-M wallet rows of the transaction history |
 | MEXC | Not read (the contract API has its own host and signing) | Funds log (`capital`), futures balance statements, trades, orders, positions, event, grid and copy-trading reports |
-
-## Futures view
-
-The date range and tabs stay above the records as they scroll. Wide screens show columns for positions and working orders. History and orders can be searched by instrument or exchange, and orders also match their saved status and side. Sorting selects oldest or newest first. Search covers the entire selected period, the view loads matching records in pages, and both controls leave the period totals intact.
 
 ## Records
 
@@ -29,7 +25,13 @@ The date range and tabs stay above the records as they scroll. Wide screens show
 
 ## Results
 
-Cash records are realized results, funding, fees, rebates, liquidation and delivery settlements, transfers and other changes. Only ledger records count in results: a venue's account log or funds log, Binance's futures wallet rows, and Hyperliquid fills and funding. Trade histories and closed-position reports are shown in full but not summed. Records with different exchange IDs are different changes. Only reports that describe one ledger without shared identities are matched by content: a MEXC funds log and its futures balance statement, and Bybit's transaction log read by API and exported (the derivatives log, with trade IDs, or the Unified log, without). Within one such ledger, small groups of equal records (same account, venue, kind, asset, amount at any precision, and second; a MEXC balance statement row also matches a funds log row that rounds half up to it at 8 places, and the change counts at the funds log's amount) are counted as the fewest changes the evidence allows. Records stay separate when both have different exchange IDs, when a report lists both, when they name different contracts, when their Bybit trade quantities differ, or when their exact amounts differ (other than a statement's rounding). So a record without an ID can be a copy of one another report gives an ID, equal changes within one report all count, a report that names no contract (a balance statement) can match changes another report lists per contract, and rows that some report lists apart stay apart across overlapping reports. The Results card marks inferred matches as provisional. Groups with all exchange IDs or one report that lists every row have a definitive count. Other groups of more than 16 records use a bounded greedy match. Anything left when its comparison budget runs out counts separately. Inferred overlaps are shown as possible copies, and the saved records remain visible in History. Transfers and unknown operations are shown but stay out of net results. The results show only recorded components.
+Cash records cover realized results, funding, fees, rebates, liquidation and delivery settlements, transfers and other adjustments. Results come from the venue's account or funds log, Binance futures wallet rows, and Hyperliquid fills and funding. Full trade histories and closed-position reports appear in History. Transfers and unknown operations stay out of net results.
+
+Valroot matches overlapping copies of the same ledger by content when they lack a shared ID. This applies to a MEXC funds log and futures balance statement, or to Bybit's API transaction log and its derivatives or Unified export. A match requires the same account, venue, kind, asset and second. Amounts must match exactly unless the statement rounds them. A MEXC statement can match a funds-log amount rounded half up to eight places. The total uses the funds-log amount.
+
+Different exchange IDs, different named contracts and different Bybit trade quantities keep records separate. If one report lists both records, each counts. A row missing an ID or contract can still match a row that supplies it.
+
+For small groups, Valroot counts the fewest changes consistent with those rules. Results marks inferred matches provisional. Groups with IDs for every change, or one report that lists every row, have a definitive count. Other groups larger than 16 records use a limited greedy match. Rows left when the comparison budget runs out count separately. History retains every saved row.
 
 ## File imports
 
@@ -38,6 +40,8 @@ Futures rows of an import are read into futures records when the import is commi
 ## Futures view
 
 `sharedUi/…/FuturesScreen.kt`, `FuturesPresentation.kt`.
+
+The date range and tabs stay visible as you scroll. Wide layouts show positions and working orders in columns. Search History or Orders by instrument or exchange. Orders also match status and side. Search covers the whole period and returns pages of matches. You can sort oldest or newest first. Search and sorting leave the period totals intact.
 
 - **Results** for the chosen period (30 days, 90 days, 1 year, all) per settlement asset, with the venues and period they come from.
 - **Positions:** per account, what the positions are as of (current, not refreshed, or the last read failed), equity, unrealized results, and each position's side, size, entry, value, unrealized result, leverage and liquidation price. Details add margin and mark price.

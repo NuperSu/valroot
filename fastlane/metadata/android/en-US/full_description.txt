@@ -1,10 +1,10 @@
-Valroot is a watch-only cryptocurrency portfolio tracker. See what you hold across wallets and exchanges, how its value has changed, and what you paid for it.
+Valroot is a watch-only cryptocurrency portfolio tracker. Check what you hold, what you paid, and how much the portfolio is worth.
 
-<b>Bring your history together</b>
+<b>Wallets, exchanges and imports</b>
 Track Bitcoin, Ethereum and other supported EVM networks, Solana, and Hyperliquid using public wallet information. Connect Bybit, Binance or MEXC with read-only API keys, import supported exchange files or CSVs, and add transactions by hand.
 
-<b>See what changed</b>
+<b>Balances, gains and futures</b>
 Review balances, allocation, transaction history, fees and gains. Follow supported futures positions and funding in a separate view. When prices or transaction history are missing, Valroot shows where that limits a calculation.
 
-<b>Keep your records on your device</b>
+<b>Local storage and backups</b>
 Valroot stores your portfolio locally and requires no Valroot account. Export reports as CSV and move your records with a password-encrypted backup. Wallet history, exchange sync and market data use the providers you enable. Valroot never asks for a recovery phrase or private wallet key and cannot place trades or move funds.

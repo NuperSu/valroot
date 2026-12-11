@@ -19,7 +19,7 @@ Editing an alert restarts it from the current price. Alerts for another currency
 
 ## Notification settings
 
-All are off by default. **Add a price alert** opens a searchable list of eligible coins from the saved top 250. Settings and coin pages show the same check cadence, the last check using saved prices, and when the saved market quote list was observed. These timestamps describe separate events; a failed refresh can leave an older quote available for evaluation. The check timestamp is local to the device.
+These notifications are off by default. **Add a price alert** opens a search of eligible coins in the saved top 250. Settings and coin pages show the check schedule, the last local check and the time of the saved quote list. If a market refresh fails, a check can still use a recent saved list.
 
 - **Daily portfolio update:** once per local day from 9:00, the portfolio value (the priced total the app shows now) and its 24-hour money-weighted return, noting coins the return leaves out for lack of a price. While amounts are hidden, only the return is shown.
 - **Significant price changes:** 24-hour moves of 10% or more for coins you hold or favorite; at most once per coin, direction and local day.
@@ -29,7 +29,9 @@ All are off by default. **Add a price alert** opens a searchable list of eligibl
 
 Each notification has a unique key (for example the alert and snapshot, or the coin and day). History and alert states are written in one transaction, so the same event is recorded once across restarts and concurrent checks. Settings › Notifications lists the last 20; 500 are kept.
 
-On Android, that transaction also queues the key for device delivery. Foreground and background checks dispatch the same queue, acknowledging each message only after Android accepts its notification. App permission, app notification settings and the price-alert channel must permit posting. Blocked or failed posts remain pending for a later check, up to one day and 20 messages; this queue is device-local and does not transfer with backups. The full event key is the Android notification tag, so a retry after a crash between posting and acknowledgement replaces the same notification. Android accepting a post does not guarantee the user sees it.
+On Android, the same transaction queues the notification. Foreground and background checks remove it from the queue after Android accepts the post. If app permission, notification settings or the price-alert channel block delivery, Valroot retries on a later check. The device keeps up to 20 pending notifications for up to a day, including failed posts, and excludes the queue from backups.
+
+Valroot uses the event key as the Android notification tag. If the app crashes after posting and before removing the queue entry, a retry replaces the original notification.
 
 Desktop records events before showing them. A notification lost by the operating system after recording is not re-sent.
 
