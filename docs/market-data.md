@@ -38,7 +38,7 @@ A saved manual quote newer than the chosen provider quote takes precedence. The 
 Provider prices are stored compactly (`ProviderPriceStore`):
 - Each series is one provider's prices of one coin in one quote currency. Assets linked to the same coin (USDC on several chains, for example) share its series, so a coin's prices are saved once (`MarketRepository.shareProviderSeries`).
 - A point's row ID packs its series and market time, so points stay in time order without a second index and a lookup is one range seek. A point costs about 40 bytes.
-- Each series keeps one price per market time. A different price at a saved time replaces it unless it was observed earlier; an unchanged repeated response changes nothing. Single-price and series queries read the same points.
+- Each series keeps one price per market time. The latest observation wins. A repeat of the same price records when the provider last confirmed it, so a delayed correction cannot displace it. The price remains visible from its first observation. Single-price and series queries read the same points.
 
 Manual prices stay in `market_prices`, with their withdrawals. Provider rows found there, from older databases and portable backups, are moved to the compact store when the database opens; of several corrections at one time, the latest recorded is kept.
 

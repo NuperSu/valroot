@@ -46,6 +46,9 @@ internal class ProviderPriceStore(
                 "series INTEGER NOT NULL REFERENCES price_series(id), PRIMARY KEY(asset, quote, provider))",
         )
         db.execute("CREATE TABLE IF NOT EXISTS price_points (id INTEGER PRIMARY KEY, observed_at INTEGER NOT NULL, value TEXT NOT NULL)")
+        if (db.query("PRAGMA table_info(price_points)").none { it[1] == "confirmed_at" }) {
+            db.execute("ALTER TABLE price_points ADD COLUMN confirmed_at INTEGER")
+        }
         if (db.query("SELECT 1 FROM market_prices WHERE manual=0 LIMIT 1").isEmpty()) return false
         db.execute(
             "INSERT OR IGNORE INTO price_series (provider, quote, key) " +
@@ -64,8 +67,8 @@ internal class ProviderPriceStore(
                 "valid_at ORDER BY observed_at DESC, revision DESC, id ASC) AS n FROM market_prices WHERE manual=0 " +
                 "AND valid_at >= 0 AND valid_at < $MAX_TIME) AS r JOIN price_series_assets m ON m.asset=r.base_asset " +
                 "AND m.quote=r.quote_asset AND m.provider=r.provider WHERE r.n=1 " +
-                "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value " +
-                "WHERE excluded.observed_at >= price_points.observed_at",
+                "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value, confirmed_at=NULL " +
+                "WHERE excluded.observed_at >= COALESCE(price_points.confirmed_at,price_points.observed_at)",
         )
         db.execute("DELETE FROM market_prices WHERE manual=0")
         return true
@@ -117,7 +120,8 @@ internal class ProviderPriceStore(
 
     /**
      * Saves [observation] in its asset's series and returns whether anything changed: a new market time adds a point, a
-     * different price at a saved time replaces it unless it was observed earlier, and an equal price changes nothing.
+     * different price at a saved time replaces it unless it predates the latest confirmation. An equal price advances
+     * that confirmation without changing the point's visibility or reporting a price change.
      */
     fun record(observation: PriceObservation): Boolean {
         val provider = requireNotNull(observation.providerId) { "Provider observation required" }
@@ -128,14 +132,19 @@ internal class ProviderPriceStore(
         val value = observation.price.value.toString()
         db.execute(
             "INSERT INTO price_points (id, observed_at, value) VALUES (CAST(? AS INTEGER), CAST(? AS INTEGER), ?) " +
-                "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value " +
-                "WHERE excluded.value <> price_points.value AND excluded.observed_at >= price_points.observed_at",
+                "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value, confirmed_at=NULL " +
+                "WHERE excluded.value <> price_points.value AND excluded.observed_at >= COALESCE(price_points.confirmed_at, price_points.observed_at)",
             listOf(id, observation.observedAtMillis.toString(), value),
         )
-        return db
-            .query("SELECT changes()")
-            .single()
-            .single() != "0"
+        val changed = db.query("SELECT changes()").single().single() != "0"
+        if (!changed) {
+            db.execute(
+                "UPDATE price_points SET confirmed_at=CAST(? AS INTEGER) WHERE id=CAST(? AS INTEGER) AND value=? " +
+                    "AND COALESCE(confirmed_at, observed_at) < CAST(? AS INTEGER)",
+                listOf(observation.observedAtMillis.toString(), id, value, observation.observedAtMillis.toString()),
+            )
+        }
+        return changed
     }
 
     /**
@@ -164,11 +173,13 @@ internal class ProviderPriceStore(
                 if (users == 1L && current.key == asset.value) {
                     // The asset's own prices join the shared series; where both have a time, the later observation stays.
                     db.execute(
-                        "INSERT INTO price_points (id, observed_at, value) " +
-                            "SELECT CAST(? AS INTEGER) + (id - CAST(? AS INTEGER)), observed_at, value FROM price_points " +
+                        "INSERT INTO price_points (id, observed_at, value, confirmed_at) " +
+                            "SELECT CAST(? AS INTEGER) + (id - CAST(? AS INTEGER)), observed_at, value, confirmed_at FROM price_points " +
                             "WHERE id >= CAST(? AS INTEGER) AND id < CAST(? AS INTEGER) AND true " +
-                            "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value " +
-                            "WHERE excluded.observed_at > price_points.observed_at",
+                            "ON CONFLICT(id) DO UPDATE SET observed_at=CASE WHEN excluded.value=price_points.value " +
+                            "THEN MIN(excluded.observed_at,price_points.observed_at) ELSE excluded.observed_at END, " +
+                            "value=excluded.value, confirmed_at=COALESCE(excluded.confirmed_at,excluded.observed_at) " +
+                            "WHERE COALESCE(excluded.confirmed_at,excluded.observed_at) > COALESCE(price_points.confirmed_at,price_points.observed_at)",
                         listOf(
                             (target shl TIME_BITS).toString(),
                             current.low.toString(),

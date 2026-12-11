@@ -282,7 +282,7 @@ class MarketRepository(
     }
 
     /**
-     * Saves provider prices; an unchanged price at a saved market time adds nothing, and a changed one replaces it
+     * Saves provider prices; an equal price advances its confirmation, and a changed one replaces it
      * ([ProviderPriceStore.record]).
      */
     fun recordChangedProviderPrices(

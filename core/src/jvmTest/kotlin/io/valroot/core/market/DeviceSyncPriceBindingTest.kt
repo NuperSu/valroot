@@ -12,7 +12,7 @@ class DeviceSyncPriceBindingTest {
             db.execute("INSERT INTO price_series VALUES (1, 'coingecko', 'USD', 'bitcoin:btc')")
             db.execute("INSERT INTO price_series VALUES (2, 'coingecko', 'USD', 'coingecko:bitcoin')")
             db.execute("INSERT INTO price_series_assets VALUES ('bitcoin:btc', 'USD', 'coingecko', 1)")
-            db.execute("INSERT INTO price_points VALUES ((2 << 43) + 100, 100, '150.00')")
+            db.execute("INSERT INTO price_points(id, observed_at, value) VALUES ((2 << 43) + 100, 100, '150.00')")
             reconcileDeviceSyncPriceBindings(db)
             assertEquals(
                 listOf(listOf("150.00")),
@@ -34,11 +34,11 @@ class DeviceSyncPriceBindingTest {
             db.execute("INSERT INTO price_series_assets VALUES ('token', 'USD', 'coingecko', 1)")
             db.execute("INSERT INTO price_series_assets VALUES ('token', 'USD', 'defillama', 3)")
             db.execute("INSERT INTO price_series_assets VALUES ('token', 'USD', 'kraken', 5)")
-            db.execute("INSERT INTO price_points VALUES ((1 << 43) + 100, 10, '1')")
-            db.execute("INSERT INTO price_points VALUES ((2 << 43) + 100, 20, '2')")
-            db.execute("INSERT INTO price_points VALUES ((3 << 43) + 100, 10, '3')")
-            db.execute("INSERT INTO price_points VALUES ((4 << 43) + 100, 20, '4')")
-            db.execute("INSERT INTO price_points VALUES ((5 << 43) + 100, 10, '5')")
+            db.execute("INSERT INTO price_points(id, observed_at, value) VALUES ((1 << 43) + 100, 10, '1')")
+            db.execute("INSERT INTO price_points(id, observed_at, value) VALUES ((2 << 43) + 100, 20, '2')")
+            db.execute("INSERT INTO price_points(id, observed_at, value) VALUES ((3 << 43) + 100, 10, '3')")
+            db.execute("INSERT INTO price_points(id, observed_at, value) VALUES ((4 << 43) + 100, 20, '4')")
+            db.execute("INSERT INTO price_points(id, observed_at, value) VALUES ((5 << 43) + 100, 10, '5')")
 
             reconcileDeviceSyncPriceBindings(db)
 
@@ -68,8 +68,8 @@ class DeviceSyncPriceBindingTest {
             db.execute("INSERT INTO price_series VALUES (1, 'coingecko', 'USD', 'token')")
             db.execute("INSERT INTO price_series VALUES (2, 'coingecko', 'USD', 'coingecko:effective')")
             db.execute("INSERT INTO price_series_assets VALUES ('token', 'USD', 'coingecko', 1)")
-            db.execute("INSERT INTO price_points VALUES ((1 << 43) + 100, 10, 'asset-observation')")
-            db.execute("INSERT INTO price_points VALUES ((2 << 43) + 200, 20, 'coin-observation')")
+            db.execute("INSERT INTO price_points(id, observed_at, value) VALUES ((1 << 43) + 100, 10, 'asset-observation')")
+            db.execute("INSERT INTO price_points(id, observed_at, value) VALUES ((2 << 43) + 200, 20, 'coin-observation')")
 
             reconcileDeviceSyncPriceBindings(db)
 
@@ -92,10 +92,10 @@ class DeviceSyncPriceBindingTest {
             db.execute("INSERT INTO price_series_assets VALUES ('token', 'USD', 'coingecko', 1)")
             db.execute("CREATE TABLE peer.price_series(id INTEGER PRIMARY KEY, provider TEXT, quote TEXT, key TEXT)")
             db.execute("CREATE TABLE peer.price_series_assets(asset TEXT, quote TEXT, provider TEXT, series INTEGER)")
-            db.execute("CREATE TABLE peer.price_points(id INTEGER PRIMARY KEY, observed_at INTEGER, value TEXT)")
+            db.execute("CREATE TABLE peer.price_points(id INTEGER PRIMARY KEY, observed_at INTEGER, value TEXT, confirmed_at INTEGER)")
             db.execute("INSERT INTO peer.price_series VALUES (1, 'coingecko', 'USD', 'token')")
             db.execute("INSERT INTO peer.price_series_assets VALUES ('token', 'USD', 'coingecko', 1)")
-            db.execute("INSERT INTO peer.price_points VALUES ((1 << 43) + 300, 30, 'peer-asset-price')")
+            db.execute("INSERT INTO peer.price_points(id, observed_at, value) VALUES ((1 << 43) + 300, 30, 'peer-asset-price')")
 
             importPeerAssetOwnedPriceSeries(db)
 
@@ -116,6 +116,6 @@ class DeviceSyncPriceBindingTest {
         db.execute(
             "CREATE TABLE price_series_assets(asset TEXT, quote TEXT, provider TEXT, series INTEGER, PRIMARY KEY(asset,quote,provider))",
         )
-        db.execute("CREATE TABLE price_points(id INTEGER PRIMARY KEY, observed_at INTEGER, value TEXT)")
+        db.execute("CREATE TABLE price_points(id INTEGER PRIMARY KEY, observed_at INTEGER, value TEXT, confirmed_at INTEGER)")
     }
 }

@@ -344,7 +344,9 @@ class BackupWorkflowTest {
             unlinked.app.snapshot()
             host.app.snapshot()
             unlinked.db.execute("INSERT INTO price_series(id,provider,quote,key) VALUES(1,'kraken','USD','bitcoin:btc')")
-            unlinked.db.execute("INSERT INTO price_points VALUES ((1 << 43) + 1700000000000,1700000000000,'42000.125')")
+            unlinked.db.execute(
+                "INSERT INTO price_points(id,observed_at,value) VALUES ((1 << 43) + 1700000000000,1700000000000,'42000.125')",
+            )
             assertTrue(deviceSync(unlinked).exchange(endpoint, remote, password).startsWith("Device sync complete."))
             assertEquals(
                 "42000.125",

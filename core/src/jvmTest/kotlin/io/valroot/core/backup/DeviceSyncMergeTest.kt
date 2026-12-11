@@ -82,6 +82,26 @@ class DeviceSyncMergeTest {
         }
     }
 
+    @Test fun priceConfirmationsPreventAnOlderPeerCorrection() {
+        val directory = Files.createTempDirectory("valroot-price-confirmation").toFile()
+        try {
+            val left = directory.resolve("left.sqlite").path
+            val right = directory.resolve("right.sqlite").path
+            BundledSqliteDatabase(left).use { db ->
+                populate(db, 1, 100, "10")
+                db.execute("UPDATE price_points SET confirmed_at=300")
+                BundledSqliteDatabase(right).use { peer ->
+                    populate(peer, 4, 100, "20")
+                    peer.execute("UPDATE price_points SET observed_at=200")
+                }
+                assertEquals(emptyList(), mergeDeviceSnapshots(db, right, null, emptyMap()))
+                assertEquals(listOf("10", "100", "300"), db.query("SELECT value, observed_at, confirmed_at FROM price_points").single())
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     private fun populate(
         db: BundledSqliteDatabase,
         series: Int,
@@ -110,6 +130,9 @@ class DeviceSyncMergeTest {
         )
         db.execute("INSERT INTO price_series VALUES (?, 'kraken', 'USD', 'bitcoin:btc')", listOf(series.toString()))
         db.execute("INSERT INTO price_series_assets VALUES ('bitcoin:btc', 'USD', 'kraken', ?)", listOf(series.toString()))
-        db.execute("INSERT INTO price_points VALUES (?, ?, ?)", listOf(((series.toLong() shl 43) + at).toString(), at.toString(), quote))
+        db.execute(
+            "INSERT INTO price_points(id, observed_at, value) VALUES (?, ?, ?)",
+            listOf(((series.toLong() shl 43) + at).toString(), at.toString(), quote),
+        )
     }
 }

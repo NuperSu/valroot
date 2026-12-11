@@ -26,12 +26,10 @@ internal fun mergeDeviceSyncPrices(
     )
 
     db.execute(
-        "INSERT INTO main.price_points(id, observed_at, value) " +
-            "SELECT (dst.id << $bits) + (p.id & $mask), p.observed_at, p.value FROM peer.price_points p " +
+        "INSERT INTO main.price_points(id, observed_at, value, confirmed_at) " +
+            "SELECT (dst.id << $bits) + (p.id & $mask), p.observed_at, p.value, p.confirmed_at FROM peer.price_points p " +
             "JOIN peer.price_series src ON src.id=(p.id >> $bits) $seriesJoin WHERE 1 " +
-            "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value " +
-            "WHERE excluded.observed_at>price_points.observed_at " +
-            "OR (excluded.observed_at=price_points.observed_at AND excluded.value>price_points.value)",
+            providerPriceMergeSql,
     )
 
     reconcileDeviceSyncPriceBindings(db)
@@ -142,17 +140,15 @@ internal fun importPeerAssetOwnedPriceSeries(db: SqliteDatabase) {
             "WHERE m.provider IN ('coingecko','defillama')",
     )
     db.execute(
-        "INSERT INTO main.price_points(id, observed_at, value) " +
-            "SELECT (target.id << $bits) + (p.id & $mask), p.observed_at, p.value " +
+        "INSERT INTO main.price_points(id, observed_at, value, confirmed_at) " +
+            "SELECT (target.id << $bits) + (p.id & $mask), p.observed_at, p.value, p.confirmed_at " +
             "FROM peer.price_series_assets m JOIN peer.price_series own ON own.id=m.series AND own.key=m.asset " +
             "JOIN $effectivePriceLinks l ON l.asset_id=m.asset " +
             "JOIN main.price_series target ON target.provider=m.provider AND target.quote=m.quote " +
             "AND target.key='coingecko:' || l.coin_id JOIN peer.price_points p " +
             "ON p.id >= (own.id << $bits) AND p.id < ((own.id + 1) << $bits) " +
             "WHERE m.provider IN ('coingecko','defillama') " +
-            "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value " +
-            "WHERE excluded.observed_at>price_points.observed_at " +
-            "OR (excluded.observed_at=price_points.observed_at AND excluded.value>price_points.value)",
+            providerPriceMergeSql,
     )
 }
 
@@ -171,17 +167,15 @@ internal fun reconcileDeviceSyncPriceBindings(db: SqliteDatabase) {
     // Fold only an asset's private series into its newly selected shared series. A shared old coin series may still
     // serve other assets, so rebinding this asset must not move any of those observations.
     db.execute(
-        "INSERT INTO main.price_points(id, observed_at, value) " +
-            "SELECT (target.id << $bits) + (p.id & $mask), p.observed_at, p.value " +
+        "INSERT INTO main.price_points(id, observed_at, value, confirmed_at) " +
+            "SELECT (target.id << $bits) + (p.id & $mask), p.observed_at, p.value, p.confirmed_at " +
             "FROM main.price_series_assets m JOIN main.price_series own ON own.id=m.series AND own.key=m.asset " +
             "JOIN $effectivePriceLinks l ON l.asset_id=m.asset " +
             "JOIN main.price_series target ON target.provider=m.provider AND target.quote=m.quote " +
             "AND target.key='coingecko:' || l.coin_id JOIN main.price_points p " +
             "ON p.id >= (own.id << $bits) AND p.id < ((own.id + 1) << $bits) " +
             "WHERE m.provider IN ('coingecko','defillama') " +
-            "ON CONFLICT(id) DO UPDATE SET observed_at=excluded.observed_at, value=excluded.value " +
-            "WHERE excluded.observed_at>price_points.observed_at " +
-            "OR (excluded.observed_at=price_points.observed_at AND excluded.value>price_points.value)",
+            providerPriceMergeSql,
     )
     db.execute(
         "UPDATE main.price_series_assets SET series=(SELECT target.id FROM main.price_series own " +
@@ -201,3 +195,14 @@ internal fun reconcileDeviceSyncPriceBindings(db: SqliteDatabase) {
 private val effectivePriceLinks =
     "(SELECT asset_id,coin_id FROM main.asset_coin_links WHERE asset_id<>'${BITCOIN_ASSET.value}' " +
         "UNION ALL SELECT '${BITCOIN_ASSET.value}','bitcoin')"
+
+/** Equal values retain their first visibility while their newest confirmation prevents stale corrections. */
+private val providerPriceMergeSql =
+    "ON CONFLICT(id) DO UPDATE SET observed_at=CASE WHEN excluded.value=price_points.value " +
+        "THEN MIN(excluded.observed_at,price_points.observed_at) ELSE excluded.observed_at END, " +
+        "value=excluded.value, confirmed_at=MAX(COALESCE(excluded.confirmed_at,excluded.observed_at)," +
+        "COALESCE(price_points.confirmed_at,price_points.observed_at)) " +
+        "WHERE COALESCE(excluded.confirmed_at,excluded.observed_at)>COALESCE(price_points.confirmed_at,price_points.observed_at) " +
+        "OR (COALESCE(excluded.confirmed_at,excluded.observed_at)=COALESCE(price_points.confirmed_at,price_points.observed_at) " +
+        "AND excluded.value>price_points.value) " +
+        "OR (excluded.value=price_points.value AND excluded.observed_at<price_points.observed_at)"

@@ -74,6 +74,80 @@ class ProviderPriceRevisionTest {
         }
     }
 
+    @Test fun equalPricesAdvanceConfirmationWithoutChangingVisibilityOrReportingChanges() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            Store(db)
+            val market = MarketRepository(db)
+            register(market)
+            val store = ProviderPriceStore(db)
+            assertEquals(true, store.record(point("10").copy(observedAtMillis = 100)))
+            assertEquals(false, store.record(point("10").copy(observedAtMillis = 300)))
+            assertEquals(false, store.record(point("20").copy(observedAtMillis = 200)))
+            assertEquals(
+                "10",
+                market
+                    .lookup(btc, usd, 10, 300, policy)
+                    .observation
+                    ?.price
+                    ?.value
+                    .toString(),
+            )
+            assertEquals(100, market.lookup(btc, usd, 10, 100, policy).observation?.observedAtMillis)
+            val writes = db.query("SELECT total_changes()").single().single()
+            market.recordChangedProviderPrices(listOf(point("10").copy(observedAtMillis = 300)))
+            assertEquals(writes, db.query("SELECT total_changes()").single().single())
+            assertEquals(true, store.record(point("30").copy(observedAtMillis = 400)))
+            assertEquals(
+                "30",
+                market
+                    .lookup(btc, usd, 10, 400, policy)
+                    .observation
+                    ?.price
+                    ?.value
+                    .toString(),
+            )
+        }
+    }
+
+    @Test fun confirmationWatermarksSurviveBackupAndOlderCompactBackupsRemainRestorable() {
+        for (older in listOf(false, true)) {
+            BundledSqliteDatabase(":memory:").use { db ->
+                Store(db)
+                val market = MarketRepository(db)
+                register(market)
+                market.recordChangedProviderPrices(listOf(point("10").copy(observedAtMillis = 100)))
+                market.recordChangedProviderPrices(listOf(point("10").copy(observedAtMillis = 300)))
+                if (older) db.execute("ALTER TABLE price_points DROP COLUMN confirmed_at")
+                val body = PortableBackup.discover(db).export(db)
+                BundledSqliteDatabase(":memory:").use { restored ->
+                    Store(restored)
+                    MarketRepository(restored)
+                    PortableBackup.discover(restored).restoreToStaging(restored, body)
+                    val repository = MarketRepository(restored)
+                    assertEquals(
+                        "10",
+                        repository
+                            .lookup(btc, usd, 10, 100, policy)
+                            .observation
+                            ?.price
+                            ?.value
+                            .toString(),
+                    )
+                    repository.recordChangedProviderPrices(listOf(point("20").copy(observedAtMillis = 200)))
+                    assertEquals(
+                        if (older) "20" else "10",
+                        repository
+                            .lookup(btc, usd, 10, 300, policy)
+                            .observation
+                            ?.price
+                            ?.value
+                            .toString(),
+                    )
+                }
+            }
+        }
+    }
+
     private fun assertLookups(
         market: MarketRepository,
         value: String,
@@ -81,7 +155,7 @@ class ProviderPriceRevisionTest {
         assertEquals(null, market.lookup(btc, usd, 10, 19, policy).observation)
         val expected = market.lookup(btc, usd, 10, 20, policy)
         val actual = requireNotNull(expected.observation).price
-        assertEquals(20, expected.observation!!.observedAtMillis)
+        assertEquals(20, expected.observation.observedAtMillis)
         assertEquals(value, actual.value.toString())
         for (rows in listOf(0L, 1_000_000L)) {
             assertEquals(listOf(expected), market.lookupSeries(btc, usd, listOf(10), 20, { policy }, rowsPerInstant = rows))
