@@ -219,11 +219,11 @@ class CoinCandlesTest {
         assertSame(line, choice.chart)
     }
 
-    @Test fun anotherRangesCandlesStillOnScreenDoNotGiveThePriceChange() {
+    @Test fun anotherRangesCandlesDoNotDrawUnderTheSelectedRange() {
         val loading = CoinCandlesState(day, null, true, CandleRange.DAY)
         val choice = coinChartChoice("1W", true, loading, dayChart, line, false, "", "Price change · 1W · 2.00%")
         assertEquals("1W", choice.selectedRange)
         assertEquals("Price change · 1W · 2.00%", choice.change)
-        assertSame(dayChart, choice.chart, "the day's candles stay, dimmed, while the week's load")
+        assertEquals(null, choice.chart, "the selected week must not draw the day's candles")
     }
 }

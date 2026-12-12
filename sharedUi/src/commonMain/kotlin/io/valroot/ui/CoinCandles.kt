@@ -16,7 +16,7 @@ import kotlin.coroutines.resume
 
 /**
  * Market candles of one coin: [series] is the latest loaded, of [range], which while [loading] may still be the previous
- * range's, so the chart keeps candles instead of falling back to its line. [message] says why none could be loaded.
+ * range's, and must be filtered to the selected range before drawing. [message] says why none could be loaded.
  */
 internal class CoinCandlesState(
     val series: CandleSeries?,
@@ -36,7 +36,7 @@ private class LoadedCandles(
 /**
  * Loads candles of [coinId] for [range] while [active]. Each range's candles are kept while the coin page is open: a
  * range shown again appears at once and is loaded again in the background when older than [CANDLES_REUSE_MILLIS].
- * While a range loads, the previous candles stay on screen.
+ * The cache retains other ranges while a range loads; only the selected range is eligible for drawing.
  */
 @Composable
 internal fun rememberCoinCandles(
@@ -206,7 +206,7 @@ internal fun coinChartChoice(
             else -> "Price change · $range · —"
         }
     val rangeLine = line.takeIf { !weekListing || listingFits }
-    val chart = if (candleMode) candleChart ?: rangeLine.takeUnless { candles.loading } else rangeLine
+    val chart = if (candleMode) candleChart.takeIf { current != null } ?: rangeLine.takeUnless { candles.loading } else rangeLine
     return CoinChartChoice(if (weekListing && !candleMode && !candleLineRange) "1W" else range, change, chart)
 }
 

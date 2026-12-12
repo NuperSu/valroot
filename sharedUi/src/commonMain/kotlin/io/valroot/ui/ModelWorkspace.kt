@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import io.valroot.core.application.AccountingView
 import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.AssetValuation
@@ -297,8 +296,7 @@ internal fun ModelWorkspace(
     val timelineState =
         remember(
             app,
-            selectedAsset?.asset,
-            selectedPortfolio,
+            timelineFilter,
             snapshot?.currency,
             transactionSearch,
             transactionType,
@@ -350,10 +348,6 @@ internal fun ModelWorkspace(
     var priceError by priceErrorState
     val priceRetryState = remember { mutableStateOf(0) }
     var priceRetry by priceRetryState
-    val accountingLoadingState = remember { mutableStateOf(false) }
-    var accountingLoading by accountingLoadingState
-    val accountingErrorState = remember { mutableStateOf(false) }
-    var accountingError by accountingErrorState
     val explainState = rememberSaveable { mutableStateOf(false) }
     var explain by explainState
     val currencyMenuState = remember { mutableStateOf(false) }
@@ -443,63 +437,38 @@ internal fun ModelWorkspace(
             marketOverview?.currency == snapshot?.currency &&
             coinHoldings(snapshot?.valuations.orEmpty(), selectedAsset.asset, coinAssets).isEmpty()
     val coinRange = chosenCoinRange ?: if (marketOnlyWithWeek) "1W" else "1D"
-    val accountingState = remember(app, selectedPortfolio, snapshot?.currency) { mutableStateOf<AccountingView?>(null) }
-    var accounting by accountingState
-    // The revision and time the report on screen was calculated at; moving between pages that show it reuses it.
-    val accountingLoadedState = remember(app, selectedPortfolio, snapshot?.currency) { mutableStateOf<Pair<Long, Long>?>(null) }
-    var accountingLoaded by accountingLoadedState
-    // The same report feeds Portfolio holding gains, Insights gains and an owned coin's cost and gains.
-    LaunchedEffect(app, selectedPortfolio, snapshot?.currency, selectedAsset?.asset, dataRevision, page) {
-        val ownedCoin = selectedAsset != null && snapshot?.valuations?.any { it.asset == selectedAsset.asset } == true
-        val started = app.analytics.evaluationTimeMillis()
-        val reusable =
-            accounting != null &&
-                accountingLoaded?.let { (revision, at) -> revision == dataRevision && started - at in 0 until ACCOUNTING_REUSE_MILLIS } ==
-                true
-        if (!reusable && (ownedCoin || ((page == Page.OVERVIEW || page == Page.REPORTS) && selectedAsset == null && snapshot != null))) {
-            accountingLoading = true
-            accountingError = false
-            try {
-                accounting = loadAccountingReport(app, host, selectedPortfolio)
-                accountingLoaded = dataRevision to started
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                accountingError = true
-            } finally {
-                accountingLoading = false
-            }
-        }
-    }
+    val accountingController =
+        rememberWorkspaceAccounting(
+            app,
+            host,
+            selectedPortfolio,
+            snapshot,
+            selectedAsset?.asset,
+            coinAssets,
+            dataRevision,
+            page,
+        )
+    val accountingState = accountingController.report
+    val accountingLoadingState = accountingController.loading
+    val accountingErrorState = accountingController.error
+    val accountingError by accountingErrorState
     val worthAssetState = rememberSaveable { mutableStateOf<String?>(null) }
     val rangeStart = chart.firstOrNull()?.atMillis
     val rangeEnd = chart.lastOrNull()?.atMillis
     val insightsDataState =
-        remember(app, selectedPortfolio, snapshot?.currency, period, rangeStart, rangeEnd, chartLoading, chartError) {
-            mutableStateOf<InsightsData?>(null)
-        }
-    var insightsData by insightsDataState
-    // Period-specific Insights use the range selected in Portfolio.
-    LaunchedEffect(app, page, selectedPortfolio, snapshot?.currency, period, rangeStart, rangeEnd, chartLoading, chartError, dataRevision) {
-        if (!chartLoading && !chartError && page == Page.REPORTS && rangeStart != null && rangeEnd != null && rangeEnd > rangeStart) {
-            insightsData =
-                withContext(host.dispatcher) {
-                    // A failed part stays null in loaded data, which the screen shows as unavailable rather than loading.
-                    fun <T> part(calculate: () -> T): T? =
-                        try {
-                            calculate()
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            null
-                        }
-                    InsightsData(
-                        part { app.analytics.insights(selectedPortfolio, rangeStart, rangeEnd) },
-                        part { app.analytics.report(rangeEnd, selectedPortfolio) },
-                    )
-                }
-        }
-    }
+        rememberWorkspaceInsights(
+            app,
+            host,
+            selectedPortfolio,
+            snapshot?.currency,
+            page,
+            period,
+            rangeStart,
+            rangeEnd,
+            chartLoading,
+            chartError,
+            dataRevision,
+        )
     val pricesState =
         remember(app, selectedAsset?.asset, snapshot?.currency, coinRange) {
             mutableStateOf<List<MarketPricePoint>>(emptyList())
@@ -783,6 +752,3 @@ internal fun sliceColors(symbols: List<String>): List<Color> {
 
 private val SLICE_PALETTE =
     listOf(0xFF2BB39A, 0xFF5B8DEF, 0xFF9B6BDF, 0xFFE4697A, 0xFF4BC6D6, 0xFF9CCC65, 0xFFD67BC2, 0xFFD4B13F).map { Color(it) }
-
-/** The accounting report depends on the clock through current prices, so an unchanged one is reused for five minutes. */
-private const val ACCOUNTING_REUSE_MILLIS = 300_000L

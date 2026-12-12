@@ -241,7 +241,8 @@ internal fun ColumnScope.ModelCoinBranch(
             gains = withContext(Dispatchers.Default) { coinAccountingMetrics(accounting, coinHoldings, balanceDiffers) }
         }
     }
-    val candleChart = remember(candleState.series, data.currency) { candleState.series?.let { candleChartData(it, data.currency) } }
+    val currentCandles = candleState.series?.takeIf { candleState.range?.label == coinRange && it.candles.isNotEmpty() }
+    val candleChart = remember(currentCandles, data.currency) { currentCandles?.let { candleChartData(it, data.currency) } }
     val candleMode = chartStyle == ChartStyle.CANDLES && coinId != null
     val lineSeries =
         candleState.series?.takeIf { candleLineWanted && candleState.range?.label == coinRange && it.candles.isNotEmpty() }
