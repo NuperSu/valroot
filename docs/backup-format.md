@@ -56,6 +56,7 @@ body version 4 only: "CREDENTIALS" ["C" <key> <secret>]... "E"
   - anything after `END`;
   - a foreign-key violation.
 - **Atomicity:** all inserts happen in one transaction, and the host replaces the live database only after the staging database passes.
+- **Interrupted restore or sync.** At startup, each host removes abandoned staging databases, their SQLite side files and temporary sync archives before accepting new work.
 - **After replacement:** the restored database is opened with SQLite's full `integrity_check` and `foreign_key_check`, which check its pages and indexes as stored.
 
 ## Hosts

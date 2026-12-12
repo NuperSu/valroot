@@ -43,8 +43,21 @@ class JvmDatabaseFiles(
         for (suffix in listOf("", "-wal", "-shm", "-journal")) Files.deleteIfExists(Path.of(path + suffix))
     }
 
-    private companion object {
-        const val REPLACE_WAIT_MILLIS = 3_000L
-        const val REPLACE_RETRY_MILLIS = 100L
+    companion object {
+        private val scratch =
+            Regex("""(?:restore-[0-9]+\.sqlite(?:-(?:wal|shm|journal))?|\.valroot-device-(?:sync|input|output|base)-[0-9]+\.tmp)""")
+
+        /** Run once with exclusive ownership, before any restore or device sync can start. */
+        fun clearAbandonedStaging(directory: Path) {
+            if (!Files.isDirectory(directory)) return
+            Files.newDirectoryStream(directory).use { entries ->
+                entries
+                    .filter { scratch.matches(it.fileName.toString()) && !Files.isDirectory(it) }
+                    .forEach { Files.deleteIfExists(it) }
+            }
+        }
+
+        private const val REPLACE_WAIT_MILLIS = 3_000L
+        private const val REPLACE_RETRY_MILLIS = 100L
     }
 }

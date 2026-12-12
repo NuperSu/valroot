@@ -30,6 +30,15 @@ internal class DesktopState(
             },
         )
 
+    init {
+        try {
+            io.valroot.ui.host.JvmDatabaseFiles
+                .clearAbandonedStaging(directory)
+        } catch (failure: Exception) {
+            DesktopLog.failure("Removing abandoned restore files", failure)
+        }
+    }
+
     /** Main background worker: backup and lock-file work, the wallet-history schedule and close. */
     val executor = Executors.newSingleThreadScheduledExecutor()
     val unlockExecutor = Executors.newSingleThreadExecutor()
