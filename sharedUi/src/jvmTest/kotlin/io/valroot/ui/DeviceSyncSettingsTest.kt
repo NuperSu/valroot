@@ -2,6 +2,7 @@ package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -59,6 +60,52 @@ class DeviceSyncSettingsTest {
                 onNodeWithTag("sync-use-server").performScrollTo().performClick()
                 onNodeWithTag("device-sync-submit").performClick()
                 runOnIdle { assertEquals(mapOf("fixture" to true), submitted) }
+            }
+        }
+    }
+
+    @Test
+    fun lockingRemovesProductDialogsAndRestoresNavigation() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { platform ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                var syncs = 0
+                val host =
+                    object : PlatformActions by platform {
+                        override val deviceSyncSupported = true
+
+                        override fun syncDevices(
+                            url: String,
+                            username: String,
+                            webDavPassword: String,
+                            encryptionPassword: String,
+                            resolutions: Map<String, Boolean>,
+                            onResult: (DeviceSyncResult) -> Unit,
+                        ) {
+                            syncs++
+                        }
+                    }
+                runDesktopComposeUiTest(width = 600, height = 900) {
+                    val locked = androidx.compose.runtime.mutableStateOf(false)
+                    setContent { ValrootApp(app, host, locked.value) }
+                    openSettings()
+                    openSettingsRow("settings-data")
+                    openSettingsRow("settings-device-sync")
+                    onNodeWithTag("device-sync-url").performTextInput("https://sync.example/portfolio.valroot")
+                    onNodeWithTag("device-sync-encryption-password").performTextInput("long test passphrase")
+                    runOnIdle { locked.value = true }
+                    onNodeWithTag("lock-forgot").assertExists()
+                    onNodeWithTag("device-sync-submit").assertDoesNotExist()
+                    onNodeWithTag("device-sync-encryption-password").assertDoesNotExist()
+                    runOnIdle {
+                        assertEquals(0, syncs)
+                        locked.value = false
+                    }
+                    onNodeWithTag("lock-forgot").assertDoesNotExist()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("device-sync-submit").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("device-sync-submit").assertIsNotEnabled()
+                }
             }
         }
     }

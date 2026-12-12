@@ -69,17 +69,18 @@ fun ValrootApp(
     val workspaceKey = rememberSaveable(application) { uniqueId("workspace") }
     ValrootTheme(appearance) {
         Surface(Modifier.fillMaxSize(), color = Paper) {
-            // The product stays composed under the lock, so in-progress forms and selections survive a lock cycle. A
-            // replaced application (a restored backup) starts a new tree, so no screen keeps loading from the old one.
+            // Saveable navigation and drafts survive a lock cycle; disposing the product removes its dialogs and input.
+            val workspaceState = rememberSaveableStateHolder()
             val notices = remember { kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED) }
-            androidx.compose.runtime.CompositionLocalProvider(LocalLastingNotices provides notices) {
-                androidx.compose.runtime.key(workspaceKey) {
-                    OnboardingProduct(application, platform, appearance) { selected -> appearance = selected }
-                }
-            }
-            BackupWorkDialog(platform)
             if (locked) {
                 Surface(Modifier.fillMaxSize(), color = Paper) { LockScreen(platform) }
+            } else {
+                workspaceState.SaveableStateProvider(workspaceKey) {
+                    CompositionLocalProvider(LocalLastingNotices provides notices) {
+                        OnboardingProduct(application, platform, appearance) { selected -> appearance = selected }
+                    }
+                    BackupWorkDialog(platform)
+                }
             }
         }
     }
