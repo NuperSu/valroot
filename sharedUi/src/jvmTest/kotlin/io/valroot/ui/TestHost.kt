@@ -115,6 +115,13 @@ internal class TestHost :
         onResult: (String) -> Unit,
     ) = onResult("Not used")
 
+    var eraseData: () -> Unit = {}
+
+    override fun eraseLocalData(onResult: (String) -> Unit) {
+        eraseData()
+        onResult("Local portfolio data erased")
+    }
+
     override fun removeLockPassword(onResult: (String) -> Unit) = onResult("Not used")
 
     override fun close() = dispatcher.close()

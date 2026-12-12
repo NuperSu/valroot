@@ -19,4 +19,4 @@ Provider credentials, privacy lock and refresh consent stay with each installati
 
 Use HTTPS with a trusted certificate, strong ETags, and conditional PUT support. Valroot uses an exclusive file lock on servers that advertise WebDAV class 2. The URL must be the final file URL. The encrypted transfer limit is 256 MiB.
 
-Valroot keeps an encrypted copy of the last shared snapshot on each device. The local and server archives stay in place during conflict review. If the previously linked server file disappears, recover its latest version or choose a fresh URL. Keep independent backups for recovery.
+Valroot keeps an encrypted copy of the last shared snapshot on each device. The database identifies that copy by its content hash, so a failed replacement leaves the previous merge history usable. Erasing local data removes these copies. The local and server archives stay in place during conflict review. If the previously linked server file disappears, recover its latest version or choose a fresh URL. Keep independent backups for recovery.

@@ -217,6 +217,13 @@ internal class DesktopBackups(
 
     private val workflow = BackupWorkflow(restoreHost, state.threads, state.backupWork)
 
+    fun eraseData(onResult: (Boolean) -> Unit) =
+        workflow.erase(
+            ::runExclusive,
+            { DeviceSyncWorkflow.forgetBaselines(state.file.toAbsolutePath().parent) },
+            onResult,
+        )
+
     private fun runExclusive(
         task: () -> Unit,
         released: () -> Unit,

@@ -29,7 +29,7 @@ internal class AndroidHost(
     private val state = AndroidState(activity)
     private val prices = AndroidPrices(state)
     private val sync = AndroidSync(state, prices)
-    private val privacyLock = AndroidLock(state, sync, recreated)
+    private val privacyLock: AndroidLock = AndroidLock(state, recreated) { backups.eraseData(it) }
     private val backups = AndroidBackups(state, sync) { privacyLock.delayMillis = it }
 
     override val dispatcher: CoroutineDispatcher = state.executor.asCoroutineDispatcher()
@@ -266,6 +266,10 @@ internal class AndroidHost(
         }
 
     override fun lock() = privacyLock.lock()
+
+    override fun eraseLocalData(onResult: (String) -> Unit) = backups.eraseData {
+        onResult(if (it) "Local portfolio data erased" else "Could not finish erasing; retry")
+    }
 
     override fun eraseAndRemoveLock(onResult: (String) -> Unit) = privacyLock.eraseAndRemoveLock(onResult)
 

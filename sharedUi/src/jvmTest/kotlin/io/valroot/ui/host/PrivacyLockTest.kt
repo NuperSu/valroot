@@ -50,7 +50,11 @@ class PrivacyLockTest {
             elapsedMillis = { now },
             application = { app },
             storeName = "Test storage",
-            afterErase = {},
+            eraseData = { done ->
+                requireNotNull(app).backup.wipe()
+                app.settings.setRefreshPreferences(automatic = false, wifiOnly = false)
+                done(true)
+            },
             onErased = { erased++ },
             onRemoved = { removed++ },
             attempts = attempts,
@@ -207,5 +211,48 @@ class PrivacyLockTest {
         lock.unlock("wrong password") { result = it }
         lock.unlock("long enough") { result = it }
         assertTrue(result!!.success)
+    }
+
+    @Test fun leavingInvalidatesAnInFlightPasswordUnlock() {
+        lateinit var pending: () -> Unit
+        val threads =
+            object : HostThreads by Immediate {
+                override fun secret(block: () -> Unit) {
+                    pending = block
+                }
+            }
+        store.verifier =
+            io.valroot.core.backup.LockPassword
+                .create("test secret")
+        val gate = PrivacyLock(store, threads, { now }, { null }, "fixture", {}, {})
+        gate.delayMillis = 0
+        var result: io.valroot.ui.UnlockResult? = null
+        gate.unlock("test secret") { result = it }
+        gate.left()
+        pending()
+        gate.returned()
+        assertTrue(gate.locked.value)
+        assertFalse(result!!.success)
+        gate.unlock("test secret") { result = it }
+        pending()
+        assertTrue(result!!.success)
+        assertFalse(gate.locked.value)
+    }
+
+    @Test fun biometricAuthenticationBelongsToItsForegroundLockSession() {
+        store.verifier =
+            io.valroot.core.backup.LockPassword
+                .create("test secret")
+        val gate = lock()
+        val beforeLeaving = gate.beginUnlock()
+        gate.left()
+        gate.returned()
+        assertFalse(gate.completeUnlock(beforeLeaving))
+        assertTrue(gate.locked.value)
+        val beforeLocking = gate.beginUnlock()
+        gate.lock()
+        assertFalse(gate.completeUnlock(beforeLocking))
+        assertTrue(gate.completeUnlock(gate.beginUnlock()))
+        assertFalse(gate.locked.value)
     }
 }

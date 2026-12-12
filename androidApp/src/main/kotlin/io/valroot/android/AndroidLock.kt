@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.update
  */
 internal class AndroidLock(
     private val state: AndroidState,
-    sync: AndroidSync,
     recreated: Boolean,
+    eraseData: ((Boolean) -> Unit) -> Unit,
 ) {
     private val lockStore = SecureLockStore(state.preferences)
     private val biometrics = BiometricLock(state.activity, state.preferences)
@@ -24,13 +24,10 @@ internal class AndroidLock(
             elapsedMillis = android.os.SystemClock::elapsedRealtime,
             application = { state.app.value },
             storeName = "Secure storage",
-            afterErase = {
-                io.valroot.ui.host.DeviceSyncWorkflow.forgetBaselines(state.file.toAbsolutePath().parent)
-                sync.reconcileRefreshPreferences(it)
-            },
             onErased = { state.dataRevision.update { it + 1 } },
             onRemoved = { biometrics.disable() },
             attempts = attempts,
+            eraseData = eraseData,
         )
 
     init {
@@ -89,8 +86,12 @@ internal class AndroidLock(
             onResult(UnlockResult(false, "Fingerprint unlock is off. Unlock with your password."))
             return
         }
+        val generation = shared.beginUnlock()
         biometrics.unlock { error ->
-            if (error == null) shared.unlocked()
+            if (error == null && !shared.completeUnlock(generation)) {
+                onResult(UnlockResult(false, "Unlock interrupted. Try again."))
+                return@unlock
+            }
             // An empty message means the user chose the password instead; nothing to report.
             onResult(UnlockResult(error == null, error?.ifEmpty { null }))
         }

@@ -23,7 +23,7 @@ interface LockVerifierStore {
  * that left locks, and recovery by erasing local data. It protects the screen, not the database.
  *
  * Verifier work runs through [secretWork] and database work through [dataWork]; results return through [main]. A host
- * with fingerprint or face unlock clears the lock with [unlocked] and hears of the lock's removal through [onRemoved].
+ * with fingerprint or face unlock clears the lock with [completeUnlock] and hears of the lock's removal through [onRemoved].
  */
 class PrivacyLock(
     private val store: LockVerifierStore,
@@ -32,8 +32,7 @@ class PrivacyLock(
     private val application: () -> PortfolioApplication?,
     /** Names the verifier storage in failure messages, such as "Secure storage". */
     private val storeName: String,
-    /** Runs after an erase on the data thread: the erase turns automatic refresh off, which the host's schedule follows. */
-    private val afterErase: (PortfolioApplication) -> Unit,
+    private val eraseData: ((Boolean) -> Unit) -> Unit,
     private val onErased: () -> Unit,
     private val onRemoved: () -> Unit = {},
     /** Wrong-password count and wait; a host that recreates its lock passes one it keeps for the process. */
@@ -42,6 +41,8 @@ class PrivacyLock(
     val locked: MutableState<Boolean> = mutableStateOf(store.hasLock)
     val hasLock: Boolean get() = store.hasLock
     private var leftAt: Long? = null
+    private var unlockGeneration = 0L
+    private var away = false
 
     /** The lock delay; kept in memory so leaving and returning never waits on the database. */
     var delayMillis: Long = DEFAULT_LOCK_DELAY_MILLIS
@@ -56,17 +57,21 @@ class PrivacyLock(
      * a file the picker covers the app, so it only remembers when and [returned] applies the delay.
      */
     fun left(choosing: Boolean = false) {
+        unlockGeneration++
+        away = true
         if (delayMillis == 0L && !choosing) lock() else leftAt = elapsedMillis()
     }
 
     /** The app came back: lock if it was away at least as long as the delay. */
     fun returned() {
+        away = false
         val away = leftAt?.let { elapsedMillis() - it }
         leftAt = null
         if (away != null && away >= delayMillis) lock()
     }
 
     fun lock() {
+        unlockGeneration++
         if (store.hasLock) locked.value = true
     }
 
@@ -76,17 +81,27 @@ class PrivacyLock(
     )
 
     /** The open lock's state for [resume]; null while locked, so a recreated host starts locked. */
-    fun handOver(): Handover? = if (store.hasLock && !locked.value) Handover(leftAt) else null
+    fun handOver(): Handover? {
+        unlockGeneration++
+        return if (store.hasLock && !locked.value) Handover(leftAt) else null
+    }
 
     /** Continues from a previous host's [handOver]; the delay still applies to time the app was away. */
     fun resume(handover: Handover) {
         locked.value = false
         leftAt = handover.leftAt
+        away = leftAt != null
     }
 
-    /** Clears the lock after the host verified the user another way, such as a fingerprint. Main thread. */
-    fun unlocked() {
+    /** Starts a password or host biometric attempt. Main thread. */
+    fun beginUnlock(): Long = ++unlockGeneration
+
+    /** Applies verified authentication only while its foreground lock session is still current. Main thread. */
+    fun completeUnlock(generation: Long): Boolean {
+        if (generation != unlockGeneration || away) return false
         locked.value = false
+        unlockGeneration++
+        return true
     }
 
     /**
@@ -102,6 +117,7 @@ class PrivacyLock(
             onResult(UnlockResult(false, "Too many attempts. Try again in ${(wait + 999) / 1000} s"))
             return
         }
+        val generation = beginUnlock()
         threads.secret {
             val result =
                 runCatching {
@@ -112,8 +128,12 @@ class PrivacyLock(
                     }
                 }.getOrElse { UnlockResult(false, "Secure privacy lock storage is unavailable or damaged") }
             threads.main {
+                if (generation != unlockGeneration || away) {
+                    onResult(UnlockResult(false, "Unlock interrupted. Try again."))
+                    return@main
+                }
                 if (result.success) {
-                    locked.value = false
+                    completeUnlock(generation)
                     attempts.failures = 0
                     attempts.retryAt = null
                 } else if (result.message == "Incorrect password") {
@@ -169,32 +189,28 @@ class PrivacyLock(
      * refresh off and removes the lock.
      */
     fun eraseAndRemoveLock(onResult: (String) -> Unit) {
-        threads.data {
-            val erased =
-                runCatching {
-                    application()?.let { app ->
-                        app.backup.wipe()
-                        app.settings.setRefreshPreferences(automatic = false, wifiOnly = false)
-                        afterErase(app)
+        unlockGeneration++
+
+        fun complete(erased: Boolean) {
+            threads.secret {
+                val removed = erased && runCatching { store.remove() }.isSuccess
+                threads.main {
+                    if (erased) onErased()
+                    if (removed) {
+                        onRemoved()
+                        locked.value = false
                     }
-                }.isSuccess
-            // Data already erased is shown as erased even when the lock cannot be removed; a retry removes the lock.
-            val removed = erased && runCatching { store.remove() }.isSuccess
-            threads.main {
-                if (erased) onErased()
-                if (removed) {
-                    onRemoved()
-                    locked.value = false
+                    onResult(
+                        when {
+                            removed -> "Local data erased and privacy lock removed"
+                            erased -> "Local data erased, but $storeName could not remove the privacy lock; retry"
+                            else -> "Could not finish erasing; retry"
+                        },
+                    )
                 }
-                onResult(
-                    when {
-                        removed -> "Local data erased and privacy lock removed"
-                        erased -> "Local data erased, but $storeName could not remove the privacy lock; retry"
-                        else -> "Could not finish erasing; retry"
-                    },
-                )
             }
         }
+        eraseData(::complete)
     }
 }
 

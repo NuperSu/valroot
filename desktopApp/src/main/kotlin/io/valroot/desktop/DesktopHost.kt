@@ -60,21 +60,17 @@ internal class DesktopHost(
         } else {
             SecureLockStore.forPlatform(DesktopOs.current(), state.directory)
         }
-    private val privacyLock =
+    private val privacyLock: PrivacyLock =
         PrivacyLock(
             store = lockStore,
             threads = state.threads,
             elapsedMillis = LockClock()::elapsedMillis,
             application = { state.app.value },
             storeName = lockStore.vaultName,
-            afterErase = {
-                io.valroot.ui.host.DeviceSyncWorkflow
-                    .forgetBaselines(state.file.toAbsolutePath().parent)
-                reconcileRefreshPreferences()
-            },
             onErased = { state.dataRevision.update { it + 1 } },
+            eraseData = { backups.eraseData(it) },
         )
-    private val backups =
+    private val backups: DesktopBackups =
         DesktopBackups(state, { reconcileRefreshPreferences() }, { notifications.reconcileChecks() }) { privacyLock.delayMillis = it }
     private var refreshTask: ScheduledFuture<*>? = null
 
@@ -349,6 +345,11 @@ internal class DesktopHost(
         }
 
     override fun lock() = privacyLock.lock()
+
+    override fun eraseLocalData(onResult: (String) -> Unit) =
+        backups.eraseData {
+            onResult(if (it) "Local portfolio data erased" else "Could not finish erasing; retry")
+        }
 
     override fun eraseAndRemoveLock(onResult: (String) -> Unit) = privacyLock.eraseAndRemoveLock(onResult)
 

@@ -279,11 +279,10 @@ internal fun ColumnScope.WipeWorkflow(
 
     fun erase() {
         if (name != "ERASE") return
-        execute("Local portfolio data erased") {
-            app.backup.wipe()
-            applyAutomaticRefresh(app, host, false)
+        host.eraseLocalData { message ->
+            execute(message) {}
+            close()
         }
-        close()
     }
     Field("Type ERASE to confirm", name, onDone = ::erase) { name = it }
     Button(

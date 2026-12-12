@@ -307,6 +307,11 @@ interface PlatformActions {
 
     fun removeLockPassword(onResult: (String) -> Unit)
 
+    /** Erases this device's portfolio and encrypted sync ancestry while host writers are excluded. */
+    fun eraseLocalData(onResult: (String) -> Unit) {
+        onResult("Erasing local data is unavailable on this host.")
+    }
+
     /**
      * Recovery for a forgotten lock password or a lost lock key: erases this device's Valroot data, turns automatic refresh
      * off and removes the lock. Data can come back only from an encrypted backup.

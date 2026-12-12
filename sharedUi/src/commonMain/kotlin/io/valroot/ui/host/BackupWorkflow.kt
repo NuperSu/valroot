@@ -128,12 +128,60 @@ class BackupWorkflow(
         }
     }
 
+    /** Erases device data while sync and every background writer are excluded. */
+    fun erase(
+        exclusive: (task: () -> Unit, released: () -> Unit) -> Boolean,
+        forgetAncestry: () -> Unit,
+        onResult: (Boolean) -> Unit,
+    ) {
+        if (progress.value != null) {
+            onResult(false)
+            return
+        }
+        progress.value = "Erasing local data…"
+        var erased = false
+        val accepted =
+            exclusive({
+                var paused = false
+                try {
+                    host.onData {
+                        paused = true
+                        host.pauseBackgroundWork(host.current())
+                        host.current().prices.invalidateAutomaticRequests()
+                        host.underWriteGate {
+                            val app = host.current()
+                            app.backup.wipe()
+                            app.settings.setRefreshPreferences(automatic = false, wifiOnly = false)
+                            forgetAncestry()
+                            host.publishFresh()
+                            host.afterRestore(host.current())
+                            erased = true
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Report failure until both database and encrypted ancestry have been cleared.
+                } finally {
+                    if (paused) host.resumeBackgroundWork()
+                }
+            }) {
+                threads.main {
+                    progress.value = null
+                    onResult(erased)
+                }
+            }
+        if (!accepted) {
+            progress.value = null
+            onResult(false)
+        }
+    }
+
     /** The restore itself, on the exclusive thread; returns the message for the user. */
     internal fun restoreNow(
         password: String,
         open: ((ByteSource) -> Unit) -> Unit,
         beforeSwap: ((PortfolioApplication, BundledSqliteDatabase) -> Unit)? = null,
         allowCredentials: Boolean = true,
+        afterSwap: () -> Unit = {},
     ): String {
         val files = host.files
         var staging: String? = null
@@ -172,6 +220,7 @@ class BackupWorkflow(
                         check(files.walIsEmpty()) { STILL_WRITING }
                         files.replaceLive(staging)
                         swapped = true
+                        afterSwap()
                     } finally {
                         host.reopenLive()
                         reopened = true

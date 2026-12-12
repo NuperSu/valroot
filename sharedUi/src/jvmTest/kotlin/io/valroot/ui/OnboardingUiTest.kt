@@ -24,6 +24,7 @@ class OnboardingUiTest {
         BundledSqliteDatabase(":memory:").use { db ->
             TestHost().use { host ->
                 val app = PortfolioApplication(db) { System.currentTimeMillis() }
+                host.eraseData = { app.backup.wipe() }
                 app.settings.updateOnboarding(OnboardingAction.Skip)
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 1000, height = 900) {

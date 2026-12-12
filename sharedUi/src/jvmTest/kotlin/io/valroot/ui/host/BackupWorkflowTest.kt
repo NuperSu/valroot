@@ -106,6 +106,76 @@ class BackupWorkflowTest {
         return message
     }
 
+    @Test fun erasureWaitsForExclusiveWorkAndClearsEncryptedAncestryWhilePaused() {
+        host.app.demo.seed()
+        val ancestry = directory.resolve(".valroot-sync-base-example.valroot")
+        Files.writeString(ancestry, "encrypted archive")
+        var pending: (() -> Unit)? = null
+        var released: (() -> Unit)? = null
+        var result: Boolean? = null
+        workflow.erase({ task, complete ->
+            pending = task
+            released = complete
+            true
+        }, {
+            assertTrue(host.paused)
+            DeviceSyncWorkflow.forgetBaselines(directory)
+        }) { result = it }
+        assertTrue(
+            host.app
+                .snapshot()
+                .activities
+                .isNotEmpty(),
+        )
+        assertTrue(Files.exists(ancestry))
+        assertNull(result)
+        pending!!()
+        assertTrue(
+            host.app
+                .snapshot()
+                .activities
+                .isEmpty(),
+        )
+        assertFalse(Files.exists(ancestry))
+        assertFalse(host.paused)
+        assertNull(result)
+        released!!()
+        assertEquals(true, result)
+        assertEquals(1, host.rescheduled)
+        assertNull(progress.value)
+    }
+
+    @Test fun refusedErasurePreservesDataAndAncestry() {
+        host.app.demo.seed()
+        var forgot = false
+        var result: Boolean? = null
+        workflow.erase({ _, _ -> false }, { forgot = true }) { result = it }
+        assertEquals(false, result)
+        assertFalse(forgot)
+        assertTrue(
+            host.app
+                .snapshot()
+                .activities
+                .isNotEmpty(),
+        )
+        assertNull(progress.value)
+    }
+
+    @Test fun startupRemovesOnlyInterruptedRestoreAndSyncFiles() {
+        val staging =
+            java.nio.file.Path
+                .of(JvmDatabaseFiles(file).createStaging())
+        val owned =
+            listOf(staging, directory.resolve(".valroot-device-input-123.tmp")) +
+                listOf("-shm", "-wal", "-journal").map { directory.resolve(staging.fileName.toString() + it) }
+        val keep = listOf("restore-personal.sqlite", ".valroot-sync-base-example.valroot", "restore-123.sqlite.bak").map(directory::resolve)
+        (owned.drop(1) + keep).forEach { Files.createFile(it) }
+        JvmDatabaseFiles.clearAbandonedStaging(directory)
+        assertTrue(owned.none { Files.exists(it) })
+        assertTrue(keep.all { Files.exists(it) })
+        assertTrue(Files.exists(file))
+    }
+
     @Test fun suggestedBackupNamesCarryTheDate() {
         kotlin.test.assertEquals("valroot-backup-2027-01-15.valroot", backupFileName(1_800_000_000_000L))
     }
@@ -295,6 +365,21 @@ class BackupWorkflowTest {
 
             other.app.settings.setCostBasisMethod(CostBasisMethod.AVERAGE)
             assertTrue(second.exchange(endpoint, remote, password).contains("published"))
+            val ancestors =
+                Files.walk(directory).use { paths ->
+                    paths
+                        .filter {
+                            it.fileName.toString().startsWith(
+                                ".valroot-sync-base-",
+                            )
+                        }.toList()
+                        .associateWith { Files.readAllBytes(it) }
+                }
+            assertEquals(2, ancestors.size)
+            host.files = failing("swap")
+            assertEquals("Could not restore backup", first.exchange(endpoint, remote, password))
+            for ((path, bytes) in ancestors) assertTrue(Files.readAllBytes(path).contentEquals(bytes))
+            host.files = JvmDatabaseFiles(file)
             assertTrue(first.exchange(endpoint, remote, password).contains("Applied"))
             assertEquals(
                 CostBasisMethod.AVERAGE,

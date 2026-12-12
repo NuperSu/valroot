@@ -147,8 +147,7 @@ class DeviceSyncWorkflow(
                         resolutions,
                     )
                 DeviceSyncAction.SAME -> {
-                    rememberArchive(key, archive)
-                    saveBase(key, DeviceSyncBase(local, requireNotNull(remoteHash)))
+                    saveBase(key, DeviceSyncBase(local, requireNotNull(remoteHash)), archive)
                     "Device sync complete. No changes to transfer."
                 }
                 DeviceSyncAction.UPLOAD -> {
@@ -159,8 +158,7 @@ class DeviceSyncWorkflow(
                             }
                         }
                     remote.upload(archive, etag)
-                    rememberArchive(key, archive)
-                    saveBase(key, DeviceSyncBase(uploaded, uploaded))
+                    saveBase(key, DeviceSyncBase(uploaded, uploaded), archive)
                     "Device sync complete. This device’s data was published."
                 }
                 DeviceSyncAction.DOWNLOAD -> install(key, archive, local, requireNotNull(remoteHash), password, "Applied the server copy.")
@@ -201,7 +199,9 @@ class DeviceSyncWorkflow(
             }
             val peerPath = files.createStaging().also { peerDb = it }
             restoreScratch(archive, peerPath, secret)
-            val remembered = baselineFile(key)
+            val remembered =
+                base?.let { baselineFile(key, it.remote) }?.takeIf { Files.isRegularFile(it) }
+                    ?: baselineFile(key)
             if (base != null &&
                 Files.isRegularFile(remembered) &&
                 runCatching { hashArchive(remembered, secret) }.getOrNull() == base.remote
@@ -216,8 +216,7 @@ class DeviceSyncWorkflow(
                     writeArchive(PortfolioApplication(db, System::currentTimeMillis, StorageCheck.NONE), mergedFile, secret)
                 }
             if (merged == local && merged == remoteHash) {
-                rememberArchive(key, archive)
-                saveBase(key, DeviceSyncBase(local, remoteHash))
+                saveBase(key, DeviceSyncBase(local, remoteHash), archive)
                 return "Device sync complete. No changes to transfer."
             }
             host.onData {
@@ -225,8 +224,7 @@ class DeviceSyncWorkflow(
             }
             if (merged != remoteHash) remote.upload(mergedFile, etag)
             if (merged == local) {
-                rememberArchive(key, mergedFile)
-                saveBase(key, DeviceSyncBase(local, merged))
+                saveBase(key, DeviceSyncBase(local, merged), mergedFile)
                 return "Device sync complete. Published the reconciled records."
             }
             return install(key, mergedFile, local, merged, password, "Reconciled this device with the server.")
@@ -266,8 +264,9 @@ class DeviceSyncWorkflow(
                     require(localFingerprint(live) == local) { "This device changed during sync. Try again." }
                     val stagedHash = fingerprint { live.backup.fingerprintStagedDeviceSnapshot(staging, it) }
                     live.backup.carryDeviceSettings(staging, key, DeviceSyncBase(stagedHash, remoteHash).encode())
-                    rememberArchive(key, archive)
+                    rememberArchive(key, remoteHash, archive)
                 },
+                afterSwap = { pruneArchives(key, remoteHash) },
                 allowCredentials = false,
             )
         return when {
@@ -279,16 +278,36 @@ class DeviceSyncWorkflow(
         }
     }
 
-    private fun baselineFile(key: String) = directory.resolve(".valroot-sync-base-${key.substringAfter(':')}.valroot")
+    // The database chooses its own ancestor by hash, even if the process dies between file and database writes.
+    private fun baselineFile(
+        key: String,
+        hash: String? = null,
+    ): Path {
+        val suffix = hash?.let { "-$it" }.orEmpty()
+        return directory.resolve(".valroot-sync-base-${key.substringAfter(':')}$suffix.valroot")
+    }
+
+    private fun pruneArchives(
+        key: String,
+        hash: String,
+    ) {
+        val keep = baselineFile(key, hash)
+        runCatching {
+            Files.newDirectoryStream(directory, ".valroot-sync-base-${key.substringAfter(':')}*.valroot").use { entries ->
+                entries.filter { it != keep }.forEach { Files.deleteIfExists(it) }
+            }
+        }
+    }
 
     private fun rememberArchive(
         key: String,
+        hash: String,
         archive: Path,
     ) {
         val temp = Files.createTempFile(directory, ".valroot-device-base-", ".tmp")
         try {
             Files.copy(archive, temp, StandardCopyOption.REPLACE_EXISTING)
-            Files.move(temp, baselineFile(key), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            Files.move(temp, baselineFile(key, hash), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {
             Files.deleteIfExists(temp)
         }
@@ -318,8 +337,11 @@ class DeviceSyncWorkflow(
     private fun saveBase(
         key: String,
         base: DeviceSyncBase,
+        archive: Path,
     ) {
+        rememberArchive(key, base.remote, archive)
         host.onData { host.current().backup.saveDeviceSyncState(key, base.encode()) }
+        pruneArchives(key, base.remote)
     }
 
     private fun hostSnapshotAuthentication(
