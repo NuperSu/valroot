@@ -70,6 +70,21 @@ android {
         versionName = "1.1.0"
         testInstrumentationRunner = "io.valroot.android.ReliabilityInstrumentation"
     }
+    androidResources {
+        // Valroot's UI is English-only; drop unused AndroidX/Material3 locale tables from resources.arsc.
+        localeFilters += "en"
+    }
+    packaging {
+        resources {
+            excludes +=
+                setOf(
+                    "DebugProbesKt.bin",
+                    "**/*.kotlin_builtins",
+                    "META-INF/*.version",
+                    "META-INF/androidx/**/LICENSE.txt",
+                )
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_25
         targetCompatibility = JavaVersion.VERSION_25
