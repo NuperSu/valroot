@@ -1,23 +1,18 @@
 package io.valroot.core.market
 
-import io.valroot.core.market.CoingeckoProviderException
-import io.valroot.core.market.CoingeckoProviderFailure
-import io.valroot.core.market.CoingeckoTransport
-import io.valroot.core.market.PacedCoingeckoTransport
-import java.io.ByteArrayOutputStream
+import io.valroot.core.storage.openHttpConnection
+import io.valroot.core.storage.readCappedUtf8
+import io.valroot.core.storage.requireHttpsBaseUrl
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
-import java.net.URI
 
 /** Requests approved CoinGecko price-history and market-feed endpoints over HTTPS. */
 class HttpCoingeckoTransport(
     private val baseUrl: String = "https://api.coingecko.com/api/v3",
-    private val openConnection: (String) -> HttpURLConnection = { URI(it).toURL().openConnection() as HttpURLConnection },
+    private val openConnection: (String) -> HttpURLConnection = ::openHttpConnection,
 ) : CoingeckoTransport {
     init {
-        val uri = URI(baseUrl)
-        require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null)
+        requireHttpsBaseUrl(baseUrl)
     }
 
     private companion object {
@@ -126,21 +121,9 @@ class HttpCoingeckoTransport(
             if (response == 401 || response == 403) throw CoingeckoProviderException(CoingeckoProviderFailure.ACCESS_DENIED)
             if (response == 429) throw CoingeckoProviderException(CoingeckoProviderFailure.RATE_LIMITED)
             if (response !in 200..299) throw CoingeckoProviderException(CoingeckoProviderFailure.UNAVAILABLE)
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > limit) throw CoingeckoProviderException(CoingeckoProviderFailure.INVALID_RESPONSE)
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray().toString(Charsets.UTF_8)
+            return readCappedUtf8(connection.inputStream, limit) {
+                throw CoingeckoProviderException(CoingeckoProviderFailure.INVALID_RESPONSE)
             }
-        } catch (_: SocketTimeoutException) {
-            throw CoingeckoProviderException(CoingeckoProviderFailure.OFFLINE)
         } catch (_: IOException) {
             throw CoingeckoProviderException(CoingeckoProviderFailure.OFFLINE)
         } finally {

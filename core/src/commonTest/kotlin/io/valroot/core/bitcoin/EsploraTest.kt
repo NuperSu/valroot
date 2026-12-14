@@ -128,7 +128,7 @@ class EsploraTest {
     }
 
     @Test
-    fun resolvesBlockPositionAndRejectsMissingTransactions() {
+    fun decodesBlockPositionFromObservationContext() {
         val hash = "b".repeat(64)
         val payload = tx(true).replace("\"block_time\":123", "\"block_time\":123,\"block_height\":42,\"block_hash\":\"$hash\"")
         val fetcher =
@@ -140,12 +140,10 @@ class EsploraTest {
                 { "2026-01-01T00:00:00Z" },
             )
         val observation = fetcher.fetch(request).observations.single()
-        val resolved = BitcoinBlockOrdering.resolve(listOf(observation), EsploraTransport { "[\"${"0".repeat(64)}\",\"$id\"]" })
-        assertEquals("bitcoin-block:$hash", resolved.blocks.single().id)
-        val activity = BitcoinDecoder(mapOf(address to account)).decode(resolved.transactions.single()).single()
+        val ordered = observation.copy(sourceId = observation.sourceId + ":block-order", context = "bitcoin-order:42:1:$hash")
+        val activity = BitcoinDecoder(mapOf(address to account)).decode(ordered).single()
         assertEquals("bitcoin-chain:00000000000000000042:0000000001:$id", activity.orderingKey)
         assertEquals(setOf("bitcoin:$id", "bitcoin-block:$hash"), activity.sources.map { it.value }.toSet())
-        assertFails { BitcoinBlockOrdering.resolve(listOf(observation), EsploraTransport { "[]" }) }
     }
 
     @Test

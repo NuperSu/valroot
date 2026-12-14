@@ -75,14 +75,21 @@ class EvmService internal constructor(
         return count
     }
 
+    private fun saveApiKey(
+        setting: String,
+        pattern: Regex,
+        label: String,
+        key: String?,
+    ) {
+        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() }
+        require(trimmed == null || trimmed.matches(pattern)) { "That does not look like $label" }
+        secrets.put(setting, trimmed)
+    }
+
     /** The optional 1inch API key that recovers contract payments Alchemy does not list; a device setting, not part of backups. */
     fun oneInchApiKey(): String? = secrets.get("oneinch_api_key")
 
-    fun setOneInchApiKey(key: String?) {
-        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() }
-        require(trimmed == null || trimmed.matches(Regex("[A-Za-z0-9_-]{16,200}"))) { "That does not look like a 1inch API key" }
-        secrets.put("oneinch_api_key", trimmed)
-    }
+    fun setOneInchApiKey(key: String?) = saveApiKey("oneinch_api_key", Regex("[A-Za-z0-9_-]{16,200}"), "a 1inch API key", key)
 
     /**
      * The optional Etherscan API key that reads HYPE contracts pay HyperEVM addresses, which Alchemy does not list; a
@@ -90,20 +97,12 @@ class EvmService internal constructor(
      */
     fun etherscanApiKey(): String? = secrets.get("etherscan_api_key")
 
-    fun setEtherscanApiKey(key: String?) {
-        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() }
-        require(trimmed == null || trimmed.matches(Regex("[A-Za-z0-9]{20,64}"))) { "That does not look like an Etherscan API key" }
-        secrets.put("etherscan_api_key", trimmed)
-    }
+    fun setEtherscanApiKey(key: String?) = saveApiKey("etherscan_api_key", Regex("[A-Za-z0-9]{20,64}"), "an Etherscan API key", key)
 
     /** The Alchemy API key for EVM history; a device setting, not part of backups. */
     fun alchemyApiKey(): String? = secrets.get("alchemy_api_key")
 
-    fun setAlchemyApiKey(key: String?) {
-        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() }
-        require(trimmed == null || trimmed.matches(Regex("[A-Za-z0-9_-]{16,100}"))) { "That does not look like an Alchemy API key" }
-        secrets.put("alchemy_api_key", trimmed)
-    }
+    fun setAlchemyApiKey(key: String?) = saveApiKey("alchemy_api_key", Regex("[A-Za-z0-9_-]{16,100}"), "an Alchemy API key", key)
 
     /** EVM chains whose history Alchemy serves, named from CoinGecko's catalog when it is cached. */
     fun chainChoices(): List<io.valroot.core.market.EvmPlatform> {

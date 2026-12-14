@@ -2,6 +2,7 @@ package io.valroot.core.evm
 
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.parseBounded
+import io.valroot.core.model.textOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -449,7 +450,7 @@ object Alchemy {
         return value.lowercase()
     }
 
-    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+    private fun JsonObject.text(key: String): String? = textOrNull(key)
 }
 
 /** An answer longer than the transport accepts; a batch request can be repeated in smaller parts. */

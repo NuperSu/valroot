@@ -1,7 +1,11 @@
 package io.valroot.core.model
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * How deeply arrays and objects may nest in JSON Valroot reads. Provider answers and saved payloads nest a few levels;
@@ -37,3 +41,9 @@ fun jsonDepth(text: String): Int {
     }
     return deepest
 }
+
+internal fun JsonObject.textOrNull(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+
+internal fun JsonObject.textOrEmpty(key: String): String = textOrNull(key).orEmpty()
+
+internal fun JsonObject.arrayOrEmpty(key: String): List<JsonElement> = (this[key] as? JsonArray).orEmpty()

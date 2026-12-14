@@ -2,12 +2,11 @@ package io.valroot.core.exchange.hyperliquid
 
 import io.valroot.core.exchange.ExchangeTransport
 import io.valroot.core.model.AccountId
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
+import io.valroot.core.storage.openHttpConnection
+import io.valroot.core.storage.postJson
+import io.valroot.core.storage.readCappedUtf8
+import io.valroot.core.storage.withHttpConnection
 import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
-import java.net.URI
 
 /**
  * Spaces Hyperliquid requests across the process by weight: Hyperliquid allows 1,200 a minute per IP address, so each
@@ -62,7 +61,7 @@ class HyperliquidPacer(
  */
 class HyperliquidTransport(
     private val beforeRequest: () -> Unit = {},
-    private val openConnection: (String) -> HttpURLConnection = { URI(it).toURL().openConnection() as HttpURLConnection },
+    private val openConnection: (String) -> HttpURLConnection = ::openHttpConnection,
     private val pacer: HyperliquidPacer = HyperliquidPacer.shared,
 ) : ExchangeTransport<HyperliquidRequest> {
     private companion object {
@@ -101,52 +100,28 @@ class HyperliquidTransport(
             else -> 20
         }
 
-    private fun send(request: HyperliquidRequest): String {
-        val connection =
-            try {
-                openConnection(Hyperliquid.URL)
-            } catch (_: Exception) {
-                throw HyperliquidException(-1, "Could not reach Hyperliquid.")
-            }
-        try {
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
+    private fun send(request: HyperliquidRequest): String =
+        withHttpConnection(
+            url = Hyperliquid.URL,
+            openConnection = openConnection,
+            provider = "Hyperliquid",
+            onTimeout = { throw HyperliquidException(-1, "Hyperliquid did not respond in time.") },
+            onIoError = { throw HyperliquidException(-1, "Could not reach Hyperliquid.") },
+        ) { connection ->
             connection.setRequestProperty("Accept", "application/json")
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 60_000
-            connection.instanceFollowRedirects = false
-            connection.outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            when {
-                code == 429 -> {
+            connection.postJson(request.body.toByteArray(Charsets.UTF_8))
+            when (val code = connection.responseCode) {
+                429 -> {
                     pacer.rateLimited()
                     throw HyperliquidException(429, HyperliquidPacer.RATE_LIMITED)
                 }
-                code in 200..299 -> return read(connection.inputStream)
-                code in 300..399 -> throw IllegalStateException("Hyperliquid answered from an unexpected place.")
-                code in 400..499 -> throw HyperliquidException(code, "Hyperliquid refused the request.")
+                in 200..299 ->
+                    readCappedUtf8(connection.inputStream, MAX_RESPONSE_BYTES) {
+                        throw IllegalStateException("Hyperliquid returned a response that is too large.")
+                    }
+                in 300..399 -> throw IllegalStateException("Hyperliquid answered from an unexpected place.")
+                in 400..499 -> throw HyperliquidException(code, "Hyperliquid refused the request.")
                 else -> throw HyperliquidException(code, "Hyperliquid is unavailable.")
             }
-        } catch (_: SocketTimeoutException) {
-            throw HyperliquidException(-1, "Hyperliquid did not respond in time.")
-        } catch (_: IOException) {
-            throw HyperliquidException(-1, "Could not reach Hyperliquid.")
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun read(stream: InputStream): String =
-        stream.use { input ->
-            val output = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                check(output.size() + count <= MAX_RESPONSE_BYTES) { "Hyperliquid returned a response that is too large." }
-                output.write(buffer, 0, count)
-            }
-            output.toByteArray().toString(Charsets.UTF_8)
         }
 }

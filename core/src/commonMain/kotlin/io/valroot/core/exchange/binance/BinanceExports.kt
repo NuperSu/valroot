@@ -17,7 +17,6 @@ import io.valroot.core.exchange.imports.RecordLeg
 import io.valroot.core.exchange.imports.RecordSource
 import io.valroot.core.exchange.imports.RecordStatus
 import io.valroot.core.ledger.MovementRole
-import io.valroot.core.model.ExactDecimal
 
 /**
  * Binance's export files (all CSV, usually zipped):
@@ -209,8 +208,6 @@ object BinanceExports : ExchangeExportAdapter {
         row: ImportRow,
     ) = "row ${row.number} of ${table.table.label}"
 
-    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
-
     /** A fill: base and quote legs from its side, the fee in whatever coin it was charged. */
     private fun trade(
         table: DetectedTable,
@@ -245,11 +242,11 @@ object BinanceExports : ExchangeExportAdapter {
             }
         val legs =
             listOf(
-                RecordLeg(base, if (buy) quantity else negate(quantity), MovementRole.TRADE_LEG),
-                RecordLeg(quote, if (buy) negate(total) else total, MovementRole.TRADE_LEG),
+                RecordLeg(base, if (buy) quantity else -quantity, MovementRole.TRADE_LEG),
+                RecordLeg(quote, if (buy) -total else total, MovementRole.TRADE_LEG),
             ) +
                 listOfNotNull(
-                    fee?.takeIf { it.first.coefficient.sign != 0 }?.let { RecordLeg(it.second, negate(it.first), MovementRole.FEE) },
+                    fee?.takeIf { it.first.coefficient.sign != 0 }?.let { RecordLeg(it.second, -it.first, MovementRole.FEE) },
                 )
         val time = if (table.report.id == LEGACY_TRADES.id) "Date(UTC)" else "Time"
         val details =
@@ -304,8 +301,8 @@ object BinanceExports : ExchangeExportAdapter {
         val deposit = table.report.id == DEPOSITS.id
         val fee = if (deposit) null else ImportValues.optionalDecimal(row.text(table.column("Fee")), where)
         val legs =
-            listOf(RecordLeg(coin, if (deposit) amount else negate(amount), MovementRole.TRANSFER)) +
-                listOfNotNull(fee?.takeIf { it.coefficient.sign != 0 }?.let { RecordLeg(coin, negate(it), MovementRole.FEE) })
+            listOf(RecordLeg(coin, if (deposit) amount else -amount, MovementRole.TRANSFER)) +
+                listOfNotNull(fee?.takeIf { it.coefficient.sign != 0 }?.let { RecordLeg(coin, -it, MovementRole.FEE) })
         val details =
             mapOf(
                 "network" to row.text(table.column("Network")).trim(),

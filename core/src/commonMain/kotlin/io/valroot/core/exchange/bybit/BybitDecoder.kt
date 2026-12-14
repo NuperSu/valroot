@@ -286,7 +286,7 @@ object BybitDecoder : ExchangeHistory {
                     }
                 }
                 FundingKind.WITHDRAWAL -> {
-                    val paid = ExactDecimal(-entry.change.coefficient, entry.change.scale)
+                    val paid = -entry.change
                     val record =
                         withdrawals
                             .filter { (w, _) ->
@@ -301,7 +301,7 @@ object BybitDecoder : ExchangeHistory {
                     val id =
                         context.build("funding:${entry.id}", entry.atMillis, setOfNotNull(source, record?.second)) {
                             if (feeRecord != null) {
-                                add(entry.currency, negate(feeRecord.amount), MovementRole.TRANSFER)
+                                add(entry.currency, -feeRecord.amount, MovementRole.TRANSFER)
                                 fee(entry.currency, feeRecord.fee)
                             } else {
                                 add(entry.currency, entry.change, MovementRole.TRANSFER)
@@ -318,7 +318,7 @@ object BybitDecoder : ExchangeHistory {
                             .filter { (c, _) ->
                                 kotlin.math.abs(c.atMillis - entry.atMillis) <= MATCH_MILLIS &&
                                     (
-                                        (!incoming && c.fromCoin == entry.currency && c.fromAmount.compareTo(negate(entry.change)) == 0) ||
+                                        (!incoming && c.fromCoin == entry.currency && c.fromAmount.compareTo(-entry.change) == 0) ||
                                             (incoming && c.toCoin == entry.currency && c.toAmount.compareTo(entry.change) == 0)
                                     )
                             }.minByOrNull { kotlin.math.abs(it.first.atMillis - entry.atMillis) }
@@ -395,9 +395,7 @@ object BybitDecoder : ExchangeHistory {
         }
     }
 
-    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
-
-    private val ZERO = ExactDecimal.parse("0")
+    private val ZERO = ExactDecimal.ZERO
 
     override val version: String get() = VERSION
 

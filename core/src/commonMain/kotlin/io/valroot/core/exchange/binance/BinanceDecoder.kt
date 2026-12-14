@@ -70,6 +70,7 @@ object BinanceDecoder : ExchangeHistory {
     ): Set<String> {
         val fields = listOf("coin", "asset", "currency", "fromAsset", "toAsset", "commissionAsset", "cryptoCurrency", "targetAsset")
         return rows
+            .filterNot(io.valroot.core.exchange.ImportedEvents::owns)
             .flatMap { row ->
                 val o = BinanceParsers.row(row.payload)
                 val nested = (o["userAssetDribbletDetails"] as? JsonArray).orEmpty().map { it as JsonObject }
@@ -77,7 +78,9 @@ object BinanceDecoder : ExchangeHistory {
                 (listOf(o) + nested).flatMap { item -> fields.mapNotNull { (item[it] as? JsonPrimitive)?.content } } +
                     listOfNotNull(symbol?.first, symbol?.second)
             }.filter { it.isNotBlank() }
-            .toSet()
+            .toSet() +
+            io.valroot.core.exchange.ImportedEvents
+                .coins(rows)
     }
 
     fun decode(
@@ -98,8 +101,8 @@ object BinanceDecoder : ExchangeHistory {
                     val t = BinanceParsers.trade(o)
                     val (base, quote) = pairs[t.symbol] ?: return@forEach
                     ledger.build("trade:${t.symbol}:${t.id}", t.atMillis, source) {
-                        add(base, if (t.isBuyer) t.qty else negate(t.qty), MovementRole.TRADE_LEG)
-                        add(quote, if (t.isBuyer) negate(t.quoteQty) else t.quoteQty, MovementRole.TRADE_LEG)
+                        add(base, if (t.isBuyer) t.qty else -t.qty, MovementRole.TRADE_LEG)
+                        add(quote, if (t.isBuyer) -t.quoteQty else t.quoteQty, MovementRole.TRADE_LEG)
                         if (t.commissionAsset.isNotBlank()) fee(t.commissionAsset, t.commission)
                         ActivityKind.TRADE
                     }
@@ -108,7 +111,7 @@ object BinanceDecoder : ExchangeHistory {
                     val c = BinanceParsers.convert(o)
                     if (!c.success) return@forEach
                     ledger.build("convert:${c.id}", c.atMillis, source) {
-                        add(c.fromAsset, negate(c.fromAmount), MovementRole.TRADE_LEG)
+                        add(c.fromAsset, -c.fromAmount, MovementRole.TRADE_LEG)
                         add(c.toAsset, c.toAmount, MovementRole.TRADE_LEG)
                         ActivityKind.TRADE
                     }
@@ -117,7 +120,7 @@ object BinanceDecoder : ExchangeHistory {
                     val dust = BinanceParsers.dust(o)
                     ledger.build("dust:${dust.id}", dust.atMillis, source) {
                         dust.parts.forEach { part ->
-                            add(part.fromAsset, negate(part.amount), MovementRole.TRADE_LEG)
+                            add(part.fromAsset, -part.amount, MovementRole.TRADE_LEG)
                             add(part.targetAsset, part.received + part.fee, MovementRole.TRADE_LEG)
                             fee(part.targetAsset, part.fee)
                         }
@@ -139,7 +142,7 @@ object BinanceDecoder : ExchangeHistory {
                     if (!w.done) return@forEach
                     val id =
                         ledger.build("withdrawal:${w.id}", w.atMillis, source) {
-                            add(w.coin, negate(w.amount), MovementRole.TRANSFER)
+                            add(w.coin, -w.amount, MovementRole.TRANSFER)
                             fee(w.coin, w.fee)
                             ActivityKind.TRANSFER
                         }
@@ -172,7 +175,7 @@ object BinanceDecoder : ExchangeHistory {
                     val f = BinanceParsers.fiatPayment(o, buy = row.stream == CARD_BUYS)
                     if (!f.completed) return@forEach
                     ledger.build("card:${f.id}", f.atMillis, source) {
-                        add(f.crypto, if (f.buy) f.cryptoAmount else negate(f.cryptoAmount), MovementRole.TRANSFER)
+                        add(f.crypto, if (f.buy) f.cryptoAmount else -f.cryptoAmount, MovementRole.TRANSFER)
                         if (f.buy) ActivityKind.DEPOSIT else ActivityKind.PAYMENT
                     }
                 }
@@ -180,7 +183,7 @@ object BinanceDecoder : ExchangeHistory {
                     val p = BinanceParsers.p2p(o)
                     if (!p.completed) return@forEach
                     ledger.build("p2p:${p.id}", p.atMillis, source) {
-                        add(p.asset, if (p.buy) p.amount else negate(p.amount), MovementRole.TRANSFER)
+                        add(p.asset, if (p.buy) p.amount else -p.amount, MovementRole.TRANSFER)
                         fee(p.asset, p.commission)
                         if (p.buy) ActivityKind.DEPOSIT else ActivityKind.PAYMENT
                     }
@@ -197,10 +200,6 @@ object BinanceDecoder : ExchangeHistory {
         }
         return ledger.result()
     }
-
-    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
-
-    private val ZERO = ExactDecimal.parse("0")
 
     override val version: String get() = VERSION
 

@@ -56,7 +56,9 @@ class BundledSqliteDatabase(
     ) = synchronized(lock) {
         open().prepare(sql).use { statement ->
             statement.bind(arguments)
-            while (statement.step()) Unit
+            while (statement.step()) {
+                // Drain all result rows to completion.
+            }
         }
     }
 

@@ -98,8 +98,8 @@ object MexcDecoder : ExchangeHistory {
                     val t = Mexc.trade(o)
                     val (base, quote) = pairs[t.symbol] ?: return@forEach
                     ledger.build("trade:${t.symbol}:${t.id}", t.atMillis, source) {
-                        add(base, if (t.isBuyer) t.qty else negate(t.qty), MovementRole.TRADE_LEG)
-                        add(quote, if (t.isBuyer) negate(t.quoteQty) else t.quoteQty, MovementRole.TRADE_LEG)
+                        add(base, if (t.isBuyer) t.qty else -t.qty, MovementRole.TRADE_LEG)
+                        add(quote, if (t.isBuyer) -t.quoteQty else t.quoteQty, MovementRole.TRADE_LEG)
                         if (t.commissionAsset.isNotBlank()) fee(t.commissionAsset, t.commission)
                         ActivityKind.TRADE
                     }
@@ -108,7 +108,7 @@ object MexcDecoder : ExchangeHistory {
                     val dust = Mexc.dust(o)
                     ledger.build("dust:${row.key}", dust.atMillis, source) {
                         dust.parts.forEach { part ->
-                            add(part.asset, negate(part.amount), MovementRole.TRADE_LEG)
+                            add(part.asset, -part.amount, MovementRole.TRADE_LEG)
                             add(DUST_TARGET, part.received + part.fee, MovementRole.TRADE_LEG)
                             fee(DUST_TARGET, part.fee)
                         }
@@ -130,7 +130,7 @@ object MexcDecoder : ExchangeHistory {
                     if (!w.done) return@forEach
                     val id =
                         ledger.build("withdrawal:${w.id}", w.atMillis, source) {
-                            add(w.coin, negate(w.amount), MovementRole.TRANSFER)
+                            add(w.coin, -w.amount, MovementRole.TRANSFER)
                             fee(w.coin, w.fee)
                             ActivityKind.TRANSFER
                         }
@@ -141,7 +141,7 @@ object MexcDecoder : ExchangeHistory {
                     if (!t.success) return@forEach
                     val incoming = t.toAccount in own
                     ledger.build("internal:${t.id}", t.atMillis, source) {
-                        add(t.asset, if (incoming) t.amount else negate(t.amount), MovementRole.TRANSFER)
+                        add(t.asset, if (incoming) t.amount else -t.amount, MovementRole.TRANSFER)
                         ActivityKind.TRANSFER
                     }
                 }
@@ -149,7 +149,7 @@ object MexcDecoder : ExchangeHistory {
                     val t = Mexc.universalTransfer(o)
                     if (!t.success) return@forEach
                     ledger.build("futures:${t.id}", t.atMillis, source) {
-                        add(t.asset, if (t.fromSpot) negate(t.amount) else t.amount, MovementRole.TRANSFER)
+                        add(t.asset, if (t.fromSpot) -t.amount else t.amount, MovementRole.TRANSFER)
                         ActivityKind.TRANSFER
                     }
                 }
@@ -184,8 +184,6 @@ object MexcDecoder : ExchangeHistory {
                 .reduce { a, b -> a intersect b }
         return if (shared.size == 1) shared + uid else setOf(uid)
     }
-
-    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
 
     override val version: String get() = VERSION
 

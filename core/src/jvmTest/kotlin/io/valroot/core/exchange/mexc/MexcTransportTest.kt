@@ -76,6 +76,18 @@ class MexcTransportTest {
         assertEquals(3, calls)
     }
 
+    @Test fun normalPayloadsContaining700003DoNotTriggerClockRetry() {
+        var calls = 0
+        val payload = """[{"id":"170000312","time":1700003600000}]"""
+        val transport =
+            MexcTransport({ key to secret }, openConnection = {
+                calls++
+                Response(200, payload)
+            }, sleep = {})
+        assertEquals(payload, transport.get(account, Mexc.uid()))
+        assertEquals(1, calls)
+    }
+
     @Test fun failuresUseFixedMessagesWithoutTheKey() {
         val failure =
             assertFailsWith<IllegalStateException> {

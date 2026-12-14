@@ -305,7 +305,7 @@ object BybitExports : ExchangeExportAdapter {
                                     },
                                 ),
                             ) +
-                            listOfNotNull(fee.takeIf { it.coefficient.sign != 0 }?.let { RecordLeg(coin, negate(it), MovementRole.FEE) })
+                            listOfNotNull(fee.takeIf { it.coefficient.sign != 0 }?.let { RecordLeg(coin, -it, MovementRole.FEE) })
                         details =
                             mapOf(
                                 "balanceAfter" to number("Wallet Balance").toString(),
@@ -340,7 +340,7 @@ object BybitExports : ExchangeExportAdapter {
                         }
                     val amount = number("Amount")
                     legs =
-                        listOf(RecordLeg(text("Asset"), if (kind == RecordKind.DEPOSIT) amount else negate(amount), MovementRole.TRANSFER))
+                        listOf(RecordLeg(text("Asset"), if (kind == RecordKind.DEPOSIT) amount else -amount, MovementRole.TRANSFER))
                     details =
                         mapOf("txid" to text("Tx ID"), "network" to text("Chain")) +
                         if (kind == RecordKind.UNKNOWN) emptyMap() else mapOf("bybitTransferEvidence" to "1")
@@ -375,7 +375,5 @@ object BybitExports : ExchangeExportAdapter {
             )
         }
 
-    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
-
-    private val ZERO = ExactDecimal.parse("0")
+    private val ZERO = ExactDecimal.ZERO
 }

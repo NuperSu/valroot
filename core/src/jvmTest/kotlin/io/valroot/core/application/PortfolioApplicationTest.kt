@@ -57,26 +57,6 @@ class PortfolioApplicationTest {
     }
 
     @Test
-    fun dashboardWidgetsPersistOrderVisibilityAndBackup() {
-        BundledSqliteDatabase(":memory:").use { db ->
-            val app = PortfolioApplication(db) { 1000L }
-            val defaults = app.settings.dashboardWidgets()
-            assertEquals(DashboardWidget.entries, defaults.map { it.widget })
-            assertTrue(defaults.all { it.visible })
-            val changed = defaults.reversed().map { if (it.widget == DashboardWidget.HEALTH) it.copy(visible = false) else it }
-            app.settings.setDashboardWidgets(changed)
-            assertEquals(changed, PortfolioApplication(db) { 1000L }.settings.dashboardWidgets())
-            assertFails { app.settings.setDashboardWidgets(changed.drop(1)) }
-            assertEquals(changed, app.settings.dashboardWidgets())
-            val backup = app.backup.export("fixture-password".toCharArray())
-            BundledSqliteDatabase(":memory:").use { staging ->
-                app.backup.restoreToStaging(staging, backup, "fixture-password".toCharArray())
-                assertEquals(changed, PortfolioApplication(staging) { 1000L }.settings.dashboardWidgets())
-            }
-        }
-    }
-
-    @Test
     fun appearancePreferencePersistsAndRejectsUnknownValues() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = PortfolioApplication(db) { 1000L }

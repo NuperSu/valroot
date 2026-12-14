@@ -3,12 +3,11 @@ package io.valroot.core.futures
 import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.parseBounded
+import io.valroot.core.model.textOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -222,7 +221,7 @@ internal object FuturesCodec {
             o.text("asset"),
         )
 
-    private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+    private fun JsonObject.text(name: String): String? = textOrNull(name)
 
     private fun JsonObject.decimal(name: String): ExactDecimal? = text(name)?.let(ExactDecimal::parse)
 

@@ -97,7 +97,9 @@ object HyperliquidDecoder : ExchangeHistory {
                     else -> emptyList()
                 }
             }.filter { it.isNotBlank() }
-            .toSet()
+            .toSet() +
+            io.valroot.core.exchange.ImportedEvents
+                .coins(rows)
 
     override fun balanceRecord(snapshot: ExchangeSnapshot): String =
         "hyperliquid-balances-1\n" +
@@ -148,8 +150,8 @@ object HyperliquidDecoder : ExchangeHistory {
                     val notional = fill.px * fill.sz
                     val activity =
                         ledger.build("fill:${row.key}", fill.atMillis, sources) {
-                            add(base, if (fill.buy) fill.sz else negate(fill.sz), MovementRole.TRADE_LEG)
-                            add(quote, if (fill.buy) negate(notional) else notional, MovementRole.TRADE_LEG)
+                            add(base, if (fill.buy) fill.sz else -fill.sz, MovementRole.TRADE_LEG)
+                            add(quote, if (fill.buy) -notional else notional, MovementRole.TRADE_LEG)
                             if (fill.feeToken.isNotBlank()) fee(fill.feeToken, fill.fee)
                             ActivityKind.TRADE
                         }
@@ -340,7 +342,7 @@ object HyperliquidDecoder : ExchangeHistory {
     internal fun hasUncertainOrder(activity: Activity): Boolean =
         activity.id.value.startsWith("hyperliquid:") && "$UNCERTAIN_SUFFIX:fill:" in activity.orderingKey
 
-    private val ZERO = ExactDecimal.parse("0")
+    private val ZERO = ExactDecimal.ZERO
 
     private fun entry(row: ExchangeRow): HyperliquidLedgerEntry = Hyperliquid.parseLedger("[${row.payload}]").single()
 
@@ -365,8 +367,8 @@ object HyperliquidDecoder : ExchangeHistory {
                 val toPerp = d.text("toPerp") == "true"
                 SpotEffect(
                     ActivityKind.TRANSFER,
-                    listOf(Triple(USDC, if (toPerp) negate(usdc) else usdc, MovementRole.TRANSFER)),
-                    FuturesMove(USDC, toPerp, magnitude(usdc)),
+                    listOf(Triple(USDC, if (toPerp) -usdc else usdc, MovementRole.TRANSFER)),
+                    FuturesMove(USDC, toPerp, usdc.abs()),
                 )
             }
             "send" -> {
@@ -377,14 +379,14 @@ object HyperliquidDecoder : ExchangeHistory {
                 val fromMe = any || user == address
                 val toMe = any || destination == address
                 val moves = mutableListOf<Triple<String, ExactDecimal, MovementRole>>()
-                if (fromMe && fromSpot) moves += Triple(token, negate(value), MovementRole.TRANSFER)
+                if (fromMe && fromSpot) moves += Triple(token, -value, MovementRole.TRANSFER)
                 if (toMe && toSpot) moves += Triple(token, value, MovementRole.TRANSFER)
                 if (fromMe && fromSpot) moves += senderFees(d)
                 val own = !any && user == address && destination == address && fromSpot != toSpot
                 SpotEffect(
                     ActivityKind.TRANSFER,
                     moves.filter { it.second.coefficient.sign != 0 },
-                    if (own) FuturesMove(token, fromSpot, magnitude(value)) else null,
+                    if (own) FuturesMove(token, fromSpot, value.abs()) else null,
                 )
             }
             "spotTransfer" -> {
@@ -393,7 +395,7 @@ object HyperliquidDecoder : ExchangeHistory {
                 val fromMe = any || user == address
                 val toMe = any || destination == address
                 val moves = mutableListOf<Triple<String, ExactDecimal, MovementRole>>()
-                if (fromMe) moves += Triple(token, negate(value), MovementRole.TRANSFER)
+                if (fromMe) moves += Triple(token, -value, MovementRole.TRANSFER)
                 if (toMe) moves += Triple(token, value, MovementRole.TRANSFER)
                 if (fromMe) moves += senderFees(d)
                 SpotEffect(ActivityKind.TRANSFER, moves.filter { it.second.coefficient.sign != 0 })
@@ -402,12 +404,12 @@ object HyperliquidDecoder : ExchangeHistory {
                 val token = d.text("token").ifBlank { return none }
                 val value = amount("amount") ?: return none
                 val deposit = d.text("isDeposit") == "true"
-                SpotEffect(ActivityKind.TRANSFER, listOf(Triple(token, if (deposit) negate(value) else value, MovementRole.TRANSFER)))
+                SpotEffect(ActivityKind.TRANSFER, listOf(Triple(token, if (deposit) -value else value, MovementRole.TRANSFER)))
             }
             "gossipPriorityGasAuction" -> {
                 val token = d.text("token").ifBlank { return none }
                 val value = amount("amount") ?: return none
-                SpotEffect(ActivityKind.PAYMENT, listOf(Triple(token, negate(value), MovementRole.FEE)))
+                SpotEffect(ActivityKind.PAYMENT, listOf(Triple(token, -value, MovementRole.FEE)))
             }
             "spotGenesis" -> {
                 val token = d.text("token").ifBlank { return none }
@@ -428,9 +430,5 @@ object HyperliquidDecoder : ExchangeHistory {
             }.getOrNull()?.let { Triple(d.text("feeToken").ifBlank { USDC }, it, MovementRole.FEE) },
             runCatching { Hyperliquid.decimal(d.text("nativeTokenFee")) }.getOrNull()?.let { Triple(HYPE, it, MovementRole.FEE) },
         ).filter { it.second.coefficient.sign > 0 }
-            .map { Triple(it.first, negate(it.second), it.third) }
-
-    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
-
-    private fun magnitude(value: ExactDecimal) = if (value.coefficient.sign < 0) negate(value) else value
+            .map { Triple(it.first, -it.second, it.third) }
 }

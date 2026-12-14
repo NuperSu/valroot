@@ -1,15 +1,15 @@
 package io.valroot.core.evm
 
 import io.valroot.core.model.parseBounded
+import io.valroot.core.storage.openHttpConnection
+import io.valroot.core.storage.postJson
+import io.valroot.core.storage.readCappedUtf8
+import io.valroot.core.storage.withHttpConnection
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
-import java.net.URI
 
 /**
  * POSTs JSON-RPC batches to HyperEVM's official RPC ([HyperEvm.SYSTEM_RPC_URL]) that ask only for system transactions
@@ -21,7 +21,7 @@ import java.net.URI
  */
 class HyperEvmSystemTransport(
     private val beforeRequest: () -> Unit = {},
-    private val openConnection: (String) -> HttpURLConnection = { URI(it).toURL().openConnection() as HttpURLConnection },
+    private val openConnection: (String) -> HttpURLConnection = ::openHttpConnection,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
     private val sleep: (Long) -> Unit = { Thread.sleep(it) },
 ) {
@@ -55,20 +55,8 @@ class HyperEvmSystemTransport(
             beforeRequest()
             recent.addLast(clock() to calls.size)
         }
-        val connection =
-            try {
-                openConnection(HyperEvm.SYSTEM_RPC_URL)
-            } catch (_: Exception) {
-                throw IllegalStateException("Could not reach HyperEVM.")
-            }
-        try {
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 60_000
-            connection.instanceFollowRedirects = false
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        return withHttpConnection(HyperEvm.SYSTEM_RPC_URL, openConnection, provider = "HyperEVM") { connection ->
+            connection.postJson(body.toByteArray(Charsets.UTF_8))
             when (connection.responseCode) {
                 429 -> {
                     synchronized(lock) { blockedUntil = clock() + BLOCK_MILLIS }
@@ -76,23 +64,9 @@ class HyperEvmSystemTransport(
                 }
                 !in 200..299 -> throw IllegalStateException("HyperEVM is unavailable.")
             }
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    check(output.size() + count <= MAX_RESPONSE_BYTES) { "HyperEVM returned a response that is too large." }
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray().toString(Charsets.UTF_8)
+            readCappedUtf8(connection.inputStream, MAX_RESPONSE_BYTES) {
+                throw IllegalStateException("HyperEVM returned a response that is too large.")
             }
-        } catch (_: SocketTimeoutException) {
-            throw IllegalStateException("HyperEVM did not respond in time.")
-        } catch (_: IOException) {
-            throw IllegalStateException("Could not reach HyperEVM.")
-        } finally {
-            connection.disconnect()
         }
     }
 }

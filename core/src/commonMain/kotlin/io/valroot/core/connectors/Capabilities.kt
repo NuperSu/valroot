@@ -2,7 +2,6 @@ package io.valroot.core.connectors
 
 import io.valroot.core.ledger.Activity
 import io.valroot.core.model.AccountId
-import io.valroot.core.model.AtomicAmount
 import io.valroot.core.model.NetworkId
 import io.valroot.core.model.ProviderId
 import io.valroot.core.model.SourceId
@@ -42,46 +41,14 @@ data class HistoryPage(
     val coverage: Coverage,
 )
 
-data class BalanceObservation(
-    val amount: AtomicAmount,
-    val coverage: Coverage,
-)
-
-data class DiscoveredAccount(
-    val account: AccountId,
-    val network: NetworkId,
-    val accountType: String,
-)
-
-data class ProviderHealth(
-    val available: Boolean,
-    val detail: String? = null,
-)
-
 interface HistoryFetcher {
     fun fetch(request: HistoryRequest): HistoryPage
-}
-
-interface AccountDiscoverer {
-    fun discover(network: NetworkId): List<DiscoveredAccount>
-}
-
-interface BalanceObserver {
-    fun balance(account: AccountId): List<BalanceObservation>
 }
 
 interface RawRecordDecoder {
     val version: String
 
     fun decode(observation: RawObservation): List<Activity>
-}
-
-interface Importer {
-    fun import(content: String): List<RawObservation>
-}
-
-interface ProviderHealthChecker {
-    fun health(provider: ProviderId): ProviderHealth
 }
 
 /**

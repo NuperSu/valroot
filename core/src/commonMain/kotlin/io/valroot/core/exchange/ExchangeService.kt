@@ -2,12 +2,20 @@ package io.valroot.core.exchange
 
 import io.valroot.core.application.AppContext
 import io.valroot.core.application.AppService
+import io.valroot.core.exchange.hyperliquid.HyperliquidPerpPrices
+import io.valroot.core.holdings.ReportedBalance
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.market.AssetMetadata
 import io.valroot.core.market.CoingeckoCatalog
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
+import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.ProviderId
+import io.valroot.core.model.Rounding
+import io.valroot.core.model.SourceRecordId
+import io.valroot.core.storage.RawObservation
 import io.valroot.core.storage.sha256
 import kotlin.time.Instant
 
@@ -18,7 +26,7 @@ private val EXCHANGE_SYMBOL = Regex("[A-Z0-9]{1,20}")
 private val EXCHANGE_KEY = Regex("[A-Za-z0-9]{10,128}")
 
 /** Currencies exchanges hold; each is an exchange currency asset worth one of the portfolio currency. */
-private val EXCHANGE_CURRENCIES = io.valroot.core.exchange.ExchangeAssets.CURRENCIES
+private val EXCHANGE_CURRENCIES = ExchangeAssets.CURRENCIES
 
 /** Saved in place of a coin ID when the user says an exchange symbol is no CoinGecko coin; not a valid ID. */
 private const val UNLISTED_COIN = ":unlisted"
@@ -30,13 +38,25 @@ private val COIN_ID = Regex("[a-z0-9][a-z0-9-]{0,99}")
 class ExchangeService internal constructor(
     ctx: AppContext,
 ) : AppService(ctx) {
-    internal val hyperliquidPerpPrices get() =
-        io.valroot.core.exchange.hyperliquid
-            .HyperliquidPerpPrices(db)
+    internal val hyperliquidPerpPrices get() = HyperliquidPerpPrices(db)
+
+    private fun rankedCoins(): List<String> =
+        marketFeeds
+            .markets(
+                app.assets
+                    .currency()
+                    .value
+                    .lowercase(),
+            )?.items
+            .orEmpty()
+            .sortedBy { it.rank ?: Int.MAX_VALUE }
+            .map { it.coinId }
+
+    private fun assetDecimals(asset: AssetId): Int = market.metadataAt(asset, Long.MAX_VALUE)?.decimals ?: ExchangeAssets.DECIMALS
 
     /**
      * The coin each of an exchange's [symbols] is, as its shared exchange asset. Symbols matched before keep their coin;
-     * new ones are matched by [io.valroot.core.exchange.ExchangeAssets.resolve] and saved. A symbol that cannot be matched
+     * new ones are matched by [ExchangeAssets.resolve] and saved. A symbol that cannot be matched
      * is saved without a coin and left out of the result until the user chooses one with [chooseCoin].
      *
      * An exchange that names tokens by identity (Hyperliquid, see [ExchangeKind.matchesBySymbol]) is matched only through
@@ -45,41 +65,21 @@ class ExchangeService internal constructor(
     fun assets(
         exchange: String,
         symbols: Set<String>,
-        contracts: Map<String, List<io.valroot.core.exchange.ExchangeContract>> = emptyMap(),
+        contracts: Map<String, List<ExchangeContract>> = emptyMap(),
     ): Map<String, AssetId> {
         val saved = exchangeCoins.coins(exchange)
         val catalog = marketFeeds.catalog()?.second
-        val ranked =
-            marketFeeds
-                .markets(
-                    app.assets
-                        .currency()
-                        .value
-                        .lowercase(),
-                )?.items
-                .orEmpty()
-                .sortedBy { it.rank ?: Int.MAX_VALUE }
-                .map { it.coinId }
-        val bySymbol =
-            io.valroot.core.exchange.ExchangeKind.entries
-                .firstOrNull { it.id == exchange }
-                ?.matchesBySymbol ?: true
+        val ranked = rankedCoins()
+        val bySymbol = ExchangeKind.entries.firstOrNull { it.id == exchange }?.matchesBySymbol ?: true
         val result = mutableMapOf<String, AssetId>()
         db.transaction {
             symbols.forEach { symbol ->
                 if (bySymbol && symbol.uppercase() in EXCHANGE_CURRENCIES) {
-                    val definition =
-                        io.valroot.core.exchange.ExchangeAssets
-                            .currencyDefinition(symbol)
+                    val definition = ExchangeAssets.currencyDefinition(symbol)
                     if (market.metadataAt(definition.id, Long.MAX_VALUE) == null) {
                         market.registerAssetInTransaction(
                             definition,
-                            io.valroot.core.market.AssetMetadata(
-                                symbol.uppercase(),
-                                symbol.uppercase(),
-                                io.valroot.core.exchange.ExchangeAssets.DECIMALS,
-                                0,
-                            ),
+                            AssetMetadata(symbol.uppercase(), symbol.uppercase(), ExchangeAssets.DECIMALS, 0),
                         )
                     }
                     result[symbol] = definition.id
@@ -90,15 +90,13 @@ class ExchangeService internal constructor(
                     return@forEach
                 }
                 val known = saved[symbol]?.first?.takeIf { it.isNotEmpty() }
-                val coin =
-                    known ?: io.valroot.core.exchange.ExchangeAssets
-                        .resolve(symbol, catalog, ranked, contracts[symbol].orEmpty(), bySymbol)
+                val coin = known ?: ExchangeAssets.resolve(symbol, catalog, ranked, contracts[symbol].orEmpty(), bySymbol)
                 if (!bySymbol && coin == null) {
                     result[symbol] = registerUnlistedAsset(exchange, symbol)
                     return@forEach
                 }
                 if (known == null && (coin != null || symbol !in saved)) {
-                    exchangeCoins.save(exchange, symbol, coin.orEmpty(), io.valroot.core.exchange.CoinChoice.AUTOMATIC)
+                    exchangeCoins.save(exchange, symbol, coin.orEmpty(), CoinChoice.AUTOMATIC)
                 }
                 if (coin != null) {
                     result[symbol] = registerAsset(symbol, coin, catalog)
@@ -121,38 +119,16 @@ class ExchangeService internal constructor(
     ): Map<String, AssetId> {
         val saved = exchangeCoins.coins(exchange)
         val catalog = marketFeeds.catalog()?.second
-        val ranked =
-            marketFeeds
-                .markets(
-                    app.assets
-                        .currency()
-                        .value
-                        .lowercase(),
-                )?.items
-                .orEmpty()
-                .sortedBy { it.rank ?: Int.MAX_VALUE }
-                .map { it.coinId }
+        val ranked = rankedCoins()
         return symbols
             .mapNotNull { symbol ->
                 val asset =
                     when {
-                        symbol.uppercase() in EXCHANGE_CURRENCIES ->
-                            io.valroot.core.exchange.ExchangeAssets
-                                .currencyDefinition(symbol)
-                                .id
-                        saved[symbol]?.first == UNLISTED_COIN ->
-                            io.valroot.core.exchange.ExchangeAssets
-                                .unlisted(exchange, symbol)
+                        symbol.uppercase() in EXCHANGE_CURRENCIES -> ExchangeAssets.currencyDefinition(symbol).id
+                        saved[symbol]?.first == UNLISTED_COIN -> ExchangeAssets.unlisted(exchange, symbol)
                         else ->
-                            (
-                                saved[symbol]?.first?.takeIf { it.isNotEmpty() }
-                                    ?: io.valroot.core.exchange.ExchangeAssets
-                                        .resolve(symbol, catalog, ranked)
-                            )?.let {
-                                io.valroot.core.exchange.ExchangeAssets
-                                    .definition(it)
-                                    .id
-                            }
+                            (saved[symbol]?.first?.takeIf { it.isNotEmpty() } ?: ExchangeAssets.resolve(symbol, catalog, ranked))
+                                ?.let { ExchangeAssets.definition(it).id }
                     }
                 asset?.let { symbol to it }
             }.toMap()
@@ -167,36 +143,29 @@ class ExchangeService internal constructor(
         return symbols
             .filter {
                 saved[it]?.first.isNullOrEmpty() &&
-                    it.uppercase() !in io.valroot.core.exchange.ExchangeAssets.WELL_KNOWN &&
+                    it.uppercase() !in ExchangeAssets.WELL_KNOWN &&
                     it.uppercase() !in EXCHANGE_CURRENCIES
             }.toSet()
     }
 
     /** The coin symbols in an exchange account's saved records. */
     fun rowSymbols(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
     ): Set<String> {
         val rows = exchangeSync.rows(account)
-        return ExchangeProviders.of(kind).history.coins(rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns), pairs(account)) +
-            io.valroot.core.exchange.ImportedEvents
-                .coins(rows)
+        return ExchangeProviders.of(kind).history.coins(rows.filterNot(ImportedEvents::owns), pairs(account)) +
+            ImportedEvents.coins(rows)
     }
 
     /** The symbols an exchange account's trades are read for (Binance, MEXC), with their base and quote coins. */
     fun pairs(account: AccountId): Map<String, Pair<String, String>> =
         exchangeSync
             .cursors(account)
-            .filterKeys {
-                it.startsWith(TradeSymbols.PAIR) ||
-                    it.startsWith(TradeSymbols.USER_PAIR)
-            }.mapNotNull { (key, value) ->
+            .filterKeys { it.startsWith(TradeSymbols.PAIR) || it.startsWith(TradeSymbols.USER_PAIR) }
+            .mapNotNull { (key, value) ->
                 val coins = value.split('/')
-                if (coins.size != 2) {
-                    null
-                } else {
-                    key.substringAfter(':') to (coins[0] to coins[1])
-                }
+                if (coins.size != 2) null else key.substringAfter(':') to (coins[0] to coins[1])
             }.toMap()
 
     /** Adds a symbol to read an exchange account's trades for, as its base and quote coins; read on the next refresh. */
@@ -234,31 +203,24 @@ class ExchangeService internal constructor(
         coinId: String,
     ) {
         require(COIN_ID.matches(coinId)) { "Unknown coin" }
-        exchangeCoins.save(exchange, symbol, coinId, io.valroot.core.exchange.CoinChoice.USER)
+        exchangeCoins.save(exchange, symbol, coinId, CoinChoice.USER)
     }
 
     /** The user's answer that an exchange symbol is no CoinGecko coin: it is counted without a price. */
     fun markCoinUnlisted(
         exchange: String,
         symbol: String,
-    ) = exchangeCoins.save(exchange, symbol, UNLISTED_COIN, io.valroot.core.exchange.CoinChoice.USER)
+    ) = exchangeCoins.save(exchange, symbol, UNLISTED_COIN, CoinChoice.USER)
 
     private fun registerUnlistedAsset(
         exchange: String,
         symbol: String,
     ): AssetId {
-        val definition =
-            io.valroot.core.exchange.ExchangeAssets
-                .unlistedDefinition(exchange, symbol)
+        val definition = ExchangeAssets.unlistedDefinition(exchange, symbol)
         if (market.metadataAt(definition.id, Long.MAX_VALUE) == null) {
             market.registerAssetInTransaction(
                 definition,
-                io.valroot.core.market.AssetMetadata(
-                    symbol.uppercase(),
-                    symbol.uppercase(),
-                    io.valroot.core.exchange.ExchangeAssets.DECIMALS,
-                    0,
-                ),
+                AssetMetadata(symbol.uppercase(), symbol.uppercase(), ExchangeAssets.DECIMALS, 0),
             )
         }
         return definition.id
@@ -275,27 +237,17 @@ class ExchangeService internal constructor(
         coinId: String,
         catalog: CoingeckoCatalog?,
     ): AssetId {
-        val definition =
-            io.valroot.core.exchange.ExchangeAssets
-                .definition(coinId)
+        val definition = ExchangeAssets.definition(coinId)
         if (market.metadataAt(definition.id, Long.MAX_VALUE) == null) {
             val name = catalog?.coinsWithSymbol(symbol)?.firstOrNull { it.first == coinId }?.second ?: symbol.uppercase()
-            market.registerAssetInTransaction(
-                definition,
-                io.valroot.core.market.AssetMetadata(
-                    symbol.uppercase(),
-                    name,
-                    io.valroot.core.exchange.ExchangeAssets.DECIMALS,
-                    0,
-                ),
-            )
+            market.registerAssetInTransaction(definition, AssetMetadata(symbol.uppercase(), name, ExchangeAssets.DECIMALS, 0))
         }
         if (assetLinks.coinOf(definition.id) != coinId) assetLinks.link(definition.id, coinId)
         return definition.id
     }
 
     /** Enabled accounts of an exchange with their user IDs there. */
-    fun targets(kind: io.valroot.core.exchange.ExchangeKind): List<Pair<AccountId, String>> =
+    fun targets(kind: ExchangeKind): List<Pair<AccountId, String>> =
         ownership
             .load()
             .targets
@@ -304,13 +256,13 @@ class ExchangeService internal constructor(
 
     /** Whether the account can be read: it has its API key, or its exchange needs none. */
     fun hasKey(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
-    ): Boolean = kind.credentials == io.valroot.core.exchange.ExchangeCredentials.ADDRESS || key(kind, account) != null
+    ): Boolean = kind.credentials == ExchangeCredentials.ADDRESS || key(kind, account) != null
 
     /** An exchange account's API key and secret; sealed device settings, not part of backups. */
     fun key(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
     ): Pair<String, String>? {
         val key = secrets.get("${kind.id}_key:${account.value}") ?: return null
@@ -320,7 +272,7 @@ class ExchangeService internal constructor(
 
     /** Saves or (with null) removes an exchange account's API key and secret on this device. */
     fun setKey(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
         key: String?,
         secret: String?,
@@ -336,24 +288,24 @@ class ExchangeService internal constructor(
         }
     }
 
-    fun streams(account: AccountId): Map<String, io.valroot.core.exchange.ExchangeStreamState> = exchangeSync.streams(account)
+    fun streams(account: AccountId): Map<String, ExchangeStreamState> = exchangeSync.streams(account)
 
     fun saveStream(
         account: AccountId,
-        state: io.valroot.core.exchange.ExchangeStreamState,
+        state: ExchangeStreamState,
     ) = exchangeSync.saveStream(account, state)
 
-    fun streamEnds(account: AccountId): Map<String, io.valroot.core.exchange.StreamEnd> = exchangeSync.streamEnds(account)
+    fun streamEnds(account: AccountId): Map<String, StreamEnd> = exchangeSync.streamEnds(account)
 
     fun saveStreamEnd(
         account: AccountId,
-        end: io.valroot.core.exchange.StreamEnd,
+        end: StreamEnd,
     ) = exchangeSync.saveStreamEnd(account, end)
 
     /** Saves [end] (when not null) and [cursors] in one transaction. */
     fun saveStreamEndAndCursors(
         account: AccountId,
-        end: io.valroot.core.exchange.StreamEnd?,
+        end: StreamEnd?,
         cursors: Map<String, String>,
     ) = db.transaction {
         end?.let { exchangeSync.saveStreamEnd(account, it) }
@@ -380,21 +332,29 @@ class ExchangeService internal constructor(
             .map { it.key }
             .toSet()
 
-    /** Saves exchange records as received, each also as a raw provider record for provenance, in one transaction. */
-    fun saveRows(
-        kind: io.valroot.core.exchange.ExchangeKind,
+    private fun saveRowsInTransaction(
+        kind: ExchangeKind,
         account: AccountId,
         uid: String,
-        rows: List<io.valroot.core.exchange.ExchangeRow>,
+        rows: List<ExchangeRow>,
+        version: String,
+    ) {
+        rows.forEach { row ->
+            val source = ingestRecord(kind, account, uid, "${row.stream}:${row.key}", row.payload, version)
+            exchangeSync.saveRow(account, row.copy(source = source.value))
+        }
+    }
+
+    /** Saves exchange records as received, each also as a raw provider record for provenance, in one transaction. */
+    fun saveRows(
+        kind: ExchangeKind,
+        account: AccountId,
+        uid: String,
+        rows: List<ExchangeRow>,
         version: String,
     ) {
         if (rows.isEmpty()) return
-        db.transaction {
-            rows.forEach { row ->
-                val source = ingestRecord(kind, account, uid, "${row.stream}:${row.key}", row.payload, version)
-                exchangeSync.saveRow(account, row.copy(source = source.value))
-            }
-        }
+        db.transaction { saveRowsInTransaction(kind, account, uid, rows, version) }
     }
 
     /**
@@ -402,18 +362,15 @@ class ExchangeService internal constructor(
      * in one transaction, so an interrupted refresh never keeps progress without its records or the reverse.
      */
     fun savePage(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
         uid: String,
-        rows: List<io.valroot.core.exchange.ExchangeRow>,
+        rows: List<ExchangeRow>,
         version: String,
-        stream: io.valroot.core.exchange.ExchangeStreamState,
+        stream: ExchangeStreamState,
         cursors: Map<String, String>,
     ) = db.transaction {
-        rows.forEach { row ->
-            val source = ingestRecord(kind, account, uid, "${row.stream}:${row.key}", row.payload, version)
-            exchangeSync.saveRow(account, row.copy(source = source.value))
-        }
+        saveRowsInTransaction(kind, account, uid, rows, version)
         exchangeSync.saveStream(account, stream)
         cursors.forEach { (key, value) -> exchangeSync.saveCursor(account, key, value) }
     }
@@ -423,16 +380,16 @@ class ExchangeService internal constructor(
      * `api` from the exchange's API, `file` from an export the user imported.
      */
     internal fun ingestRecord(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
         uid: String,
         externalId: String,
         payload: String,
         version: String,
         origin: String = "api",
-    ): io.valroot.core.model.SourceRecordId =
+    ): SourceRecordId =
         store.ingestInTransaction(
-            io.valroot.core.storage.RawObservation(
+            RawObservation(
                 "${kind.id}:$uid:$externalId",
                 "${kind.id}:$uid",
                 externalId,
@@ -467,10 +424,10 @@ class ExchangeService internal constructor(
             futuresRepository.forgetApi(account)
         }
 
-    fun status(account: AccountId): io.valroot.core.exchange.ExchangeAccountStatus = exchangeSync.status(account)
+    fun status(account: AccountId): ExchangeAccountStatus = exchangeSync.status(account)
 
     /** The balances the account's last refresh read, by wallet; empty before its first refresh. */
-    fun latestBalances(account: AccountId): List<io.valroot.core.exchange.ExchangeBalance> = latestSnapshot(account)?.balances.orEmpty()
+    fun latestBalances(account: AccountId): List<ExchangeBalance> = latestSnapshot(account)?.balances.orEmpty()
 
     internal fun latestSnapshot(account: AccountId): ExchangeSnapshot? = exchangeSync.snapshot(account)?.first
 
@@ -478,23 +435,23 @@ class ExchangeService internal constructor(
      * Where the account's history begins and whether it is complete; READING until the first refresh reads it and while
      * a refresh leaves records unread.
      */
-    fun coverage(account: AccountId): io.valroot.core.exchange.ExchangeCoverage {
+    fun coverage(account: AccountId): ExchangeCoverage {
         val streams = exchangeSync.streams(account).values
-        val unread = exchangeSync.cursors(account)[io.valroot.core.exchange.ExchangeConnector.UNREAD_CURSOR] == "1"
+        val unread = exchangeSync.cursors(account)[ExchangeConnector.UNREAD_CURSOR] == "1"
         val refused =
             exchangeSync.streamEnds(account).values.filter {
-                it.reason == io.valroot.core.exchange.StreamEndReason.REFUSED || it.reason == io.valroot.core.exchange.StreamEndReason.GAP
+                it.reason == StreamEndReason.REFUSED || it.reason == StreamEndReason.GAP
             }
         val coverage =
             when {
-                refused.isNotEmpty() -> io.valroot.core.exchange.HistoryCoverage.INCOMPLETE
-                unread || streams.isEmpty() || streams.any { !it.complete } -> io.valroot.core.exchange.HistoryCoverage.READING
-                else -> io.valroot.core.exchange.HistoryCoverage.COMPLETE
+                refused.isNotEmpty() -> HistoryCoverage.INCOMPLETE
+                unread || streams.isEmpty() || streams.any { !it.complete } -> HistoryCoverage.READING
+                else -> HistoryCoverage.COMPLETE
             }
-        return io.valroot.core.exchange.ExchangeCoverage(
+        return ExchangeCoverage(
             exchangeSync.status(account).historyFromMillis,
             coverage,
-            refused.filter { it.reason == io.valroot.core.exchange.StreamEndReason.REFUSED }.minOfOrNull { it.retryAtMillis },
+            refused.filter { it.reason == StreamEndReason.REFUSED }.minOfOrNull { it.retryAtMillis },
         )
     }
 
@@ -504,7 +461,7 @@ class ExchangeService internal constructor(
     ) = exchangeSync.saveStatus(account, exchangeSync.status(account).copy(checkedAtMillis = now(), error = message))
 
     /** On-chain transactions behind exchange deposits and withdrawals, by activity. */
-    fun transfers(): Map<ActivityId, io.valroot.core.exchange.ExchangeTransfer> = exchangeSync.transfers()
+    fun transfers(): Map<ActivityId, ExchangeTransfer> = exchangeSync.transfers()
 
     /**
      * Derives an exchange account's activities again from every saved record and the balances of [snapshot], read at
@@ -513,7 +470,7 @@ class ExchangeService internal constructor(
      * those a file import saved meanwhile from another connection.
      */
     fun applyHistory(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
         uid: String,
         snapshot: ExchangeSnapshot,
@@ -521,10 +478,9 @@ class ExchangeService internal constructor(
         require(targets(kind).any { it.first == account && it.second == uid }) { "Unknown ${kind.label} account" }
         val history = ExchangeProviders.of(kind).history
 
-        fun coins(rows: List<io.valroot.core.exchange.ExchangeRow>) =
-            history.coins(rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns), snapshot.pairs) +
-                io.valroot.core.exchange.ImportedEvents
-                    .coins(rows) + snapshot.held.map { it.coin }
+        fun coins(rows: List<ExchangeRow>) =
+            history.coins(rows.filterNot(ImportedEvents::owns), snapshot.pairs) +
+                ImportedEvents.coins(rows) + snapshot.held.map { it.coin }
         // Coins are matched before the write lock is taken; only a coin the records gained meanwhile is matched in it.
         val seen = coins(exchangeSync.rows(account))
         val matched = assets(kind.id, seen, snapshot.contracts)
@@ -536,10 +492,7 @@ class ExchangeService internal constructor(
                 val source = ingestRecord(kind, account, uid, "balances", history.balanceRecord(snapshot), history.version)
                 exchangeSync.saveSnapshot(account, snapshot, source.value)
                 val recordsFrom = history.recordsFrom(exchangeSync.streams(account), snapshot)
-                val decoded =
-                    history.decode(account, uid, rows, assets, snapshot, source, recordsFrom) { asset ->
-                        market.metadataAt(asset, Long.MAX_VALUE)?.decimals ?: ExchangeAssets.DECIMALS
-                    }
+                val decoded = history.decode(account, uid, rows, assets, snapshot, source, recordsFrom, ::assetDecimals)
                 saveDecode(kind, account, uid, decoded, recordsFrom, snapshot.keyExpiresAtMillis)
                 decoded
             }
@@ -553,21 +506,20 @@ class ExchangeService internal constructor(
      * in history or a prior observation and absent from the report is recorded as zero. Nothing is added to the history.
      */
     fun recordReportedBalances(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
         atMillis: Long,
-        balances: Map<String, io.valroot.core.model.ExactDecimal>,
-        provider: io.valroot.core.model.ProviderId,
+        balances: Map<String, ExactDecimal>,
+        provider: ProviderId,
     ) {
         require(targets(kind).any { it.first == account }) { "Unknown ${kind.label} account" }
         val assets = historyAssets(kind, account, balances.keys)
         db.transaction {
-            val current = mutableMapOf<AssetId, io.valroot.core.model.ExactInteger>()
+            val current = mutableMapOf<AssetId, ExactInteger>()
             balances.forEach { (coin, amount) ->
                 val asset = assets[coin] ?: return@forEach
-                val decimals = market.metadataAt(asset, Long.MAX_VALUE)?.decimals ?: ExchangeAssets.DECIMALS
-                val units = amount.rescale(decimals, io.valroot.core.model.Rounding.DOWN).coefficient
-                current[asset] = (current[asset] ?: io.valroot.core.model.ExactInteger.ZERO) + units
+                val units = amount.rescale(assetDecimals(asset), Rounding.DOWN).coefficient
+                current[asset] = (current[asset] ?: ExactInteger.ZERO) + units
             }
             val previous =
                 holdings
@@ -576,15 +528,7 @@ class ExchangeService internal constructor(
                     .filter { it.account == account }
                     .map { it.asset }
             (assets.values + previous + current.keys).distinct().forEach { asset ->
-                holdings.observe(
-                    io.valroot.core.holdings.ReportedBalance(
-                        account,
-                        asset,
-                        current[asset] ?: io.valroot.core.model.ExactInteger.ZERO,
-                        atMillis,
-                        provider,
-                    ),
-                )
+                holdings.observe(ReportedBalance(account, asset, current[asset] ?: ExactInteger.ZERO, atMillis, provider))
             }
         }
         invalidate()
@@ -595,18 +539,16 @@ class ExchangeService internal constructor(
      * Registers new coins in its own transaction, so call it before the transaction that derives the history.
      */
     internal fun historyAssets(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
         extraCoins: Set<String> = emptySet(),
     ): Map<String, AssetId> {
         val history = ExchangeProviders.of(kind).history
         val rows = exchangeSync.rows(account)
         val snapshot = exchangeSync.snapshot(account)?.first
-        val apiRows = rows.filterNot(io.valroot.core.exchange.ImportedEvents::owns)
         val coins =
-            history.coins(apiRows, snapshot?.pairs.orEmpty()) +
-                io.valroot.core.exchange.ImportedEvents
-                    .coins(rows) +
+            history.coins(rows.filterNot(ImportedEvents::owns), snapshot?.pairs.orEmpty()) +
+                ImportedEvents.coins(rows) +
                 snapshot?.held.orEmpty().map { it.coin } + extraCoins
         return assets(kind.id, coins, snapshot?.contracts.orEmpty())
     }
@@ -616,22 +558,22 @@ class ExchangeService internal constructor(
      * show what an import would do. [account] is null for an account an import would create.
      */
     internal fun decodeWith(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId?,
         uid: String,
-        extraRows: List<io.valroot.core.exchange.ExchangeRow>,
+        extraRows: List<ExchangeRow>,
         assets: Map<String, AssetId>,
-        syncActivities: Set<ActivityId>? = null,
     ): ExchangeDecoded {
         val history = ExchangeProviders.of(kind).history
         val saved = account?.let { exchangeSync.rows(it) }.orEmpty()
         val replaced = extraRows.map { it.stream to it.key }.toSet()
         val rows =
-            (
-                saved.filterNot {
-                    (it.stream to it.key) in replaced
-                } + extraRows
-            ).sortedWith(compareBy({ it.atMillis }, { it.stream }, { it.key }))
+            if (extraRows.isEmpty()) {
+                saved
+            } else {
+                (saved.filterNot { (it.stream to it.key) in replaced } + extraRows)
+                    .sortedWith(compareBy({ it.atMillis }, { it.stream }, { it.key }))
+            }
         val (snapshot, source) =
             account?.let { exchangeSync.snapshot(it) }
                 ?: (ExchangeSnapshot(now(), emptyList(), balancesKnown = false) to "${kind.id}:$uid:no-balances")
@@ -642,25 +584,25 @@ class ExchangeService internal constructor(
             rows,
             assets,
             snapshot,
-            io.valroot.core.model
-                .SourceRecordId(source),
+            SourceRecordId(source),
             recordsFrom,
-        ) { asset -> market.metadataAt(asset, Long.MAX_VALUE)?.decimals ?: ExchangeAssets.DECIMALS }
+            ::assetDecimals,
+        )
     }
 
     /** The saved records of an exchange account. */
-    internal fun savedRows(account: AccountId): List<io.valroot.core.exchange.ExchangeRow> = exchangeSync.rows(account)
+    internal fun savedRows(account: AccountId): List<ExchangeRow> = exchangeSync.rows(account)
 
     internal fun savedRowsContaining(
         account: AccountId,
         stream: String,
         text: String,
-    ): List<io.valroot.core.exchange.ExchangeRow> = exchangeSync.rowsContaining(account, stream, text)
+    ): List<ExchangeRow> = exchangeSync.rowsContaining(account, stream, text)
 
     /** Saves one record in the caller's transaction. */
     internal fun saveRowInTransaction(
         account: AccountId,
-        row: io.valroot.core.exchange.ExchangeRow,
+        row: ExchangeRow,
     ) = exchangeSync.saveRow(account, row)
 
     /** Removes one record in the caller's transaction. */
@@ -676,31 +618,16 @@ class ExchangeService internal constructor(
      * only from export files has no snapshot, so its balances are not filled.
      */
     internal fun rederiveInTransaction(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
         uid: String,
         assets: Map<String, AssetId>,
         syncActivities: Set<ActivityId>? = null,
     ): ExchangeDecoded {
         val history = ExchangeProviders.of(kind).history
-        val rows = exchangeSync.rows(account)
-        val (snapshot, source) =
-            exchangeSync.snapshot(account)
-                ?: (ExchangeSnapshot(now(), emptyList(), balancesKnown = false) to "${kind.id}:$uid:no-balances")
+        val snapshot = exchangeSync.snapshot(account)?.first ?: ExchangeSnapshot(now(), emptyList(), balancesKnown = false)
         val recordsFrom = history.recordsFrom(exchangeSync.streams(account), snapshot)
-        val decoded =
-            history.decode(
-                account,
-                uid,
-                rows,
-                assets,
-                snapshot,
-                io.valroot.core.model
-                    .SourceRecordId(source),
-                recordsFrom,
-            ) { asset ->
-                market.metadataAt(asset, Long.MAX_VALUE)?.decimals ?: ExchangeAssets.DECIMALS
-            }
+        val decoded = decodeWith(kind, account, uid, emptyList(), assets)
         if (syncActivities == null) {
             saveDecode(kind, account, uid, decoded, recordsFrom, snapshot.keyExpiresAtMillis)
         } else {
@@ -718,9 +645,7 @@ class ExchangeService internal constructor(
     ): Set<ActivityId> =
         buildSet {
             ownership.load().targets.filter { it.identity.kind == "uid" }.forEach { target ->
-                val kind =
-                    io.valroot.core.exchange.ExchangeKind
-                        .ofNetwork(target.identity.networkId) ?: return@forEach
+                val kind = ExchangeKind.ofNetwork(target.identity.networkId) ?: return@forEach
                 val prefix = "${kind.id}:${target.identity.canonicalKey}:"
                 val wanted = ids.filterTo(mutableSetOf()) { it.value.startsWith(prefix) }
                 val sources = sourcesByAccount[target.accountId.value].orEmpty()
@@ -754,10 +679,10 @@ class ExchangeService internal constructor(
      * activities no longer derived are superseded, and the account's transfers and status are replaced.
      */
     private fun saveDecode(
-        kind: io.valroot.core.exchange.ExchangeKind,
+        kind: ExchangeKind,
         account: AccountId,
         uid: String,
-        decoded: io.valroot.core.exchange.ExchangeDecoded,
+        decoded: ExchangeDecoded,
         historyFrom: Long?,
         keyExpiresAtMillis: Long?,
     ) {
@@ -776,8 +701,7 @@ class ExchangeService internal constructor(
         exchangeSync.replaceTransfers(account, decoded.transfers)
         exchangeSync.saveStatus(
             account,
-            io.valroot.core.exchange
-                .ExchangeAccountStatus(now(), decoded.failures.firstOrNull(), historyFrom, keyExpiresAtMillis),
+            ExchangeAccountStatus(now(), decoded.failures.firstOrNull(), historyFrom, keyExpiresAtMillis),
         )
     }
 }

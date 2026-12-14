@@ -4,11 +4,12 @@ import io.valroot.core.exchange.ExchangeApiException
 import io.valroot.core.exchange.ExchangeContract
 import io.valroot.core.exchange.HmacQuery
 import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.arrayOrEmpty
 import io.valroot.core.model.parseBounded
+import io.valroot.core.model.textOrEmpty
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -412,22 +413,13 @@ object Mexc {
         )
     }
 
-    private val ZERO = ExactDecimal.parse("0")
+    private val ZERO = ExactDecimal.ZERO
 
-    private fun JsonObject.text(name: String): String =
-        when (val value = this[name]) {
-            null, is JsonNull -> ""
-            is JsonPrimitive -> value.content
-            else -> ""
-        }
+    private fun JsonObject.text(name: String): String = textOrEmpty(name)
 
-    private fun JsonObject.array(name: String): List<JsonElement> = (this[name] as? JsonArray).orEmpty()
+    private fun JsonObject.array(name: String): List<JsonElement> = arrayOrEmpty(name)
 
-    private fun decimal(text: String): ExactDecimal? =
-        text
-            .takeIf {
-                it.isNotBlank()
-            }?.let { runCatching { ExactDecimal.parse(it) }.getOrNull() }
+    private fun decimal(text: String): ExactDecimal? = ExactDecimal.parseOrNull(text)
 
     private fun required(
         o: JsonObject,

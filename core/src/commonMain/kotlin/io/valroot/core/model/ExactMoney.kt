@@ -150,7 +150,11 @@ data class ExactDecimal(
         return ExactDecimal(coefficient.timesPowerOfTen(common - scale) + other.coefficient.timesPowerOfTen(common - other.scale), common)
     }
 
-    operator fun minus(other: ExactDecimal) = this + ExactDecimal(-other.coefficient, other.scale)
+    operator fun unaryMinus(): ExactDecimal = ExactDecimal(-coefficient, scale)
+
+    fun abs(): ExactDecimal = if (coefficient.sign < 0) -this else this
+
+    operator fun minus(other: ExactDecimal) = this + -other
 
     operator fun times(other: ExactDecimal) = ExactDecimal(coefficient * other.coefficient, MathScale.add(scale, other.scale))
 
@@ -179,6 +183,8 @@ data class ExactDecimal(
     }
 
     companion object {
+        val ZERO = ExactDecimal(ExactInteger.ZERO, 0)
+
         fun parse(text: String): ExactDecimal {
             val point = text.indexOf('.')
             require(
@@ -192,6 +198,8 @@ data class ExactDecimal(
             ) { "Expected a plain decimal" }
             return ExactDecimal(ExactInteger.parse(text.replace(".", "")), if (point < 0) 0 else text.length - point - 1)
         }
+
+        fun parseOrNull(text: String): ExactDecimal? = text.takeIf { it.isNotBlank() }?.let { runCatching { parse(it) }.getOrNull() }
     }
 }
 

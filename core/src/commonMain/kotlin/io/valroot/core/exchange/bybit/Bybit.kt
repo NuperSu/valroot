@@ -6,10 +6,10 @@ import io.valroot.core.exchange.hmacSha256
 import io.valroot.core.exchange.toHex
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.parseBounded
+import io.valroot.core.model.textOrEmpty
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -463,29 +463,20 @@ object Bybit {
             raw = o.toString(),
         )
 
-    private val ZERO = ExactDecimal.parse("0")
+    private val ZERO = ExactDecimal.ZERO
 
     private fun cursorOf(cursor: String?) = if (cursor.isNullOrEmpty()) emptyList() else listOf("cursor" to cursor)
 
     private fun next(result: JsonObject) = result.text("nextPageCursor").takeIf { it.isNotEmpty() }
 
-    private fun JsonObject.text(name: String): String =
-        when (val value = this[name]) {
-            null, is JsonNull -> ""
-            is JsonPrimitive -> value.content
-            else -> ""
-        }
+    private fun JsonObject.text(name: String): String = textOrEmpty(name)
 
     private fun JsonObject.int(name: String): Int? = (this[name] as? JsonPrimitive)?.content?.toIntOrNull()
 
     internal fun JsonObject.array(name: String): List<JsonElement> =
         this[name] as? JsonArray ?: throw BybitException(-1, "Unexpected $name array from Bybit")
 
-    private fun decimal(text: String): ExactDecimal? =
-        text
-            .takeIf {
-                it.isNotBlank()
-            }?.let { runCatching { ExactDecimal.parse(it) }.getOrNull() }
+    private fun decimal(text: String): ExactDecimal? = ExactDecimal.parseOrNull(text)
 
     private fun required(
         o: JsonObject,

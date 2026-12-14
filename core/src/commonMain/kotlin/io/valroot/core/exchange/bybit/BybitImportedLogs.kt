@@ -212,7 +212,7 @@ internal class BybitImportedLogs(
                     "file:${row.key}",
                     r.legs.single().coin,
                     r.details["network"].orEmpty(),
-                    negate(r.legs.single().amount),
+                    -r.legs.single().amount,
                     zero,
                     r.details["txid"].orEmpty(),
                     if (r.status ==
@@ -275,7 +275,7 @@ internal class BybitImportedLogs(
                             if (leg.role ==
                                 MovementRole.FEE
                             ) {
-                                fee(leg.coin, negate(leg.amount))
+                                fee(leg.coin, -leg.amount)
                             } else {
                                 add(leg.coin, leg.amount, leg.role)
                             }
@@ -367,9 +367,7 @@ internal class BybitImportedLogs(
                 ImportedEvents.parse(row.payload).details.let { it["bybitWalletLog"] == null && it["bybitTransferEvidence"] == null }
         }
 
-    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
-
-    private val zero = ExactDecimal.parse("0")
+    private val zero = ExactDecimal.ZERO
 
     companion object {
         const val UNPAIRED_FILL_PREFIX = "file:unpaired:"

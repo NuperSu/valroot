@@ -40,7 +40,7 @@ internal object HyperliquidPooled {
 
     /** A separate perp balance of at most this much USDC counts as emptied (funding leaves dust finer than a cent). */
     private val EMPTIED = ExactDecimal.parse("0.01")
-    private val ZERO = ExactDecimal.parse("0")
+    private val ZERO = ExactDecimal.ZERO
 
     /** A perp-side record: what it does to spot once pooled, and to the separate perp balance before. */
     internal data class Event(
@@ -142,7 +142,7 @@ internal object HyperliquidPooled {
         val lastStandard = events.lastOrNull { it.standardOnly }?.atMillis
         var perp = ZERO
         for (event in events) {
-            if (!event.standardOnly && (lastStandard == null || event.atMillis > lastStandard) && magnitude(perp) <= EMPTIED) {
+            if (!event.standardOnly && (lastStandard == null || event.atMillis > lastStandard) && perp.abs() <= EMPTIED) {
                 return event.atMillis
             }
             perp += event.perp
@@ -170,8 +170,8 @@ internal object HyperliquidPooled {
         val moves = mutableListOf<Triple<String, ExactDecimal, MovementRole>>()
         if (result.coefficient.sign != 0) moves += Triple(HyperliquidDecoder.USDC, result, MovementRole.TRANSFER)
         when {
-            fee.coefficient.sign > 0 -> moves += Triple(feeToken, negate(fee), MovementRole.FEE)
-            fee.coefficient.sign < 0 -> moves += Triple(feeToken, negate(fee), MovementRole.REWARD)
+            fee.coefficient.sign > 0 -> moves += Triple(feeToken, -fee, MovementRole.FEE)
+            fee.coefficient.sign < 0 -> moves += Triple(feeToken, -fee, MovementRole.REWARD)
         }
         return Event(row, row.atMillis, ActivityKind.OTHER, moves, usdc(moves))
     }
@@ -201,14 +201,14 @@ internal object HyperliquidPooled {
                 val value = amount("usdc") ?: return null
                 val fee = amount("fee") ?: ZERO
                 val moves =
-                    listOf(Triple(usdc, negate(value), MovementRole.TRANSFER), Triple(usdc, negate(fee), MovementRole.FEE))
+                    listOf(Triple(usdc, -value, MovementRole.TRANSFER), Triple(usdc, -fee, MovementRole.FEE))
                         .filter { it.second.coefficient.sign != 0 }
                 Event(row, entry.atMillis, ActivityKind.TRANSFER, moves, usdc(moves))
             }
             "accountClassTransfer" -> {
                 val value = amount("usdc") ?: return null
                 val toPerp = d.text("toPerp") == "true"
-                Event(row, entry.atMillis, ActivityKind.TRANSFER, emptyList(), if (toPerp) value else negate(value), standardOnly = true)
+                Event(row, entry.atMillis, ActivityKind.TRANSFER, emptyList(), if (toPerp) value else -value, standardOnly = true)
             }
             "send" -> {
                 val token = d.text("token").ifBlank { return null }
@@ -236,7 +236,7 @@ internal object HyperliquidPooled {
                             entry.atMillis,
                             ActivityKind.TRANSFER,
                             emptyList(),
-                            negate(usdcOf(token, value)),
+                            -usdcOf(token, value),
                             standardOnly = true,
                         )
                     // The principal stays within the account. Only the sender's fees leave it.
@@ -250,7 +250,7 @@ internal object HyperliquidPooled {
                     }
                     fromPerp -> {
                         val moves =
-                            listOf(Triple(token, negate(value), MovementRole.TRANSFER)).filter { value.coefficient.sign != 0 } +
+                            listOf(Triple(token, -value, MovementRole.TRANSFER)).filter { value.coefficient.sign != 0 } +
                                 HyperliquidDecoder.senderFees(d)
                         Event(row, entry.atMillis, ActivityKind.TRANSFER, moves, usdc(moves))
                     }
@@ -269,11 +269,7 @@ internal object HyperliquidPooled {
         value: ExactDecimal,
     ) = if (token == HyperliquidDecoder.USDC) value else ZERO
 
-    private fun decimal(text: String) = text.takeIf { it.isNotBlank() }?.let { runCatching { Hyperliquid.decimal(it) }.getOrNull() }
-
-    private fun negate(value: ExactDecimal) = ExactDecimal(-value.coefficient, value.scale)
-
-    private fun magnitude(value: ExactDecimal) = if (value.coefficient.sign < 0) negate(value) else value
+    private fun decimal(text: String) = ExactDecimal.parseOrNull(text.trim())
 }
 
 /** What a pooled HyperCore account's perp-side activity records in spot USDC. */

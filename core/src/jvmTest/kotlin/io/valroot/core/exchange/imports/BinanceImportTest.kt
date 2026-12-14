@@ -5,6 +5,7 @@ import io.valroot.core.exchange.ExchangeBalance
 import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.exchange.ExchangeRow
 import io.valroot.core.exchange.ExchangeSnapshot
+import io.valroot.core.exchange.ImportedEvents
 import io.valroot.core.exchange.binance.BinanceDecoder
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
@@ -577,5 +578,17 @@ class BinanceImportTest {
             // An account known only from exports gets no balance fills and no key reminder.
             assertEquals(1, app.snapshot().activities.size)
         }
+    }
+
+    @Test fun binanceDecoderCoinsSkipsDecisionRowsAndIncludesImportedCoins() {
+        val imported =
+            """{"report":"binance.trades","family":"SPOT","role":"PRIMARY","kind":"TRADE","status":"COMPLETED","at":$noonUtc4,""" +
+                """"legs":[["DOGE","100","TRADE_LEG"],["USDT","-10","TRADE_LEG"]],"wallet":null,"namespace":null,"id":null,"details":{}}"""
+        val rows =
+            listOf(
+                ExchangeRow(ImportedEvents.STREAM, "imp-1", noonUtc4, imported, "src-1"),
+                ExchangeRow(ImportedEvents.DECISIONS, "grp-1", 0L, "KEEP_BOTH", "src-2"),
+            )
+        assertEquals(setOf("DOGE", "USDT"), BinanceDecoder.coins(rows, emptyMap()))
     }
 }

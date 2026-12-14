@@ -2,6 +2,7 @@ package io.valroot.core.evm
 
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.parseBounded
+import io.valroot.core.model.textOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -67,7 +68,8 @@ object OneInch {
             events.addAll(page)
             if (page.size < HISTORY_LIMIT) return events.toList()
             val boundary = page.minOf { it.timestampMillis }
-            require(before == null || boundary < before!!) {
+            val previous = before
+            require(previous == null || boundary < previous) {
                 "1inch history gap: a full timestamp boundary cannot be paged completely"
             }
             before = boundary
@@ -170,5 +172,5 @@ object OneInch {
     private val HASH = Regex("0x[0-9a-f]{64}")
     private val ADDRESS = Regex("0x[0-9a-f]{40}")
 
-    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+    private fun JsonObject.text(key: String): String? = textOrNull(key)
 }
