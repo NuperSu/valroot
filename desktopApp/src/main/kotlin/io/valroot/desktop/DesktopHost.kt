@@ -4,18 +4,17 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import io.valroot.core.application.DEFAULT_LOCK_DELAY_MILLIS
 import io.valroot.core.application.PortfolioApplication
-import io.valroot.core.bitcoin.BlockstreamTransport
 import io.valroot.core.market.KrakenPriceTransport
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.ui.OrderBookResult
-import io.valroot.ui.PlatformActions
 import io.valroot.ui.RefreshPreferences
 import io.valroot.ui.SyncStatus
 import io.valroot.ui.UnlockResult
 import io.valroot.ui.WALLET_REFRESH_INTERVAL_MILLIS
 import io.valroot.ui.cooldownDelayMillis
+import io.valroot.ui.host.JvmPlatformActions
 import io.valroot.ui.host.PrivacyLock
 import io.valroot.ui.refreshSchedulePlan
 import kotlinx.coroutines.CoroutineDispatcher
@@ -38,7 +37,7 @@ internal class DesktopHost(
     private val automaticPriceTransport: (
         () -> Unit,
     ) -> (String) -> String = { before -> KrakenPriceTransport(beforeRequest = before)::get },
-) : PlatformActions {
+) : JvmPlatformActions {
     private val state = DesktopState(directory)
     private val prices = DesktopPrices(state)
     private val notifications =
@@ -163,16 +162,9 @@ internal class DesktopHost(
 
     override fun saveBackup(
         password: String,
-        onResult: (String) -> Unit,
-    ) = saveBackup(password, emptySet(), onResult)
-
-    override fun saveBackup(
-        password: String,
         allowedOmissions: Set<String>,
         onResult: (String) -> Unit,
     ) = backups.saveBackup(password, allowedOmissions, onResult)
-
-    override val deviceSyncSupported: Boolean get() = true
 
     override fun syncDevices(
         url: String,
@@ -242,23 +234,6 @@ internal class DesktopHost(
     override fun recoverBitcoinHistory(onResult: (String) -> Unit) = sync.recoverBitcoinHistory(onResult)
 
     override fun refreshWithoutBitcoin(onResult: (String) -> Unit) = sync.refreshWithoutBitcoin(onResult)
-
-    override fun exchangeKeyInfo(
-        kind: io.valroot.core.exchange.ExchangeKind,
-        key: String,
-        secret: String,
-    ): io.valroot.core.exchange.ExchangeKeyInfo =
-        io.valroot.core.exchange.JvmExchanges
-            .of(kind)
-            .checkKey(key, secret)
-
-    override fun exchangeAddressInfo(
-        kind: io.valroot.core.exchange.ExchangeKind,
-        address: String,
-    ): io.valroot.core.exchange.ExchangeKeyInfo =
-        io.valroot.core.exchange.JvmExchanges
-            .of(kind)
-            .checkAddress(address)
 
     override fun refreshPreferences(): RefreshPreferences =
         RefreshPreferences(
@@ -332,17 +307,6 @@ internal class DesktopHost(
     override fun notificationSettingsChanged() = notifications.notificationSettingsChanged()
 
     override fun removeLockPassword(onResult: (String) -> Unit) = privacyLock.removeLockPassword(onResult)
-
-    override fun checkBitcoinEndpoint(endpoint: String): String? =
-        try {
-            io.valroot.core.bitcoin
-                .requireMainnetEndpoint(BlockstreamTransport(endpoint))
-            null
-        } catch (failure: io.valroot.core.bitcoin.BitcoinProviderException) {
-            failure.reason.userMessage
-        } catch (_: Exception) {
-            "Could not check this endpoint. Use an HTTPS Esplora API address."
-        }
 
     override fun lock() = privacyLock.lock()
 

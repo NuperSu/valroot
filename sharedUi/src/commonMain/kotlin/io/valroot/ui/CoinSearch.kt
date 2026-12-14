@@ -116,8 +116,7 @@ internal fun CoinSearchDialog(
         val catalog =
             host.loadOrNull {
                 val ranks =
-                    overview
-                        ?.markets
+                    overview.markets
                         ?.items
                         .orEmpty()
                         .associate { it.coinId to it.rank }

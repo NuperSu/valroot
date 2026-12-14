@@ -4,49 +4,32 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
-import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
 import io.valroot.core.ownership.TargetRole
-import io.valroot.core.ownership.TrackingTarget
 
 /** Classic Accounts page: data health, watch-only accounts, archived accounts, and portfolios. */
 @OptIn(ExperimentalLayoutApi::class)
 internal fun LazyListScope.classicAccountsItems(
-    setDialog: (String?) -> Unit,
-    setMessage: (String?) -> Unit,
-    setRemoveAccount: (Account?) -> Unit,
-    setAddressWallet: (TrackingTarget?) -> Unit,
-    setSourceScanTarget: (TrackingTarget?) -> Unit,
-    onRevision: () -> Unit,
-    app: PortfolioApplication,
-    host: PlatformActions,
+    shell: ProductShellState,
     data: PortfolioSnapshot,
-    busy: Boolean,
-    syncStatus: SyncStatus,
-    execute: (String, () -> Unit) -> Unit,
 ) {
-    item { OutlinedButton(onClick = { setDialog("exchange-import") }) { Text("Import history") } }
-    item { HealthCard(data, { setDialog("sync") }, { setDialog("utxo") }) }
-    item { OutlinedButton(onClick = { setDialog("sync") }) { Text("Refresh wallet history") } }
-    item { SectionTitle("Watch-only accounts", "+ Add") { setDialog("add") } }
+    item { OutlinedButton(onClick = { shell.dialog = "exchange-import" }) { Text("Import history") } }
+    item { HealthCard(data, { shell.dialog = "sync" }, { shell.dialog = "utxo" }) }
+    item { OutlinedButton(onClick = { shell.dialog = "sync" }) { Text("Refresh wallet history") } }
+    item { SectionTitle("Watch-only accounts", "+ Add") { shell.dialog = "add" } }
     item {
         Text(
             "Manage accounts and their public sources across all portfolios. Archive an " +
@@ -58,12 +41,9 @@ internal fun LazyListScope.classicAccountsItems(
         item {
             EmptyCard(
                 "Your keys stay yours",
-                "Choose a supported public Bitcoin source. Valroot never needs your recovery " +
-                    "phrase or private keys.",
+                "Choose a supported public Bitcoin source. Valroot never needs your recovery phrase or private keys.",
                 "Add your first source",
-            ) {
-                setDialog("add")
-            }
+            ) { shell.dialog = "add" }
         }
     }
     items(
@@ -89,29 +69,18 @@ internal fun LazyListScope.classicAccountsItems(
                 .forEach { target ->
                     HorizontalDivider(color = Line)
                     Text(target.label, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                    TextButton(
-                        onClick = { setSourceScanTarget(target) },
-                    ) { Text("View scan details") }
-                    if (target.role ==
-                        io.valroot.core.ownership.TargetRole.WALLET
-                    ) {
+                    TextButton(onClick = { shell.sourceScanTarget = target }) { Text("View scan details") }
+                    if (target.role == TargetRole.WALLET) {
+                        TextButton(onClick = { shell.addressWallet = target }) { Text("View derived addresses") }
                         TextButton(
-                            onClick = { setAddressWallet(target) },
-                        ) { Text("View derived addresses") }
-                    }
-                    if (target.role ==
-                        io.valroot.core.ownership.TargetRole.WALLET
-                    ) {
-                        TextButton(onClick = {
-                            host.discoverWallet(target.id) {
-                                setMessage(it)
-                                onRevision()
-                            }
-                        }, enabled = syncStatus.phase != SyncPhase.SYNCING) {
-                            Text(
-                                "Discover wallet addresses",
-                            )
-                        }
+                            onClick = {
+                                shell.host.discoverWallet(target.id) {
+                                    shell.notify(it)
+                                    shell.revision++
+                                }
+                            },
+                            enabled = shell.syncStatus.phase != SyncPhase.SYNCING,
+                        ) { Text("Discover wallet addresses") }
                     }
                     Text(target.identity.canonicalKey, color = Muted, fontSize = 12.sp)
                     StatusPill(
@@ -120,8 +89,8 @@ internal fun LazyListScope.classicAccountsItems(
                     )
                 }
             TextButton(
-                onClick = { setRemoveAccount(account) },
-                enabled = !busy && syncStatus.phase != SyncPhase.SYNCING,
+                onClick = { shell.removeAccount = account },
+                enabled = !shell.busy && shell.syncStatus.phase != SyncPhase.SYNCING,
                 modifier = Modifier.testTag("archive-account-${account.id.value}"),
             ) { Text("Archive account", fontSize = 12.sp) }
             val accountUnits = data.balances.quantities.filterKeys { it.account == account.id }
@@ -152,11 +121,9 @@ internal fun LazyListScope.classicAccountsItems(
                 )
                 OutlinedButton(
                     onClick = {
-                        execute(
-                            "Account restored",
-                        ) { app.accounts.archiveAccount(archived.id, false) }
+                        shell.execute("Account restored") { shell.app.accounts.archiveAccount(archived.id, false) }
                     },
-                    enabled = !busy && syncStatus.phase != SyncPhase.SYNCING,
+                    enabled = !shell.busy && shell.syncStatus.phase != SyncPhase.SYNCING,
                     modifier = Modifier.testTag("restore-account-${archived.id.value}"),
                 ) { Text("Restore account") }
             }
@@ -166,9 +133,9 @@ internal fun LazyListScope.classicAccountsItems(
     item {
         WrapActions(
             listOf(
-                "Add owner" to { setDialog("owner") },
-                "Account group" to { setDialog("group") },
-                "New portfolio" to { setDialog("portfolio") },
+                "Add owner" to { shell.dialog = "owner" },
+                "Account group" to { shell.dialog = "group" },
+                "New portfolio" to { shell.dialog = "portfolio" },
             ),
         )
     }
@@ -177,11 +144,7 @@ internal fun LazyListScope.classicAccountsItems(
             Text(portfolio.label, fontWeight = FontWeight.SemiBold)
             Text(
                 "${portfolio.valuationCurrency} · " +
-                    if (portfolio.accountIds.isEmpty()) {
-                        "All accounts"
-                    } else {
-                        "${portfolio.accountIds.size} accounts"
-                    },
+                    if (portfolio.accountIds.isEmpty()) "All accounts" else "${portfolio.accountIds.size} accounts",
                 color = Muted,
             )
         }

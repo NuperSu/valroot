@@ -3,7 +3,6 @@ package io.valroot.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,7 +28,6 @@ import io.valroot.core.model.PortfolioId
 import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
-import io.valroot.core.ownership.Owner
 import io.valroot.core.ownership.TargetIdentity
 import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
@@ -37,7 +35,6 @@ import io.valroot.core.solana.SolanaIds
 import io.valroot.core.solana.SolanaService
 import io.valroot.core.solana.SolanaWalletState
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,13 +47,7 @@ internal fun solanaAddressProblem(input: String): String? =
 internal fun saveHeliusKey(
     app: PortfolioApplication,
     key: String?,
-): String? =
-    try {
-        app.solana.setHeliusApiKey(key)
-        null
-    } catch (rejected: IllegalArgumentException) {
-        rejected.message ?: "That does not look like a Helius API key."
-    }
+): String? = saveProviderApiKey("That does not look like a Helius API key.") { app.solana.setHeliusApiKey(key) }
 
 internal fun shortSolanaAddress(address: String): String = address.take(6) + "…" + address.takeLast(4)
 
@@ -74,29 +65,20 @@ internal fun SolanaConnectDialog(
     val scope = rememberCoroutineScope()
     var label by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
-    var portfolio by rememberSaveable { mutableStateOf(initialPortfolio?.value.orEmpty()) }
-    var owner by rememberSaveable { mutableStateOf("") }
+    val ownershipScope = rememberPortfolioOwnerScope(data, initialPortfolio)
     // Tracking accepts the provider disclosure below.
     var keyPresent by remember { mutableStateOf<Boolean?>(null) }
     var keyDialog by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var tracked by rememberSaveable { mutableStateOf<String?>(null) }
-    var requested by remember { mutableStateOf(false) }
-    var baseline by remember { mutableStateOf<SyncStatus?>(null) }
-    var hostReply by remember { mutableStateOf<String?>(null) }
-    var replyUnanswered by remember { mutableStateOf(false) }
-    val selectedPortfolio = data.ownership.portfolios.find { it.id.value == portfolio }
-    val owners =
-        data.ownership.owners.filter {
-            selectedPortfolio == null || selectedPortfolio.ownerIds.isEmpty() || it.id in selectedPortfolio.ownerIds
+    val sync =
+        rememberConnectSyncState(syncStatus, SyncOperation.HISTORY) { message ->
+            notify(message)
+            close()
         }
-    val ownerChoice = owners.firstOrNull { it.id.value == owner }?.id ?: owners.firstOrNull()?.id
     val canonical = address.trim().takeIf { SolanaIds.isAddress(it) }
     val addressProblem = solanaAddressProblem(address)
-    // Only a refresh started after the save counts as progress; an earlier status with the same text does not.
-    val refresh = syncStatus.takeIf { requested && it != baseline && it.operation == SyncOperation.HISTORY }
-    val failed = requested && (refresh?.phase == SyncPhase.ERROR || (refresh == null && replyUnanswered))
     val blocker =
         when {
             label.isBlank() -> "Enter an account name."
@@ -106,53 +88,34 @@ internal fun SolanaConnectDialog(
                     it.identity.networkId == SolanaIds.NETWORK_ID && it.identity.canonicalKey == canonical
                 } -> "This address is already tracked."
             keyPresent != true -> "Add a Helius key first. Helius reads the address history."
-            owners.isNotEmpty() && ownerChoice == null -> "No owner in this portfolio can hold the address. Choose another portfolio."
+            ownershipScope.missingOwner -> "No owner in this portfolio can hold the address. Choose another portfolio."
             else -> null
         }
 
     LaunchedEffect(Unit) {
-        val hasKey = withContext(host.dispatcher) { app.solana.heliusApiKey() != null }
-        keyPresent = hasKey
-    }
-    LaunchedEffect(hostReply, refresh == null) {
-        replyUnanswered = false
-        if (requested && hostReply != null && refresh == null) {
-            delay(3_000L)
-            replyUnanswered = true
-        }
-    }
-    LaunchedEffect(refresh) {
-        if (refresh?.phase == SyncPhase.SUCCESS) {
-            notify(refresh.message)
-            close()
-        }
+        keyPresent = withContext(host.dispatcher) { app.solana.heliusApiKey() != null }
     }
 
     fun requestRefresh() {
         val account = tracked?.let(::AccountId) ?: return
-        baseline = syncStatus
-        hostReply = null
-        requested = true
-        host.refreshAccount(account) { hostReply = it }
+        sync.start { host.refreshAccount(account, it) }
     }
 
     fun submit(valid: String) {
         saving = true
         error = null
-        val suffix =
-            kotlin.random.Random
-                .nextLong()
-                .toString()
-                .removePrefix("-")
+        val suffix = randomIdSuffix()
         val accountId = AccountId("solana-account-$suffix")
-        val ownerId = ownerChoice ?: OwnerId("owner-$suffix")
+        val ownerId = ownershipScope.ownerChoice ?: OwnerId("owner-$suffix")
         val title = label.trim()
         scope.launch {
             try {
                 val savedAccount =
                     tracked ?: withContext(host.dispatcher) {
-                        if (data.ownership.owners.isEmpty()) app.accounts.saveOwner(Owner(ownerId, "Personal"))
-                        app.accounts.saveAccountAndTarget(
+                        saveTrackedAccount(
+                            app,
+                            data.ownership.owners.isEmpty(),
+                            ownerId,
                             Account(accountId, ownerId, title, AccountKind.WALLET),
                             TrackingTarget(
                                 TrackingTargetId("solana-$suffix"),
@@ -161,10 +124,8 @@ internal fun SolanaConnectDialog(
                                 TargetRole.LEAF,
                                 title,
                             ),
+                            ownershipScope.selectedPortfolio,
                         )
-                        selectedPortfolio
-                            ?.takeIf { it.accountIds.isNotEmpty() }
-                            ?.let { app.accounts.savePortfolio(it.copy(accountIds = it.accountIds + accountId)) }
                         accountId.value
                     }
                 tracked = savedAccount
@@ -205,7 +166,7 @@ internal fun SolanaConnectDialog(
             isError = addressProblem != null,
             label = { Text("Solana address") },
             keyboardOptions = enterKeyboard(last = true),
-            keyboardActions = enterActions { if (!requested && !saving && blocker == null) canonical?.let { submit(it) } },
+            keyboardActions = enterActions { if (!sync.requested && !saving && blocker == null) canonical?.let { submit(it) } },
             supportingText = {
                 addressProblem?.let {
                     Text(
@@ -232,48 +193,27 @@ internal fun SolanaConnectDialog(
             }
             null -> Unit
         }
-        TransactionChoice(
-            "Portfolio",
-            listOf("" to "All portfolios") + data.ownership.portfolios.map { it.id.value to it.label },
-            portfolio,
-        ) {
-            portfolio = it
-            owner = ""
-        }
-        if (owners.isNotEmpty()) {
-            TransactionChoice("Owner", owners.map { it.id.value to it.label }, ownerChoice?.value.orEmpty()) { owner = it }
-        }
+        PortfolioChoiceField(ownershipScope)
+        OwnerChoiceField(ownershipScope)
         Text(
             "Helius receives this address and your IP address to read its history.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!requested) {
-            blocker?.let { Text(it, modifier = Modifier.testTag("solana-connect-blocker")) }
-        } else {
-            Text(
-                refresh?.message ?: hostReply ?: "Tracked. Loading history…",
-                color = if (refresh?.phase == SyncPhase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("solana-connect-status"),
-            )
-        }
-        Button(
-            enabled = if (!requested) !saving && blocker == null else failed,
-            modifier = Modifier.fillMaxWidth().testTag("solana-connect-confirm"),
-            onClick = {
-                if (requested) requestRefresh() else canonical?.let { submit(it) }
-            },
-        ) {
-            Text(
-                when {
-                    saving -> "Saving…"
-                    !requested -> "Track address"
-                    failed -> "Retry refresh"
-                    else -> "Refreshing…"
-                },
-            )
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("solana-connect-error")) }
+        ConnectSubmitFooter(
+            sync = sync,
+            saving = saving,
+            blocker = blocker,
+            error = error,
+            tagPrefix = "solana-connect",
+            pendingStatus = "Tracked. Loading history…",
+            savingLabel = "Saving…",
+            submitLabel = "Track address",
+            retryLabel = "Retry refresh",
+            runningLabel = "Refreshing…",
+            onSubmit = { canonical?.let(::submit) },
+            onRetry = ::requestRefresh,
+        )
     }
     if (keyDialog) {
         AlchemyKeyDialog(

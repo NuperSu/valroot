@@ -5,15 +5,14 @@ import androidx.core.graphics.drawable.toDrawable
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.MutableState
 import io.valroot.core.application.PortfolioApplication
-import io.valroot.core.bitcoin.BlockstreamTransport
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.ui.BiometricUnlock
 import io.valroot.ui.OrderBookResult
-import io.valroot.ui.PlatformActions
 import io.valroot.ui.RefreshPreferences
 import io.valroot.ui.UnlockResult
+import io.valroot.ui.host.JvmPlatformActions
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import java.nio.file.Files
@@ -25,7 +24,7 @@ import java.nio.file.Files
 internal class AndroidHost(
     private val activity: ComponentActivity,
     recreated: Boolean = false,
-) : PlatformActions {
+) : JvmPlatformActions {
     private val state = AndroidState(activity)
     private val prices = AndroidPrices(state)
     private val sync = AndroidSync(state, prices)
@@ -105,11 +104,6 @@ internal class AndroidHost(
 
     override fun saveBackup(
         password: String,
-        onResult: (String) -> Unit,
-    ) = saveBackup(password, emptySet(), onResult)
-
-    override fun saveBackup(
-        password: String,
         allowedOmissions: Set<String>,
         onResult: (String) -> Unit,
     ) = backups.saveBackup(password, allowedOmissions, onResult)
@@ -140,8 +134,6 @@ internal class AndroidHost(
 
     /** The opened backup still waiting for the restore dialog, kept across activity recreation. */
     val pendingBackup: android.net.Uri? get() = state.openedBackupUri
-
-    override val deviceSyncSupported: Boolean get() = true
 
     override fun syncDevices(
         url: String,
@@ -190,23 +182,6 @@ internal class AndroidHost(
 
     override fun refreshWithoutBitcoin(onResult: (String) -> Unit) = sync.refreshWithoutBitcoin(onResult)
 
-    override fun exchangeKeyInfo(
-        kind: io.valroot.core.exchange.ExchangeKind,
-        key: String,
-        secret: String,
-    ): io.valroot.core.exchange.ExchangeKeyInfo =
-        io.valroot.core.exchange.JvmExchanges
-            .of(kind)
-            .checkKey(key, secret)
-
-    override fun exchangeAddressInfo(
-        kind: io.valroot.core.exchange.ExchangeKind,
-        address: String,
-    ): io.valroot.core.exchange.ExchangeKeyInfo =
-        io.valroot.core.exchange.JvmExchanges
-            .of(kind)
-            .checkAddress(address)
-
     override fun refreshPreferences(): RefreshPreferences = sync.refreshPreferences()
 
     override fun updateRefreshPreferences(preferences: RefreshPreferences) = sync.updateRefreshPreferences(preferences)
@@ -254,16 +229,6 @@ internal class AndroidHost(
     override fun unlockWithBiometrics(onResult: (UnlockResult) -> Unit) = privacyLock.unlockWithBiometrics(onResult)
 
     override fun removeLockPassword(onResult: (String) -> Unit) = privacyLock.removeLockPassword(onResult)
-
-    override fun checkBitcoinEndpoint(endpoint: String): String? =
-        try {
-            io.valroot.core.bitcoin.requireMainnetEndpoint(BlockstreamTransport(endpoint))
-            null
-        } catch (failure: io.valroot.core.bitcoin.BitcoinProviderException) {
-            failure.reason.userMessage
-        } catch (_: Exception) {
-            "Could not check this endpoint. Use an HTTPS Esplora API address."
-        }
 
     override fun lock() = privacyLock.lock()
 

@@ -1,5 +1,6 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,13 +17,10 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -32,95 +30,69 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.valroot.core.application.ActivityFilter
-import io.valroot.core.application.PortfolioApplication
-import io.valroot.core.application.PortfolioSnapshot
-import io.valroot.core.ledger.ActivityKind
-import io.valroot.core.ledger.ActivityStatus
-import io.valroot.core.model.AccountId
-import io.valroot.core.model.PortfolioId
-import io.valroot.core.ownership.Account
-import io.valroot.core.ownership.TrackingTarget
-import io.valroot.core.reconcile.EffectiveActivity
+import io.valroot.ui.model.ModelPage
+import io.valroot.ui.model.ModelShell
+import io.valroot.ui.model.ModelShellState
+import io.valroot.ui.model.RefreshablePage
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun ClassicLayout(
-    page: Page,
-    setPage: (Page) -> Unit,
-    onPrimaryPage: (Page) -> Unit,
-    selectedPortfolio: PortfolioId?,
-    search: String,
-    kind: ActivityKind?,
-    offset: Int,
-    activityStatus: ActivityStatus?,
-    activityNetwork: String?,
-    selectedAccount: AccountId?,
-    setDialog: (String?) -> Unit,
-    menuOpen: Boolean,
-    setMenuOpen: (Boolean) -> Unit,
-    setSnackbarHeight: (Int) -> Unit,
-    revision: Int,
-    app: PortfolioApplication,
-    host: PlatformActions,
-    presenter: ProductPresenter,
-    data: PortfolioSnapshot?,
-    snapshotFilter: ActivityFilter,
+    shell: ProductShellState,
     compact: Boolean,
+    appearance: AppearanceTheme,
     moreScroll: LazyListState,
     activityScroll: LazyListState,
     accountScroll: LazyListState,
     reportScroll: LazyListState,
-    syncStatus: SyncStatus,
-    pricePhase: PriceRefreshPhase,
-    busy: Boolean,
-    snackbar: SnackbarHostState,
     snackbarInset: Dp,
-    appearance: AppearanceTheme,
-    execute: (String, () -> Unit) -> Unit,
-    refreshPrices: (Boolean) -> Unit,
-    showPriceRefreshDetails: (String) -> Unit,
-    onReturnFromAdvanced: () -> Unit,
-    hostRevision: Long,
-    setSelectedPortfolio: (PortfolioId?) -> Unit,
-    setMessage: (String?) -> Unit,
-    onRevision: () -> Unit,
-    setSearch: (String) -> Unit,
-    setKind: (ActivityKind?) -> Unit,
-    updateOffset: ((Int) -> Int) -> Unit,
-    setActivityStatus: (ActivityStatus?) -> Unit,
-    setActivityNetwork: (String?) -> Unit,
-    setSelectedAccount: (AccountId?) -> Unit,
-    setSelectedActivity: (EffectiveActivity?) -> Unit,
-    setRemoveAccount: (Account?) -> Unit,
-    setAddressWallet: (TrackingTarget?) -> Unit,
-    setSourceScanTarget: (TrackingTarget?) -> Unit,
+    setSnackbarHeight: (Int) -> Unit,
 ) {
-    io.valroot.ui.model.ModelShell(
+    val page = shell.page
+    val data =
+        shell.snapshot?.takeIf {
+            page !in setOf(Page.OVERVIEW, Page.REPORTS) || shell.snapshotFilter.portfolio == shell.selectedPortfolio
+        }
+
+    fun onPrimaryPage(destination: Page) {
+        if (destination == Page.SETTINGS) {
+            if (shell.advancedMode) {
+                shell.settingsFromTools = listOf(page.name, shell.settingsSection.value)
+            } else {
+                shell.modelReturnPage = page.name
+            }
+            shell.settingsSection.value = ""
+        } else {
+            shell.advancedOrigin = emptyList()
+        }
+        shell.advancedMode = false
+        shell.selectedAsset = null
+        shell.page = destination
+    }
+
+    ModelShell(
         state =
-            io.valroot.ui.model.ModelShellState(
+            ModelShellState(
                 page =
                     when (page) {
-                        Page.HOME -> io.valroot.ui.model.ModelPage.MAIN
-                        Page.REPORTS -> io.valroot.ui.model.ModelPage.INSIGHTS
-                        else -> io.valroot.ui.model.ModelPage.PORTFOLIO
+                        Page.HOME -> ModelPage.MAIN
+                        Page.REPORTS -> ModelPage.INSIGHTS
+                        else -> ModelPage.PORTFOLIO
                     },
                 title =
-                    if (page == Page.ACTIVITY) {
-                        "History"
-                    } else if (page == Page.REPORTS) {
-                        "Accounting"
-                    } else {
-                        page.label
+                    when (page) {
+                        Page.ACTIVITY -> "History"
+                        Page.REPORTS -> "Accounting"
+                        else -> page.label
                     },
                 showBack = true,
-                refreshing = pricePhase == PriceRefreshPhase.RUNNING,
-                refreshQueued = pricePhase == PriceRefreshPhase.QUEUED,
+                refreshing = shell.pricePhase == PriceRefreshPhase.RUNNING,
+                refreshQueued = shell.pricePhase == PriceRefreshPhase.QUEUED,
                 dark =
                     when (appearance) {
                         AppearanceTheme.DARK -> true
                         AppearanceTheme.LIGHT -> false
-                        AppearanceTheme.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                        AppearanceTheme.SYSTEM -> isSystemInDarkTheme()
                     },
                 pullToRefresh = false,
                 scrollContent = false,
@@ -128,45 +100,45 @@ internal fun ClassicLayout(
         onPage = { destination ->
             onPrimaryPage(
                 when (destination) {
-                    io.valroot.ui.model.ModelPage.MAIN -> Page.HOME
-                    io.valroot.ui.model.ModelPage.PORTFOLIO -> Page.OVERVIEW
-                    io.valroot.ui.model.ModelPage.INSIGHTS -> Page.REPORTS
+                    ModelPage.MAIN -> Page.HOME
+                    ModelPage.PORTFOLIO -> Page.OVERVIEW
+                    ModelPage.INSIGHTS -> Page.REPORTS
                 },
             )
         },
-        onBack = onReturnFromAdvanced,
+        onBack = shell::returnFromAdvanced,
         onMenu = { onPrimaryPage(Page.SETTINGS) },
-        onRefresh = { refreshPrices(true) },
-        statusContent = { SnackbarHost(snackbar, Modifier.testTag("status-message").onSizeChanged { setSnackbarHeight(it.height) }) },
+        onRefresh = { shell.refreshPrices(true) },
+        statusContent = { SnackbarHost(shell.snackbar, Modifier.testTag("status-message").onSizeChanged { setSnackbarHeight(it.height) }) },
         toolActions = {
             Box {
                 TextButton(
-                    onClick = { setMenuOpen(true) },
+                    onClick = { shell.menuOpen = true },
                     modifier = Modifier.testTag("workspace-menu").semantics { contentDescription = "Open tools menu" },
                 ) { RevisedIcon("menu", Modifier.size(23.dp)) }
-                DropdownMenu(menuOpen, { setMenuOpen(false) }) {
+                DropdownMenu(shell.menuOpen, { shell.menuOpen = false }) {
                     listOf(Page.ACCOUNTS, Page.SETTINGS, Page.MORE).forEach { destination ->
                         DropdownMenuItem(text = { Text(destination.label) }, onClick = {
-                            setMenuOpen(false)
-                            if (destination == Page.SETTINGS) onPrimaryPage(destination) else setPage(destination)
+                            shell.menuOpen = false
+                            if (destination == Page.SETTINGS) onPrimaryPage(destination) else shell.page = destination
                         })
                     }
                     DropdownMenuItem(text = { Text("Refresh details") }, onClick = {
-                        setMenuOpen(false)
-                        showPriceRefreshDetails("Refresh saved prices across portfolios.")
+                        shell.menuOpen = false
+                        shell.showPriceRefreshDetails("Refresh saved prices across portfolios.")
                     })
                 }
             }
         },
     ) { _, _ ->
         val activityAccounts =
-            remember(data, snapshotFilter) {
-                data?.let { activityAccountScope(it.ownership, snapshotFilter) }.orEmpty()
+            remember(data, shell.snapshotFilter) {
+                data?.let { activityAccountScope(it.ownership, shell.snapshotFilter) }.orEmpty()
             }
-        io.valroot.ui.model.RefreshablePage(
-            host.pullToRefresh,
-            pricePhase == PriceRefreshPhase.RUNNING,
-            { refreshPrices(true) },
+        RefreshablePage(
+            shell.host.pullToRefresh,
+            shell.pricePhase == PriceRefreshPhase.RUNNING,
+            { shell.refreshPrices(true) },
             Modifier,
         ) {
             LazyColumn(
@@ -189,7 +161,7 @@ internal fun ClassicLayout(
                     ),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                if (page == Page.ACCOUNTS) item { SyncBanner(syncStatus, data?.sourceStatus) { setDialog("sync") } }
+                if (page == Page.ACCOUNTS) item { SyncBanner(shell.syncStatus, data?.sourceStatus) { shell.dialog = "sync" } }
                 if (data?.sampleData == true) item { StatusPill("EXAMPLE DATA · stored only on this device", false) }
                 if (data == null) {
                     item { EmptyCard("Opening your portfolio", "Your local data stays on this device.") }
@@ -199,73 +171,21 @@ internal fun ClassicLayout(
                             item {
                                 Panel {
                                     Text("Advanced tools", fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
-                                    val destinations = listOf(Page.ACCOUNTS, Page.ACTIVITY, Page.REPORTS, Page.SETTINGS)
-                                    destinations.forEach { destination ->
+                                    listOf(Page.ACCOUNTS, Page.ACTIVITY, Page.REPORTS, Page.SETTINGS).forEach { destination ->
                                         OutlinedButton(
                                             onClick = {
-                                                if (destination == Page.SETTINGS) onPrimaryPage(destination) else setPage(destination)
+                                                if (destination == Page.SETTINGS) onPrimaryPage(destination) else shell.page = destination
                                             },
                                             modifier = Modifier.fillMaxWidth().testTag("more-${destination.name}"),
-                                        ) {
-                                            Text(destination.label)
-                                        }
+                                        ) { Text(destination.label) }
                                     }
                                 }
                             }
                             item { PrivacyFootnote() }
                         }
-                        Page.ACTIVITY ->
-                            classicActivityItems(
-                                search = search,
-                                setSearch = setSearch,
-                                kind = kind,
-                                setKind = setKind,
-                                offset = offset,
-                                updateOffset = updateOffset,
-                                activityStatus = activityStatus,
-                                setActivityStatus = setActivityStatus,
-                                activityNetwork = activityNetwork,
-                                setActivityNetwork = setActivityNetwork,
-                                selectedAccount = selectedAccount,
-                                setSelectedAccount = setSelectedAccount,
-                                setSelectedActivity = setSelectedActivity,
-                                setDialog = setDialog,
-                                data = data,
-                                compact = compact,
-                                presenter = presenter,
-                                snapshotFilter = snapshotFilter,
-                                activityAccounts = activityAccounts,
-                            )
-                        Page.ACCOUNTS ->
-                            classicAccountsItems(
-                                setDialog = setDialog,
-                                setMessage = setMessage,
-                                setRemoveAccount = setRemoveAccount,
-                                setAddressWallet = setAddressWallet,
-                                setSourceScanTarget = setSourceScanTarget,
-                                onRevision = onRevision,
-                                app = app,
-                                host = host,
-                                data = data,
-                                busy = busy,
-                                syncStatus = syncStatus,
-                                execute = execute,
-                            )
-                        Page.REPORTS ->
-                            classicReportsItems(
-                                selectedPortfolio = selectedPortfolio,
-                                setSelectedPortfolio = setSelectedPortfolio,
-                                setDialog = setDialog,
-                                setMessage = setMessage,
-                                revision = revision,
-                                onRevision = onRevision,
-                                app = app,
-                                host = host,
-                                data = data,
-                                hostRevision = hostRevision,
-                                onActivity = setSelectedActivity,
-                                execute = execute,
-                            )
+                        Page.ACTIVITY -> classicActivityItems(shell, data, compact, activityAccounts)
+                        Page.ACCOUNTS -> classicAccountsItems(shell, data)
+                        Page.REPORTS -> classicReportsItems(shell, data)
                         else -> Unit
                     }
                 }

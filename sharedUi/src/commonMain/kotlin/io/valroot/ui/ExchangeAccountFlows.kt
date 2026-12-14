@@ -40,7 +40,6 @@ import io.valroot.core.model.PortfolioId
 import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
-import io.valroot.core.ownership.Owner
 import io.valroot.core.ownership.TargetIdentity
 import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
@@ -157,36 +156,25 @@ internal fun ExchangeConnectDialog(
     var secret by remember { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
     val byAddress = kind.credentials == ExchangeCredentials.ADDRESS
-    var portfolio by rememberSaveable { mutableStateOf(initialPortfolio?.value.orEmpty()) }
-    var owner by rememberSaveable { mutableStateOf("") }
+    val ownershipScope = rememberPortfolioOwnerScope(data, initialPortfolio)
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val selectedPortfolio = data.ownership.portfolios.find { it.id.value == portfolio }
-    val owners =
-        data.ownership.owners.filter {
-            selectedPortfolio == null || selectedPortfolio.ownerIds.isEmpty() || it.id in selectedPortfolio.ownerIds
-        }
-    val ownerChoice = owners.firstOrNull { it.id.value == owner }?.id ?: owners.firstOrNull()?.id
     val blocker =
         when {
             label.isBlank() -> "Enter an account name."
             byAddress && !address.trim().matches(ADDRESS_TEXT) -> "Enter the account's address, 0x followed by 40 characters."
             !byAddress && (!key.trim().matches(EXCHANGE_KEY_TEXT) || !secret.trim().matches(EXCHANGE_KEY_TEXT)) ->
                 "Enter the API key and its secret."
-            owners.isNotEmpty() && ownerChoice == null -> "No owner in this portfolio can hold the account. Choose another portfolio."
+            ownershipScope.missingOwner -> "No owner in this portfolio can hold the account. Choose another portfolio."
             else -> null
         }
 
     fun submit() {
         saving = true
         error = null
-        val suffix =
-            kotlin.random.Random
-                .nextLong()
-                .toString()
-                .removePrefix("-")
+        val suffix = randomIdSuffix()
         val accountId = AccountId("${kind.id}-account-$suffix")
-        val ownerId = ownerChoice ?: OwnerId("owner-$suffix")
+        val ownerId = ownershipScope.ownerChoice ?: OwnerId("owner-$suffix")
         val title = label.trim()
         scope.launch {
             try {
@@ -216,8 +204,10 @@ internal fun ExchangeConnectDialog(
                         ) {
                             return@withContext "This ${kind.label} account is already tracked."
                         }
-                        if (data.ownership.owners.isEmpty()) app.accounts.saveOwner(Owner(ownerId, "Personal"))
-                        app.accounts.saveAccountAndTarget(
+                        saveTrackedAccount(
+                            app,
+                            data.ownership.owners.isEmpty(),
+                            ownerId,
                             Account(accountId, ownerId, title, AccountKind.ACCOUNT),
                             TrackingTarget(
                                 TrackingTargetId("${kind.id}-$suffix"),
@@ -226,11 +216,9 @@ internal fun ExchangeConnectDialog(
                                 TargetRole.LEAF,
                                 title,
                             ),
+                            ownershipScope.selectedPortfolio,
                         )
                         if (!byAddress) app.exchanges.setKey(kind, accountId, key.trim(), secret.trim())
-                        selectedPortfolio
-                            ?.takeIf { it.accountIds.isNotEmpty() }
-                            ?.let { app.accounts.savePortfolio(it.copy(accountIds = it.accountIds + accountId)) }
                         null
                     }
                 if (problem != null) {
@@ -290,17 +278,8 @@ internal fun ExchangeConnectDialog(
             ExchangeKeyFields(kind, key, secret, !saving, { key = it }, { secret = it })
         }
         Text(exchangeKeyHelp(kind), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TransactionChoice(
-            "Portfolio",
-            listOf("" to "All portfolios") + data.ownership.portfolios.map { it.id.value to it.label },
-            portfolio,
-        ) {
-            portfolio = it
-            owner = ""
-        }
-        if (owners.isNotEmpty()) {
-            TransactionChoice("Owner", owners.map { it.id.value to it.label }, ownerChoice?.value.orEmpty()) { owner = it }
-        }
+        PortfolioChoiceField(ownershipScope)
+        OwnerChoiceField(ownershipScope)
         blocker?.let { Text(it, modifier = Modifier.testTag("${kind.id}-connect-blocker")) }
         Button(
             enabled = !saving && blocker == null,

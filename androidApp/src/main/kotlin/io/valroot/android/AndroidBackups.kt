@@ -40,14 +40,11 @@ internal class AndroidBackups(
                     onResult("", null)
                 } else {
                     state.executor.execute {
-                        val resolver = state.activity.contentResolver
-                        val name =
+                        val name = state.files.displayName(uri) ?: "import.csv"
+                        val text =
                             runCatching {
-                                resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                                    if (it.moveToFirst()) it.getString(0) else null
-                                }
-                            }.getOrNull() ?: "import.csv"
-                        val text = runCatching { resolver.openInputStream(uri)?.let { readBoundedText(it, maxChars) } }.getOrNull()
+                                state.activity.contentResolver.openInputStream(uri)?.let { readBoundedText(it, maxChars) }
+                            }.getOrNull()
                         state.main.post { if (!state.closed) onResult(name, text) }
                     }
                 }

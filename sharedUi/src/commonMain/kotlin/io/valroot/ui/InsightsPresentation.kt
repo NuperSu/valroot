@@ -29,6 +29,10 @@ private const val SLICES = 6
 
 private fun Rational.signed(currency: AssetId) = signedMoney(this, currency)
 
+/** How gains that include an estimated opening cost are labelled. */
+internal const val ESTIMATED_COST_NOTE =
+    "Includes costs or proceeds taken from the market value at the time, where none was recorded."
+
 internal fun insightsState(
     data: PortfolioSnapshot,
     chart: List<HistoryPoint>,

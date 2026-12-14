@@ -24,13 +24,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class AdaptiveAppearanceTest {
     @Test
-    fun compactAndRailDestinationsPreserveAllWorkflows() {
-        assertEquals(listOf(Page.HOME, Page.OVERVIEW, Page.REPORTS), compactDestinations)
-        assertEquals(Page.OVERVIEW, compactDestination(Page.ACCOUNTS))
-        assertEquals(Page.REPORTS, compactDestination(Page.REPORTS))
-        assertEquals(Page.OVERVIEW, compactDestination(Page.SETTINGS))
-        assertEquals(Page.OVERVIEW, compactDestination(Page.OVERVIEW))
-        assertEquals(compactDestinations, railDestinations)
+    fun presentationHistoryVisibilityAndDialogKeys() {
         assertFalse(ProductPresentation(page = Page.HOME).showsHistory)
         assertTrue(ProductPresentation(page = Page.OVERVIEW).showsHistory)
         assertEquals(ProductDialog.ADD, ProductDialog.fromKey("add"))

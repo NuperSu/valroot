@@ -65,9 +65,13 @@ internal class DesktopBackups(
                 onResult("", null)
                 return@invokeLater
             }
-            state.executor.execute {
-                val text = runCatching { readBoundedText(Files.newInputStream(path), maxChars) }.getOrNull()
-                SwingUtilities.invokeLater { onResult(path.fileName.toString(), text) }
+            try {
+                state.executor.execute {
+                    val text = runCatching { readBoundedText(Files.newInputStream(path), maxChars) }.getOrNull()
+                    SwingUtilities.invokeLater { onResult(path.fileName.toString(), text) }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                onResult(path.fileName.toString(), null)
             }
         }
     }

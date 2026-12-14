@@ -43,9 +43,7 @@ internal object ValrootSpacing {
     val wideNavigationWidth = 216.dp
 }
 
-internal data class FinancialColors(
-    val gain: Color,
-    val loss: Color,
+internal data class WarningColors(
     val warning: Color,
     val warningSurface: Color,
 )
@@ -100,9 +98,9 @@ private val darkColors =
         inverseSurface = Color(0xFF303030),
         inverseOnSurface = Color(0xFFF5F5F5),
     )
-private val localFinancialColors =
+private val localWarningColors =
     staticCompositionLocalOf {
-        FinancialColors(Color(0xFF267969), Color(0xFFAD342D), Color(0xFF87521C), Color(0xFFFFF0DE))
+        WarningColors(Color(0xFF87521C), Color(0xFFFFF0DE))
     }
 
 @Composable
@@ -111,13 +109,13 @@ internal fun ValrootTheme(
     content: @Composable () -> Unit,
 ) {
     val dark = appearance == AppearanceTheme.DARK || (appearance == AppearanceTheme.SYSTEM && isSystemInDarkTheme())
-    val financial =
+    val warning =
         if (dark) {
-            FinancialColors(Color(0xFF27D569), Color(0xFFFFB4AB), Color(0xFFF0BD80), Color(0xFF49341F))
+            WarningColors(Color(0xFFF0BD80), Color(0xFF49341F))
         } else {
-            FinancialColors(Color(0xFF267969), Color(0xFFAD342D), Color(0xFF87521C), Color(0xFFFFF0DE))
+            WarningColors(Color(0xFF87521C), Color(0xFFFFF0DE))
         }
-    CompositionLocalProvider(localFinancialColors provides financial) {
+    CompositionLocalProvider(localWarningColors provides warning) {
         MaterialTheme(colorScheme = if (dark) darkColors else lightColors, typography = Typography(), content = content)
     }
 }
@@ -128,10 +126,8 @@ internal val Paper: Color @Composable get() = MaterialTheme.colorScheme.backgrou
 internal val Line: Color @Composable get() = MaterialTheme.colorScheme.outline
 internal val Teal: Color @Composable get() = MaterialTheme.colorScheme.primary
 internal val Mint: Color @Composable get() = MaterialTheme.colorScheme.primaryContainer
-internal val Orange: Color @Composable get() = localFinancialColors.current.warning
-internal val WarningSurface: Color @Composable get() = localFinancialColors.current.warningSurface
-internal val FinancialGain: Color @Composable get() = localFinancialColors.current.gain
-internal val FinancialLoss: Color @Composable get() = localFinancialColors.current.loss
+internal val Orange: Color @Composable get() = localWarningColors.current.warning
+internal val WarningSurface: Color @Composable get() = localWarningColors.current.warningSurface
 internal val Corners = RoundedCornerShape(22.dp)
 
 @OptIn(ExperimentalLayoutApi::class)

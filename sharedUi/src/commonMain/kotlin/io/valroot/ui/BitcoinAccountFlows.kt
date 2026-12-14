@@ -20,7 +20,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +48,6 @@ import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,8 +76,6 @@ internal fun AccountFlowDialog(
     }
 }
 
-private const val REPLY_WAIT_MILLIS = 3_000L
-
 internal fun canonicalBitcoinSource(input: String): String {
     val text = input.trim()
     val expression = runCatching { "addr(${bitcoinMainnetAddress(text)})" }.getOrNull() ?: text
@@ -103,45 +99,27 @@ internal fun BitcoinConnectDialog(
     var endpoint by rememberSaveable { mutableStateOf(data.sourceEndpoint) }
     // Connecting is consent: the dialog states what the provider receives.
     val consent = true
-    var portfolio by rememberSaveable { mutableStateOf(initialPortfolio?.value.orEmpty()) }
+    val ownershipScope = rememberPortfolioOwnerScope(data, initialPortfolio)
     var account by rememberSaveable { mutableStateOf("") }
-    var owner by rememberSaveable { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Set once the wallet is saved. Discovery then runs in the host and this dialog follows its status.
     var savedWallet by remember { mutableStateOf<TrackingTargetId?>(null) }
-    // The host status when discovery was requested. Only a discovery status that differs from it counts as progress.
-    var baseline by remember { mutableStateOf<SyncStatus?>(null) }
-    // The host's immediate reply to the request. It explains a rejected request and is shown until a discovery status arrives.
-    var hostReply by remember { mutableStateOf<String?>(null) }
-    val selectedPortfolio = data.ownership.portfolios.find { it.id.value == portfolio }
-    val owners =
-        data.ownership.owners.filter {
-            selectedPortfolio == null ||
-                selectedPortfolio.ownerIds.isEmpty() ||
-                it.id in selectedPortfolio.ownerIds
-        }
+    val selectedPortfolio = ownershipScope.selectedPortfolio
     val accounts =
         data.ownership.accounts.filter {
             it.kind != AccountKind.GROUP &&
                 "valroot:archived" !in it.tags &&
                 (selectedPortfolio == null || selectedPortfolio.ownerIds.isEmpty() || it.ownerId in selectedPortfolio.ownerIds)
         }
-    val ownerChoice = owners.firstOrNull { it.id.value == owner }?.id ?: owners.firstOrNull()?.id
+    val ownerChoice = ownershipScope.ownerChoice
     val canonical = runCatching { canonicalBitcoinSource(expression) }.getOrNull()
     val wallet = savedWallet
-    val discovery = syncStatus.takeIf { wallet != null && it != baseline && it.operation == SyncOperation.DISCOVERY }
-    // A reply with no discovery status (for example a rejected request) allows a retry only after a short wait, so a
-    // host that acknowledges before publishing its first status does not flash a retry button.
-    var replyUnanswered by remember { mutableStateOf(false) }
-    LaunchedEffect(hostReply, discovery == null) {
-        replyUnanswered = false
-        if (hostReply != null && discovery == null) {
-            delay(REPLY_WAIT_MILLIS)
-            replyUnanswered = true
+    val sync =
+        rememberConnectSyncState(syncStatus, SyncOperation.DISCOVERY, active = wallet != null) { message ->
+            notify(message)
+            close()
         }
-    }
-    val failed = wallet != null && (discovery?.phase == SyncPhase.ERROR || (discovery == null && replyUnanswered))
     val blocker =
         when {
             label.isBlank() -> "Enter an account or wallet name."
@@ -154,26 +132,13 @@ internal fun BitcoinConnectDialog(
 
     fun discover(walletId: TrackingTargetId) {
         savedWallet = walletId
-        baseline = syncStatus
-        hostReply = null
-        host.discoverWallet(walletId) { hostReply = it }
-    }
-
-    LaunchedEffect(discovery) {
-        if (discovery?.phase == SyncPhase.SUCCESS) {
-            notify(discovery.message)
-            close()
-        }
+        sync.start { host.discoverWallet(walletId, it) }
     }
 
     fun submit() {
         saving = true
         error = null
-        val suffix =
-            kotlin.random.Random
-                .nextLong()
-                .toString()
-                .removePrefix("-")
+        val suffix = randomIdSuffix()
         val accountId = account.takeIf { it.isNotEmpty() }?.let(::AccountId) ?: AccountId("wallet-account-$suffix")
         val ownerId = ownerChoice?.takeIf { account.isEmpty() } ?: OwnerId("owner-$suffix")
         val id = TrackingTargetId("wallet-$suffix")
@@ -207,7 +172,7 @@ internal fun BitcoinConnectDialog(
                                 },
                             consentAccepted = consent,
                             providerEndpoint = endpoint.trim(),
-                            portfolio = portfolio.takeIf { it.isNotBlank() }?.let(::PortfolioId),
+                            portfolio = ownershipScope.portfolio.takeIf { it.isNotBlank() }?.let(::PortfolioId),
                         )
                     }
                 val scheduled =
@@ -266,15 +231,7 @@ internal fun BitcoinConnectDialog(
                 Text("The chosen account will be included in ${selectedPortfolio.label}.")
             }
         }
-        TransactionChoice(
-            "Portfolio",
-            listOf("" to "All portfolios") + data.ownership.portfolios.map { it.id.value to it.label },
-            portfolio,
-        ) {
-            portfolio = it
-            account = ""
-            owner = ""
-        }
+        PortfolioChoiceField(ownershipScope) { account = "" }
         TransactionChoice("Account", listOf("" to "New account") + accounts.map { it.id.value to it.label }, account) {
             account = it
         }
@@ -282,7 +239,7 @@ internal fun BitcoinConnectDialog(
             if (data.ownership.owners.isEmpty()) {
                 Text("A local Personal owner will be created.")
             } else {
-                TransactionChoice("Owner", owners.map { it.id.value to it.label }, ownerChoice?.value.orEmpty()) { owner = it }
+                OwnerChoiceField(ownershipScope)
             }
         }
         OutlinedTextField(endpoint, {
@@ -295,33 +252,21 @@ internal fun BitcoinConnectDialog(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (wallet == null) {
-            blocker?.let { Text(it, modifier = Modifier.testTag("connect-blocker")) }
-        } else {
-            Text(
-                discovery?.message ?: hostReply ?: "Saved. Discovery is queued; progress appears here.",
-                color = if (discovery?.phase == SyncPhase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("connect-status"),
-            )
-        }
-        Button(
-            enabled = if (wallet == null) !saving && blocker == null else failed,
-            modifier = Modifier.fillMaxWidth().testTag("connect-confirm"),
-            onClick = {
-                val current = wallet
-                if (current == null) submit() else discover(current)
-            },
-        ) {
-            Text(
-                when {
-                    saving -> "Importing…"
-                    wallet == null -> "Import wallet"
-                    failed -> "Retry discovery"
-                    else -> "Discovering…"
-                },
-            )
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("connect-save-error")) }
+        ConnectSubmitFooter(
+            sync = sync,
+            saving = saving,
+            blocker = blocker,
+            error = error,
+            tagPrefix = "connect",
+            errorTag = "connect-save-error",
+            pendingStatus = "Saved. Discovery is queued; progress appears here.",
+            savingLabel = "Importing…",
+            submitLabel = "Import wallet",
+            retryLabel = "Retry discovery",
+            runningLabel = "Discovering…",
+            onSubmit = ::submit,
+            onRetry = { wallet?.let(::discover) },
+        )
     }
 }
 

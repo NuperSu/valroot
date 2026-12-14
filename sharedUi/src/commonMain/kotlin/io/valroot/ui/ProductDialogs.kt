@@ -10,337 +10,266 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.valroot.core.application.AssetValuation
-import io.valroot.core.application.PortfolioApplication
-import io.valroot.core.application.PortfolioSnapshot
-import io.valroot.core.application.TransactionDraft
-import io.valroot.core.ledger.ActivityKind
-import io.valroot.core.model.AccountId
+import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.market.AssetMetadata
 import io.valroot.core.model.AssetId
-import io.valroot.core.model.PortfolioId
-import io.valroot.core.ownership.Account
-import io.valroot.core.ownership.TrackingTarget
-import io.valroot.core.reconcile.EffectiveActivity
 import kotlin.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ProductDialogs(
-    page: Page,
-    selectedPortfolio: PortfolioId?,
-    setSelectedPortfolio: (PortfolioId?) -> Unit,
-    selectedAsset: AssetValuation?,
-    setSelectedAsset: (AssetValuation?) -> Unit,
-    kind: ActivityKind?,
-    setSelectedAccount: (AccountId?) -> Unit,
-    selectedActivity: EffectiveActivity?,
-    setSelectedActivity: (EffectiveActivity?) -> Unit,
-    dialog: String?,
-    setDialog: (String?) -> Unit,
-    setMessage: (String?) -> Unit,
-    removeAccount: Account?,
-    setRemoveAccount: (Account?) -> Unit,
-    addressWallet: TrackingTarget?,
-    setAddressWallet: (TrackingTarget?) -> Unit,
-    sourceScanTarget: TrackingTarget?,
-    setSourceScanTarget: (TrackingTarget?) -> Unit,
-    modelManual: Boolean,
-    setModelManual: (Boolean) -> Unit,
-    modelAdd: Boolean,
-    setModelAdd: (Boolean) -> Unit,
-    modelEditingId: String?,
-    setModelEditingId: (String?) -> Unit,
-    modelEditingDraft: TransactionDraft?,
-    setModelEditingDraft: (TransactionDraft?) -> Unit,
-    modelHistory: Boolean,
-    setModelHistory: (Boolean) -> Unit,
-    connectChooser: Boolean,
-    setConnectChooser: (Boolean) -> Unit,
-    exchangeChooser: Boolean,
-    setExchangeChooser: (Boolean) -> Unit,
-    modelConnect: Boolean,
-    setModelConnect: (Boolean) -> Unit,
-    modelSolanaConnect: Boolean,
-    setModelSolanaConnect: (Boolean) -> Unit,
-    modelEvmConnect: Boolean,
-    setModelEvmConnect: (Boolean) -> Unit,
-    exchangeConnect: String?,
-    setExchangeConnect: (String?) -> Unit,
-    csvImport: Boolean,
-    setCsvImport: (Boolean) -> Unit,
-    showRefreshDetails: Boolean,
-    setShowRefreshDetails: (Boolean) -> Unit,
-    manualAsset: AssetId?,
-    setManualAsset: (AssetId?) -> Unit,
-    sourceDraftEndpoint: String?,
-    setSourceDraftEndpoint: (String?) -> Unit,
-    sourceDraftConsent: Boolean?,
-    setSourceDraftConsent: (Boolean?) -> Unit,
-    refreshDetails: String?,
-    selectedManualDraft: TransactionDraft?,
-    selectedManualCanEdit: Boolean,
-    revision: Int,
-    onRevision: () -> Unit,
-    app: PortfolioApplication,
-    host: PlatformActions,
-    presenter: ProductPresenter,
-    snapshot: PortfolioSnapshot?,
-    syncStatus: SyncStatus,
-    busy: Boolean,
-    modelMode: Boolean,
-    modelDraftState: SaveableStateHolder,
-    modelDraftScope: String,
-    sourceFlowState: SaveableStateHolder,
-    execute: (String, () -> Unit) -> Unit,
-    refreshPrices: (Boolean) -> Unit,
-) {
+internal fun ProductDialogs(shell: ProductShellState) {
+    val app = shell.app
+    val host = shell.host
+    val snapshot = shell.snapshot
     // Whether the open CSV import was chosen from Add, so closing it returns there.
-    var csvFromAdd by androidx.compose.runtime.saveable
-        .rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    var exchangeImportFromAdd by androidx.compose.runtime.saveable
-        .rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    if ((connectChooser || exchangeChooser) && snapshot != null) {
+    var csvFromAdd by rememberSaveable { mutableStateOf(false) }
+    var exchangeImportFromAdd by rememberSaveable { mutableStateOf(false) }
+
+    if ((shell.connectChooser || shell.exchangeChooser) && snapshot != null) {
         WalletKindDialog(
             onBitcoin = {
-                setConnectChooser(false)
-                setModelConnect(true)
+                shell.connectChooser = false
+                shell.modelConnect = true
             },
             onSolana = {
-                setConnectChooser(false)
-                setModelSolanaConnect(true)
+                shell.connectChooser = false
+                shell.modelSolanaConnect = true
             },
             onEvm = {
-                setConnectChooser(false)
-                setModelEvmConnect(true)
+                shell.connectChooser = false
+                shell.modelEvmConnect = true
             },
             onDismiss = {
-                setConnectChooser(false)
-                setExchangeChooser(false)
+                shell.connectChooser = false
+                shell.exchangeChooser = false
             },
             onExchange = { kind ->
-                setConnectChooser(false)
-                setExchangeChooser(false)
-                setExchangeConnect(kind.id)
+                shell.connectChooser = false
+                shell.exchangeChooser = false
+                shell.exchangeConnect = kind.id
             },
-            exchangesOnly = exchangeChooser,
+            exchangesOnly = shell.exchangeChooser,
         )
     }
-    io.valroot.core.exchange.ExchangeKind.entries
-        .firstOrNull {
-            it.id == exchangeConnect &&
-                it != io.valroot.core.exchange.ExchangeKind.HYPERLIQUID
-        }?.let { kind ->
+    ExchangeKind.entries
+        .firstOrNull { it.id == shell.exchangeConnect && it != ExchangeKind.HYPERLIQUID }
+        ?.let { kind ->
             if (snapshot != null) {
                 ExchangeConnectDialog(
                     kind,
                     app,
                     host,
                     snapshot,
-                    selectedPortfolio,
-                    close = { setExchangeConnect(null) },
-                    onSaved = { execute("${kind.label} account saved") {} },
-                    notify = { presenter.notify(it) },
+                    shell.selectedPortfolio,
+                    close = { shell.exchangeConnect = null },
+                    onSaved = { shell.execute("${kind.label} account saved") {} },
+                    notify = shell.presenter::notify,
                 )
             }
         }
-    if (modelSolanaConnect && snapshot != null) {
-        sourceFlowState.SaveableStateProvider("solana-connect") {
+    if (shell.modelSolanaConnect && snapshot != null) {
+        shell.sourceFlowState.SaveableStateProvider("solana-connect") {
             SolanaConnectDialog(
                 app,
                 host,
                 snapshot,
-                selectedPortfolio,
-                close = { setModelSolanaConnect(false) },
+                shell.selectedPortfolio,
+                close = { shell.modelSolanaConnect = false },
                 onSaved = {
-                    sourceFlowState.removeState("solana-connect")
-                    execute("Solana address saved") {}
+                    shell.sourceFlowState.removeState("solana-connect")
+                    shell.execute("Solana address saved") {}
                 },
-                notify = { presenter.notify(it) },
-                syncStatus = syncStatus,
+                notify = shell.presenter::notify,
+                syncStatus = shell.syncStatus,
             )
         }
     }
-    if (modelEvmConnect && snapshot != null) {
-        sourceFlowState.SaveableStateProvider("evm-connect") {
+    if (shell.modelEvmConnect && snapshot != null) {
+        shell.sourceFlowState.SaveableStateProvider("evm-connect") {
             EvmConnectDialog(
                 app,
                 host,
                 snapshot,
-                selectedPortfolio,
-                close = { setModelEvmConnect(false) },
+                shell.selectedPortfolio,
+                close = { shell.modelEvmConnect = false },
                 onSaved = {
-                    sourceFlowState.removeState("evm-connect")
-                    execute("EVM address saved") {}
+                    shell.sourceFlowState.removeState("evm-connect")
+                    shell.execute("EVM address saved") {}
                 },
-                notify = { presenter.notify(it) },
-                syncStatus = syncStatus,
+                notify = shell.presenter::notify,
+                syncStatus = shell.syncStatus,
             )
         }
     }
-    if (modelConnect && snapshot != null) {
-        sourceFlowState.SaveableStateProvider("bitcoin-connect") {
+    if (shell.modelConnect && snapshot != null) {
+        shell.sourceFlowState.SaveableStateProvider("bitcoin-connect") {
             BitcoinConnectDialog(
                 app,
                 host,
                 snapshot,
-                selectedPortfolio,
-                close = { setModelConnect(false) },
+                shell.selectedPortfolio,
+                close = { shell.modelConnect = false },
                 onSaved = {
-                    sourceFlowState.removeState("bitcoin-connect")
-                    execute("Public Bitcoin source saved") {}
+                    shell.sourceFlowState.removeState("bitcoin-connect")
+                    shell.execute("Public Bitcoin source saved") {}
                 },
-                notify = { presenter.notify(it) },
-                syncStatus = syncStatus,
+                notify = shell.presenter::notify,
+                syncStatus = shell.syncStatus,
             )
         }
     }
-    if (modelHistory && snapshot != null) {
-        sourceFlowState.SaveableStateProvider("bitcoin-history") {
+    if (shell.modelHistory && snapshot != null) {
+        shell.sourceFlowState.SaveableStateProvider("bitcoin-history") {
             BitcoinHistoryDialog(
                 app,
                 host,
                 snapshot,
-                syncStatus,
-                close = { setModelHistory(false) },
+                shell.syncStatus,
+                close = { shell.modelHistory = false },
                 onSaved = {
-                    sourceFlowState.removeState("bitcoin-history")
-                    execute("Bitcoin source settings saved") {}
+                    shell.sourceFlowState.removeState("bitcoin-history")
+                    shell.execute("Bitcoin source settings saved") {}
                 },
-                notify = { presenter.notify(it) },
+                notify = shell.presenter::notify,
             )
         }
     }
-    if (modelAdd && snapshot != null && (modelEditingId == null || modelEditingDraft?.id?.value == modelEditingId)) {
-        modelDraftState.SaveableStateProvider(modelDraftScope) {
+    if (shell.modelAdd &&
+        snapshot != null &&
+        (shell.modelEditingId == null || shell.modelEditingDraft?.id?.value == shell.modelEditingId)
+    ) {
+        val scopeKey = shell.modelDraftScope
+        shell.modelDraftState.SaveableStateProvider(scopeKey) {
             TransactionEntry(
                 app,
                 host,
                 snapshot,
-                modelManual,
-                manualAsset,
-                modelEditingDraft.takeIf { modelEditingId != null },
-                onManual = { setModelManual(true) },
-                onClose = { setModelAdd(false) },
+                shell.modelManual,
+                shell.manualAsset,
+                shell.modelEditingDraft.takeIf { shell.modelEditingId != null },
+                onManual = { shell.modelManual = true },
+                onClose = { shell.modelAdd = false },
                 onWallet = {
-                    setModelAdd(false)
-                    setConnectChooser(true)
+                    shell.modelAdd = false
+                    shell.connectChooser = true
                 },
                 onExchange = {
-                    setModelAdd(false)
-                    setExchangeChooser(true)
+                    shell.modelAdd = false
+                    shell.exchangeChooser = true
                 },
                 onImport = {
-                    setModelAdd(false)
+                    shell.modelAdd = false
                     csvFromAdd = true
-                    setCsvImport(true)
+                    shell.csvImport = true
                 },
                 onExchangeImport = {
-                    setModelAdd(false)
+                    shell.modelAdd = false
                     exchangeImportFromAdd = true
-                    setDialog("exchange-import")
+                    shell.dialog = "exchange-import"
                 },
                 onSaved = {
-                    setModelAdd(false)
-                    modelDraftState.removeState(modelDraftScope)
-                    setModelEditingId(null)
-                    setModelEditingDraft(null)
-                    execute("Transaction saved on this device") {}
+                    shell.modelAdd = false
+                    shell.modelDraftState.removeState(scopeKey)
+                    shell.modelEditingId = null
+                    shell.modelEditingDraft = null
+                    shell.execute("Transaction saved on this device") {}
                 },
-                onAccountCreated = { execute("Local account created") {} },
+                onAccountCreated = { shell.execute("Local account created") {} },
             )
         }
     }
-
-    if (refreshDetails != null && showRefreshDetails) {
+    shell.refreshDetails?.takeIf { shell.showRefreshDetails }?.let { details ->
         AlertDialog(
-            onDismissRequest = { setShowRefreshDetails(false) },
+            onDismissRequest = { shell.showRefreshDetails = false },
             title = { Text("Price refresh") },
-            text = { Text(refreshDetails) },
-            confirmButton = { TextButton(onClick = { setShowRefreshDetails(false) }) { Text("Close") } },
+            text = { Text(details) },
+            confirmButton = { TextButton(onClick = { shell.showRefreshDetails = false }) { Text("Close") } },
         )
     }
-    if (dialog == "utxo") {
-        UtxoReviewDialog(app, host) { setDialog(null) }
+    if (shell.dialog == "utxo") {
+        UtxoReviewDialog(app, host) { shell.dialog = null }
     }
-    if (dialog == "device-sync" && host.deviceSyncSupported) {
-        DeviceSyncDialog(
-            host = host,
-            close = { setDialog(null) },
-            notify = { setMessage(it) },
-        )
+    if (shell.dialog == "device-sync" && host.deviceSyncSupported) {
+        DeviceSyncDialog(host = host, close = { shell.dialog = null }, notify = shell::notify)
     }
-    if (csvImport) {
+    if (shell.csvImport) {
         // Closing an import opened from Add returns to Add's choices, as Back does from its other steps.
-        CsvImportFlow(app, host, onClose = {
-            setCsvImport(false)
-            if (csvFromAdd) setModelAdd(true)
-            csvFromAdd = false
-        }, onChanged = { onRevision() })
+        CsvImportFlow(
+            app,
+            host,
+            onClose = {
+                shell.csvImport = false
+                if (csvFromAdd) shell.modelAdd = true
+                csvFromAdd = false
+            },
+            onChanged = { shell.revision++ },
+        )
     }
-    if (dialog == "wallet" && snapshot != null) {
+    val openDialog = shell.dialog
+    if (openDialog == "wallet" && snapshot != null) {
         WalletDialog(
             snapshot.copy(
-                sourceEndpoint = sourceDraftEndpoint ?: snapshot.sourceEndpoint,
-                sourceConsent =
-                    sourceDraftConsent ?: snapshot.sourceConsent,
+                sourceEndpoint = shell.sourceDraftEndpoint ?: snapshot.sourceEndpoint,
+                sourceConsent = shell.sourceDraftConsent ?: snapshot.sourceConsent,
             ),
             app,
             host,
-            { setDialog(null) },
+            { shell.dialog = null },
             {
-                setMessage(it)
-                onRevision()
+                shell.notify(it)
+                shell.revision++
             },
             host::discoverWallet,
         )
     }
-    if (dialog != null &&
-        dialog != "wallet" &&
-        dialog != "device-sync" &&
-        dialog != "add" &&
-        dialog != ProductDialog.ACTIVITY.key &&
+    if (openDialog != null &&
+        openDialog != "wallet" &&
+        openDialog != "device-sync" &&
+        openDialog != "add" &&
+        openDialog != ProductDialog.ACTIVITY.key &&
         snapshot != null
     ) {
         WorkflowDialog(
-            dialog,
+            openDialog,
             snapshot.copy(
-                sourceEndpoint = sourceDraftEndpoint ?: snapshot.sourceEndpoint,
-                sourceConsent = sourceDraftConsent ?: snapshot.sourceConsent,
+                sourceEndpoint = shell.sourceDraftEndpoint ?: snapshot.sourceEndpoint,
+                sourceConsent = shell.sourceDraftConsent ?: snapshot.sourceConsent,
             ),
             app,
             host,
             {
-                setDialog(null)
-                if (dialog == "exchange-import" && exchangeImportFromAdd) {
+                shell.dialog = null
+                if (openDialog == "exchange-import" && exchangeImportFromAdd) {
                     exchangeImportFromAdd = false
-                    setModelAdd(true)
+                    shell.modelAdd = true
                 }
             },
-            { success, action -> execute(success, action) },
+            { success, action -> shell.execute(success, action) },
             {
-                setMessage(it)
-                onRevision()
+                shell.notify(it)
+                shell.revision++
             },
             { endpoint, allowed ->
-                setSourceDraftEndpoint(endpoint)
-                setSourceDraftConsent(allowed)
+                shell.sourceDraftEndpoint = endpoint
+                shell.sourceDraftConsent = allowed
             },
-            initialAsset = manualAsset,
+            initialAsset = shell.manualAsset,
         )
     }
-    addressWallet?.let { wallet ->
+    shell.addressWallet?.let { wallet ->
         AlertDialog(
-            onDismissRequest = { setAddressWallet(null) },
+            onDismissRequest = { shell.addressWallet = null },
             title = { Text(wallet.label) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -352,12 +281,12 @@ internal fun ProductDialogs(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { setAddressWallet(null) }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { shell.addressWallet = null }) { Text("Close") } },
         )
     }
-    removeAccount?.let { account ->
+    shell.removeAccount?.let { account ->
         AlertDialog(
-            onDismissRequest = { setRemoveAccount(null) },
+            onDismissRequest = { shell.removeAccount = null },
             title = { Text("Archive ${account.label}?") },
             text = {
                 Text(
@@ -368,73 +297,22 @@ internal fun ProductDialogs(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        execute("Account archived; saved history retained") { app.accounts.archiveAccount(account.id) }
-                        setSelectedAccount(null)
-                        setRemoveAccount(null)
+                        shell.execute("Account archived; saved history retained") { app.accounts.archiveAccount(account.id) }
+                        shell.selectedAccount = null
+                        shell.removeAccount = null
                     },
-                    enabled = !busy && syncStatus.phase != SyncPhase.SYNCING,
-                    modifier =
-                        Modifier.testTag(
-                            "confirm-archive-account",
-                        ),
-                ) {
-                    Text("Archive account")
-                }
+                    enabled = !shell.busy && shell.syncStatus.phase != SyncPhase.SYNCING,
+                    modifier = Modifier.testTag("confirm-archive-account"),
+                ) { Text("Archive account") }
             },
-            dismissButton = { TextButton(onClick = { setRemoveAccount(null) }) { Text("Keep account") } },
+            dismissButton = { TextButton(onClick = { shell.removeAccount = null }) { Text("Keep account") } },
         )
     }
-    sourceScanTarget?.let { target -> SourceScanDialog(app, host, target) { setSourceScanTarget(null) } }
-    if (!modelMode) {
-        selectedAsset?.let { asset ->
-            AssetDialog(
-                asset,
-                snapshot!!,
-                app,
-                host,
-                if (page ==
-                    Page.HOME
-                ) {
-                    null
-                } else {
-                    selectedPortfolio
-                },
-                revision,
-                { setSelectedAsset(null) },
-                {
-                    setManualAsset(asset.asset)
-                    setSelectedAsset(null)
-                    setDialog("price")
-                },
-                {
-                    if (page == Page.HOME) setSelectedPortfolio(null)
-                    presenter.dispatch(ProductEvent.AssetActivity(asset.asset))
-                },
-                { activity -> setSelectedActivity(activity) },
-                {
-                    execute(
-                        "Provider prices selected; manual history retained",
-                    ) { app.prices.useProvider(asset.asset, snapshot.currency) }
-                    setSelectedAsset(null)
-                },
-                onAddTransaction = { assetId ->
-                    setManualAsset(assetId)
-                    setSelectedAsset(null)
-                    setModelEditingId(null)
-                    setModelEditingDraft(null)
-                    setModelManual(true)
-                    setModelAdd(true)
-                },
-                onRefreshPrices = { refreshPrices(true) },
-            )
-        }
-    }
-    selectedActivity?.let { item ->
+    shell.sourceScanTarget?.let { target -> SourceScanDialog(app, host, target) { shell.sourceScanTarget = null } }
+    shell.selectedActivity?.let { item ->
         // Coins no longer held still need a symbol and decimals to show their amounts.
-        var activityMetadata by androidx.compose.runtime.remember(item.activity.id) {
-            androidx.compose.runtime.mutableStateOf(emptyMap<io.valroot.core.model.AssetId, io.valroot.core.market.AssetMetadata>())
-        }
-        androidx.compose.runtime.LaunchedEffect(item.activity.id) {
+        var activityMetadata by remember(item.activity.id) { mutableStateOf(emptyMap<AssetId, AssetMetadata>()) }
+        LaunchedEffect(item.activity.id) {
             host.loadOrNull { app.assets.metadata(item.activity.movements.map { it.amount.assetId }) }?.let { activityMetadata = it }
         }
         ActivityDialog(
@@ -442,30 +320,28 @@ internal fun ProductDialogs(
             snapshot!!,
             {
                 if (item.original.manual) {
-                    selectedManualDraft?.let { draft ->
-                        val executionTime = kotlin.time.Instant.fromEpochMilliseconds(draft.atMillis)
+                    shell.selectedManualDraft?.let { draft ->
+                        val executionTime = Instant.fromEpochMilliseconds(draft.atMillis)
                         Text("${draft.type.name} · ${draft.asset.value}/${draft.quote.value} · $executionTime")
                         draft.unitPrice?.let { Text("Execution / acquisition evidence: ${quotePrice(it, draft.quote)} per unit") }
                         draft.feeUnitPrice?.let {
-                            Text(
-                                "Fee conversion evidence: ${quotePrice(it, draft.quote)} per ${draft.feeAsset?.value}",
-                            )
+                            Text("Fee conversion evidence: ${quotePrice(it, draft.quote)} per ${draft.feeAsset?.value}")
                         }
                         Text("Fees are separate expense disposals at zero proceeds. Trade consideration excludes fees.")
                     }
                 } else {
-                    ActivityEvidence(app, host, item.activity.id, if (page == Page.HOME) null else selectedPortfolio)
+                    ActivityEvidence(app, host, item.activity.id, if (shell.page == Page.HOME) null else shell.selectedPortfolio)
                 }
             },
-            { setSelectedActivity(null) },
+            { shell.selectedActivity = null },
             edit =
-                if (item.original.manual && selectedManualCanEdit && selectedManualDraft?.id == item.activity.id) {
+                if (item.original.manual && shell.selectedManualCanEdit && shell.selectedManualDraft?.id == item.activity.id) {
                     {
-                        setModelEditingId(item.activity.id.value)
-                        setModelEditingDraft(null)
-                        setModelManual(true)
-                        setModelAdd(true)
-                        setSelectedActivity(null)
+                        shell.modelEditingId = item.activity.id.value
+                        shell.modelEditingDraft = null
+                        shell.modelManual = true
+                        shell.modelAdd = true
+                        shell.selectedActivity = null
                     }
                 } else {
                     null
@@ -473,18 +349,16 @@ internal fun ProductDialogs(
             reverse =
                 if (item.original.manual) {
                     {
-                        execute(
-                            "Manual transaction reversed; history retained",
-                        ) { app.transactions.reverseManual(item.activity.id) }
-                        setSelectedActivity(null)
+                        shell.execute("Manual transaction reversed; history retained") { app.transactions.reverseManual(item.activity.id) }
+                        shell.selectedActivity = null
                     }
                 } else {
                     null
                 },
             metadata = activityMetadata,
         ) { overlay ->
-            execute("Correction saved; original evidence preserved") { app.transactions.saveOverlay(overlay) }
-            setSelectedActivity(null)
+            shell.execute("Correction saved; original evidence preserved") { app.transactions.saveOverlay(overlay) }
+            shell.selectedActivity = null
         }
     }
 }

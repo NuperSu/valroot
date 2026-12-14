@@ -15,42 +15,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.PortfolioSnapshot
-import io.valroot.core.ledger.ActivityKind
-import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
-import io.valroot.core.reconcile.EffectiveActivity
 
 /** History toolbar and paged activity rows. */
 @OptIn(ExperimentalLayoutApi::class)
 internal fun LazyListScope.classicActivityItems(
-    search: String,
-    setSearch: (String) -> Unit,
-    kind: ActivityKind?,
-    setKind: (ActivityKind?) -> Unit,
-    offset: Int,
-    /** Changes the page offset from its current value. */
-    updateOffset: ((Int) -> Int) -> Unit,
-    activityStatus: ActivityStatus?,
-    setActivityStatus: (ActivityStatus?) -> Unit,
-    activityNetwork: String?,
-    setActivityNetwork: (String?) -> Unit,
-    selectedAccount: AccountId?,
-    setSelectedAccount: (AccountId?) -> Unit,
-    setSelectedActivity: (EffectiveActivity?) -> Unit,
-    setDialog: (String?) -> Unit,
+    shell: ProductShellState,
     data: PortfolioSnapshot,
     compact: Boolean,
-    presenter: ProductPresenter,
-    snapshotFilter: ActivityFilter,
     activityAccounts: Set<AccountId>,
 ) {
     item {
@@ -60,46 +37,44 @@ internal fun LazyListScope.classicActivityItems(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OutlinedTextField(
-                search,
+                shell.search,
                 {
-                    setSearch(it)
-                    updateOffset { 0 }
+                    shell.search = it
+                    shell.offset = 0
                 },
-                Modifier.weight(
-                    1f,
-                ),
+                Modifier.weight(1f),
                 label = { Text("Search activity") },
                 singleLine = true,
                 keyboardOptions = SearchKeyboard,
                 shape = RoundedCornerShape(14.dp),
             )
             Button(
-                onClick = { setDialog("add") },
+                onClick = { shell.dialog = "add" },
                 modifier = Modifier.testTag("history-add"),
             ) { Text("+ Add") }
         }
     }
     item {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilterActivityKind(kind) {
-                setKind(it)
-                updateOffset { 0 }
+            FilterActivityKind(shell.kind) {
+                shell.kind = it
+                shell.offset = 0
             }
-            AccountSelector(data, selectedAccount) {
-                setSelectedAccount(it)
-                updateOffset { 0 }
+            AccountSelector(data, shell.selectedAccount) {
+                shell.selectedAccount = it
+                shell.offset = 0
             }
-            FilterActivityStatus(activityStatus) {
-                setActivityStatus(it)
-                updateOffset { 0 }
+            FilterActivityStatus(shell.activityStatus) {
+                shell.activityStatus = it
+                shell.offset = 0
             }
-            FilterActivityNetwork(data.activityNetworks, activityNetwork) {
-                setActivityNetwork(it)
-                updateOffset { 0 }
+            FilterActivityNetwork(data.activityNetworks, shell.activityNetwork) {
+                shell.activityNetwork = it
+                shell.offset = 0
             }
         }
     }
-    presenter.state.activityAsset?.let { asset ->
+    shell.presenter.state.activityAsset?.let { asset ->
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val name =
@@ -109,15 +84,15 @@ internal fun LazyListScope.classicActivityItems(
                         ?.name ?: asset.value
                 Text("Asset: $name", modifier = Modifier.weight(1f))
                 TextButton(
-                    onClick = { presenter.dispatch(ProductEvent.ClearActivityAsset) },
+                    onClick = { shell.presenter.dispatch(ProductEvent.ClearActivityAsset) },
                 ) { Text("Clear asset") }
             }
         }
     }
-    if (snapshotFilter != presenter.state.requestedFilter()) {
+    if (shell.snapshotFilter != shell.presenter.state.requestedFilter()) {
         item {
             Text(
-                if (presenter.state.snapshotLoading) {
+                if (shell.presenter.state.snapshotLoading) {
                     "Updating activity results…"
                 } else {
                     "Activity results are unavailable for these filters."
@@ -143,28 +118,23 @@ internal fun LazyListScope.classicActivityItems(
         } else {
             if (!compact) item { ActivityColumnHeadings() }
             items(data.activities, key = { it.activity.id.value }) {
-                ActivityRow(it, data, compact, activityAccounts) {
-                    setSelectedActivity(it)
-                }
+                ActivityRow(it, data, compact, activityAccounts) { shell.selectedActivity = it }
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 OutlinedButton(
-                    onClick = { updateOffset { (it - 50).coerceAtLeast(0) } },
-                    enabled = offset > 0,
+                    onClick = { shell.offset = (shell.offset - 50).coerceAtLeast(0) },
+                    enabled = shell.offset > 0,
                 ) { Text("Previous") }
                 Text(
-                    "${if (data.activityTotal == 0) 0 else offset + 1}–${minOf(
-                        offset + 50,
-                        data.activityTotal,
-                    )}",
+                    "${if (data.activityTotal == 0) 0 else shell.offset + 1}–${minOf(shell.offset + 50, data.activityTotal)}",
                     color = Muted,
                     modifier = Modifier.padding(top = 12.dp),
                 )
                 OutlinedButton(
-                    onClick = { updateOffset { it + 50 } },
-                    enabled = offset + 50 < data.activityTotal,
+                    onClick = { shell.offset += 50 },
+                    enabled = shell.offset + 50 < data.activityTotal,
                 ) { Text("Next") }
             }
         }

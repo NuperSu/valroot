@@ -47,12 +47,10 @@ import io.valroot.core.model.PortfolioId
 import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
-import io.valroot.core.ownership.Owner
 import io.valroot.core.ownership.TargetIdentity
 import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Instant
@@ -76,8 +74,6 @@ internal const val ETHERSCAN_KEY_HELP =
     "Optional key from etherscan.io. On HyperEVM, Alchemy does not list HYPE a contract pays you, such as swap proceeds; " +
         "Valroot reads them from Etherscan's internal transactions. From December 1, 2026, HyperEVM needs Etherscan's Lite " +
         "plan or above. Etherscan receives your EVM addresses and your IP address. Stays on this device."
-
-private const val EVM_REPLY_WAIT_MILLIS = 3_000L
 
 /** The reason an EVM address cannot be tracked, or null when it is valid or still empty. */
 internal fun evmAddressProblem(input: String): String? {
@@ -111,37 +107,19 @@ internal fun evmSyncTime(millis: Long): String =
 internal fun saveAlchemyKey(
     app: PortfolioApplication,
     key: String?,
-): String? =
-    try {
-        app.evm.setAlchemyApiKey(key)
-        null
-    } catch (rejected: IllegalArgumentException) {
-        rejected.message ?: "That does not look like an Alchemy API key."
-    }
+): String? = saveProviderApiKey("That does not look like an Alchemy API key.") { app.evm.setAlchemyApiKey(key) }
 
 /** Stores or removes the 1inch key and returns the core's message when it is rejected, otherwise null. */
 internal fun saveOneInchKey(
     app: PortfolioApplication,
     key: String?,
-): String? =
-    try {
-        app.evm.setOneInchApiKey(key)
-        null
-    } catch (rejected: IllegalArgumentException) {
-        rejected.message ?: "That does not look like a 1inch API key."
-    }
+): String? = saveProviderApiKey("That does not look like a 1inch API key.") { app.evm.setOneInchApiKey(key) }
 
 /** Stores or removes the Etherscan key and returns the core's message when it is rejected, otherwise null. */
 internal fun saveEtherscanKey(
     app: PortfolioApplication,
     key: String?,
-): String? =
-    try {
-        app.evm.setEtherscanApiKey(key)
-        null
-    } catch (rejected: IllegalArgumentException) {
-        rejected.message ?: "That does not look like an Etherscan API key."
-    }
+): String? = saveProviderApiKey("That does not look like an Etherscan API key.") { app.evm.setEtherscanApiKey(key) }
 
 /** The chains Alchemy serves, read on the host dispatcher. Names come from CoinGecko when its catalog is cached. */
 @Composable
@@ -369,8 +347,7 @@ internal fun EvmConnectDialog(
     val choices = rememberEvmChainChoices(app, host)
     var label by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
-    var portfolio by rememberSaveable { mutableStateOf(initialPortfolio?.value.orEmpty()) }
-    var owner by rememberSaveable { mutableStateOf("") }
+    val ownershipScope = rememberPortfolioOwnerScope(data, initialPortfolio)
     var selected by remember { mutableStateOf(DEFAULT_EVM_CHAIN_IDS.toSet()) }
     var keyPresent by remember { mutableStateOf<Boolean?>(null) }
     var keyDialog by remember { mutableStateOf(false) }
@@ -378,65 +355,34 @@ internal fun EvmConnectDialog(
     var error by remember { mutableStateOf<String?>(null) }
     // The saved address. It is set once the account exists, so a retry after a failed chain save does not add a second account.
     var tracked by remember { mutableStateOf<String?>(null) }
-    var requested by remember { mutableStateOf(false) }
-    var baseline by remember { mutableStateOf<SyncStatus?>(null) }
-    var hostReply by remember { mutableStateOf<String?>(null) }
-    var replyUnanswered by remember { mutableStateOf(false) }
-    val selectedPortfolio = data.ownership.portfolios.find { it.id.value == portfolio }
-    val owners =
-        data.ownership.owners.filter {
-            selectedPortfolio == null || selectedPortfolio.ownerIds.isEmpty() || it.id in selectedPortfolio.ownerIds
+    val sync =
+        rememberConnectSyncState(syncStatus, SyncOperation.HISTORY) { message ->
+            notify(message)
+            close()
         }
-    val ownerChoice = owners.firstOrNull { it.id.value == owner }?.id ?: owners.firstOrNull()?.id
     val canonical = runCatching { evmAddress(address) }.getOrNull()
     val addressProblem = evmAddressProblem(address)
-    // Only a refresh started after the save counts as progress; an earlier status with the same text does not.
-    val refresh = syncStatus.takeIf { requested && it != baseline && it.operation == SyncOperation.HISTORY }
-    val failed = requested && (refresh?.phase == SyncPhase.ERROR || (refresh == null && replyUnanswered))
     val blocker =
         when {
             label.isBlank() -> "Enter an account name."
             canonical == null -> "Enter a valid EVM address."
             selected.isEmpty() -> "Choose at least one chain."
-            owners.isNotEmpty() && ownerChoice == null -> "No owner in this portfolio can hold the address. Choose another portfolio."
+            ownershipScope.missingOwner -> "No owner in this portfolio can hold the address. Choose another portfolio."
             else -> null
         }
 
     LaunchedEffect(Unit) {
-        val hasKey = withContext(host.dispatcher) { app.evm.alchemyApiKey() != null }
-        keyPresent = hasKey
-    }
-    LaunchedEffect(hostReply, refresh == null) {
-        replyUnanswered = false
-        if (requested && hostReply != null && refresh == null) {
-            delay(EVM_REPLY_WAIT_MILLIS)
-            replyUnanswered = true
-        }
-    }
-    LaunchedEffect(refresh) {
-        if (refresh?.phase == SyncPhase.SUCCESS) {
-            notify(refresh.message)
-            close()
-        }
+        keyPresent = withContext(host.dispatcher) { app.evm.alchemyApiKey() != null }
     }
 
-    fun requestRefresh() {
-        baseline = syncStatus
-        hostReply = null
-        requested = true
-        host.refreshWithoutBitcoin { hostReply = it }
-    }
+    fun requestRefresh() = sync.start { host.refreshWithoutBitcoin(it) }
 
     fun submit(valid: String) {
         saving = true
         error = null
-        val suffix =
-            kotlin.random.Random
-                .nextLong()
-                .toString()
-                .removePrefix("-")
+        val suffix = randomIdSuffix()
         val accountId = AccountId("evm-account-$suffix")
-        val ownerId = ownerChoice ?: OwnerId("owner-$suffix")
+        val ownerId = ownershipScope.ownerChoice ?: OwnerId("owner-$suffix")
         val title = label.trim()
         scope.launch {
             try {
@@ -473,11 +419,14 @@ internal fun EvmConnectDialog(
                             if (existingAccount != null) {
                                 app.accounts.saveTarget(target)
                             } else {
-                                if (ownership.owners.isEmpty()) app.accounts.saveOwner(Owner(ownerId, "Personal"))
-                                app.accounts.saveAccountAndTarget(Account(accountId, ownerId, title, AccountKind.WALLET), target)
-                                selectedPortfolio
-                                    ?.takeIf { it.accountIds.isNotEmpty() }
-                                    ?.let { app.accounts.savePortfolio(it.copy(accountIds = it.accountIds + accountId)) }
+                                saveTrackedAccount(
+                                    app,
+                                    ownership.owners.isEmpty(),
+                                    ownerId,
+                                    Account(accountId, ownerId, title, AccountKind.WALLET),
+                                    target,
+                                    ownershipScope.selectedPortfolio,
+                                )
                             }
                         }
                         valid
@@ -528,7 +477,7 @@ internal fun EvmConnectDialog(
             isError = addressProblem != null,
             label = { Text("EVM address") },
             keyboardOptions = enterKeyboard(last = true),
-            keyboardActions = enterActions { if (!requested && !saving && blocker == null) canonical?.let { submit(it) } },
+            keyboardActions = enterActions { if (!sync.requested && !saving && blocker == null) canonical?.let { submit(it) } },
             supportingText = {
                 addressProblem?.let {
                     Text(
@@ -542,17 +491,8 @@ internal fun EvmConnectDialog(
         )
         canonical?.let { Text("Address: ${eip55(it)}", style = MaterialTheme.typography.bodySmall) }
         Text("Public address only. Never enter a private key or recovery phrase.")
-        TransactionChoice(
-            "Portfolio",
-            listOf("" to "All portfolios") + data.ownership.portfolios.map { it.id.value to it.label },
-            portfolio,
-        ) {
-            portfolio = it
-            owner = ""
-        }
-        if (owners.isNotEmpty()) {
-            TransactionChoice("Owner", owners.map { it.id.value to it.label }, ownerChoice?.value.orEmpty()) { owner = it }
-        }
+        PortfolioChoiceField(ownershipScope)
+        OwnerChoiceField(ownershipScope)
         Text("Connection", style = MaterialTheme.typography.titleMedium)
         when (keyPresent) {
             true -> Text("Alchemy key: added on this device.", modifier = Modifier.testTag("evm-key-status"))
@@ -577,32 +517,20 @@ internal fun EvmConnectDialog(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!requested) {
-            blocker?.let { Text(it, modifier = Modifier.testTag("evm-connect-blocker")) }
-        } else {
-            Text(
-                refresh?.message ?: hostReply ?: "Tracked. Loading history…",
-                color = if (refresh?.phase == SyncPhase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("evm-connect-status"),
-            )
-        }
-        Button(
-            enabled = if (!requested) !saving && blocker == null else failed,
-            modifier = Modifier.fillMaxWidth().testTag("evm-connect-confirm"),
-            onClick = {
-                if (requested) requestRefresh() else canonical?.let { submit(it) }
-            },
-        ) {
-            Text(
-                when {
-                    saving -> "Saving…"
-                    !requested -> "Connect address"
-                    failed -> "Retry refresh"
-                    else -> "Refreshing…"
-                },
-            )
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("evm-connect-error")) }
+        ConnectSubmitFooter(
+            sync = sync,
+            saving = saving,
+            blocker = blocker,
+            error = error,
+            tagPrefix = "evm-connect",
+            pendingStatus = "Tracked. Loading history…",
+            savingLabel = "Saving…",
+            submitLabel = "Connect address",
+            retryLabel = "Retry refresh",
+            runningLabel = "Refreshing…",
+            onSubmit = { canonical?.let(::submit) },
+            onRetry = ::requestRefresh,
+        )
     }
     if (keyDialog) {
         AlchemyKeyDialog(

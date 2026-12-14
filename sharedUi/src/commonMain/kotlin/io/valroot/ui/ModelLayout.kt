@@ -2,148 +2,94 @@ package io.valroot.ui
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.testTag
-import io.valroot.core.application.ActivityFilter
-import io.valroot.core.application.AssetListPreference
-import io.valroot.core.application.AssetValuation
-import io.valroot.core.application.GeneralPreferences
-import io.valroot.core.application.HistoryPoint
-import io.valroot.core.application.PortfolioApplication
-import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.model.AssetId
-import io.valroot.core.model.PortfolioId
-import io.valroot.core.reconcile.EffectiveActivity
+import io.valroot.ui.model.ChartStyle
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun ModelLayout(
-    workspaceState: SaveableStateHolder,
-    page: Page,
-    setPage: (Page) -> Unit,
-    onBackAux: () -> Unit,
-    settingsSection: androidx.compose.runtime.MutableState<String>,
-    selectedPortfolio: PortfolioId?,
-    setSelectedPortfolio: (PortfolioId?) -> Unit,
-    selectedAsset: AssetValuation?,
-    setSelectedAsset: (AssetValuation?) -> Unit,
-    period: Int,
-    setPeriod: (Int) -> Unit,
-    setSelectedActivity: (EffectiveActivity?) -> Unit,
-    setDialog: (String?) -> Unit,
-    message: String?,
-    setMessage: (String?) -> Unit,
-    preferences: RefreshPreferences,
-    /** Applies a change to the current preferences and returns them. */
-    updatePreferences: ((RefreshPreferences) -> RefreshPreferences) -> RefreshPreferences,
-    setModelManual: (Boolean) -> Unit,
-    setModelAdd: (Boolean) -> Unit,
-    setModelEditingId: (String?) -> Unit,
-    setModelHistory: (Boolean) -> Unit,
-    setConnectChooser: (Boolean) -> Unit,
-    setManualAsset: (AssetId?) -> Unit,
-    lockDelay: Long,
-    setLockDelay: (Long) -> Unit,
-    hasCoingeckoKey: Boolean,
-    setHasCoingeckoKey: (Boolean) -> Unit,
-    hasHeliusKey: Boolean,
-    setHasHeliusKey: (Boolean) -> Unit,
-    hasAlchemyKey: Boolean,
-    setHasAlchemyKey: (Boolean) -> Unit,
-    hasOneInchKey: Boolean,
-    setHasOneInchKey: (Boolean) -> Unit,
-    hasEtherscanKey: Boolean,
-    setHasEtherscanKey: (Boolean) -> Unit,
-    biometric: BiometricUnlock,
-    setBiometric: (BiometricUnlock) -> Unit,
-    marketFavorites: Set<AssetId>,
-    /** Adds or removes a favourite from the current set and returns the new set. */
-    toggleMarketFavorite: (AssetId) -> Set<AssetId>,
-    setAdvancedMode: (Boolean) -> Unit,
-    setAdvancedOrigin: (List<String>) -> Unit,
-    modelReturnPage: String,
-    setModelReturnPage: (String) -> Unit,
-    chart: List<HistoryPoint>,
-    revision: Int,
-    onRevision: () -> Unit,
-    app: PortfolioApplication,
-    host: PlatformActions,
-    presenter: ProductPresenter,
-    dashboardRevision: Long,
-    snapshot: PortfolioSnapshot?,
-    snapshotFilter: ActivityFilter,
+    shell: ProductShellState,
     appearance: AppearanceTheme,
-    assetPreference: AssetListPreference,
-    generalPreferences: GeneralPreferences,
-    pricePhase: PriceRefreshPhase,
-    marketRefreshing: Boolean,
-    syncStatus: SyncStatus,
-    snackbar: SnackbarHostState,
-    execute: (String, () -> Unit) -> Unit,
-    saveGeneral: (GeneralPreferences) -> Unit,
-    /** Applies a change to the current preferences, not to the value of this composition. */
-    updateGeneral: ((GeneralPreferences) -> GeneralPreferences) -> Unit,
-    onAssetPreference: (AssetListPreference) -> Unit,
-    refreshMarkets: (Long, Boolean) -> Unit,
-    refreshPrices: (Boolean) -> Unit,
-    showPriceRefreshDetails: (String) -> Unit,
-    onAutomaticSwitch: (Boolean) -> Unit,
     onAppearance: (AppearanceTheme) -> Unit,
     onSetup: (Boolean) -> Unit,
 ) {
-    workspaceState.SaveableStateProvider("workspace") {
+    val app = shell.app
+    val host = shell.host
+    val snapshot = shell.snapshot
+
+    suspend fun saveProviderKey(
+        label: String,
+        key: String?,
+        setPresent: (Boolean) -> Unit,
+        save: (String?) -> String?,
+    ): String? {
+        val problem = withContext(host.dispatcher) { save(key) }
+        if (problem == null) {
+            setPresent(key != null)
+            shell.presenter.notify(if (key == null) "$label key removed" else "$label key saved")
+        }
+        return problem
+    }
+
+    fun openAccountTool(tool: AccountTool) {
+        shell.dialog =
+            when (tool) {
+                AccountTool.RULES -> "rule"
+                AccountTool.RECONCILIATION -> "reconcile"
+                AccountTool.UTXO -> "utxo"
+            }
+    }
+
+    shell.modelWorkspaceState.SaveableStateProvider("workspace") {
         ModelWorkspace(
             app = app,
             host = host,
-            dataRevision = dashboardRevision + revision,
-            page = page,
+            dataRevision = shell.hostRevision + shell.revision,
+            page = shell.page,
             snapshot =
                 snapshot?.takeIf {
-                    page !in
-                        setOf(
-                            Page.OVERVIEW,
-                            Page.REPORTS,
-                        ) ||
-                        snapshotFilter.portfolio == selectedPortfolio
+                    shell.page !in setOf(Page.OVERVIEW, Page.REPORTS) || shell.snapshotFilter.portfolio == shell.selectedPortfolio
                 },
-            selectedPortfolio = if (page == Page.HOME) null else selectedPortfolio,
-            selectedAsset = selectedAsset,
-            chart = if (presenter.state.chartCurrency == snapshot?.currency) chart else emptyList(),
-            chartLoading = presenter.state.chartLoading,
-            chartError = presenter.state.chartError,
-            period = period,
+            selectedPortfolio = if (shell.page == Page.HOME) null else shell.selectedPortfolio,
+            selectedAsset = shell.selectedAsset,
+            chart = shell.chart,
+            chartLoading = shell.presenter.state.chartLoading,
+            chartError = shell.presenter.state.chartError,
+            period = shell.period,
             appearance = appearance,
-            preferences = preferences,
+            preferences = shell.preferences,
             wifiOnlyRefreshSupported = host.wifiOnlyRefreshSupported,
-            assetPreference = assetPreference,
-            showPortfolioChart = generalPreferences.showPortfolioChart,
-            refreshing = pricePhase == PriceRefreshPhase.RUNNING || marketRefreshing,
-            refreshQueued = pricePhase == PriceRefreshPhase.QUEUED,
-            syncStatus = syncStatus,
-            favorites = marketFavorites,
+            assetPreference = shell.assetPreference,
+            showPortfolioChart = shell.generalPreferences.showPortfolioChart,
+            refreshing = shell.pricePhase == PriceRefreshPhase.RUNNING || shell.marketRefreshing,
+            refreshQueued = shell.pricePhase == PriceRefreshPhase.QUEUED,
+            syncStatus = shell.syncStatus,
+            favorites = shell.marketFavorites,
             onFavorite = { asset ->
-                val favorites = toggleMarketFavorite(asset)
-                execute("Favorites saved") { app.market.setFavorites(favorites) }
+                val updated = if (asset in shell.marketFavorites) shell.marketFavorites - asset else shell.marketFavorites + asset
+                shell.marketFavorites = updated
+                shell.execute("Favorites saved") { app.market.setFavorites(updated) }
             },
             onPage = {
-                if (it == Page.ACCOUNTS || it == Page.SETTINGS) setModelReturnPage(page.name)
-                setPage(it)
+                if (it == Page.ACCOUNTS || it == Page.SETTINGS) shell.modelReturnPage = shell.page.name
+                if (shell.page == Page.SETTINGS && it != shell.page && shell.settingsFromTools.isNotEmpty()) {
+                    shell.settingsFromTools = emptyList()
+                    if (!shell.advancedMode) shell.advancedOrigin = emptyList()
+                }
+                shell.page = it
             },
-            onBackAux = onBackAux,
-            onPortfolio = { setSelectedPortfolio(it) },
-            onAsset = { setSelectedAsset(it) },
-            onPeriod = { setPeriod(it) },
-            onAssetPreference = onAssetPreference,
+            onBackAux = shell::goBack,
+            onPortfolio = { shell.selectedPortfolio = it },
+            onAsset = { shell.selectedAsset = it },
+            onPeriod = { shell.period = it },
+            onAssetPreference = shell::saveAssetPreference,
             onCurrency = { currency ->
-                val portfolio = snapshot?.ownership?.portfolios?.find { it.id == selectedPortfolio }
-                execute("Display currency saved") {
+                val portfolio = snapshot?.ownership?.portfolios?.find { it.id == shell.selectedPortfolio }
+                shell.execute("Display currency saved") {
                     if (portfolio == null) {
                         app.assets.setCurrency(currency)
                     } else {
@@ -153,33 +99,28 @@ internal fun ModelLayout(
             },
             // On Main, refresh updates market lists and, when allowed, prices; the load card asks for market consent.
             onRefresh = {
-                if (page == Page.HOME && selectedAsset == null) {
-                    refreshMarkets(60_000L, true)
-                    refreshPrices(false)
+                if (shell.page == Page.HOME && shell.selectedAsset == null) {
+                    shell.refreshMarkets(60_000L, true)
+                    shell.refreshPrices(false)
                 } else {
-                    refreshPrices(true)
+                    shell.refreshPrices(true)
                 }
             },
-            onMarketRefresh = { age -> refreshMarkets(age, age > 60_000L) },
-            onToggleAmounts = { updateGeneral { it.copy(hideAmounts = !it.hideAmounts) } },
-            chartStyle =
-                if (generalPreferences.candleCharts) {
-                    io.valroot.ui.model.ChartStyle.CANDLES
-                } else {
-                    io.valroot.ui.model.ChartStyle.LINE
-                },
+            onMarketRefresh = { age -> shell.refreshMarkets(age, age > 60_000L) },
+            onToggleAmounts = { shell.saveGeneral(shell.generalPreferences.copy(hideAmounts = !shell.generalPreferences.hideAmounts)) },
+            chartStyle = if (shell.generalPreferences.candleCharts) ChartStyle.CANDLES else ChartStyle.LINE,
             onChartStyle = { style ->
-                updateGeneral { it.copy(candleCharts = style == io.valroot.ui.model.ChartStyle.CANDLES) }
+                shell.saveGeneral(shell.generalPreferences.copy(candleCharts = style == ChartStyle.CANDLES))
             },
             onAdd = {
-                setManualAsset(null)
-                setModelEditingId(null)
-                setModelManual(false)
-                setModelAdd(true)
+                shell.manualAsset = null
+                shell.modelEditingId = null
+                shell.modelManual = false
+                shell.modelAdd = true
             },
             onAdvanced = { destination ->
-                val current = presenter.state
-                setAdvancedOrigin(
+                val current = shell.presenter.state
+                shell.advancedOrigin =
                     listOf(
                         current.page.name,
                         current.detailAsset?.value.orEmpty(),
@@ -190,195 +131,147 @@ internal fun ModelLayout(
                         current.selectedAccount?.value.orEmpty(),
                         current.offset.toString(),
                         current.activityAsset?.value.orEmpty(),
-                        (destination == Page.ACTIVITY && selectedAsset != null).toString(),
+                        (destination == Page.ACTIVITY && shell.selectedAsset != null).toString(),
                         current.selectedPortfolio?.value.orEmpty(),
-                    ),
-                )
-                setAdvancedMode(true)
-                if (current.page == Page.HOME && current.detailAsset != null) setSelectedPortfolio(null)
-                if (destination == Page.ACTIVITY && selectedAsset != null) {
-                    presenter.dispatch(ProductEvent.AssetActivity(selectedAsset.asset))
+                    )
+                shell.advancedMode = true
+                if (current.page == Page.HOME && current.detailAsset != null) shell.selectedPortfolio = null
+                val selected = shell.selectedAsset
+                if (destination == Page.ACTIVITY && selected != null) {
+                    shell.presenter.dispatch(ProductEvent.AssetActivity(selected.asset))
                 } else {
-                    setSelectedAsset(null)
-                    setPage(destination)
+                    shell.selectedAsset = null
+                    shell.page = destination
                 }
             },
-            onRefreshDetails = { showPriceRefreshDetails("Price refresh has not run.") },
-            onOpenPrices = { setDialog("price") },
-            onSyncDetails = { setModelHistory(true) },
-            returnPage = Page.entries.firstOrNull { it.name == modelReturnPage },
-            settingsTitle = settingsSectionTitle(settingsSection.value),
+            onRefreshDetails = { shell.showPriceRefreshDetails("Price refresh has not run.") },
+            onOpenPrices = { shell.dialog = "price" },
+            onSyncDetails = { shell.modelHistory = true },
+            returnPage = Page.entries.firstOrNull { it.name == shell.modelReturnPage },
+            settingsTitle = settingsSectionTitle(shell.settingsSection.value),
             onSyncAttention = {
-                setModelReturnPage(page.name)
-                settingsSection.value = "connections"
-                setPage(Page.SETTINGS)
+                shell.modelReturnPage = shell.page.name
+                shell.settingsSection.value = "connections"
+                shell.page = Page.SETTINGS
             },
-            onConnectBitcoin = { setConnectChooser(true) },
-            onAccountChanged = { execute("Account updated; saved history retained") {} },
-            onAssetChanged = { message -> execute(message) {} },
-            onNewPortfolio = { setDialog("portfolio") },
-            onAccountTool = { tool ->
-                setDialog(
-                    when (tool) {
-                        AccountTool.RULES -> "rule"
-                        AccountTool.RECONCILIATION -> "reconcile"
-                        AccountTool.UTXO -> "utxo"
-                    },
-                )
-            },
-            onAutomatic = { enabled -> onAutomaticSwitch(enabled) },
+            onConnectBitcoin = { shell.connectChooser = true },
+            onAccountChanged = { shell.execute("Account updated; saved history retained") {} },
+            onAssetChanged = { message -> shell.execute(message) {} },
+            onNewPortfolio = { shell.dialog = "portfolio" },
+            onAccountTool = ::openAccountTool,
+            onAutomatic = shell::onAutomaticSwitch,
             onWifi = { enabled ->
-                val updated = updatePreferences { it.copy(wifiOnly = enabled) }
-                execute("Refresh settings saved") { host.updateRefreshPreferences(updated) }
+                val updated = shell.preferences.copy(wifiOnly = enabled).also { shell.preferences = it }
+                shell.execute("Refresh settings saved") { host.updateRefreshPreferences(updated) }
             },
-            onTransaction = { setSelectedActivity(it) },
-            statusContent = { SnackbarHost(snackbar, Modifier.testTag("status-message")) },
+            onTransaction = { shell.selectedActivity = it },
+            statusContent = { SnackbarHost(shell.snackbar, Modifier.testTag("status-message")) },
             settingsContent = { openAdvanced ->
                 ProductSettings(
                     snapshot,
-                    preferences,
+                    shell.preferences,
                     host.wifiOnlyRefreshSupported,
                     appearance,
-                    assetPreference,
+                    shell.assetPreference,
                     host.hasLock,
                     openAdvanced,
                     SettingsActions(
-                        onAutomatic = { onAutomaticSwitch(it) },
+                        onAutomatic = shell::onAutomaticSwitch,
                         onWifi = { enabled ->
-                            val updated = updatePreferences { it.copy(wifiOnly = enabled) }
-                            execute("Refresh settings saved") { host.updateRefreshPreferences(updated) }
+                            val updated = shell.preferences.copy(wifiOnly = enabled).also { shell.preferences = it }
+                            shell.execute("Refresh settings saved") { host.updateRefreshPreferences(updated) }
                         },
-                        onCurrency = { code -> execute("Currency saved") { app.assets.setCurrency(AssetId(code)) } },
+                        onCurrency = { code -> shell.execute("Currency saved") { app.assets.setCurrency(AssetId(code)) } },
                         onAppearance = { selected ->
-                            execute("Appearance saved") {
+                            shell.execute("Appearance saved") {
                                 app.settings.setTheme(selected.key)
                                 onAppearance(selected)
                             }
                         },
-                        onAssetPreference = onAssetPreference,
-                        onDialog = { setDialog(it) },
+                        onAssetPreference = shell::saveAssetPreference,
+                        onDialog = { shell.dialog = it },
                         onExportCsv = {
-                            execute("Export ready") {
-                                host.saveFile("valroot-activities.csv", app.csv.export().encodeToByteArray()) { setMessage(it) }
+                            shell.execute("Export ready") {
+                                host.saveFile("valroot-activities.csv", app.csv.export().encodeToByteArray(), shell::notify)
                             }
                         },
-                        onConnect = { setConnectChooser(true) },
+                        onConnect = { shell.connectChooser = true },
                         onLockNow = host::lock,
                         onRemoveLock = {
                             host.removeLockPassword {
-                                setMessage(it)
-                                onRevision()
+                                shell.notify(it)
+                                shell.revision++
                             }
                         },
                         onSetup = onSetup,
-                        onRemoveExample = { execute("Example data removed") { app.demo.removeExampleData() } },
-                        onGeneral = saveGeneral,
+                        onRemoveExample = { shell.execute("Example data removed") { app.demo.removeExampleData() } },
+                        onGeneral = shell::saveGeneral,
                         onLockDelay = { millis ->
-                            setLockDelay(millis)
+                            shell.lockDelay = millis
                             host.setLockDelay(millis)
                         },
                         onCoingeckoKey = { key ->
-                            setHasCoingeckoKey(key != null)
-                            execute(
-                                if (key ==
-                                    null
-                                ) {
-                                    "CoinGecko key removed"
-                                } else {
-                                    "CoinGecko key saved"
-                                },
-                            ) { app.market.setCoingeckoApiKey(key) }
-                        },
-                        onHeliusKey = { key ->
-                            val problem = withContext(host.dispatcher) { saveHeliusKey(app, key) }
-                            if (problem == null) {
-                                setHasHeliusKey(key != null)
-                                presenter.notify(if (key == null) "Helius key removed" else "Helius key saved")
+                            shell.hasCoingeckoKey = key != null
+                            shell.execute(if (key == null) "CoinGecko key removed" else "CoinGecko key saved") {
+                                app.market.setCoingeckoApiKey(key)
                             }
-                            problem
                         },
-                        onAlchemyKey = { key ->
-                            val problem = withContext(host.dispatcher) { saveAlchemyKey(app, key) }
-                            if (problem == null) {
-                                setHasAlchemyKey(key != null)
-                                presenter.notify(if (key == null) "Alchemy key removed" else "Alchemy key saved")
-                            }
-                            problem
-                        },
-                        onOneInchKey = { key ->
-                            val problem = withContext(host.dispatcher) { saveOneInchKey(app, key) }
-                            if (problem == null) {
-                                setHasOneInchKey(key != null)
-                                presenter.notify(if (key == null) "1inch key removed" else "1inch key saved")
-                            }
-                            problem
-                        },
+                        onHeliusKey = { key -> saveProviderKey("Helius", key, { shell.hasHeliusKey = it }) { saveHeliusKey(app, it) } },
+                        onAlchemyKey = { key -> saveProviderKey("Alchemy", key, { shell.hasAlchemyKey = it }) { saveAlchemyKey(app, it) } },
+                        onOneInchKey = { key -> saveProviderKey("1inch", key, { shell.hasOneInchKey = it }) { saveOneInchKey(app, it) } },
                         onEtherscanKey = { key ->
-                            val problem = withContext(host.dispatcher) { saveEtherscanKey(app, key) }
-                            if (problem == null) {
-                                setHasEtherscanKey(key != null)
-                                presenter.notify(if (key == null) "Etherscan key removed" else "Etherscan key saved")
-                            }
-                            problem
+                            saveProviderKey("Etherscan", key, { shell.hasEtherscanKey = it }) { saveEtherscanKey(app, it) }
                         },
                         onBiometric = { enabled ->
                             host.setBiometricUnlock(enabled) { result ->
-                                setBiometric(host.biometricUnlock())
-                                presenter.notify(result)
+                                shell.biometric = host.biometricUnlock()
+                                shell.presenter.notify(result)
                             }
                         },
                     ),
-                    general = generalPreferences,
+                    general = shell.generalPreferences,
                     // The top bar's back returns to the Settings list, so sections show no second back control.
-                    sectionState = settingsSection,
+                    sectionState = shell.settingsSection,
                     sectionBack = false,
                     device =
                         SettingsDevice(
                             host.defaultDeviceName,
-                            biometric,
-                            hasCoingeckoKey,
-                            lockDelay,
-                            hasHeliusKey = hasHeliusKey,
-                            hasAlchemyKey = hasAlchemyKey,
-                            hasOneInchKey = hasOneInchKey,
-                            hasEtherscanKey = hasEtherscanKey,
+                            shell.biometric,
+                            shell.hasCoingeckoKey,
+                            shell.lockDelay,
+                            hasHeliusKey = shell.hasHeliusKey,
+                            hasAlchemyKey = shell.hasAlchemyKey,
+                            hasOneInchKey = shell.hasOneInchKey,
+                            hasEtherscanKey = shell.hasEtherscanKey,
                             deviceSyncSupported = host.deviceSyncSupported,
                         ),
                     notifications = { NotificationSettingsSection(app, host) },
-                    csvImports = { CsvImportHistorySection(app, host, onChanged = { onRevision() }) },
+                    csvImports = { CsvImportHistorySection(app, host, onChanged = { shell.revision++ }) },
                 ) {
                     snapshot?.let { data ->
                         AccountsWorkspace(
                             app,
                             host,
                             data,
-                            selectedPortfolio,
-                            dashboardRevision + revision,
-                            syncStatus,
-                            onConnect = { setConnectChooser(true) },
-                            onProviderAccess = { settingsSection.value = "keys" },
-                            onHistory = { setModelHistory(true) },
+                            shell.selectedPortfolio,
+                            shell.hostRevision + shell.revision,
+                            shell.syncStatus,
+                            onConnect = { shell.connectChooser = true },
+                            onProviderAccess = { shell.settingsSection.value = "keys" },
+                            onHistory = { shell.modelHistory = true },
                             onAdvanced = openAdvanced,
-                            onChanged = { execute("Account updated; saved history retained") {} },
-                            onTool = { tool ->
-                                setDialog(
-                                    when (tool) {
-                                        AccountTool.RULES -> "rule"
-                                        AccountTool.RECONCILIATION -> "reconcile"
-                                        AccountTool.UTXO -> "utxo"
-                                    },
-                                )
-                            },
+                            onChanged = { shell.execute("Account updated; saved history retained") {} },
+                            onTool = ::openAccountTool,
                             compact = true,
                         )
                     }
                 }
             },
             onManual = { asset ->
-                setModelEditingId(null)
-                setManualAsset(asset?.asset)
-                setModelManual(true)
-                setModelAdd(true)
+                shell.modelEditingId = null
+                shell.manualAsset = asset?.asset
+                shell.modelManual = true
+                shell.modelAdd = true
             },
         )
     }
