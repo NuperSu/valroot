@@ -11,7 +11,7 @@ Milestone B implements roadmap phases 9–14 with synthetic integrations. Real b
 | 13 | Versioned checksummed portable export, authenticated encrypted backups, schema-checked transactional staging restore, importer preview and durable idempotence journal | Wrong-password/tamper/corrupt/interrupted-restore tests and whole-state financial snapshot round-trip |
 | 14 | Reusable fake providers, deterministic clock/corruption injection, fixture data, full source-to-ledger-to-financial replay, measured large portfolio harness | New chain/exchange pipeline tests and 10,000-activity replay benchmark |
 
-Read `phase9.md` through `phase14.md` for interfaces, policies and tradeoffs. No price is invented for missing data, and unknown acquisition cost remains unknown gain. Accounting treatments are explicit decisions; no jurisdictional tax policy is implied. Provider trust/completeness and price freshness remain observable inputs.
+Read `archive/phases/phase9.md` through `archive/phases/phase14.md` for interfaces, policies and tradeoffs. No price is invented for missing data, and unknown acquisition cost remains unknown gain. Accounting treatments are explicit decisions; no jurisdictional tax policy is implied. Provider trust/completeness and price freshness remain observable inputs.
 
 SQLite repositories use platform drivers. The live database is plaintext; portable backups can be encrypted with platform AES-GCM and PBKDF2. Staged restore requires application-created matching schemas and leaves the source database intact. Automatic installation of a restored database is a platform integration responsibility. Plaintext raw data must not contain credentials; backup discovery rejects credential/secret tables.
 

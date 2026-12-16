@@ -1,6 +1,6 @@
 package io.valroot.testing
 
-/** Public block 800000 transaction, cross-checked against Blockstream and mempool.space. See docs/phase4-public-fixture.md. */
+/** Public block 800000 transaction, cross-checked against Blockstream and mempool.space. See docs/archive/phases/phase4-public-fixture.md. */
 object PublicBitcoin800000 {
     const val TRANSACTION_ID =
         "d41f5de48325e79070ccd3a23005f7a3b405f3ce1faa4df09f6d71770497e9d5"

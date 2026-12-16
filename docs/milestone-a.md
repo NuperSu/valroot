@@ -12,6 +12,6 @@ This milestone implements roadmap phases 2–8. It does not implement the financ
 | 7 | Compiled capability manifests and registry; narrow discovery/history/balance/decoder/import/health contracts | Fake Bitcoin, EVM and exchange integrations using the same ledger and persistence |
 | 8 | Durable leased jobs, page/checkpoint transactions, cancellation, backoff, rate limits, provider failover and explicit coverage | Crash/reopen, repeated pages, rollback, gaps, stale-worker fencing and retry tests |
 
-See `phase2.md`, `phase3.md`, `phase4-5.md`, `phase6.md`, `phase7.md` and `phase8.md` for decisions and contracts. Database encryption is not implemented; local database files and closed-file copies contain sensitive plaintext and require filesystem protection. Transport timeouts and platform background scheduling are supplied by integration hosts. No real provider is included at this milestone.
+See `archive/phases/phase2.md` through `archive/phases/phase8.md` for decisions and contracts. Database encryption is not implemented; local database files and closed-file copies contain sensitive plaintext and require filesystem protection. Transport timeouts and platform background scheduling are supplied by integration hosts. No real provider is included at this milestone.
 
 Final integrated build evidence is recorded in `validation.md`. Android host tests exercise common code on the JVM; they do not prove Android SQLite runtime behavior on a device. Android device runtime and hosted CI remain separate unverified acceptance items from the initial build foundation.
