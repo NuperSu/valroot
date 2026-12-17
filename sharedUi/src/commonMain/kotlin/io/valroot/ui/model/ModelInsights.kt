@@ -6,17 +6,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,11 +27,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -37,15 +42,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.valroot.ui.ValrootShape
+import io.valroot.ui.ValrootSpacing
+import io.valroot.ui.tabular
 
 /** One labelled share of a whole, such as an asset's share of priced value. */
 data class ModelSlice(
@@ -122,202 +132,431 @@ fun ModelInsights(
     gainsSummary: @Composable () -> Unit = {},
     onAction: (ModelInsightsAction) -> Unit,
 ) {
-    val c = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp)
-        gainsSummary()
-        MarketSection(
-            "Gains Reporting",
-            listOfNotNull(state.gainsMethod?.uppercase(), "REALIZED AND UNREALIZED").joinToString(" · "),
-        ) {
-            MarketCard(Modifier.testTag("insights-gains")) {
-                Row(Modifier.fillMaxWidth()) {
-                    listOf("Asset" to 1f, "Owned" to 1.2f, "Realized" to 1.1f, "Unrealized" to 1.1f).forEachIndexed {
-                        index,
-                        (label, weight),
-                        ->
-                        Text(
-                            label,
-                            color = c.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(weight),
-                            textAlign = if (index == 0) TextAlign.Start else TextAlign.End,
-                        )
-                    }
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val pairAllocation = wide && maxWidth >= 780.dp * fontScale
+        val pairPeriodCards = wide && maxWidth >= 580.dp * fontScale
+        Column(verticalArrangement = Arrangement.spacedBy(ValrootSpacing.large)) {
+            Text(
+                state.portfolio,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            gainsSummary()
+            if (pairAllocation) {
+                Row(horizontalArrangement = Arrangement.spacedBy(ValrootSpacing.medium)) {
+                    AllocationSection(state, true, Modifier.weight(1f), onAction)
+                    AccountAllocationSection(state, true, Modifier.weight(1f))
                 }
-                if (state.gains.isEmpty()) Text("No holdings or disposals", color = c.onSurfaceVariant, fontSize = 12.sp)
-                // Coins still held come first; sold-out and small ones fold behind toggles so the table stays short.
-                var showClosed by remember { mutableStateOf(false) }
-                var showSmall by remember { mutableStateOf(false) }
-                val closed = state.gains.count { it.closed }
-                val small = state.gains.count { it.small && !it.closed }
-                state.gains.filter { (showClosed || !it.closed) && (showSmall || !it.small || it.closed) }.forEach { row ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                role = Role.Button,
-                            ) { onAction(ModelInsightsAction.OpenAsset(row.id)) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(row.asset, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            row.place?.let {
-                                Text(
-                                    it,
-                                    color = c.onSurfaceVariant,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+            } else {
+                AllocationSection(state, false, onAction = onAction)
+                AccountAllocationSection(state, false)
+            }
+            GainsSection(state, onAction)
+            WorthSection(state, wide, onAction)
+            if (pairPeriodCards && state.trades != "0") {
+                Row(horizontalArrangement = Arrangement.spacedBy(ValrootSpacing.medium)) {
+                    TradesCard(state, Modifier.weight(1f))
+                    FeesCard(state, Modifier.weight(1f))
+                }
+            } else {
+                // A period without trades still has nothing to count.
+                if (state.trades != "0") TradesCard(state)
+                FeesCard(state)
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsightsSection(
+    title: String,
+    explanation: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ValrootSpacing.small)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            MarketHeading(title)
+            InsightNote(explanation)
+        }
+        content()
+    }
+}
+
+@Composable
+private fun InsightNote(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun InsightsRule() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun InsightsDisclosure(
+    title: String,
+    tag: String,
+    caption: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(ValrootShape.control)
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                .testTag(tag)
+                .heightIn(min = ValrootSpacing.control)
+                .padding(vertical = ValrootSpacing.small),
+            horizontalArrangement = Arrangement.spacedBy(ValrootSpacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = c.onSurface, style = MaterialTheme.typography.titleSmall)
+                caption?.let { InsightNote(it) }
+            }
+            Text(
+                "›",
+                color = c.primary,
+                fontSize = 24.sp,
+                modifier = Modifier.rotate(if (expanded) -90f else 90f).clearAndSetSemantics {},
+            )
+        }
+        if (expanded) {
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = ValrootSpacing.small),
+                verticalArrangement = Arrangement.spacedBy(ValrootSpacing.small),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GainsSection(
+    state: ModelInsightsState,
+    onAction: (ModelInsightsAction) -> Unit,
+) {
+    InsightsSection("Gains Reporting", "Results by asset across this portfolio’s recorded history") {
+        MarketCard(Modifier.testTag("insights-gains"), gap = 8) {
+            val fontScale = LocalDensity.current.fontScale
+            var showClosed by rememberSaveable(state.portfolio) { mutableStateOf(false) }
+            var showSmall by rememberSaveable(state.portfolio) { mutableStateOf(false) }
+            val closed = remember(state.gains) { state.gains.count { it.closed } }
+            val small = remember(state.gains) { state.gains.count { it.small && !it.closed } }
+            val visible =
+                remember(state.gains, showSmall, showClosed) {
+                    state.gains.filter { (showClosed || !it.closed) && (showSmall || !it.small || it.closed) }
+                }
+            state.gainsNote?.let { InsightNote(it) }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val table = maxWidth >= 540.dp * fontScale
+                val stackAmounts = maxWidth < 225.dp * fontScale
+                Column {
+                    when {
+                        state.gains.isEmpty() -> {
+                            if (state.gainsNote == null) InsightNote("No holdings or disposals")
+                        }
+                        visible.isEmpty() -> InsightNote("Use the controls below to see small or sold-out holdings.")
+                        else -> {
+                            if (table) {
+                                GainsTableHeader()
+                                InsightsRule()
+                            }
+                            visible.forEachIndexed { index, row ->
+                                if (index > 0) InsightsRule()
+                                GainsEntry(row, table, stackAmounts) { onAction(ModelInsightsAction.OpenAsset(row.id)) }
                             }
                         }
-                        Text(
-                            row.owned,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1.2f),
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            row.realized,
-                            color = toneColor(row.realizedTone),
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1.1f),
-                            textAlign = TextAlign.End,
-                        )
-                        Text(
-                            row.unrealized,
-                            color = toneColor(row.unrealizedTone),
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1.1f),
-                            textAlign = TextAlign.End,
-                        )
                     }
-                }
-                if (small > 0) {
-                    TextButton(onClick = { showSmall = !showSmall }, modifier = Modifier.testTag("gains-small-toggle")) {
-                        Text(if (showSmall) "Hide small holdings" else "Show $small small holding${if (small == 1) "" else "s"}")
-                    }
-                }
-                if (closed > 0) {
-                    TextButton(onClick = { showClosed = !showClosed }, modifier = Modifier.testTag("gains-closed-toggle")) {
-                        Text(if (showClosed) "Hide sold-out coins" else "Show $closed sold-out coin${if (closed == 1) "" else "s"}")
-                    }
-                }
-                state.gainsNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
-                TextButton(onClick = { onAction(ModelInsightsAction.OpenAccounting) }) {
-                    Text("Cost basis records, classification and export")
                 }
             }
-        }
-        MarketSection("Portfolio Diversity", "SHARE OF PRICED VALUE") {
-            MarketCard(Modifier.testTag("insights-diversity")) {
-                var chosen by remember(state.diversity.map { it.id }) { mutableStateOf<String?>(null) }
-                if (state.diversity.size > 1) {
-                    SliceDonut(
-                        state.diversity,
-                        chosen,
-                        { chosen = it },
-                        Modifier.align(Alignment.CenterHorizontally).size(if (wide) 240.dp else 200.dp).testTag("diversity-donut"),
-                    )
+            if (small > 0) {
+                TextButton(onClick = { showSmall = !showSmall }, modifier = Modifier.testTag("gains-small-toggle")) {
+                    Text(if (showSmall) "Hide small holdings" else "Show $small small holding${if (small == 1) "" else "s"}")
                 }
-                SliceLegend(state.diversity, chosen) { onAction(ModelInsightsAction.OpenAsset(it)) }
-                state.diversityNote?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
+            }
+            if (closed > 0) {
+                TextButton(onClick = { showClosed = !showClosed }, modifier = Modifier.testTag("gains-closed-toggle")) {
+                    Text(if (showClosed) "Hide sold-out coins" else "Show $closed sold-out coin${if (closed == 1) "" else "s"}")
+                }
+            }
+            InsightsRule()
+            InsightsDisclosure("How these gains work", "insights-gain-definitions") {
+                InsightNote("Realized gains or losses come from assets you sold or otherwise disposed of.")
+                InsightNote("Unrealized gains or losses compare the current value of holdings you still own with their cost basis.")
+                state.gainsMethod?.let { InsightNote("Cost basis method: $it.") }
+            }
+            TextButton(
+                onClick = { onAction(ModelInsightsAction.OpenAccounting) },
+                modifier = Modifier.testTag("insights-accounting-action"),
+            ) {
+                Text("Cost basis records, classification and export", textAlign = TextAlign.Start)
             }
         }
-        MarketSection("Asset Location", "VALUE BY ACCOUNT") {
-            MarketCard(Modifier.testTag("insights-location")) {
-                var chosen by remember(state.location.map { it.id }) { mutableStateOf<String?>(null) }
-                if (state.location.size > 1) {
-                    SliceDonut(
-                        state.location,
-                        chosen,
-                        { chosen = it },
-                        Modifier.align(Alignment.CenterHorizontally).size(if (wide) 220.dp else 180.dp).testTag("location-donut"),
-                    )
-                }
-                SliceLegend(state.location, chosen) {}
-                state.locationNote?.let {
-                    Text(
-                        it,
-                        color = c.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        modifier = Modifier.testTag("insights-location-note"),
-                    )
-                }
-                Text("Most used accounts · ${state.range}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                if (state.accountUse.isEmpty()) Text("No activity in this period", color = c.onSurfaceVariant, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun GainsTableHeader() {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = ValrootSpacing.small),
+        horizontalArrangement = Arrangement.spacedBy(ValrootSpacing.small),
+    ) {
+        listOf("Asset" to 1.3f, "Owned" to 1f, "Realized" to 1.2f, "Unrealized" to 1.2f).forEachIndexed { index, (label, weight) ->
+            Text(
+                label,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = if (index == 0) TextAlign.Start else TextAlign.End,
+                modifier = Modifier.weight(weight),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GainsEntry(
+    row: ModelGainRow,
+    table: Boolean,
+    stackAmounts: Boolean,
+    open: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    val content =
+        Modifier
+            .fillMaxWidth()
+            .clip(ValrootShape.control)
+            .clickable(role = Role.Button, onClick = open)
+            .heightIn(min = ValrootSpacing.control)
+            .padding(vertical = ValrootSpacing.small)
+    if (table) {
+        Row(
+            content,
+            horizontalArrangement = Arrangement.spacedBy(ValrootSpacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1.3f)) { GainAssetLabel(row) }
+            InsightAmount(row.owned, c.onSurface, Modifier.weight(1f), TextAlign.End)
+            InsightAmount(row.realized, toneColor(row.realizedTone), Modifier.weight(1.2f), TextAlign.End)
+            InsightAmount(row.unrealized, toneColor(row.unrealizedTone), Modifier.weight(1.2f), TextAlign.End)
+        }
+    } else {
+        Column(
+            content,
+            verticalArrangement = Arrangement.spacedBy(ValrootSpacing.small),
+        ) {
+            GainAssetLabel(row)
+            GainAmount("Owned", row.owned, c.onSurface, stackAmounts)
+            GainAmount("Realized", row.realized, toneColor(row.realizedTone), stackAmounts)
+            GainAmount("Unrealized", row.unrealized, toneColor(row.unrealizedTone), stackAmounts)
+        }
+    }
+}
+
+@Composable
+private fun GainAssetLabel(row: ModelGainRow) {
+    Text(row.asset, style = MaterialTheme.typography.titleSmall)
+    row.place?.let { InsightNote(it) }
+}
+
+@Composable
+private fun GainAmount(
+    label: String,
+    amount: String,
+    color: Color,
+    stacked: Boolean,
+) {
+    if (stacked) {
+        Column {
+            InsightNote(label)
+            InsightAmount(amount, color)
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ValrootSpacing.small)) {
+            InsightNote(label, Modifier.weight(1.1f))
+            InsightAmount(amount, color, Modifier.weight(1.7f), TextAlign.End)
+        }
+    }
+}
+
+@Composable
+private fun InsightAmount(
+    amount: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    align: TextAlign = TextAlign.Start,
+) {
+    Text(
+        amount,
+        color = color,
+        style = MaterialTheme.typography.bodyMedium.tabular,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = align,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun AllocationSection(
+    state: ModelInsightsState,
+    paired: Boolean,
+    modifier: Modifier = Modifier,
+    onAction: (ModelInsightsAction) -> Unit,
+) {
+    InsightsSection("Portfolio Diversity", "Each asset’s share of the portfolio value we could price", modifier) {
+        MarketCard(Modifier.testTag("insights-diversity"), gap = 8) {
+            var chosen by remember(state.diversity.map { it.id }) { mutableStateOf<String?>(null) }
+            if (state.diversity.size > 1) {
+                SliceDonut(
+                    state.diversity,
+                    chosen,
+                    { chosen = it },
+                    Modifier.align(Alignment.CenterHorizontally).size(if (paired) 184.dp else 200.dp).testTag("diversity-donut"),
+                )
+            }
+            if (state.diversity.isEmpty()) InsightNote("No priced holdings to show")
+            SliceLegend(state.diversity, chosen) {
+                if (it == "other") chosen = it.takeUnless { id -> id == chosen } else onAction(ModelInsightsAction.OpenAsset(it))
+            }
+            state.diversityNote?.let { InsightNote(it) }
+        }
+    }
+}
+
+@Composable
+private fun AccountAllocationSection(
+    state: ModelInsightsState,
+    paired: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    InsightsSection("Asset Location", "Portfolio value by account at the end of the selected range", modifier) {
+        MarketCard(Modifier.testTag("insights-location"), gap = 8) {
+            var chosen by remember(state.location.map { it.id }) { mutableStateOf<String?>(null) }
+            if (state.location.size > 1) {
+                SliceDonut(
+                    state.location,
+                    chosen,
+                    { chosen = it },
+                    Modifier.align(Alignment.CenterHorizontally).size(if (paired) 184.dp else 180.dp).testTag("location-donut"),
+                )
+            }
+            if (state.location.isEmpty() && state.locationNote == null) InsightNote("No priced account balances to show")
+            if (state.location.size > 1) {
+                SliceLegend(state.location, chosen) { chosen = it.takeUnless { id -> id == chosen } }
+            } else {
+                SliceLegend(state.location, chosen)
+            }
+            state.locationNote?.let { InsightNote(it, Modifier.testTag("insights-location-note")) }
+            InsightsRule()
+            InsightsDisclosure("Most used accounts", "insights-account-activity-toggle", "Confirmed activity · ${state.range}") {
+                if (state.accountUse.isEmpty()) InsightNote("No activity in this period")
                 MetricRows(state.accountUse)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // A period without trades has nothing to count, so the card is left out.
-            if (state.trades != "0") {
-                MarketCard(Modifier.weight(1f).testTag("insights-trades")) {
-                    Text("Trade Statistics", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-                    Text(state.trades, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    Text("trades · ${state.tradedAssets} assets · ${state.range}", color = c.onSurfaceVariant, fontSize = 12.sp)
-                }
-            }
-            MarketCard(Modifier.weight(1f).testTag("insights-fees")) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Fees", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-                    Text("  ·  ${state.range}", color = c.onSurfaceVariant, fontSize = 12.sp)
-                }
-                Text(
-                    state.feesTotal ?: if (state.fees.isEmpty()) "No fees recorded in this period" else "—",
-                    fontSize = if (state.fees.isEmpty()) 13.sp else 24.sp,
-                    color = if (state.fees.isEmpty()) c.onSurfaceVariant else c.onSurface,
-                    fontWeight = if (state.fees.isEmpty()) FontWeight.Normal else FontWeight.Bold,
-                )
-                state.fees.forEach { Text("${it.amount} · ${it.value}", color = c.onSurfaceVariant, fontSize = 12.sp) }
-            }
+    }
+}
+
+@Composable
+private fun TradesCard(
+    state: ModelInsightsState,
+    modifier: Modifier = Modifier,
+) {
+    val c = MaterialTheme.colorScheme
+    MarketCard(modifier.testTag("insights-trades"), gap = 6) {
+        MarketHeading("Trade Statistics")
+        Text(state.trades, color = c.onSurface, style = MaterialTheme.typography.headlineSmall.tabular, fontWeight = FontWeight.Bold)
+        InsightNote("Confirmed trades · ${state.tradedAssets} assets · ${state.range}")
+    }
+}
+
+@Composable
+private fun FeesCard(
+    state: ModelInsightsState,
+    modifier: Modifier = Modifier,
+) {
+    val c = MaterialTheme.colorScheme
+    MarketCard(modifier.testTag("insights-fees"), gap = 6) {
+        MarketHeading("Fees")
+        InsightNote("Selected range · ${state.range}")
+        if (state.feesTotal != null) {
+            Text(state.feesTotal, color = c.onSurface, style = MaterialTheme.typography.headlineSmall.tabular, fontWeight = FontWeight.Bold)
+        } else if (state.fees.isEmpty()) {
+            InsightNote("No fees recorded in this period")
+        } else {
+            InsightAmount("—", c.onSurface)
         }
-        MarketSection("Asset Worth", "POSITION VALUE · QUANTITY × PRICE · ${state.range}") {
-            MarketCard(Modifier.testTag("insights-worth")) {
-                ModelScrollRow(wide, tag = "insights-worth-scroll") {
-                    state.worthAssets.forEach { asset ->
-                        val chosen = asset.id == state.worthSelected
-                        Text(
-                            asset.label,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (chosen) c.onSurface else c.onSurfaceVariant,
-                            modifier =
-                                Modifier
-                                    .clip(CircleShape)
-                                    .background(if (chosen) c.surfaceVariant else Color.Transparent)
-                                    .selectable(chosen, role = Role.RadioButton) { onAction(ModelInsightsAction.WorthAsset(asset.id)) }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                        )
-                    }
-                }
-                state.worth?.let {
-                    val priced = it.values.count { value -> value != null }
-                    val sparse = priced < 2 || priced * 2 < it.values.size
-                    if (sparse) {
-                        Text(
-                            "Limited price history · $priced of ${it.values.size} samples valued. Try a wider range or save historical prices.",
-                            color = c.onSurfaceVariant,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    ModelInteractiveChart(
-                        it,
-                        ChartStyle.LINE,
-                        Modifier.fillMaxWidth().height(if (sparse) 80.dp else 160.dp),
-                        tint = c.tertiary,
+        if (state.fees.size > 1) {
+            InsightsRule()
+            InsightsDisclosure("Fee breakdown", "insights-fee-breakdown-toggle") { FeeRows(state.fees) }
+        } else {
+            FeeRows(state.fees)
+        }
+    }
+}
+
+@Composable
+private fun FeeRows(fees: List<ModelFeeRow>) {
+    fees.forEachIndexed { index, fee ->
+        if (index > 0) InsightsRule()
+        InsightNote("${fee.amount} · ${fee.value}")
+    }
+}
+
+@Composable
+private fun WorthSection(
+    state: ModelInsightsState,
+    wide: Boolean,
+    onAction: (ModelInsightsAction) -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    InsightsSection("Asset Worth", "POSITION VALUE · QUANTITY × PRICE · ${state.range}") {
+        MarketCard(Modifier.testTag("insights-worth"), gap = 8) {
+            InsightNote("The value of what you held. It can rise because you bought more or because the price increased.")
+            ModelScrollRow(wide, tag = "insights-worth-scroll") {
+                state.worthAssets.forEach { asset ->
+                    val chosen = asset.id == state.worthSelected
+                    Text(
+                        asset.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (chosen) c.onPrimaryContainer else c.onSurfaceVariant,
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (chosen) c.primaryContainer else Color.Transparent)
+                                .selectable(chosen, role = Role.RadioButton) { onAction(ModelInsightsAction.WorthAsset(asset.id)) }
+                                .padding(horizontal = ValrootSpacing.medium, vertical = ValrootSpacing.small),
                     )
-                } ?: Text(if (state.loading) "Updating history…" else "No position in this period", color = c.onSurfaceVariant)
-                Text(
-                    "The value of the position you held: it rises when you buy as well as when the price rises.",
-                    color = c.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
+                }
             }
+            state.worth?.let {
+                val priced = it.values.count { value -> value != null }
+                val sparse = priced < 2 || priced * 2 < it.values.size
+                if (sparse) {
+                    InsightNote(
+                        "Limited price history · $priced of ${it.values.size} samples valued. Try a wider range or save historical prices.",
+                    )
+                }
+                ModelInteractiveChart(
+                    it,
+                    ChartStyle.LINE,
+                    Modifier.fillMaxWidth().height(if (sparse) 80.dp else 160.dp),
+                    tint = c.primary,
+                )
+            } ?: InsightNote(if (state.loading) "Updating history…" else "No position in this period")
         }
     }
 }
@@ -325,10 +564,14 @@ fun ModelInsights(
 @Composable
 private fun MetricRows(rows: List<ModelMetric>) {
     val c = MaterialTheme.colorScheme
-    rows.forEach { row ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(row.label, color = c.onSurfaceVariant, fontSize = 13.sp)
-            Text(row.value, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    rows.forEachIndexed { index, row ->
+        if (index > 0) InsightsRule()
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ValrootSpacing.small),
+        ) {
+            InsightNote(row.label, Modifier.weight(1f))
+            InsightAmount(row.value, c.onSurface, Modifier.weight(1f), TextAlign.End)
         }
     }
 }
@@ -345,7 +588,9 @@ private fun SliceDonut(
     onChoose: (String?) -> Unit,
     modifier: Modifier,
 ) {
-    val track = MaterialTheme.colorScheme.surfaceVariant
+    val c = MaterialTheme.colorScheme
+    val track = c.surfaceVariant
+    val centreSize = if (LocalDensity.current.fontScale > 1.4f) 16.sp else 20.sp
     val shown = slices.find { it.id == chosen } ?: slices.firstOrNull()
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(
@@ -392,9 +637,25 @@ private fun SliceDonut(
             }
         }
         shown?.let { slice ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.testTag("slice-donut-centre")) {
-                Text(slice.name ?: slice.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
-                Text(sharePercent(slice.share), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(.55f).testTag("slice-donut-centre"),
+            ) {
+                Text(
+                    slice.name ?: slice.label,
+                    color = c.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    sharePercent(slice.share),
+                    style = MaterialTheme.typography.titleMedium.tabular,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = centreSize,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
@@ -419,24 +680,41 @@ internal fun sliceAt(
 private fun SliceLegend(
     slices: List<ModelSlice>,
     chosen: String?,
-    onSlice: (String) -> Unit,
+    onSlice: ((String) -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
-    slices.forEach { slice ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (slice.id == chosen) c.surfaceVariant else Color.Transparent)
-                .clickable(role = Role.Button) { onSlice(slice.id) }
-                .padding(vertical = 4.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(slice.color))
-            Text(slice.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Text(slice.value, color = c.onSurfaceVariant, fontSize = 13.sp)
-            Text(sharePercent(slice.share), fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stackedValue = maxWidth < 305.dp * fontScale
+        Column {
+            slices.forEachIndexed { index, slice ->
+                if (index > 0) InsightsRule()
+                val behavior = onSlice?.let { action -> Modifier.clickable(role = Role.Button) { action(slice.id) } } ?: Modifier
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(ValrootShape.control)
+                        .background(if (slice.id == chosen) c.surfaceVariant else Color.Transparent)
+                        .then(behavior)
+                        .heightIn(min = ValrootSpacing.control)
+                        .padding(horizontal = ValrootSpacing.small, vertical = ValrootSpacing.small),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ValrootSpacing.small),
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(slice.color))
+                    if (stackedValue) {
+                        Column(Modifier.weight(1f)) {
+                            Text(slice.label, style = MaterialTheme.typography.titleSmall)
+                            InsightNote(slice.value)
+                        }
+                        InsightAmount(sharePercent(slice.share), c.onSurface)
+                    } else {
+                        Text(slice.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        InsightAmount(slice.value, c.onSurfaceVariant, Modifier.weight(1f), TextAlign.End)
+                        InsightAmount(sharePercent(slice.share), c.onSurface, Modifier.weight(.5f), TextAlign.End)
+                    }
+                }
+            }
         }
     }
 }
