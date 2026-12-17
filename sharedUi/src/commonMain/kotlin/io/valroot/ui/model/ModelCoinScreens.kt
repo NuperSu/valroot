@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,7 +47,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,9 +58,10 @@ import androidx.compose.ui.unit.sp
 
 enum class ModelCoinTab(
     val label: String,
+    internal val testName: String = label,
 ) {
-    GENERAL("General"),
-    TRANSACTIONS("Transactions"),
+    GENERAL("Overview", "General"),
+    TRANSACTIONS("Activity", "Transactions"),
     ALERTS("Alerts"),
     ORDER_BOOK("Order book"),
 }
@@ -154,6 +159,9 @@ data class ModelCoinDetailState(
     val chartLoading: Boolean = false,
     /** The held coin on each chain, shown under the portfolio name when the coin is held on more than one chain. */
     val chainRows: List<ModelChainRow> = emptyList(),
+    val positionMetrics: List<ModelMetric> = emptyList(),
+    val marketMetrics: List<ModelMetric> = emptyList(),
+    val favorite: Boolean = false,
 )
 
 data class ModelChainRow(
@@ -176,6 +184,7 @@ data class ModelCoinDetailActions(
     val onOrderConsent: () -> Unit = {},
     val onOrderRetry: () -> Unit = {},
     val onAddSource: (() -> Unit)? = null,
+    val onToggleFavorite: (() -> Unit)? = null,
 )
 
 /** Footer under the alert list on hosts that check every 5 minutes while Valroot is open. */
@@ -236,104 +245,88 @@ fun ColumnScope.ModelCoinDetail(
     transactionFooter: @Composable () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        ModelCoinLogo(
-            ModelCoinIdentity(state.ticker, state.coinName, state.logoColor, state.mark, state.coinId.ifEmpty { state.ticker }),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (state.coinName != state.ticker) Text(state.coinName, fontWeight = FontWeight.SemiBold)
-            Text(state.price, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("coin-unit-price"))
-            Text(state.priceSource, color = c.onSurfaceVariant, fontSize = 12.sp)
-            Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp)
-        }
-    }
-    CoinDetailTabs(state.tab, actions.onTab)
-    when (state.tab) {
-        ModelCoinTab.GENERAL -> {
-            val changeColor =
-                when (state.changeTone) {
-                    ModelChangeTone.POSITIVE -> c.primary
-                    ModelChangeTone.NEGATIVE -> c.error
-                    else -> c.onSurfaceVariant
-                }
-            Text(
-                listOfNotNull(state.change, state.changeSource).joinToString(" · "),
-                color = changeColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ModelCoinLogo(
+                ModelCoinIdentity(state.ticker, state.coinName, state.logoColor, state.mark, state.coinId.ifEmpty { state.ticker }),
             )
-            // Every range shares one row while each gets room for its label (about 36 dp at normal text size, as on a 411 dp
-            // phone); on a narrower screen or with larger text the row scrolls instead.
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val fits = maxWidth / COIN_RANGES.size >= 36.dp * LocalDensity.current.fontScale
-                Row(if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())) {
-                    COIN_RANGES.forEach { range ->
-                        if (fits) {
-                            CoinRangeChip(range, state, actions, Modifier.weight(1f), 0.dp)
-                        } else {
-                            CoinRangeChip(range, state, actions, Modifier, 12.dp)
-                        }
-                    }
-                }
-            }
-            actions.onChartStyle?.let { onStyle ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { ChartStyleToggle(state.chartStyle, onStyle) }
-            }
-            if (state.chart != null) {
-                ModelInteractiveChart(
-                    state.chart,
-                    state.chartStyle,
-                    Modifier
-                        .fillMaxWidth()
-                        .height(220.dp)
-                        .alpha(if (state.chartLoading) .4f else 1f)
-                        .testTag("coin-chart"),
-                    smooth = state.smoothChart,
+            Column(Modifier.weight(1f)) {
+                Text(
+                    state.coinName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() },
                 )
-            } else if (state.chartLoading) {
-                Box(Modifier.fillMaxWidth().height(220.dp).testTag("coin-chart-loading"))
-            } else if (state.chartPoints.isNotEmpty() || state.chartNote == null) {
-                DetailChart(state.chartPoints, state.chartTopLabel, state.chartBottomLabel, state.smoothChart)
-            }
-            state.chartNote?.let {
-                Text(it, color = c.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.testTag("coin-chart-note"))
-            }
-            // Where the coin is held and its cost breakdown follow the chart.
-            if (state.chainRows.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().testTag("coin-chains"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Where it's held", color = c.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    state.chainRows.forEach { row ->
-                        Row(Modifier.fillMaxWidth().testTag("coin-chain-${row.chain}"), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(row.chain, fontSize = 14.sp)
-                                Text(row.quantity, color = c.onSurfaceVariant, fontSize = 12.sp)
-                            }
-                            Text(row.value, fontSize = 14.sp)
-                        }
-                    }
+                if (state.coinName != state.ticker) {
+                    Text(state.ticker, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                 }
             }
-            if (!state.hasHolding) {
-                Text("No tracked position in ${state.ticker}.", color = c.onSurfaceVariant, fontSize = 12.sp)
-                if (state.canAddTransaction) {
-                    TextButton(onClick = actions.onAddTransaction) { Text("Add a ${state.ticker} transaction") }
-                } else {
-                    actions.onAddSource?.let { TextButton(onClick = it) { Text("Add a source") } }
-                }
-            }
-            if (state.hasHolding) {
-                // The toggle sits above the figures it shows, so they open under it.
-                TextButton(onClick = {
-                    actions.onBreakdown(!state.breakdownExpanded)
-                }) {
+            actions.onToggleFavorite?.let { toggle ->
+                IconButton(
+                    onClick = toggle,
+                    modifier =
+                        Modifier
+                            .testTag("coin-detail-favorite")
+                            .semantics {
+                                contentDescription =
+                                    if (state.favorite) "Remove ${state.coinName} from Favorites" else "Add ${state.coinName} to Favorites"
+                                stateDescription = if (state.favorite) "Favorite" else "Not favorite"
+                            },
+                ) {
                     Text(
-                        if (state.breakdownExpanded) "Hide cost & gains breakdown  ⌃" else "Show cost & gains breakdown  ⌄",
-                        color = c.onSurface,
+                        if (state.favorite) "★" else "☆",
+                        modifier = Modifier.clearAndSetSemantics {},
+                        color = if (state.favorite) c.primary else c.onSurfaceVariant,
+                        fontSize = 24.sp,
                     )
                 }
-                if (state.breakdownExpanded) MetricRows(state.metrics)
-            } else if (state.metrics.isNotEmpty()) {
-                MetricRows(state.metrics)
+            }
+        }
+        if (state.tab == ModelCoinTab.GENERAL) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (state.hasHolding) "Unit price used for valuation" else "Market price",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.onSurfaceVariant,
+                )
+                Text(
+                    state.price,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("coin-unit-price"),
+                )
+                Text(state.priceSource, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        CoinDetailTabs(state.tab, actions.onTab)
+        HorizontalDivider(color = c.outlineVariant)
+    }
+    when (state.tab) {
+        ModelCoinTab.GENERAL -> {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val wide = state.hasHolding && maxWidth >= 750.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                if (wide) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        Column(Modifier.weight(2f)) { CoinPriceHistory(state, actions) }
+                        Column(Modifier.weight(1f)) { CoinPosition(state, actions) }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        CoinPriceHistory(state, actions)
+                        CoinPosition(state, actions)
+                    }
+                }
+            }
+            val market = state.marketMetrics.ifEmpty { if (state.hasHolding) emptyList() else state.metrics }
+            if (market.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Market snapshot", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    MetricRows(market)
+                }
             }
         }
         ModelCoinTab.TRANSACTIONS -> {
@@ -529,6 +522,151 @@ fun ColumnScope.ModelCoinDetail(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CoinPriceHistory(
+    state: ModelCoinDetailState,
+    actions: ModelCoinDetailActions,
+) {
+    val c = MaterialTheme.colorScheme
+    val changeColor =
+        when (state.changeTone) {
+            ModelChangeTone.POSITIVE -> c.primary
+            ModelChangeTone.NEGATIVE -> c.error
+            else -> c.onSurfaceVariant
+        }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text("Price history", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            Text(
+                listOfNotNull(state.change.takeUnless { it.isBlank() }, state.changeSource).joinToString(" · "),
+                color = changeColor,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val fits = maxWidth / COIN_RANGES.size >= 36.dp * LocalDensity.current.fontScale
+            Row(if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())) {
+                COIN_RANGES.forEach { range ->
+                    if (fits) {
+                        CoinRangeChip(range, state, actions, Modifier.weight(1f), 0.dp)
+                    } else {
+                        CoinRangeChip(range, state, actions, Modifier, 12.dp)
+                    }
+                }
+            }
+        }
+        actions.onChartStyle?.let { onStyle ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { ChartStyleToggle(state.chartStyle, onStyle) }
+        }
+        when {
+            state.chart != null ->
+                ModelInteractiveChart(
+                    state.chart,
+                    state.chartStyle,
+                    Modifier
+                        .fillMaxWidth()
+                        .height(182.dp)
+                        .alpha(if (state.chartLoading) .4f else 1f)
+                        .testTag("coin-chart"),
+                    smooth = state.smoothChart,
+                )
+            state.chartLoading ->
+                Text(
+                    "Loading price history…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant,
+                    modifier = Modifier.testTag("coin-chart-loading"),
+                )
+            state.chartPoints.isNotEmpty() -> DetailChart(state.chartPoints, state.chartTopLabel, state.chartBottomLabel, state.smoothChart)
+            state.chartNote == null ->
+                Text("Not enough prices for this range.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        state.chartNote?.let {
+            Text(it, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("coin-chart-note"))
+        }
+    }
+}
+
+@Composable
+private fun CoinPosition(
+    state: ModelCoinDetailState,
+    actions: ModelCoinDetailActions,
+) {
+    val c = MaterialTheme.colorScheme
+    if (!state.hasHolding) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(state.portfolio, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.canAddTransaction) {
+                    TextButton(onClick = actions.onAddTransaction) { Text("Add a ${state.ticker} transaction") }
+                } else {
+                    actions.onAddSource?.let { TextButton(onClick = it) { Text("Add a source") } }
+                }
+                CoinPriceAlertButton(state, actions)
+            }
+        }
+        return
+    }
+    MarketCard(Modifier.testTag("coin-position"), gap = 10) {
+        Text("Your position", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        Text(state.portfolio, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        state.positionMetrics.forEach { metric ->
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(metric.label, color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Text(metric.value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (state.chainRows.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().testTag("coin-chains"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Where it’s held", color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                state.chainRows.forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth().testTag("coin-chain-${row.chain}"),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(row.chain, style = MaterialTheme.typography.bodyMedium)
+                            Text(row.quantity, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(row.value, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+        if (state.metrics.isNotEmpty()) {
+            TextButton(onClick = { actions.onBreakdown(!state.breakdownExpanded) }) {
+                Text(if (state.breakdownExpanded) "Hide cost basis & gains" else "Show cost basis & gains")
+            }
+            if (state.breakdownExpanded) MetricRows(state.metrics)
+        }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { actions.onTab(ModelCoinTab.TRANSACTIONS) }) { Text("View activity") }
+            CoinPriceAlertButton(state, actions)
+        }
+    }
+}
+
+@Composable
+private fun CoinPriceAlertButton(
+    state: ModelCoinDetailState,
+    actions: ModelCoinDetailActions,
+) {
+    TextButton(
+        onClick = {
+            actions.onTab(ModelCoinTab.ALERTS)
+            if (state.canAddAlert) actions.onAddAlert()
+        },
+        modifier = Modifier.testTag("coin-alert-shortcut"),
+    ) {
+        Text(if (state.canAddAlert) "Set a price alert" else "Price alerts")
     }
 }
 

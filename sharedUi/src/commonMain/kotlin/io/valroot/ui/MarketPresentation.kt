@@ -115,6 +115,12 @@ internal fun marketMainState(
             // The card's change is 24h, so its line is the last 24 hourly points of the 7-day series.
             sparklinePoints(listing.sparkline.takeLast(25)),
             favorite = key(listing.coinId) in favorites,
+            priceStatus =
+                overview
+                    ?.markets
+                    ?.observedAtMillis
+                    ?.takeIf { quoteStatus(it, nowMillis) == PriceStatus.STALE }
+                    ?.let { "Stale quote" },
         )
     val trending =
         overview?.trending?.items.orEmpty().filter { consent }.map { item ->
@@ -123,16 +129,26 @@ internal fun marketMainState(
                 item.price?.let { marketPrice(it, currency) } ?: "—",
                 percentChange(item.change24h),
                 favorite = key(item.coinId) in favorites,
+                priceStatus =
+                    overview
+                        ?.trending
+                        ?.observedAtMillis
+                        ?.takeIf { item.price != null && quoteStatus(it, nowMillis) == PriceStatus.STALE }
+                        ?.let { "Stale quote" },
             )
         }
     val saved =
         savedCoins.map { coin ->
             ModelMarketCoin(
                 identity(coin.asset.value, coin.metadata?.symbol, coin.metadata?.name),
-                "${quotePrice(coin.price.price.value, coin.price.price.quoteAssetId)} · ${coin.priceStatus.name.lowercase()}",
+                quotePrice(coin.price.price.value, coin.price.price.quoteAssetId),
                 "—",
                 favorite = coin.asset in favorites,
                 chain = assetPlace(coin.asset),
+                priceStatus =
+                    coin.priceStatus.name
+                        .lowercase()
+                        .replaceFirstChar(Char::uppercase),
             )
         }
     val loaded = listings.isNotEmpty()
@@ -153,6 +169,7 @@ internal fun marketMainState(
                 "",
                 favorite = true,
                 chain = assetPlace(holding.asset),
+                priceStatus = if (holding.price != null && holding.priceStatus == PriceStatus.STALE) "Stale quote" else null,
             )
         }
     val favoriteKeys = favorites.mapTo(mutableSetOf(), AssetId::value)
@@ -162,7 +179,7 @@ internal fun marketMainState(
         } else {
             saved +
                 cachedListings.filter { key(it.coinId) in favorites }.map {
-                    coin(it).copy(price = "${marketPrice(it.price, currency)} · saved", change = "", sparkline = emptyList())
+                    coin(it).copy(priceStatus = "Saved quote", change = "", sparkline = emptyList())
                 } + heldFavorites
         }
     val favoriteCoins = favoriteSources.filter { it.identity.id in favoriteKeys }.distinctBy { it.identity.id }
@@ -190,7 +207,7 @@ internal fun marketMainState(
         topCoinsTitle = if (loaded || saved.isEmpty()) "Top Coins" else "Saved prices",
         topCoinsEyebrow = if (loaded || saved.isEmpty()) "BY MARKET CAP · 24H CHANGE" else "LOCAL MARKET DATA",
         topCoinsEmptyMessage = empty,
-        favoritesEmptyMessage = "Star a coin in search or its saved-price row to add it here.",
+        favoritesEmptyMessage = "Star coins in discovery, search, or an asset page to follow them here.",
         // The load card and Top Coins explain why lists are empty; the other sections stay short.
         trendingEmptyMessage =
             if (!consent) {
@@ -222,6 +239,7 @@ internal fun marketMainState(
         loadAction = if (overview != null && !consent) "Load market data" else null,
         showLiveSections = consent,
         compactTopCoins = !loaded && saved.isNotEmpty(),
+        reading = reading,
     )
 }
 

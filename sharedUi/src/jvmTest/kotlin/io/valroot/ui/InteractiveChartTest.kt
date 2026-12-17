@@ -3,15 +3,20 @@ package io.valroot.ui
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -189,6 +194,61 @@ class InteractiveChartTest {
             onNodeWithTag("interactive-chart").performTouchInput { up() }
             waitForIdle()
             onNodeWithTag("chart-tooltip").assertDoesNotExist()
+        }
+    }
+
+    @Test fun lineCursorUsesExactSourceLabelsAndDoesNotExposeThemWhenHidden() {
+        val hidden = mutableStateOf(false)
+        val exact = "$9,999,999,999,999,999.01"
+        val withExactLabels = data.copy(exactValueAt = { if (it == data.values.lastIndex) exact else null })
+        runDesktopComposeUiTest(width = 460, height = 300) {
+            setContent {
+                ValrootTheme(AppearanceTheme.DARK) {
+                    ModelInteractiveChart(
+                        withExactLabels.copy(hideValues = hidden.value),
+                        ChartStyle.LINE,
+                        Modifier.fillMaxWidth().height(180.dp),
+                    )
+                }
+            }
+            onNodeWithTag("interactive-chart").performMouseInput {
+                moveTo(
+                    androidx.compose.ui.geometry
+                        .Offset(width - 1f, height / 2f),
+                )
+            }
+            onNodeWithText("$exact · +55.56%").assertExists()
+            runOnIdle { hidden.value = true }
+            onNodeWithText(exact, substring = true).assertDoesNotExist()
+            onNodeWithText("***** · +55.56%").assertExists()
+        }
+    }
+
+    @Test fun keyboardScrubbingRetainsGapsAndDoesNotCoverThePlot() {
+        runDesktopComposeUiTest(width = 400, height = 300) {
+            setContent {
+                ValrootTheme(AppearanceTheme.DARK) {
+                    ModelInteractiveChart(data, ChartStyle.LINE, Modifier.fillMaxWidth().height(180.dp))
+                }
+            }
+            val chart = onNodeWithTag("interactive-chart")
+            chart.performSemanticsAction(SemanticsActions.RequestFocus)
+            chart.performKeyInput {
+                keyDown(Key.DirectionRight)
+                keyUp(Key.DirectionRight)
+            }
+            onNodeWithText("$100 · 0.00%").assertExists()
+            repeat(2) {
+                chart.performKeyInput {
+                    keyDown(Key.DirectionRight)
+                    keyUp(Key.DirectionRight)
+                }
+            }
+            onNodeWithText("No value").assertExists()
+            onNodeWithText("t2").assertExists()
+            val plot = chart.fetchSemanticsNode().boundsInRoot
+            val readout = onNodeWithTag("chart-tooltip").fetchSemanticsNode().boundsInRoot
+            assertTrue(readout.top >= plot.bottom, "The readout must not overlap the plotted values")
         }
     }
 

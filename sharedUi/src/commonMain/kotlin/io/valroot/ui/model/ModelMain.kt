@@ -6,16 +6,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +40,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +54,7 @@ data class ModelMarketCoin(
     val smoothChart: Boolean = false,
     val favorite: Boolean = false,
     val chain: String? = null,
+    val priceStatus: String? = null,
 )
 
 data class ModelMainState(
@@ -73,6 +79,7 @@ data class ModelMainState(
     val loadAction: String? = null,
     val showLiveSections: Boolean = true,
     val compactTopCoins: Boolean = false,
+    val reading: Boolean = false,
 )
 
 sealed interface ModelMainAction {
@@ -87,116 +94,157 @@ sealed interface ModelMainAction {
     data object LoadMarkets : ModelMainAction
 }
 
+enum class ModelMarketView(
+    val label: String,
+) {
+    DISCOVER("Discover"),
+    FAVORITES("Favorites"),
+}
+
+enum class ModelMarketRanking(
+    val label: String,
+    val tag: String,
+) {
+    TOP("Top", "top"),
+    TRENDING("Trending", "trending"),
+    GAINERS("Gainers", "gainers"),
+    LOSERS("Losers", "losers"),
+}
+
 @Composable
 fun ModelMain(
     state: ModelMainState,
     wide: Boolean,
     favoritesFilterState: MutableState<String?> = rememberSaveable { mutableStateOf<String?>(null) },
+    marketViewState: MutableState<ModelMarketView> = rememberSaveable { mutableStateOf(ModelMarketView.DISCOVER) },
+    marketRankingState: MutableState<ModelMarketRanking> = rememberSaveable { mutableStateOf(ModelMarketRanking.TOP) },
+    searching: Boolean = false,
+    search: @Composable () -> Unit = {},
+    onFindCoin: () -> Unit = {},
     onAction: (ModelMainAction) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        if (state.showLiveSections || state.topCoins.isNotEmpty()) {
-            MarketSection(state.topCoinsTitle, state.topCoinsEyebrow) {
-                if (state.topCoins.isEmpty()) {
-                    MarketEmpty(state.topCoinsEmptyMessage)
-                } else if (state.compactTopCoins) {
-                    MarketCoinList(state.topCoins, state.topCoinsEmptyMessage, onAction, state.canToggleFavorites, "top")
-                } else {
-                    ModelScrollRow(wide, tag = "market-top-scroll") {
-                        state.topCoins.forEach { coin ->
-                            MarketCard(
-                                Modifier
-                                    .width(if (wide) 210.dp else 142.dp)
-                                    .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
-                                    .testTag("market-top-${coin.identity.id}"),
-                            ) {
-                                ModelCoinLogo(coin.identity)
-                                Text(coin.identity.ticker, fontWeight = FontWeight.Bold)
-                                coin.chain?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                Text(coin.price, fontWeight = FontWeight.Bold)
-                                MarketChange(coin.change)
-                                MarketChart(
-                                    coin.sparkline,
-                                    Modifier.fillMaxWidth().height(38.dp),
-                                    MaterialTheme.colorScheme.primary,
-                                    labels = false,
-                                    smooth = coin.smoothChart,
-                                )
-                            }
-                        }
-                    }
-                }
+    var view by marketViewState
+    var ranking by marketRankingState
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        FlowRow(
+            Modifier.fillMaxWidth().selectableGroup().testTag("market-views"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ModelMarketView.entries.forEach { choice ->
+                MarketChoice(choice.label, choice == view, "market-view-${choice.name.lowercase()}") { view = choice }
             }
         }
-        MarketSection("Favorites") {
+        if (view == ModelMarketView.FAVORITES) {
             if (state.favorites.isEmpty()) {
-                Text(state.favoritesEmptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MarketCard(gap = 8) {
+                    Text("No favorites yet", style = MaterialTheme.typography.titleMedium)
+                    Text(state.favoritesEmptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(
+                        onClick = {
+                            view = ModelMarketView.DISCOVER
+                            onFindCoin()
+                        },
+                        modifier = Modifier.testTag("market-favorites-browse"),
+                    ) { Text("Find a coin") }
+                }
             } else {
-                MarketFavorites(state, favoritesFilterState, onAction)
+                MarketFavorites(state, favoritesFilterState, wide, onAction)
             }
-        }
-        if (state.showLiveSections) {
-            MarketSection("Trending", "DISCOVER WHAT'S HOT") {
-                if (state.trending.isEmpty()) {
-                    MarketEmpty(state.trendingEmptyMessage)
-                } else {
-                    ModelScrollRow(wide, tag = "market-trending-scroll") {
-                        state.trending.forEach { coin ->
-                            MarketCard(
-                                Modifier
-                                    .width(156.dp)
-                                    .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
-                                    .testTag("market-trending-${coin.identity.id}"),
-                            ) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    ModelCoinLogo(coin.identity)
-                                    FavoriteStar(coin, state.canToggleFavorites, onAction)
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Column {
-                                    Text(coin.identity.ticker, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                    Text(coin.identity.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                }
-                                MarketChange(coin.change, false)
-                            }
+        } else {
+            search()
+            if (!searching) {
+                state.status?.let {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("market-status"),
+                    )
+                }
+                if (state.showLiveSections) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().selectableGroup().testTag("market-rankings"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ModelMarketRanking.entries.forEach { choice ->
+                            MarketChoice(choice.label, ranking == choice, "market-ranking-${choice.tag}") { ranking = choice }
                         }
                     }
                 }
+                val selected = if (state.showLiveSections) ranking else ModelMarketRanking.TOP
+                if (state.showLiveSections || state.topCoins.isNotEmpty()) {
+                    val (title, note) =
+                        when (selected) {
+                            ModelMarketRanking.TOP -> state.topCoinsTitle to state.topCoinsEyebrow
+                            ModelMarketRanking.TRENDING -> "Trending coins" to "CoinGecko search trends"
+                            ModelMarketRanking.GAINERS -> "Top Gainers" to state.moversEyebrow
+                            ModelMarketRanking.LOSERS -> "Top Losers" to state.moversEyebrow
+                        }
+                    val (coins, emptyMessage) =
+                        when (selected) {
+                            ModelMarketRanking.TOP -> state.topCoins to state.topCoinsEmptyMessage
+                            ModelMarketRanking.TRENDING -> state.trending to state.trendingEmptyMessage
+                            ModelMarketRanking.GAINERS -> state.gainers to state.gainersEmptyMessage
+                            ModelMarketRanking.LOSERS -> state.losers to state.losersEmptyMessage
+                        }
+                    MarketSection(title, note) {
+                        MarketCoinList(
+                            coins,
+                            emptyMessage,
+                            onAction,
+                            state.canToggleFavorites,
+                            selected.tag,
+                            wide,
+                        )
+                    }
+                }
+                if (state.reading && state.topCoins.isEmpty()) {
+                    Text("Opening saved market data…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            MarketSection("Top Gainers", state.moversEyebrow) {
-                MarketCoinList(state.gainers, state.gainersEmptyMessage, onAction, state.canToggleFavorites, "gainers")
-            }
-            MarketSection("Top Losers", state.moversEyebrow) {
-                MarketCoinList(state.losers, state.losersEmptyMessage, onAction, state.canToggleFavorites, "losers")
+            state.loadAction?.let { label ->
+                MarketCard(gap = 8) {
+                    Text("Market data is off", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Search holdings and saved prices, or allow external market data for rankings and the wider coin catalog.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = { onAction(ModelMainAction.LoadMarkets) },
+                        modifier = Modifier.testTag("market-load"),
+                    ) { Text(label) }
+                }
             }
         }
-        state.loadAction?.let { label ->
-            MarketCard {
-                Text(
-                    "Top coins, trending coins, daily movers and coin logos come from CoinGecko. CoinGecko sees your IP " +
-                        "address and display currency; no wallet data is sent.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    label,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    modifier =
-                        Modifier
-                            .clickable(role = Role.Button) { onAction(ModelMainAction.LoadMarkets) }
-                            .testTag("market-load")
-                            .padding(vertical = 4.dp),
-                )
-            }
-        }
-        state.status?.let {
-            Text(
-                it,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                modifier = Modifier.testTag("market-status"),
-            )
-        }
+    }
+}
+
+@Composable
+private fun MarketChoice(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) c.surfaceVariant else c.background)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .testTag(tag)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) c.onSurface else c.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 
@@ -204,6 +252,7 @@ fun ModelMain(
 private fun MarketFavorites(
     state: ModelMainState,
     filterState: MutableState<String?>,
+    wide: Boolean,
     onAction: (ModelMainAction) -> Unit,
 ) {
     var query by filterState
@@ -216,7 +265,8 @@ private fun MarketFavorites(
         } else {
             favorites.filter { coin ->
                 coin.identity.ticker.contains(text, ignoreCase = true) ||
-                    coin.identity.name.contains(text, ignoreCase = true)
+                    coin.identity.name.contains(text, ignoreCase = true) ||
+                    coin.chain?.contains(text, ignoreCase = true) == true
             }
         }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -238,7 +288,7 @@ private fun MarketFavorites(
         OutlinedTextField(
             value = input,
             onValueChange = { query = it },
-            label = { Text("Name or symbol") },
+            label = { Text("Name, symbol or network") },
             singleLine = true,
             trailingIcon = {
                 if (input.isNotEmpty()) {
@@ -250,7 +300,7 @@ private fun MarketFavorites(
             modifier = Modifier.fillMaxWidth().testTag("market-favorites-filter"),
         )
     }
-    MarketCoinList(visible, "No favorites match this filter.", onAction, state.canToggleFavorites, "favorites")
+    MarketCoinList(visible, "No favorites match this filter.", onAction, state.canToggleFavorites, "favorites", wide)
 }
 
 @Composable
@@ -338,38 +388,15 @@ internal fun MarketHeading(
 }
 
 @Composable
-private fun MarketEmpty(message: String) {
-    MarketCard { Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-}
-
-@Composable
-private fun MarketChange(
-    value: String,
-    badge: Boolean = true,
-) {
+private fun MarketChange(value: String) {
+    val c = MaterialTheme.colorScheme
     val tint =
         when {
-            value == "—" || value.isBlank() -> MaterialTheme.colorScheme.onSurfaceVariant
-            value.startsWith("−") ||
-                value.startsWith("-") -> MaterialTheme.colorScheme.error
-            else -> MaterialTheme.colorScheme.primary
+            value.startsWith("−") || value.startsWith("-") -> c.error
+            value.startsWith("+") -> c.primary
+            else -> c.onSurfaceVariant
         }
-    Text(
-        value,
-        color = tint,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier =
-            if (badge) {
-                Modifier
-                    .clip(
-                        RoundedCornerShape(3.dp),
-                    ).background(tint.copy(alpha = .17f))
-                    .padding(horizontal = 3.dp, vertical = 1.dp)
-            } else {
-                Modifier
-            },
-    )
+    Text(value.ifBlank { "—" }, color = tint, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
@@ -377,78 +404,137 @@ private fun MarketCoinList(
     coins: List<ModelMarketCoin>,
     emptyMessage: String,
     onAction: (ModelMainAction) -> Unit,
-    canToggleFavorites: Boolean = false,
-    section: String = "list",
+    canToggleFavorites: Boolean,
+    section: String,
+    wide: Boolean,
 ) {
-    MarketCard(gap = 0) {
-        if (coins.isEmpty()) {
-            Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // On narrow screens and at larger text sizes, the full quote belongs below the coin's identity.
-                val stacked = maxWidth < 300.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-                val quoteWidth = maxWidth * .55f
-                Column {
-                    coins.forEachIndexed { index, coin ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
-                                .testTag("market-$section-${coin.identity.id}")
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(11.dp),
-                        ) {
-                            ModelCoinLogo(coin.identity)
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    coin.identity.ticker,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    coin.chain?.let { "${coin.identity.name} · $it" } ?: coin.identity.name,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = if (stacked) 2 else 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (stacked) MarketCoinQuote(coin, Modifier.padding(top = 4.dp), stacked = true)
-                            }
-                            if (!stacked) MarketCoinQuote(coin, Modifier.widthIn(max = quoteWidth))
-                            if (canToggleFavorites) FavoriteStar(coin, true, onAction)
-                        }
-                        if (index < coins.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = .5.dp)
-                    }
+    if (coins.isEmpty()) {
+        Text(
+            emptyMessage,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 12.dp),
+        )
+        return
+    }
+    val c = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        // State and price stay below identity on small phones or with large system text.
+        val stacked = maxWidth < 345.dp * fontScale
+        val hasChanges = coins.any { it.change.isNotBlank() && it.change != "—" }
+        val table = wide && maxWidth >= 610.dp * fontScale
+        val showTrend = table && coins.any { it.sparkline.isNotEmpty() }
+        val priceWidth = 136.dp * fontScale
+        val changeWidth = 90.dp * fontScale
+        val trendWidth = 110.dp
+        val starWidth = 48.dp
+        val compactQuoteWidth = maxWidth * .46f
+        Column {
+            if (table) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.weight(1f)) { MarketColumnLabel("Asset") }
+                    MarketColumnLabel("Unit price", Modifier.width(priceWidth), TextAlign.End)
+                    if (hasChanges) MarketColumnLabel("24h change", Modifier.width(changeWidth), TextAlign.End)
+                    if (showTrend) MarketColumnLabel("24h trend", Modifier.width(trendWidth), TextAlign.End)
+                    if (canToggleFavorites) MarketColumnLabel("Star", Modifier.width(starWidth), TextAlign.Center)
                 }
+                HorizontalDivider(color = c.outlineVariant)
+            }
+            coins.forEachIndexed { index, coin ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
+                        .testTag("market-$section-${coin.identity.id}")
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ModelCoinLogo(coin.identity)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            coin.identity.ticker,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            coin.chain?.let { "${coin.identity.name} · $it" } ?: coin.identity.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.onSurfaceVariant,
+                            maxLines = if (stacked) 2 else 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (stacked) MarketCoinQuote(coin, Modifier.padding(top = 2.dp), start = true)
+                    }
+                    if (!stacked) {
+                        MarketCoinQuote(
+                            coin,
+                            if (table) Modifier.width(priceWidth) else Modifier.widthIn(max = compactQuoteWidth),
+                            includeChange = !table,
+                        )
+                    }
+                    if (table && hasChanges) {
+                        Column(Modifier.width(changeWidth), horizontalAlignment = Alignment.End) { MarketChange(coin.change) }
+                    }
+                    if (showTrend) {
+                        val tint = if (coin.change.startsWith("-") || coin.change.startsWith("−")) c.error else c.primary
+                        MarketChart(
+                            coin.sparkline,
+                            Modifier.width(trendWidth).height(30.dp),
+                            tint,
+                            labels = false,
+                            smooth = coin.smoothChart,
+                        )
+                    }
+                    if (canToggleFavorites) FavoriteStar(coin, true, onAction)
+                }
+                if (index < coins.lastIndex) HorizontalDivider(color = c.outlineVariant, thickness = .5.dp)
             }
         }
     }
 }
 
 @Composable
+private fun MarketColumnLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    align: TextAlign = TextAlign.Start,
+) {
+    Text(
+        text,
+        modifier,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium,
+        textAlign = align,
+    )
+}
+
+@Composable
 private fun MarketCoinQuote(
     coin: ModelMarketCoin,
     modifier: Modifier,
-    stacked: Boolean = false,
+    start: Boolean = false,
+    includeChange: Boolean = true,
 ) {
     Column(
         modifier,
-        horizontalAlignment = if (stacked) Alignment.Start else Alignment.End,
+        horizontalAlignment = if (start) Alignment.Start else Alignment.End,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(
             coin.price,
-            modifier = if (stacked) Modifier.fillMaxWidth() else Modifier,
             color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = if (start) TextAlign.Start else TextAlign.End,
         )
-        if (coin.change.isNotBlank() && coin.change != "—") MarketChange(coin.change)
+        coin.priceStatus?.let { MarketColumnLabel(it, align = if (start) TextAlign.Start else TextAlign.End) }
+        if (includeChange && coin.change.isNotBlank() && coin.change != "—") MarketChange(coin.change)
     }
 }

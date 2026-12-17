@@ -89,7 +89,7 @@ internal fun CoinDetailTabs(
                                 .background(if (selected) colors.surfaceVariant else Color.Transparent)
                                 .border(1.dp, colors.surfaceVariant, CircleShape)
                                 .selectable(selected = selected, role = Role.Tab) { onSelect(tab) }
-                                .testTag("detail-${tab.label}")
+                                .testTag("detail-${tab.testName}")
                                 .padding(horizontal = inset, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {

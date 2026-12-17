@@ -1,5 +1,9 @@
 package io.valroot.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -120,9 +124,22 @@ class MarketDiscoveryTest {
                 val opened = mutableListOf<String>()
                 runDesktopComposeUiTest(width = 420, height = 900) {
                     setContent {
-                        CoinSearchDialog(app, host, app.market.overview(), app.snapshot(), emptySet(), { favorites += it }, {
-                            opened += it.asset.value
-                        }) {}
+                        var query by remember { mutableStateOf("") }
+                        val overview = remember { app.market.overview() }
+                        val snapshot = remember { app.snapshot() }
+                        MarketCoinSearch(
+                            app,
+                            host,
+                            overview,
+                            snapshot,
+                            emptySet(),
+                            { favorites += it },
+                            { opened += it.asset.value },
+                            query,
+                            { query = it },
+                            true,
+                            {},
+                        )
                     }
                     onNodeWithTag("coin-search-field").performTextInput("jito")
                     waitUntil(
@@ -233,18 +250,20 @@ class MarketDiscoveryTest {
             ModelWorkspaceRestorationTest.RestorationHost().use { host ->
                 val app = PortfolioApplication(db) { System.currentTimeMillis() }
                 app.demo.seed()
-                val opened = mutableListOf<AssetId>()
+                app.settings.updateOnboarding(OnboardingAction.Skip)
                 runDesktopComposeUiTest(width = 420, height = 800) {
-                    setContent {
-                        CoinSearchDialog(app, host, app.market.overview(), app.snapshot(), emptySet(), {}, {
-                            opened += it.asset
-                        }) {}
-                    }
-                    onNodeWithTag("coin-search-field").performTextInput("bitcoin")
+                    setContent { ValrootApp(app, host) }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-search-field").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("coin-search-field").performClick().performTextInput("bitcoin")
                     onNodeWithText("On this device").assertIsDisplayed()
                     onNodeWithText("CoinGecko catalog").assertIsDisplayed()
                     onNodeWithTag("coin-local-bitcoin:btc").performClick()
-                    runOnIdle { assertEquals(listOf(AssetId("bitcoin:btc")), opened) }
+                    onNodeWithTag("coin-unit-price").assertIsDisplayed()
+                    onNodeWithTag("model-back").performClick()
+                    onNodeWithTag("coin-local-bitcoin:btc").assertIsDisplayed()
+                    onNodeWithTag("coin-search-clear").performClick()
+                    onNodeWithTag("coin-local-bitcoin:btc").assertDoesNotExist()
+                    assertFalse(app.market.consent())
                 }
             }
         }
@@ -320,7 +339,11 @@ class MarketDiscoveryTest {
                     assertEquals(1, refreshes)
                     assertTrue(app.market.consent())
                     onNodeWithTag("market-load").assertDoesNotExist()
-                    assertEquals(2, onAllNodesWithText(MARKET_UNIVERSE).fetchSemanticsNodes().size)
+                    onNodeWithTag("market-ranking-gainers").performScrollTo().performClick().assertIsSelected()
+                    onNodeWithText(MARKET_UNIVERSE).assertIsDisplayed()
+                    onNodeWithTag("market-ranking-losers").performScrollTo().performClick().assertIsSelected()
+                    onNodeWithText(MARKET_UNIVERSE).assertIsDisplayed()
+                    onNodeWithTag("market-ranking-top").performScrollTo().performClick().assertIsSelected()
                     onNodeWithTag("model-content").performScrollToNode(hasTestTag("favorite-coingecko:pepe"))
                     onNodeWithTag("favorite-coingecko:pepe").performClick()
                     waitUntil(timeoutMillis = 10_000) { AssetId("coingecko:pepe") in app.market.favorites() }
@@ -329,6 +352,12 @@ class MarketDiscoveryTest {
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-market-source").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("Market Cap Rank").assertExists()
                     onNodeWithText("#2").assertExists()
+                    onNodeWithTag("coin-detail-favorite").performClick()
+                    val ethereum = AssetId("coingecko:ethereum")
+                    waitUntil(timeoutMillis = 10_000) { ethereum in app.market.favorites() }
+                    onNodeWithTag("model-back").performClick()
+                    onNodeWithTag("market-view-favorites").performClick().assertIsSelected()
+                    onNodeWithTag("market-favorites-${ethereum.value}").assertIsDisplayed()
                 }
             }
         }
@@ -349,6 +378,10 @@ class MarketDiscoveryTest {
                     setContent { ValrootApp(app, host) }
                     val eth = "market-favorites-coingecko:ethereum"
                     val sol = "market-favorites-coingecko:solana"
+                    waitUntil(
+                        timeoutMillis = 10_000,
+                    ) { onAllNodesWithTag("market-view-favorites").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("market-view-favorites").performClick().assertIsSelected()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(eth).fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag(sol).assertExists()
                     onNodeWithTag("market-favorites-filter-toggle").performScrollTo().performClick()

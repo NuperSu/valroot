@@ -2,17 +2,18 @@ package io.valroot.ui.model
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,15 +21,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -37,8 +43,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -66,6 +72,8 @@ data class ChartData(
     val breakBefore: Set<Int> = emptySet(),
     /** Context shown alongside the selected sample. */
     val pointNotes: Map<Int, String> = emptyMap(),
+    /** Exact display text for a selected line observation; Float/Double still drive drawing only. */
+    val exactValueAt: ((Int) -> String?)? = null,
 ) {
     init {
         require(values.size == times.size)
@@ -172,7 +180,7 @@ internal fun chartSummary(
 }
 
 /**
- * A line or candle chart that shows the value under the pointer: hover with a mouse, or touch and drag. The tooltip
+ * A line or candle chart that shows the value under the pointer: hover with a mouse, drag, or use arrow keys. The readout
  * gives the value, its change since the first value in its segment, and the time. Candles are drawn only from [ChartData.candles];
  * without them the chart draws its line.
  */
@@ -186,11 +194,11 @@ fun ModelInteractiveChart(
     smooth: Boolean = false,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val known = data.known
+    val known = remember(data.values) { data.known }
 
     fun lineColor(index: Int) = if (data.segmentFalls(index)) falling else tint
     val candles = if (style == ChartStyle.CANDLES) data.candles.orEmpty() else emptyList()
-    val knownCandles = candles.filterNotNull()
+    val knownCandles = remember(candles) { candles.filterNotNull() }
     val candleMode = knownCandles.isNotEmpty()
     // Changes are measured from the range's first price: the first candle's open, or the line's first value.
     val first = if (candleMode) knownCandles.first().open else data.values.firstOrNull { it != null }
@@ -198,6 +206,8 @@ fun ModelInteractiveChart(
     val high = if (candleMode) knownCandles.maxOf { it.high } else known.maxOrNull()
     // Keyed on the numbers, not on the formatting lambdas, which callers may recreate on every recomposition.
     var selected by remember(data.values, data.times, candleMode) { mutableStateOf<Int?>(null) }
+    var keyboardSelection by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     val slots = if (candleMode) candles.size else data.values.size
 
     fun y(
@@ -209,200 +219,245 @@ fun ModelInteractiveChart(
 
     // The change since the range's first value; none when the values may not be compared.
     fun percent(value: Double): String? = chartPercent(first, value)
-    val summary = chartSummary(data, candles)
-    BoxWithConstraints(modifier.testTag("interactive-chart").semantics { contentDescription = summary }) {
-        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
-        Canvas(
-            Modifier
-                .fillMaxSize()
-                .padding(vertical = 20.dp)
-                .pointerInput(slots) {
-                    awaitPointerEventScope {
-                        // A touch scrubs once it moves sideways; a drag that goes up or down first scrolls the page.
-                        var origin: Offset? = null
-                        var scrubbing = false
-                        var scrolling = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull() ?: continue
-
-                            fun select() {
-                                if (slots < 2) return
-                                val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                                selected =
-                                    if (candleMode) {
-                                        (fraction * slots).toInt().coerceIn(0, slots - 1)
-                                    } else {
-                                        (fraction * (slots - 1)).roundToInt()
-                                    }
+    val summary = remember(data, candles) { chartSummary(data, candles) }
+    val readout =
+        selected?.let { index ->
+            if (candleMode) {
+                candles.getOrNull(index)?.let { candle ->
+                    listOf(
+                        "O ${label(candle.open)}  C ${label(candle.close)}",
+                        "H ${label(candle.high)}  L ${label(candle.low)}",
+                        listOfNotNull(percent(candle.close), data.formatTime(candle.start)).joinToString(" · ") + " – " +
+                            if (candle.forming) "now" else data.formatTime(candle.end),
+                    )
+                } ?: listOf(
+                    "No price in this period",
+                    data.times
+                        .getOrNull(index)
+                        ?.let(data.formatTime)
+                        .orEmpty(),
+                )
+            } else {
+                val value = data.values.getOrNull(index)
+                val time =
+                    data.times
+                        .getOrNull(index)
+                        ?.let(data.formatTime)
+                        .orEmpty()
+                if (value == null) {
+                    listOf("No value", time)
+                } else {
+                    val amount = if (data.hideValues) HIDDEN else data.exactValueAt?.invoke(index) ?: label(value)
+                    listOfNotNull(
+                        listOfNotNull(amount, data.segmentPercent(index)).joinToString(" · "),
+                        time,
+                        data.pointNotes[index],
+                    )
+                }
+            }
+        }
+    val fontScale = LocalDensity.current.fontScale
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(
+            modifier
+                .testTag("interactive-chart")
+                .semantics {
+                    contentDescription = summary
+                    if (keyboardSelection && readout != null) stateDescription = readout.joinToString(". ")
+                }.onFocusChanged {
+                    focused = it.isFocused
+                    if (!it.isFocused && keyboardSelection) {
+                        selected = null
+                        keyboardSelection = false
+                    }
+                }.onKeyEvent {
+                    if (slots < 2 || it.type != KeyEventType.KeyDown) {
+                        false
+                    } else {
+                        val next =
+                            when (it.key) {
+                                Key.DirectionLeft -> (selected ?: slots).minus(1).coerceAtLeast(0)
+                                Key.DirectionRight -> ((selected ?: -1) + 1).coerceAtMost(slots - 1)
+                                else -> null
                             }
-                            if (change.type != PointerType.Touch) {
+                        if (next == null) {
+                            false
+                        } else {
+                            keyboardSelection = true
+                            selected = next
+                            true
+                        }
+                    }
+                }.focusable(enabled = slots >= 2),
+        ) {
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 10.dp)
+                    .pointerInput(data.values, data.times, slots, candleMode) {
+                        awaitPointerEventScope {
+                            // A touch scrubs once it moves sideways; a drag that goes up or down first scrolls the page.
+                            var origin: Offset? = null
+                            var scrubbing = false
+                            var scrolling = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull() ?: continue
+
+                                fun select() {
+                                    if (slots < 2 || size.width < 1) return
+                                    keyboardSelection = false
+                                    val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                    selected =
+                                        if (candleMode) {
+                                            (fraction * slots).toInt().coerceIn(0, slots - 1)
+                                        } else {
+                                            (fraction * (slots - 1)).roundToInt()
+                                        }
+                                }
+                                if (change.type != PointerType.Touch) {
+                                    when (event.type) {
+                                        PointerEventType.Exit -> if (!keyboardSelection) selected = null
+                                        PointerEventType.Enter, PointerEventType.Press, PointerEventType.Move -> select()
+                                        else -> Unit
+                                    }
+                                    continue
+                                }
                                 when (event.type) {
-                                    PointerEventType.Exit -> selected = null
-                                    PointerEventType.Enter, PointerEventType.Press, PointerEventType.Move -> select()
+                                    PointerEventType.Press -> {
+                                        origin = change.position
+                                        scrubbing = false
+                                        scrolling = false
+                                        select()
+                                    }
+                                    PointerEventType.Move ->
+                                        if (change.pressed && !scrolling) {
+                                            val start = origin ?: change.position
+                                            val across = abs(change.position.x - start.x)
+                                            val down = abs(change.position.y - start.y)
+                                            if (!scrubbing && down > viewConfiguration.touchSlop && down > across) {
+                                                scrolling = true
+                                                selected = null
+                                            } else if (!scrubbing && across > viewConfiguration.touchSlop) {
+                                                scrubbing = true
+                                            }
+                                            if (scrubbing) {
+                                                select()
+                                                change.consume()
+                                            }
+                                        }
+                                    PointerEventType.Release -> {
+                                        selected = null
+                                        origin = null
+                                    }
                                     else -> Unit
                                 }
-                                continue
-                            }
-                            when (event.type) {
-                                PointerEventType.Press -> {
-                                    origin = change.position
-                                    scrubbing = false
-                                    scrolling = false
-                                    select()
-                                }
-                                PointerEventType.Move ->
-                                    if (change.pressed && !scrolling) {
-                                        val start = origin ?: change.position
-                                        val across = abs(change.position.x - start.x)
-                                        val down = abs(change.position.y - start.y)
-                                        if (!scrubbing && down > viewConfiguration.touchSlop && down > across) {
-                                            scrolling = true
-                                            selected = null
-                                        } else if (!scrubbing && across > viewConfiguration.touchSlop) {
-                                            scrubbing = true
-                                        }
-                                        if (scrubbing) {
-                                            select()
-                                            change.consume()
-                                        }
-                                    }
-                                PointerEventType.Release -> {
-                                    selected = null
-                                    origin = null
-                                }
-                                else -> Unit
                             }
                         }
-                    }
-                },
-        ) {
-            repeat(2) { row ->
-                val lineY = size.height * row
-                var x = 0f
-                while (x < size.width) {
-                    drawLine(muted, Offset(x, lineY), Offset(x + 1, lineY), 1f)
-                    x += 4.dp.toPx()
-                }
-            }
-            if (candleMode) {
-                val slot = size.width / candles.size
-                candles.forEachIndexed { index, candle ->
-                    if (candle == null) return@forEachIndexed
-                    val color = if (candle.close >= candle.open) tint else falling
-                    val center = slot * index + slot / 2
-                    drawLine(color, Offset(center, y(candle.high, size.height)), Offset(center, y(candle.low, size.height)), 1.2.dp.toPx())
-                    val top = y(maxOf(candle.open, candle.close), size.height)
-                    val bottom = y(minOf(candle.open, candle.close), size.height)
-                    drawRect(
-                        color,
-                        Offset(center - slot * 0.32f, top),
-                        Size(slot * 0.64f, (bottom - top).coerceAtLeast(1.5.dp.toPx())),
-                    )
-                }
-                selected?.let { index ->
-                    val x = slot * index + slot / 2
-                    drawLine(muted, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                }
-            } else {
-                val values = data.values
-                if (values.size < 2) return@Canvas
-                var start = 0
-                while (start < values.size) {
-                    while (start < values.size && values[start] == null) start++
-                    var end = start
-                    while (end < values.size && values[end] != null && (end == start || end !in data.breakBefore)) end++
-                    val line = lineColor(start)
-                    if (end - start >= 2) {
-                        val path = Path()
-                        for (i in start until end) {
-                            val x = size.width * i / values.lastIndex
-                            val y = y(values[i]!!, size.height)
-                            if (i == start) {
-                                path.moveTo(x, y)
-                            } else {
-                                val px = size.width * (i - 1) / values.lastIndex
-                                val py = y(values[i - 1]!!, size.height)
-                                if (smooth) path.cubicTo((px + x) / 2, py, (px + x) / 2, y, x, y) else path.lineTo(x, y)
-                            }
-                        }
-                        val area =
-                            Path().apply {
-                                addPath(path)
-                                lineTo(size.width * (end - 1) / values.lastIndex, size.height)
-                                lineTo(size.width * start / values.lastIndex, size.height)
-                                close()
-                            }
-                        drawPath(area, Brush.verticalGradient(listOf(line.copy(alpha = .2f), line.copy(alpha = 0f))))
-                        drawPath(path, line, style = Stroke(1.6.dp.toPx()))
-                    } else if (end - start == 1) {
-                        drawCircle(line, 2.dp.toPx(), Offset(size.width * start / values.lastIndex, y(values[start]!!, size.height)))
-                    }
-                    start = if (end < values.size && values[end] != null) end else end + 1
-                }
-                selected?.let { index ->
-                    val x = size.width * index / values.lastIndex
-                    drawLine(muted, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                    values[index]?.let { drawCircle(lineColor(index), 4.dp.toPx(), Offset(x, y(it, size.height))) }
-                }
-            }
-        }
-        if (selected == null) {
-            Text(label(high), color = muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.TopEnd))
-            Text(label(low), color = muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd))
-        }
-        selected?.let { index ->
-            val lines =
-                if (candleMode) {
-                    candles.getOrNull(index)?.let { candle ->
-                        listOf(
-                            "O ${label(candle.open)}  C ${label(candle.close)}",
-                            "H ${label(candle.high)}  L ${label(candle.low)}",
-                            listOfNotNull(percent(candle.close), data.formatTime(candle.start)).joinToString(" · ") + " – " +
-                                if (candle.forming) "now" else data.formatTime(candle.end),
-                        )
-                    } ?: listOf("No price in this period")
-                } else {
-                    val value = data.values.getOrNull(index)
-                    if (value == null) {
-                        listOf("No value", data.formatTime(data.times[index]))
-                    } else {
-                        listOfNotNull(
-                            listOfNotNull(
-                                label(value),
-                                data.segmentPercent(index),
-                            ).joinToString(" · "),
-                            data.formatTime(data.times[index]),
-                            data.pointNotes[index],
-                        )
-                    }
-                }
-            val fraction =
-                if (slots <= 1) {
-                    0f
-                } else if (candleMode) {
-                    (index + 0.5f) / slots
-                } else {
-                    index / (slots - 1f)
-                }
-            val bubbleWidth = with(LocalDensity.current) { 190.dp.toPx() }
-            val x = (fraction * widthPx - bubbleWidth / 2).coerceIn(0f, (widthPx - bubbleWidth).coerceAtLeast(0f))
-            Column(
-                Modifier
-                    .offset { IntOffset(x.roundToInt(), 0) }
-                    .widthIn(max = 190.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                    .testTag("chart-tooltip"),
+                    },
             ) {
-                lines.forEachIndexed { i, text ->
-                    Text(
-                        text,
-                        fontSize = if (i == 0) 13.sp else 11.sp,
-                        fontWeight = if (i == 0) FontWeight.Bold else FontWeight.Normal,
-                        color = if (i == 0) MaterialTheme.colorScheme.onSurface else muted,
-                    )
+                repeat(3) { row ->
+                    val lineY = size.height * row / 2
+                    drawLine(c.outlineVariant.copy(alpha = .62f), Offset(0f, lineY), Offset(size.width, lineY), 1.dp.toPx())
+                }
+                if (candleMode) {
+                    val slot = size.width / candles.size
+                    candles.forEachIndexed { index, candle ->
+                        if (candle == null) return@forEachIndexed
+                        val color = if (candle.close >= candle.open) tint else falling
+                        val center = slot * index + slot / 2
+                        drawLine(
+                            color,
+                            Offset(center, y(candle.high, size.height)),
+                            Offset(center, y(candle.low, size.height)),
+                            1.2.dp.toPx(),
+                        )
+                        val top = y(maxOf(candle.open, candle.close), size.height)
+                        val bottom = y(minOf(candle.open, candle.close), size.height)
+                        drawRect(
+                            color,
+                            Offset(center - slot * 0.32f, top),
+                            Size(slot * 0.64f, (bottom - top).coerceAtLeast(1.5.dp.toPx())),
+                        )
+                    }
+                    selected?.let { index ->
+                        val x = slot * index + slot / 2
+                        drawLine(muted, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                    }
+                } else {
+                    val values = data.values
+                    if (values.size < 2) return@Canvas
+                    var start = 0
+                    while (start < values.size) {
+                        while (start < values.size && values[start] == null) start++
+                        var end = start
+                        while (end < values.size && values[end] != null && (end == start || end !in data.breakBefore)) end++
+                        val line = lineColor(start)
+                        if (end - start >= 2) {
+                            val path = Path()
+                            for (i in start until end) {
+                                val x = size.width * i / values.lastIndex
+                                val y = y(values[i]!!, size.height)
+                                if (i == start) {
+                                    path.moveTo(x, y)
+                                } else {
+                                    val px = size.width * (i - 1) / values.lastIndex
+                                    val py = y(values[i - 1]!!, size.height)
+                                    if (smooth) path.cubicTo((px + x) / 2, py, (px + x) / 2, y, x, y) else path.lineTo(x, y)
+                                }
+                            }
+                            val area =
+                                Path().apply {
+                                    addPath(path)
+                                    lineTo(size.width * (end - 1) / values.lastIndex, size.height)
+                                    lineTo(size.width * start / values.lastIndex, size.height)
+                                    close()
+                                }
+                            drawPath(area, Brush.verticalGradient(listOf(line.copy(alpha = .08f), line.copy(alpha = 0f))))
+                            drawPath(path, line, style = Stroke(1.9.dp.toPx()))
+                        } else if (end - start == 1) {
+                            drawCircle(line, 2.dp.toPx(), Offset(size.width * start / values.lastIndex, y(values[start]!!, size.height)))
+                        }
+                        start = if (end < values.size && values[end] != null) end else end + 1
+                    }
+                    selected?.let { index ->
+                        val x = size.width * index / values.lastIndex
+                        drawLine(muted, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                        values[index]?.let { drawCircle(lineColor(index), 4.dp.toPx(), Offset(x, y(it, size.height))) }
+                    }
+                }
+            }
+        }
+        // The readout sits under the plot, stays in bounds near both edges, and never covers a candle.
+        // Reserve room for keyboard/hover/touch so inspecting a sample does not move neighboring content.
+        val reserved = if (candleMode || data.pointNotes.isNotEmpty()) 52.dp else 34.dp
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = reserved * fontScale.coerceAtLeast(1f)),
+        ) {
+            if (readout != null) {
+                Column(Modifier.testTag("chart-tooltip"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    readout.forEachIndexed { index, value ->
+                        Text(
+                            value,
+                            style = if (index == 0) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                            color = if (index == 0) c.onSurface else muted,
+                            fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+            } else if (focused && slots >= 2) {
+                Text("Use the arrow keys to inspect values.", color = muted, style = MaterialTheme.typography.bodySmall)
+            } else if (!data.hideValues && low != null && high != null) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text("Low ${label(low)}", color = muted, style = MaterialTheme.typography.labelMedium)
+                    Text("High ${label(high)}", color = muted, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

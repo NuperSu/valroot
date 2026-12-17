@@ -2,11 +2,13 @@ package io.valroot.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -66,6 +68,8 @@ internal fun ColumnScope.ModelCoinBranch(
     chartStyle: ChartStyle,
     timelineFilter: ActivityFilter,
     amountsHidden: Boolean,
+    favorite: Boolean,
+    onToggleFavorite: (() -> Unit)?,
     transactionScope: CoroutineScope,
     onChartStyle: (ChartStyle) -> Unit,
     onAdvanced: (Page) -> Unit,
@@ -296,24 +300,34 @@ internal fun ColumnScope.ModelCoinBranch(
                 } else {
                     "Market data only · no tracked holding"
                 },
-            metrics =
+            positionMetrics =
                 if (tracked) {
                     val value = if (coinSummary != null) coinSummary.value else asset.value
                     listOf(
                         ModelMetric("Owned", owned.hiddenIf(amountsHidden)),
-                        ModelMetric("Market Value", (value?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden)),
-                    ) +
-                        gains.map { if (it.value.endsWith("%")) it else it.copy(value = it.value.hiddenIf(amountsHidden)) }
-                } else if (listing != null) {
-                    listOf(
-                        ModelMetric("24h Change", percentChange(listing.change24h)),
-                        ModelMetric("7d Change", percentChange(listing.change7d)),
-                        ModelMetric("Market Cap", listing.marketCap?.let { compactMoney(it, data.currency) } ?: "—"),
-                        ModelMetric("Market Cap Rank", listing.rank?.let { "#$it" } ?: "—"),
+                        ModelMetric("Position value", (value?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden)),
                     )
                 } else {
                     emptyList()
                 },
+            metrics =
+                if (tracked) {
+                    gains.map { if (it.value.endsWith("%")) it else it.copy(value = it.value.hiddenIf(amountsHidden)) }
+                } else {
+                    emptyList()
+                },
+            marketMetrics =
+                listing
+                    ?.takeIf { marketOverview?.currency == data.currency }
+                    ?.let {
+                        listOf(
+                            ModelMetric("24h Change", percentChange(it.change24h)),
+                            ModelMetric("7d Change", percentChange(it.change7d)),
+                            ModelMetric("Market Cap", it.marketCap?.let { cap -> compactMoney(cap, data.currency) } ?: "—"),
+                            ModelMetric("Market Cap Rank", it.rank?.let { rank -> "#$rank" } ?: "—"),
+                        )
+                    }.orEmpty(),
+            favorite = favorite,
             hasHolding = tracked,
             chainRows =
                 coinSummary
@@ -437,6 +451,7 @@ internal fun ColumnScope.ModelCoinBranch(
         ),
         ModelCoinDetailActions(
             onBreakdown = { expanded = it },
+            onToggleFavorite = onToggleFavorite,
             onTab = { tab = it.name },
             onRange = onCoinRange,
             onChartStyle = onChartStyle,
@@ -523,7 +538,7 @@ internal fun ColumnScope.ModelCoinBranch(
                 MoreActionsPill(
                     "More transaction actions",
                     listOf(
-                        "How values are calculated" to { transactionExplanation = true },
+                        "How values are calculated" to { transactionExplanation = !transactionExplanation },
                         "Export as CSV" to {
                             val exportFilter = timelineFilter
                             val exportType = transactionType
@@ -559,6 +574,23 @@ internal fun ColumnScope.ModelCoinBranch(
                     ),
                 )
             }
+            if (transactionExplanation) {
+                Column(
+                    Modifier.testTag("coin-activity-explanation"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("About transaction values", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Average buy and sell prices exclude fees and use prices at the time of the trade. Pending and reversed " +
+                            "transactions are left out. The average shows how many trades had prices. Worth Now uses the current price. " +
+                            "Worth Then uses the recorded or saved price at the time of the trade. Neither is investment return. " +
+                            "A missing party, cost or price shows as —.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { transactionExplanation = false }) { Text("Hide explanation") }
+                }
+            }
             if (timelineLoading) Text("Updating saved transactions…")
             if (timelineError) TextButton(onClick = { timelineRetry++ }) { Text("Retry transactions") }
             exportMessage?.let { Text(it) }
@@ -592,9 +624,12 @@ internal fun ColumnScope.ModelCoinBranch(
     }
     if (ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL && asset.asset.value.startsWith("coingecko:")) {
         Text(
-            "Price, 7-day chart and market figures from CoinGecko, updated " +
-                (marketOverview?.markets?.observedAtMillis?.let(::relativeAgo) ?: "earlier") +
-                ".",
+            listOfNotNull(
+                "Market data from CoinGecko",
+                asset.price?.observedAtMillis?.let { "Quote observed ${relativeAgo(it)}" },
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("coin-market-source"),
         )
     } else if (ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL) {
@@ -616,7 +651,49 @@ internal fun ColumnScope.ModelCoinBranch(
         }
         if (priceLoading) Text("Loading saved price history…")
         if (priceError) TextButton(onClick = { priceRetry++ }) { Text("Retry saved price history") }
-        TextButton(onClick = { priceDetails = true }) { Text("Saved price sources") }
+        TextButton(
+            onClick = { priceDetails = !priceDetails },
+            modifier = Modifier.testTag("coin-price-sources-toggle"),
+        ) { Text(if (priceDetails) "Hide saved price sources" else "Saved price sources") }
+        if (priceDetails) {
+            val observations =
+                remember(prices) {
+                    prices.mapNotNull { it.price }.distinctBy { it.id }.sortedByDescending { it.validAtMillis }
+                }
+            var showAll by remember(asset.asset, coinRange) { mutableStateOf(false) }
+            Column(
+                Modifier.fillMaxWidth().testTag("coin-price-sources"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Saved unit-price observations", style = MaterialTheme.typography.titleSmall)
+                if (observations.isEmpty()) {
+                    Text("No eligible saved observations in this range.", style = MaterialTheme.typography.bodySmall)
+                }
+                (if (showAll) observations else observations.take(6)).forEach { observation ->
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        "${quotePrice(observation.price.value, observation.price.quoteAssetId)} per unit",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    val source = if (observation.manual) "Saved override" else observation.providerId?.value?.let(::providerName)
+                    Text(
+                        "${source ?: "Source unavailable"} · ${dateTime(observation.validAtMillis)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "Observed ${dateTime(observation.observedAtMillis)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (observations.size > 6) {
+                    TextButton(onClick = { showAll = !showAll }) {
+                        Text(if (showAll) "Show fewer observations" else "Show all ${observations.size} observations")
+                    }
+                }
+            }
+        }
         if (asset.price?.manual == true) {
             TextButton(
                 onClick = { replaceOverride = true },

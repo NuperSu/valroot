@@ -365,10 +365,13 @@ private fun ColumnScope.CoinDetail(
             mark = coin.identity.mark,
             logoColor = coin.identity.color,
             portfolio = portfolio,
-            metrics =
+            positionMetrics =
                 listOf(
                     ModelMetric("Owned", "0.0009934"),
-                    ModelMetric("Market Value", "$77.52"),
+                    ModelMetric("Position value", "$77.52"),
+                ),
+            metrics =
+                listOf(
                     ModelMetric("Total Gains", "+$7.52", ModelChangeTone.POSITIVE),
                     ModelMetric("Total Cost Basis", "$70.00"),
                     ModelMetric("Unrealized Gain", "+$7.52", ModelChangeTone.POSITIVE),

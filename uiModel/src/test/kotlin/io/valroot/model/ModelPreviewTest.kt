@@ -52,16 +52,19 @@ class ModelPreviewTest {
                     capture(page.name.lowercase())
                     if (page == ModelPage.MAIN) {
                         onNodeWithText("Your Portfolio").assertDoesNotExist()
-                        for (heading in listOf(
-                            "Favorites",
-                            "Trending",
-                            "Top Gainers",
-                            "Top Losers",
-                            "VALROOT · DESIGN PREVIEW · SAMPLE DATA",
+                        for ((ranking, heading) in listOf(
+                            "trending" to "Trending coins",
+                            "gainers" to "Top Gainers",
+                            "losers" to "Top Losers",
                         )) {
-                            onNodeWithTag("model-content").performScrollToNode(hasText(heading))
-                            capture("main-${heading.lowercase().replace(' ', '-').take(20)}")
+                            onNodeWithTag("market-ranking-$ranking").performScrollTo().performClick()
+                            onNodeWithText(heading).assertIsDisplayed()
+                            capture("main-$ranking")
                         }
+                        onNodeWithTag("market-view-favorites").performScrollTo().performClick()
+                        capture("main-favorites")
+                        onNodeWithTag("market-view-discover").performScrollTo().performClick()
+                        onNodeWithTag("market-ranking-top").performScrollTo().performClick()
                     }
                     if (page == ModelPage.INSIGHTS) {
                         for (heading in listOf(

@@ -5,17 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.MarketOverview
 import io.valroot.core.application.PortfolioSnapshot
@@ -85,7 +81,7 @@ private fun localCoinResults(
 }
 
 @Composable
-internal fun CoinSearchDialog(
+internal fun MarketCoinSearch(
     app: io.valroot.core.application.PortfolioApplication,
     host: PlatformActions,
     overview: MarketOverview?,
@@ -93,18 +89,27 @@ internal fun CoinSearchDialog(
     favorites: Set<AssetId>,
     onFavorite: (AssetId) -> Unit,
     onOpen: (AssetValuation) -> Unit,
-    onClose: () -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
+    focusRequested: Boolean,
+    onFocusHandled: () -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<CoinSearchResult>()) }
     var catalogStatus by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var opening by remember { mutableStateOf<String?>(null) }
+    var opening by remember { mutableStateOf<Any?>(null) }
+    var linking by remember { mutableStateOf(emptySet<String>()) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     val consent = overview?.consent == true
     val text = query.trim()
     val local = remember(data, text) { localCoinResults(data, text) }
+    var visible by remember(text) { mutableStateOf(12) }
+    DisposableEffect(text, consent) {
+        // Discard a details response after changing the query or leaving this screen.
+        onDispose { opening = null }
+    }
     LaunchedEffect(text, consent, local, data.valuations, overview?.assetKeys) {
         results = emptyList()
         catalogStatus = null
@@ -137,7 +142,12 @@ internal fun CoinSearchDialog(
                 else -> null
             }
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(focusRequested) {
+        if (focusRequested) {
+            if (focus.requestFocus()) keyboard?.show()
+            onFocusHandled()
+        }
+    }
 
     fun open(result: CoinSearchResult) {
         val coinId = result.coin.coinId
@@ -157,9 +167,11 @@ internal fun CoinSearchDialog(
             onOpen(known)
             return
         }
-        opening = coinId
+        val request = Any()
+        opening = request
         message = null
         host.fetchMarketCoin(coinId) { lookup ->
+            if (opening !== request) return@fetchMarketCoin
             opening = null
             when (lookup) {
                 is CoinLookup.Found ->
@@ -185,6 +197,9 @@ internal fun CoinSearchDialog(
             return
         }
         // A coin no list holds is linked for prices first, so Favorites can show it.
+        val key = result.coin.coinId
+        if (key in linking) return
+        linking = linking + key
         scope.launch {
             try {
                 val linked = withContext(host.dispatcher) { app.market.coinAsset(result.coin) }
@@ -195,64 +210,82 @@ internal fun CoinSearchDialog(
                 throw cancelled
             } catch (_: Exception) {
                 message = "Could not add ${result.coin.name} to Favorites."
+            } finally {
+                linking = linking - key
             }
         }
     }
-    Dialog(onDismissRequest = onClose) {
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.testTag("coin-search")) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Search coins", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onClose) { Text("Close") }
+    Column(Modifier.fillMaxWidth().testTag("coin-search"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = {
+                opening = null
+                onQuery(it)
+            },
+            label = { Text("Search coins") },
+            placeholder = { Text("Name or symbol") },
+            singleLine = true,
+            keyboardOptions = SearchKeyboard,
+            trailingIcon =
+                if (query.isNotEmpty()) {
+                    {
+                        TextButton(
+                            onClick = {
+                                opening = null
+                                onQuery("")
+                            },
+                            modifier = Modifier.testTag("coin-search-clear"),
+                        ) { Text("Clear") }
+                    }
+                } else {
+                    null
+                },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("coin-search-field"),
+        )
+        (message ?: "Opening coin…".takeIf { opening != null })?.let { SearchNote(it) }
+        if (text.isNotEmpty()) {
+            SearchSection("On this device")
+            if (local.isEmpty()) SearchNote("No matching holdings or saved prices.")
+            local.take(visible).forEach { result ->
+                androidx.compose.runtime.key(result.asset) {
+                    SearchCoinRow(
+                        result.symbol,
+                        "${result.name} · ${if (result.holding) "Holding" else "Saved price"}",
+                        result.name,
+                        result.asset in favorites,
+                        Modifier.testTag("coin-local-${result.asset.value}"),
+                        opening == null,
+                        { onOpen(result.valuation) },
+                        { onFavorite(result.asset) },
+                    )
                 }
-                OutlinedTextField(
-                    query,
-                    { query = it },
-                    label = { Text("Name or symbol") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("coin-search-field"),
-                )
-                (message ?: "Loading…".takeIf { opening != null })?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
-                    if (text.isNotEmpty()) {
-                        item { SearchSection("On this device") }
-                        if (local.isEmpty()) item { SearchNote("No matching holdings or saved prices.") }
-                        items(local, key = { "local-${it.asset.value}" }) { result ->
-                            SearchCoinRow(
-                                result.symbol,
-                                "${result.name} · ${if (result.holding) "Holding" else "Saved price"}",
-                                result.name,
-                                result.asset in favorites,
-                                Modifier.testTag("coin-local-${result.asset.value}"),
-                                opening == null,
-                                { onOpen(result.valuation) },
-                                { onFavorite(result.asset) },
-                            )
-                        }
-                        item { SearchSection("CoinGecko catalog") }
-                        if (!consent) {
-                            item { SearchNote("Turn on market data on Main to search the catalog.") }
-                        } else {
-                            catalogStatus?.let { status -> item { SearchNote(status) } }
-                            items(results, key = { it.coin.coinId }) { result ->
-                                SearchCoinRow(
-                                    result.coin.symbol.uppercase(),
-                                    listOfNotNull(result.coin.name, result.rank?.let { "#$it" }).joinToString(" · "),
-                                    result.coin.name,
-                                    result.asset != null && result.asset in favorites,
-                                    Modifier.testTag("coin-result-${result.coin.coinId}"),
-                                    opening == null,
-                                    { open(result) },
-                                    { toggle(result) },
-                                )
-                            }
-                        }
-                    } else {
-                        item { SearchNote("Search your holdings and saved prices by name or symbol.") }
+            }
+            SearchSection("CoinGecko catalog")
+            if (!consent) {
+                SearchNote("Market data is off. Search on this device still works.")
+            } else {
+                catalogStatus?.let { SearchNote(it) }
+                results.take(visible).forEach { result ->
+                    androidx.compose.runtime.key(result.coin.coinId) {
+                        SearchCoinRow(
+                            result.coin.symbol.uppercase(),
+                            listOfNotNull(result.coin.name, result.rank?.let { "#$it" }).joinToString(" · "),
+                            result.coin.name,
+                            result.asset != null && result.asset in favorites,
+                            Modifier.testTag("coin-result-${result.coin.coinId}"),
+                            opening == null,
+                            { open(result) },
+                            { toggle(result) },
+                            favoriteEnabled = result.coin.coinId !in linking,
+                        )
                     }
                 }
+            }
+            if (local.size > visible || results.size > visible) {
+                TextButton(
+                    onClick = { visible += 12 },
+                    modifier = Modifier.testTag("coin-search-more"),
+                ) { Text("Show more results") }
             }
         }
     }
@@ -278,6 +311,7 @@ private fun SearchCoinRow(
     enabled: Boolean,
     onOpen: () -> Unit,
     onFavorite: () -> Unit,
+    favoriteEnabled: Boolean = true,
 ) {
     Row(
         modifier.fillMaxWidth().clickable(role = Role.Button, enabled = enabled, onClick = onOpen).padding(vertical = 4.dp),
@@ -289,6 +323,7 @@ private fun SearchCoinRow(
         }
         TextButton(
             onClick = onFavorite,
+            enabled = favoriteEnabled,
             modifier =
                 Modifier.semantics {
                     contentDescription = if (favorite) "Remove $name from Favorites" else "Add $name to Favorites"
