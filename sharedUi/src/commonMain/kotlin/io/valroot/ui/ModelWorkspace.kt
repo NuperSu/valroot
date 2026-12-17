@@ -172,6 +172,8 @@ internal fun ModelWorkspace(
     val marketOverviewState = remember(app) { mutableStateOf<MarketOverview?>(null) }
     var marketOverview by marketOverviewState
     var coinSearch by rememberSaveable { mutableStateOf(false) }
+    // Null means collapsed. Retain the query when a coin detail replaces Main.
+    val favoritesFilterState = rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(app, dataRevision, snapshot?.currency) {
         marketOverview = host.loadOrNull { app.market.overview() } ?: marketOverview
     }
@@ -664,6 +666,7 @@ internal fun ModelWorkspace(
                     onConnectBitcoin = onConnectBitcoin,
                     hiddenReviewState = hiddenReviewState,
                     marketOverviewState = marketOverviewState,
+                    favoritesFilterState = favoritesFilterState,
                     accountingState = accountingController.report,
                     accountingError = accountingController.error.value,
                     currencyMenuState = currencyMenuState,

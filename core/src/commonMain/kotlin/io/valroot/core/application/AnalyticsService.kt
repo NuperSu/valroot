@@ -606,6 +606,7 @@ class AnalyticsService internal constructor(
         val projection = AccountHistoryProjection(db)
         val endpoints = app.bitcoin.providerEndpoints()
         val quote = app.assets.portfolioCurrency(portfolio)
+        val accountHoldings = holdingsByAccount(balance, catalog.accounts.map { it.id }.toSet(), quote, knownAt)
         val evmSynced =
             app.evm
                 .chainStates()
@@ -628,7 +629,7 @@ class AnalyticsService internal constructor(
                 catalog.targets.filter { it.accountId == account.id && (it.identity.networkId != BITCOIN_MAINNET || it.walletId == null) },
                 targets.count { it.walletId != null },
                 catalog.portfolios.filter { account.id in membership.getValue(it.id) }.map { it.label },
-                app.assets.valuations(balance.scoped { it.account == account.id }, quote, knownAt),
+                accountHoldings[account.id].orEmpty(),
                 accepted,
                 discovered &&
                     active.isNotEmpty() &&
@@ -637,6 +638,53 @@ class AnalyticsService internal constructor(
                 accepted?.let { endpoints[it.providerSourceId] },
                 lastSync(account.id, catalog.targets.filter { it.accountId == account.id && it.enabled }, accepted, evmSynced),
                 attention(account.id, catalog.targets.filter { it.accountId == account.id && it.enabled }),
+            )
+        }
+    }
+
+    /** Partition once. At a single instant the same asset uses the same metadata and price in every account. */
+    private fun holdingsByAccount(
+        balance: BalanceView,
+        accounts: Set<AccountId>,
+        quote: AssetId,
+        knownAt: Long,
+    ): Map<AccountId, List<AssetValuation>> {
+        val byAccount = mutableMapOf<AccountId, MutableMap<BalanceKey, ExactInteger>>()
+        val assets = mutableSetOf<AssetId>()
+        balance.quantities.forEach { (key, units) ->
+            if (key.account in accounts) {
+                byAccount.getOrPut(key.account) { mutableMapOf() }[key] = units
+                assets += key.asset
+            }
+        }
+        val hidden = app.assets.hiddenAmong(assets)
+        val visible = assets - hidden
+        val metadata =
+            market.metadataHistories(visible).mapValues { (_, history) ->
+                history.firstOrNull { it.effectiveAtMillis <= balance.atMillis }
+            }
+        val priced = market.basesWithPrices(visible, quote)
+        val policy = app.prices.policy(current = isCurrent(balance.atMillis, knownAt))
+        val prices = mutableMapOf<AssetId, PriceResult>()
+        val gaps = if (assets.any { it.value.startsWith("solana:mainnet/") }) solanaCoverage.read() else emptyMap()
+        return byAccount.mapValues { (_, quantities) ->
+            app.assets.valuations(
+                BalanceView(quantities, balance.coverage, balance.atMillis),
+                quote,
+                knownAt,
+                policy,
+                priceAt = { asset ->
+                    prices.getOrPut(asset) {
+                        if (asset in priced) {
+                            market.lookup(asset, quote, balance.atMillis, knownAt, policy)
+                        } else {
+                            PriceResult(PriceStatus.MISSING, null)
+                        }
+                    }
+                },
+                metadataAt = metadata::get,
+                solanaGaps = if (quantities.keys.any { it.asset.value.startsWith("solana:mainnet/") }) gaps else emptyMap(),
+                hiddenAssets = hidden,
             )
         }
     }

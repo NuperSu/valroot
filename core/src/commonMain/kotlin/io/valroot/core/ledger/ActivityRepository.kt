@@ -8,6 +8,8 @@ import io.valroot.core.model.EventId
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.SourceRecordId
 import io.valroot.core.storage.SqliteDatabase
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Append-only activity revisions retain decoder outcomes and manual edits separately. */
 class ActivityRepository(
@@ -141,12 +143,27 @@ class ActivityRepository(
         limit: Int = 128,
     ): List<Activity> {
         require(limit in 1..500)
-        val ids =
+        val rows =
             db.query(
-                "SELECT DISTINCT id FROM ledger_activities WHERE id > ? ORDER BY id LIMIT ?",
+                "SELECT a.* FROM (SELECT DISTINCT id FROM ledger_activities WHERE id > ? ORDER BY id LIMIT ?) page " +
+                    "CROSS JOIN ledger_activities a ON a.id=page.id AND " +
+                    "a.revision=(SELECT MAX(b.revision) FROM ledger_activities b WHERE b.id=page.id) ORDER BY page.id",
                 listOf(afterId?.value ?: "", limit.toString()),
             )
-        return ids.map { row -> requireNotNull(currentById(ActivityId(requireNotNull(row.single())))) }
+        return decodeCurrent(rows, pageOnly = true)
+    }
+
+    /** Batch an already ordered page of IDs, such as IDs sorted by pending status and time in the journal. */
+    internal fun currentByIds(ids: List<ActivityId>): List<Activity> {
+        if (ids.isEmpty()) return emptyList()
+        val rows =
+            db.query(
+                "SELECT a.* FROM json_each(?) page CROSS JOIN ledger_activities a ON a.id=page.value AND " +
+                    "a.revision=(SELECT MAX(b.revision) FROM ledger_activities b WHERE b.id=page.value) ORDER BY page.key",
+                listOf(JsonArray(ids.map { JsonPrimitive(it.value) }).toString()),
+            )
+        require(rows.size == ids.size) { "An activity in the page is missing" }
+        return decodeCurrent(rows, pageOnly = true)
     }
 
     fun currentById(id: ActivityId): Activity? =
@@ -176,28 +193,53 @@ class ActivityRepository(
             db.query(
                 "SELECT a.* FROM ledger_activities a WHERE a.revision=(SELECT MAX(b.revision) FROM ledger_activities b WHERE b.id=a.id) ORDER BY a.id",
             )
+        return decodeCurrent(rows, pageOnly = false)
+    }
+
+    private fun decodeCurrent(
+        rows: List<List<String?>>,
+        pageOnly: Boolean,
+    ): List<Activity> {
+        if (rows.isEmpty()) return emptyList()
         val latest = rows.associate { it[0]!! to it[1]!! }
+        // The page pins exact (ID, revision) pairs. JSON keeps the child reads at one bind even for a 500-row page.
+        val page =
+            if (pageOnly) {
+                JsonArray(latest.map { (id, revision) -> JsonArray(listOf(JsonPrimitive(id), JsonPrimitive(revision))) }).toString()
+            } else {
+                null
+            }
 
-        fun current(row: List<String?>) = latest[row[0]!!] == row[1]
+        fun children(
+            table: String,
+            fields: String,
+            order: String,
+        ): Sequence<List<String?>> =
+            if (page == null) {
+                db
+                    .query("SELECT activity_id, revision, $fields FROM $table ORDER BY activity_id, $order")
+                    .asSequence()
+                    .filter { latest[it[0]!!] == it[1] }
+            } else {
+                db
+                    .query(
+                        "SELECT activity_id, revision, $fields FROM json_each(?) page CROSS JOIN $table " +
+                            "ON activity_id=json_extract(page.value, '$[0]') AND revision=json_extract(page.value, '$[1]') " +
+                            "ORDER BY activity_id, $order",
+                        listOf(page),
+                    ).asSequence()
+            }
 
-        fun children(sql: String) = db.query(sql).filter(::current).groupBy { it[0]!! }
         val movements =
             children(
-                "SELECT activity_id, revision, event_id, account_id, asset_id, units, role, counterparty FROM ledger_movements " +
-                    "ORDER BY activity_id, revision, position",
-            )
-        val sources = children("SELECT activity_id, revision, source_id FROM ledger_sources ORDER BY activity_id, source_id")
-        val fees =
-            children(
-                "SELECT activity_id, revision, position, asset_id, units, reason FROM ledger_unallocated_fees " +
-                    "ORDER BY activity_id, revision, position",
-            )
+                "ledger_movements",
+                "event_id, account_id, asset_id, units, role, counterparty",
+                "revision, position",
+            ).groupBy { it[0]!! }
+        val sources = children("ledger_sources", "source_id", "source_id").groupBy { it[0]!! }
+        val fees = children("ledger_unallocated_fees", "position, asset_id, units, reason", "revision, position").groupBy { it[0]!! }
         val candidates =
-            db
-                .query(
-                    "SELECT activity_id, revision, fee_position, account_id FROM ledger_fee_candidates " +
-                        "ORDER BY activity_id, revision, fee_position, account_id",
-                ).filter(::current)
+            children("ledger_fee_candidates", "fee_position, account_id", "revision, fee_position, account_id")
                 .groupBy({ it[0]!! to it[2]!! }, { AccountId(it[3]!!) })
         return rows.map { row ->
             val id = row[0]!!

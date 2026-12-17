@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -59,9 +61,13 @@ fun ModelCostBasisSummary(
         val columns = if (fits == 3 && stats.size == 4) 2 else fits
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             MarketHeading("Cost basis and gains", method.uppercase())
-            stats.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { stat ->
+            stats.chunked(columns).forEachIndexed { rowIndex, row ->
+                val shareHeight = row.size > 1
+                // Measure the tallest card at the actual column widths; no placeholder lines in cards without detail.
+                val rowHeight = if (shareHeight) Modifier.height(IntrinsicSize.Min) else Modifier
+                val cardHeight = if (shareHeight) Modifier.fillMaxHeight() else Modifier
+                Row(Modifier.fillMaxWidth().then(rowHeight), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEachIndexed { columnIndex, stat ->
                         val tint =
                             when (stat.tone) {
                                 ModelChangeTone.POSITIVE -> c.primary
@@ -71,6 +77,8 @@ fun ModelCostBasisSummary(
                         Column(
                             Modifier
                                 .weight(1f)
+                                .then(cardHeight)
+                                .testTag("cost-basis-stat-${rowIndex * columns + columnIndex}")
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(c.surface)
                                 .padding(14.dp),

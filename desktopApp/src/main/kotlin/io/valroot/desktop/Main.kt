@@ -98,7 +98,9 @@ fun main(args: Array<String>) {
                     toolkit.addAWTEventListener(listener, java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK)
                     onDispose { toolkit.removeAWTEventListener(listener) }
                 }
-                ValrootApp(host.app.value, host, host.locked.value)
+                val locked = host.locked.value
+                DesktopLocalFilesHelp(visibleLocalFiles(directory, paths.cache, demo, locked)) { host.savedThemeKey }
+                ValrootApp(host.app.value, host, locked)
             }
         }
     }

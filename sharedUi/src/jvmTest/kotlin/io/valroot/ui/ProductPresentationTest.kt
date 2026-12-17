@@ -5,6 +5,7 @@ import io.valroot.core.application.HistoryPoint
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.ledger.ActivityKind
+import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
@@ -175,6 +176,32 @@ class ProductPresentationTest {
         assertEquals(ActivityFilter(asset = AssetId("BTC"), portfolio = portfolio, includeNetworkChoices = true), state.requestedFilter())
         assertNull(state.reduce(ProductEvent.ClearActivityAsset).requestedFilter().asset)
         assertEquals(ActivityFilter(portfolio = portfolio), state.reduce(ProductEvent.Navigate(Page.OVERVIEW)).requestedFilter())
+    }
+
+    @Test
+    fun clearingActivityFiltersRestartsAtFirstPageOfSamePortfolio() {
+        val portfolio = PortfolioId("selected")
+        val filtered =
+            ProductPresentation(
+                page = Page.ACTIVITY,
+                search = "deposit",
+                kind = ActivityKind.DEPOSIT,
+                activityStatus = ActivityStatus.CONFIRMED,
+                activityNetwork = "bitcoin",
+                activityAsset = AssetId("bitcoin:btc"),
+                offset = 50,
+                selectedAccount = AccountId("wallet"),
+                selectedPortfolio = portfolio,
+            )
+        val loaded = filtered.copy(snapshotFilter = filtered.requestedFilter())
+        val cleared = loaded.reduce(ProductEvent.ClearActivityFilters)
+
+        assertTrue(loaded.hasActivityFilters)
+        assertFalse(cleared.hasActivityFilters)
+        assertEquals(Page.ACTIVITY, cleared.page)
+        assertEquals(ActivityFilter(portfolio = portfolio, includeNetworkChoices = true), cleared.requestedFilter())
+        assertEquals(loaded.snapshotFilter, cleared.snapshotFilter)
+        assertEquals(cleared, cleared.reduce(ProductEvent.ClearActivityFilters))
     }
 
     @Test

@@ -132,6 +132,38 @@ class ActivityUiTest {
     }
 
     @Test
+    fun clearFiltersRestoresActivityAfterAnEmptySearch() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            TestHost().use { host ->
+                val app = PortfolioApplication(db) { System.currentTimeMillis() }
+                app.demo.seed()
+                val total = app.snapshot().activityTotal
+                runDesktopComposeUiTest(width = 360, height = 950) {
+                    setContent { ValrootApp(app, host) }
+                    openDemoCoin()
+                    onNodeWithText("Transactions").performScrollTo().performClick()
+                    onNodeWithText("Open in History").performScrollTo().performClick()
+                    onNodeWithText("Clear asset").assertIsDisplayed()
+                    onNodeWithText("Search activity").performTextInput("impossible activity query")
+                    onNodeWithTag("activity-kind-filter").performScrollTo().performClick()
+                    onNodeWithTag("kind-DEPOSIT").performClick()
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodesWithText("No matching activity").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    onNodeWithTag("activity-clear-filters").performScrollTo().performClick()
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodesWithText("$total activities · matching filters").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    onNodeWithTag("activity-clear-filters").assertDoesNotExist()
+                    onNodeWithText("Clear asset").assertDoesNotExist()
+                    onNodeWithText("impossible activity query").assertDoesNotExist()
+                    onNodeWithText("Type: All").assertIsDisplayed()
+                }
+            }
+        }
+    }
+
+    @Test
     fun activityNetworkMenuUsesRecordedSources() {
         BundledSqliteDatabase(":memory:").use { db ->
             TestHost().use { host ->
@@ -358,10 +390,11 @@ class ActivityUiTest {
                 }
                 runDesktopComposeUiTest(width = 1440, height = 1000) {
                     setContent { ValrootApp(app, host) }
+                    waitUntil(
+                        timeoutMillis = 30_000,
+                    ) { onAllNodesWithTag("model-menu", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
                     openAdvancedTools()
-                    waitUntil(timeoutMillis = 30_000) { onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty() }
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Advanced tools").onLast().performClick()
+                    waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("more-ACTIVITY").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("more-ACTIVITY").performClick()
                     waitUntil(
                         timeoutMillis = 30_000,

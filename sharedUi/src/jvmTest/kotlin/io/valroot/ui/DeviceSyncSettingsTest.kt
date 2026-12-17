@@ -2,6 +2,7 @@ package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -60,6 +61,56 @@ class DeviceSyncSettingsTest {
                 onNodeWithTag("sync-use-server").performScrollTo().performClick()
                 onNodeWithTag("device-sync-submit").performClick()
                 runOnIdle { assertEquals(mapOf("fixture" to true), submitted) }
+            }
+        }
+    }
+
+    @Test
+    fun failedSyncKeepsConflictChoicesVisibleAndEditableForRetry() {
+        TestHost().use { platform ->
+            val submitted = mutableListOf<Map<String, Boolean>>()
+            val conflict =
+                DeviceSyncConflict(
+                    "fixture",
+                    "Transaction correction",
+                    listOf("Amount" to "1 BTC"),
+                    listOf("Amount" to "2 BTC"),
+                )
+            val retryError = "Device sync could not finish. Check the connection and try again."
+            val host =
+                object : PlatformActions by platform {
+                    override fun syncDevices(
+                        url: String,
+                        username: String,
+                        webDavPassword: String,
+                        encryptionPassword: String,
+                        resolutions: Map<String, Boolean>,
+                        onResult: (DeviceSyncResult) -> Unit,
+                    ) {
+                        submitted += resolutions
+                        onResult(
+                            when (submitted.size) {
+                                1 -> DeviceSyncResult("Review transaction", listOf(conflict))
+                                2 -> DeviceSyncResult(retryError)
+                                else -> DeviceSyncResult("Device sync complete. Reconciled this device with the server.")
+                            },
+                        )
+                    }
+                }
+            runDesktopComposeUiTest(width = 360, height = 720) {
+                setContent { DeviceSyncDialog(host, {}, {}) }
+                onNodeWithTag("device-sync-url").performTextInput("https://sync.example/portfolio.valroot")
+                onNodeWithTag("device-sync-encryption-password").performScrollTo().performTextInput("fixture passphrase")
+                onNodeWithTag("device-sync-submit").performClick()
+                onNodeWithTag("sync-use-server").performScrollTo().performClick()
+                onNodeWithTag("device-sync-submit").performClick()
+
+                onNodeWithText(retryError).performScrollTo().assertExists()
+                onNodeWithText("Apply choices").assertExists()
+                onNodeWithTag("sync-use-server").performScrollTo().assertIsSelected()
+                onNodeWithTag("sync-use-local").performScrollTo().performClick()
+                onNodeWithTag("device-sync-submit").performClick()
+                runOnIdle { assertEquals(listOf(emptyMap(), mapOf("fixture" to true), mapOf("fixture" to false)), submitted) }
             }
         }
     }

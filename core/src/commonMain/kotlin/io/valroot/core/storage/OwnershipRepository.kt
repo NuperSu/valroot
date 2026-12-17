@@ -82,11 +82,17 @@ class OwnershipRepository(
 
     /** Reads within the caller’s existing transaction. */
     internal fun loadInTransaction(): OwnershipSnapshot {
+        val tagsByEntity = mutableMapOf<Pair<String, String>, MutableSet<String>>()
+        // Drive indexed lookups from the entities in the snapshot; skip stale or unknown tag rows.
+        db.query(TAGS_FOR_SNAPSHOT).forEach { (type, id, tag) ->
+            tagsByEntity.getOrPut(type!! to id!!) { linkedSetOf() }.add(tag!!)
+        }
+
         fun tags(
             type: String,
             id: String,
-        ): Set<String> =
-            db.query("SELECT tag FROM ownership_tags WHERE entity_type=? AND entity_id=?", listOf(type, id)).map { it[0]!! }.toSet()
+        ): Set<String> = tagsByEntity[type to id].orEmpty()
+
         val owners =
             db
                 .query(
@@ -144,3 +150,15 @@ class OwnershipRepository(
         return OwnershipSnapshot(owners, accounts, targets, portfolios)
     }
 }
+
+private val TAGS_FOR_SNAPSHOT =
+    """
+    SELECT t.entity_type, t.entity_id, t.tag
+    FROM (
+        SELECT 'owner' AS type, id FROM owners UNION ALL
+        SELECT 'account', id FROM accounts UNION ALL
+        SELECT 'target', id FROM targets UNION ALL
+        SELECT 'portfolio', id FROM portfolios
+    ) e CROSS JOIN ownership_tags t ON t.entity_type = e.type AND t.entity_id = e.id
+    ORDER BY t.entity_type, t.entity_id, t.tag
+    """.trimIndent()

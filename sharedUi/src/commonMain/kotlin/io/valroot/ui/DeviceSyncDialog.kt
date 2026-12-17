@@ -165,7 +165,8 @@ internal fun DeviceSyncDialog(
                             }
                         } else if (active) {
                             running = false
-                            conflicts = result.conflicts
+                            // Keep the current review visible unless the result supplies new conflicts.
+                            if (result.conflicts.isNotEmpty()) conflicts = result.conflicts
                             error = message
                         }
                     }

@@ -8,7 +8,11 @@ Valroot stores exact amounts in SQLite and keeps a versioned ledger with source 
 
 [Sync Android and desktop using your WebDAV server](docs/device-sync.md).
 
+See [Find a settings section, reset History filters, and filter Favorites](docs/guide/sprint-features.md) for three shortcuts that work on the device.
+
 ## Build and run
+
+Run these commands from the project root, including after extracting a source ZIP. The Gradle build does not require Git history. On Linux or macOS, run `chmod +x gradlew` if your extractor does not preserve executable permissions. On Windows, use `gradlew.bat` instead.
 
 Use OpenJDK 25. To build Android from a terminal, install the Android SDK command-line tools, set `ANDROID_HOME` to the SDK directory, and run `sdkmanager` from its `cmdline-tools/latest/bin` directory or add it to your `PATH`. Either set `JAVA_HOME` to OpenJDK 25 or put its `bin` directory on your `PATH`.
 

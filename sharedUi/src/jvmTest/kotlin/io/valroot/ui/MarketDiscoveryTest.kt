@@ -334,6 +334,57 @@ class MarketDiscoveryTest {
         }
     }
 
+    @Test fun favoritesFilterWorksWithSavedPricesAndDoesNotChangeSavedFavorites() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.market.setConsent(true)
+                app.market.refreshFeeds(::feeds)
+                app.market.setConsent(false)
+                val favorites = setOf(AssetId("coingecko:ethereum"), AssetId("coingecko:solana"))
+                app.market.setFavorites(favorites)
+
+                runDesktopComposeUiTest(width = 360, height = 850) {
+                    setContent { ValrootApp(app, host) }
+                    val eth = "market-favorites-coingecko:ethereum"
+                    val sol = "market-favorites-coingecko:solana"
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(eth).fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag(sol).assertExists()
+                    onNodeWithTag("market-favorites-filter-toggle").performScrollTo().performClick()
+                    val field = onNodeWithTag("market-favorites-filter").performScrollTo()
+                    field.performTextInput("  EtH  ")
+                    onNodeWithText("1 of 2 shown").assertExists()
+                    onNodeWithTag(sol).assertDoesNotExist()
+
+                    onNodeWithTag(eth).performScrollTo().performClick()
+                    onNodeWithTag("coin-unit-price").assertExists()
+                    onNodeWithTag("model-back").performClick()
+                    field.assertExists()
+                    onNodeWithText("1 of 2 shown").assertExists()
+                    onNodeWithTag(eth).assertExists()
+                    onNodeWithTag(sol).assertDoesNotExist()
+
+                    field.performScrollTo().performTextReplacement("not-a-coin")
+                    onNodeWithText("No favorites match this filter.").assertExists()
+                    onNodeWithTag(eth).assertDoesNotExist()
+                    onNodeWithTag("market-favorites-filter-clear").performClick()
+                    onNodeWithTag(eth).assertExists()
+                    onNodeWithTag(sol).assertExists()
+                    field.performTextReplacement("solana")
+                    onNodeWithTag(eth).assertDoesNotExist()
+                    onNodeWithTag(sol).assertExists()
+                    onNodeWithTag("market-favorites-filter-toggle").performClick()
+                    field.assertDoesNotExist()
+                    onNodeWithTag(eth).assertExists()
+                    onNodeWithTag(sol).assertExists()
+                    assertEquals(favorites, app.market.favorites())
+                    assertFalse(app.market.consent())
+                }
+            }
+        }
+    }
+
     @Test fun rateLimitedAndOfflineStatesKeepTheLastListsVisible() {
         BundledSqliteDatabase(":memory:").use { db ->
             ModelWorkspaceRestorationTest.RestorationHost().use { host ->

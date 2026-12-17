@@ -3,6 +3,7 @@ package io.valroot.ui.model
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -11,14 +12,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -81,6 +91,7 @@ sealed interface ModelMainAction {
 fun ModelMain(
     state: ModelMainState,
     wide: Boolean,
+    favoritesFilterState: MutableState<String?> = rememberSaveable { mutableStateOf<String?>(null) },
     onAction: (ModelMainAction) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -121,7 +132,7 @@ fun ModelMain(
             if (state.favorites.isEmpty()) {
                 Text(state.favoritesEmptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                MarketCoinList(state.favorites, state.favoritesEmptyMessage, onAction, state.canToggleFavorites, "favorites")
+                MarketFavorites(state, favoritesFilterState, onAction)
             }
         }
         if (state.showLiveSections) {
@@ -187,6 +198,59 @@ fun ModelMain(
             )
         }
     }
+}
+
+@Composable
+private fun MarketFavorites(
+    state: ModelMainState,
+    filterState: MutableState<String?>,
+    onAction: (ModelMainAction) -> Unit,
+) {
+    var query by filterState
+    val input = query
+    val text = input.orEmpty().trim()
+    val favorites = state.favorites
+    val visible =
+        if (text.isEmpty()) {
+            favorites
+        } else {
+            favorites.filter { coin ->
+                coin.identity.ticker.contains(text, ignoreCase = true) ||
+                    coin.identity.name.contains(text, ignoreCase = true)
+            }
+        }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val count =
+            when {
+                text.isNotEmpty() -> "${visible.size} of ${favorites.size} shown"
+                favorites.size == 1 -> "1 coin"
+                else -> "${favorites.size} coins"
+            }
+        Text(count, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(
+            onClick = { query = if (query == null) "" else null },
+            modifier = Modifier.testTag("market-favorites-filter-toggle"),
+        ) {
+            Text(if (input != null) "Hide filter" else "Filter favorites")
+        }
+    }
+    if (input != null) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { query = it },
+            label = { Text("Name or symbol") },
+            singleLine = true,
+            trailingIcon = {
+                if (input.isNotEmpty()) {
+                    TextButton(onClick = { query = "" }, modifier = Modifier.testTag("market-favorites-filter-clear")) {
+                        Text("Clear")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().testTag("market-favorites-filter"),
+        )
+    }
+    MarketCoinList(visible, "No favorites match this filter.", onAction, state.canToggleFavorites, "favorites")
 }
 
 @Composable
@@ -317,38 +381,74 @@ private fun MarketCoinList(
     section: String = "list",
 ) {
     MarketCard(gap = 0) {
-        if (coins.isEmpty()) Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        coins.forEachIndexed { index, coin ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) {
-                        onAction(ModelMainAction.OpenCoin(coin.identity))
-                    }.testTag("market-$section-${coin.identity.id}")
-                    .padding(
-                        vertical = 10.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(11.dp),
-            ) {
-                ModelCoinLogo(coin.identity)
-                Column(Modifier.weight(1f)) {
-                    Text(coin.identity.ticker, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(
-                        coin.chain?.let { "${coin.identity.name} · $it" } ?: coin.identity.name,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        if (coins.isEmpty()) {
+            Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // On narrow screens and at larger text sizes, the full quote belongs below the coin's identity.
+                val stacked = maxWidth < 300.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val quoteWidth = maxWidth * .55f
+                Column {
+                    coins.forEachIndexed { index, coin ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { onAction(ModelMainAction.OpenCoin(coin.identity)) }
+                                .testTag("market-$section-${coin.identity.id}")
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        ) {
+                            ModelCoinLogo(coin.identity)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    coin.identity.ticker,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    coin.chain?.let { "${coin.identity.name} · $it" } ?: coin.identity.name,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = if (stacked) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (stacked) MarketCoinQuote(coin, Modifier.padding(top = 4.dp), stacked = true)
+                            }
+                            if (!stacked) MarketCoinQuote(coin, Modifier.widthIn(max = quoteWidth))
+                            if (canToggleFavorites) FavoriteStar(coin, true, onAction)
+                        }
+                        if (index < coins.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = .5.dp)
+                    }
                 }
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(coin.price, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    if (coin.change.isNotBlank() && coin.change != "—") MarketChange(coin.change)
-                }
-                if (canToggleFavorites) FavoriteStar(coin, true, onAction)
             }
-            if (index < coins.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = .5.dp)
         }
+    }
+}
+
+@Composable
+private fun MarketCoinQuote(
+    coin: ModelMarketCoin,
+    modifier: Modifier,
+    stacked: Boolean = false,
+) {
+    Column(
+        modifier,
+        horizontalAlignment = if (stacked) Alignment.Start else Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            coin.price,
+            modifier = if (stacked) Modifier.fillMaxWidth() else Modifier,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        if (coin.change.isNotBlank() && coin.change != "—") MarketChange(coin.change)
     }
 }

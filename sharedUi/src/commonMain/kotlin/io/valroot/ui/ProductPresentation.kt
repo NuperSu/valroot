@@ -83,6 +83,15 @@ internal data class ProductPresentation(
     val selectedAsset: AssetValuation? = null,
     val detailAsset: AssetId? = null,
 ) {
+    val hasActivityFilters: Boolean
+        get() =
+            search.isNotEmpty() ||
+                kind != null ||
+                activityStatus != null ||
+                activityNetwork != null ||
+                activityAsset != null ||
+                selectedAccount != null
+
     fun requestedFilter(): ActivityFilter =
         if (page == Page.ACTIVITY) {
             ActivityFilter(
@@ -134,6 +143,8 @@ internal sealed interface ProductEvent {
 
     data object ClearActivityAsset : ProductEvent
 
+    data object ClearActivityFilters : ProductEvent
+
     data class Portfolio(
         val value: PortfolioId?,
     ) : ProductEvent
@@ -179,19 +190,14 @@ internal fun ProductPresentation.reduce(event: ProductEvent): ProductPresentatio
         is ProductEvent.Network -> copy(activityNetwork = event.value, offset = 0)
         is ProductEvent.Account -> copy(selectedAccount = event.value, offset = 0)
         is ProductEvent.AssetActivity ->
-            copy(
+            withoutActivityFilters().copy(
                 page = Page.ACTIVITY,
                 activityAsset = event.asset,
-                search = "",
-                kind = null,
-                activityStatus = null,
-                activityNetwork = null,
-                selectedAccount = null,
-                offset = 0,
                 selectedAsset = null,
                 detailAsset = null,
             )
         ProductEvent.ClearActivityAsset -> copy(activityAsset = null, offset = 0)
+        ProductEvent.ClearActivityFilters -> withoutActivityFilters()
         is ProductEvent.Portfolio ->
             copy(
                 selectedPortfolio = event.value,
@@ -223,6 +229,18 @@ internal fun ProductPresentation.reduce(event: ProductEvent): ProductPresentatio
             )
         is ProductEvent.Dialog -> copy(dialog = event.value)
     }
+
+/** Clear the History query without changing the surrounding workspace or its selected portfolio. */
+private fun ProductPresentation.withoutActivityFilters(): ProductPresentation =
+    copy(
+        search = "",
+        kind = null,
+        activityStatus = null,
+        activityNetwork = null,
+        activityAsset = null,
+        selectedAccount = null,
+        offset = 0,
+    )
 
 internal fun SourceWorkflow.productDialog(): ProductDialog =
     when (this) {

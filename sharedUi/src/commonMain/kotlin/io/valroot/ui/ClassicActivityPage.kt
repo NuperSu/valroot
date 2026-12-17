@@ -15,11 +15,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.ActivityFilter
@@ -97,6 +94,12 @@ internal fun LazyListScope.classicActivityItems(
                 setActivityNetwork(it)
                 updateOffset { 0 }
             }
+            if (presenter.state.hasActivityFilters) {
+                TextButton(
+                    onClick = { presenter.dispatch(ProductEvent.ClearActivityFilters) },
+                    modifier = Modifier.testTag("activity-clear-filters"),
+                ) { Text("Clear filters") }
+            }
         }
     }
     presenter.state.activityAsset?.let { asset ->
@@ -137,7 +140,11 @@ internal fun LazyListScope.classicActivityItems(
             item {
                 EmptyCard(
                     "No matching activity",
-                    "Try another filter or sync an account to fetch its history.",
+                    if (presenter.state.hasActivityFilters) {
+                        "Change or clear the filters to broaden the results."
+                    } else {
+                        "Add a transaction or sync an account to fetch its history."
+                    },
                 )
             }
         } else {

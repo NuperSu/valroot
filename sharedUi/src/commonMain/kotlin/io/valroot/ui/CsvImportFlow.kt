@@ -18,12 +18,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.CSV_MAX_CHARS
@@ -51,7 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val PREVIEW_DELAY_MILLIS = 300L
-private const val PROBLEMS_SHOWN = 50
+private const val ISSUE_PAGE_SIZE = 8
 private const val TEMPLATE_FILE_NAME = "valroot-import-template.csv"
 private const val UNREADABLE_FILE = "The file could not be read. Use a UTF-8 CSV file up to 5 MB."
 private const val NOTHING_SAVED = "Nothing was saved. Try again."
@@ -476,7 +481,9 @@ internal fun CsvImportFlow(
 
         if (request != null && !fresh) SettingsNote("Checking rows…")
         latest?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        preview?.let { CsvPreviewSummary(it) }
+        if (latest != null && preview != null) {
+            key(latest.request) { CsvPreviewSummary(preview) }
+        }
 
         val readyToImport = fresh && preview != null && preview.importable > 0 && !importing
         val label = if (preview != null && fresh) "Import ${transactions(preview.importable)}" else "Import transactions"
@@ -503,12 +510,37 @@ private fun CsvPreviewSummary(preview: CsvPreview) {
                 "This file was already imported on ${chartTime(earlier.importedAtMillis, 0L)}. Rows imported then are skipped.",
             )
         }
-        val problems = preview.rows.filter { it.status == CsvRowStatus.INVALID }
-        problems.take(PROBLEMS_SHOWN).forEach { row ->
-            Text("Line ${row.line}: ${row.message ?: "This row is not valid."}")
+        CsvPreviewIssues(preview)
+    }
+}
+
+@Composable
+private fun CsvPreviewIssues(preview: CsvPreview) {
+    val problems = remember(preview) { preview.rows.filter { it.status == CsvRowStatus.INVALID } }
+    if (problems.isEmpty()) return
+    var first by remember { mutableIntStateOf(0) }
+    val end = minOf(first + ISSUE_PAGE_SIZE, problems.size)
+
+    Text("Fix the import options or edit and reselect the file to check again.", style = MaterialTheme.typography.bodySmall)
+    if (problems.size > ISSUE_PAGE_SIZE) {
+        Text(
+            "Issues ${first + 1}–$end of ${problems.size}",
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("csv-issue-range"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { if (first > 0) first -= ISSUE_PAGE_SIZE },
+                enabled = first > 0,
+                modifier = Modifier.testTag("csv-issues-previous"),
+            ) { Text("Previous") }
+            OutlinedButton(
+                onClick = { if (first + ISSUE_PAGE_SIZE < problems.size) first += ISSUE_PAGE_SIZE },
+                enabled = end < problems.size,
+                modifier = Modifier.testTag("csv-issues-next"),
+            ) { Text("Next") }
         }
-        if (problems.size > PROBLEMS_SHOWN) {
-            Text("and ${problems.size - PROBLEMS_SHOWN} more")
-        }
+    }
+    problems.subList(first, end).forEach { row ->
+        Text("Line ${row.line}: ${row.message ?: "This row is not valid."}")
     }
 }

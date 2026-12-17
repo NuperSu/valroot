@@ -1,5 +1,6 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.core.application.PortfolioSnapshot
@@ -150,8 +153,23 @@ import io.valroot.core.model.PortfolioId
                     ?.label ?: "All portfolios",
                 color = Ink,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
-            Text("  ▾")
+            // Reserve the caret's room before measuring the label; it is decoration, not a second text run.
+            val caretColor = MaterialTheme.colorScheme.primary
+            Canvas(Modifier.padding(start = 4.dp).size(9.dp, 6.dp).testTag("portfolio-selector-caret")) {
+                val caret =
+                    Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, 0f)
+                        lineTo(size.width / 2f, size.height)
+                        close()
+                    }
+                drawPath(caret, caretColor)
+            }
         }
         DropdownMenu(expanded, { expanded = false }) {
             (listOf(null to "All portfolios") + data.ownership.portfolios.map { it.id to it.label }).forEach { (id, label) ->
