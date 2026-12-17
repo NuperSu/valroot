@@ -10,10 +10,30 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 
-/** The gear opens Settings directly. */
+/** The main surface exposes Settings through the desktop rail or the mobile More destination. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.settingsNavTag(): String =
+    listOf("model-SETTINGS", "model-MORE", "model-menu").firstOrNull {
+        onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    } ?: "model-MORE"
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.hasSettingsNavigation(): Boolean =
+    onAllNodesWithTag(settingsNavTag(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.openSettings() {
-    onNodeWithTag("model-menu", useUnmergedTree = true).performClick()
+    onNodeWithTag(settingsNavTag(), useUnmergedTree = true).performClick()
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.openInsights() {
+    if (onAllNodesWithTag("model-INSIGHTS").fetchSemanticsNodes().isNotEmpty()) {
+        onNodeWithTag("model-INSIGHTS").performClick()
+    } else {
+        openSettings()
+        openSettingsRow("more-insights")
+    }
 }
 
 @OptIn(ExperimentalTestApi::class)

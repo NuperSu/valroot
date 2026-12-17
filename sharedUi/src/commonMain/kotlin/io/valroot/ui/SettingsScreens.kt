@@ -38,6 +38,7 @@ import io.valroot.core.application.GeneralPreferences
 import io.valroot.core.application.LandingPage
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.model.AssetId
+import io.valroot.ui.model.LocalDesktopRail
 import io.valroot.ui.model.SettingsActionRow
 import io.valroot.ui.model.SettingsCard
 import io.valroot.ui.model.SettingsIcon
@@ -543,7 +544,7 @@ internal fun ColumnScope.ProductSettings(
             SettingsHelp()
         }
         else -> {
-            if (actions.onAccounts != null || actions.onInsights != null) {
+            if (!LocalDesktopRail.current && (actions.onAccounts != null || actions.onInsights != null)) {
                 SettingsSectionLabel("Workspace")
                 actions.onAccounts?.let { open ->
                     SettingsMenuRow(SettingsIcon.CONNECTIONS, "Accounts", "more-accounts", "Balances and connected sources", open)

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,7 +68,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-
 enum class ModelPage(
     val label: String,
 ) {
@@ -95,13 +95,14 @@ data class ModelShellState(
     val settingsOpen: Boolean = false,
     /** Lazy tool pages own their scrolling. */
     val scrollContent: Boolean = true,
-    val desktopChrome: Boolean = showRefresh,
+    val desktopChrome: Boolean = false,
     val pinSettings: Boolean = false,
     val navigation: List<ModelPage> = listOf(ModelPage.MAIN, ModelPage.PORTFOLIO, ModelPage.INSIGHTS),
 )
 
 /** True in a window too short for more than a few lines, such as a phone in landscape: pages keep their notices brief. */
 val LocalShortWindow = androidx.compose.runtime.compositionLocalOf { false }
+internal val LocalDesktopRail = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
 fun ModelTheme(
@@ -210,7 +211,7 @@ fun ModelShell(
                             Modifier.weight(1f).fillMaxWidth(),
                         ) {
                             key(state.page, state.title) {
-                                CompositionLocalProvider(LocalShortWindow provides shortWindow) {
+                                CompositionLocalProvider(LocalShortWindow provides shortWindow, LocalDesktopRail provides desktop) {
                                     Column(
                                         Modifier
                                             .widthIn(max = viewportMax)
@@ -432,19 +433,20 @@ private fun NavigationItem(
     select: (ModelPage) -> Unit,
     modifier: Modifier,
 ) {
-    val tint = if (page == item) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = if (page == item) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier
+            .heightIn(min = 52.dp)
             .selectable(selected = page == item, role = Role.Tab) {
                 select(item)
             }.testTag(
                 "model-${item.name}",
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
-        ModelIcon(item.name.lowercase(), Modifier.size(26.dp), tint)
-        Text(item.label, color = tint, fontSize = 10.sp, maxLines = 1)
+        ModelIcon(if (item == ModelPage.MAIN) "markets" else item.name.lowercase(), Modifier.size(21.dp), tint)
+        Text(item.label, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 
@@ -454,8 +456,12 @@ private fun BottomNavigation(
     navigation: List<ModelPage>,
     select: (ModelPage) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(top = 12.dp, bottom = 18.dp)) {
-        navigation.forEach { item -> NavigationItem(item, page, select, Modifier.weight(1f)) }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            val selected = if (page == ModelPage.INSIGHTS && page !in navigation) ModelPage.MORE else page
+            navigation.forEach { item -> NavigationItem(item, selected, select, Modifier.weight(1f)) }
+        }
     }
 }
 
@@ -491,7 +497,14 @@ private fun SideNavigation(
             modifier = Modifier.padding(bottom = 34.dp),
         )
         navigation.forEach { item ->
-            SideNavigationItem(item.label, item.name.lowercase(), page == item && (!settingsOpen || item == ModelPage.MORE), "model-${item.name}") { select(item) }
+            SideNavigationItem(
+                item.label,
+                item.name.lowercase(),
+                page == item && (!settingsOpen || item == ModelPage.MORE),
+                "model-${item.name}",
+            ) {
+                select(item)
+            }
         }
         onSettings?.let { SideNavigationItem("Settings", "settings", settingsOpen, "model-SETTINGS", it) }
         Spacer(Modifier.weight(1f))

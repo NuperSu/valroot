@@ -40,6 +40,8 @@ internal fun WorkflowScreen(
     title: String,
     onBack: () -> Unit,
     busy: Boolean = false,
+    backLabel: String = "Back",
+    titleTag: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler { if (!busy) onBack() }
@@ -65,8 +67,12 @@ internal fun WorkflowScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                    TextButton(onClick = onBack, enabled = !busy) { Text("Back") }
+                    Text(
+                        title,
+                        Modifier.weight(1f).semantics { heading() }.then(titleTag?.let { Modifier.testTag(it) } ?: Modifier),
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    TextButton(onClick = onBack, enabled = !busy) { Text(backLabel) }
                 }
                 HorizontalDivider()
                 content()

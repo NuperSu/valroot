@@ -51,7 +51,7 @@ class AccessibilityTest {
                             }
                             assertClickableControlsAreNamed("$label main")
                             assertDestinationsInWindow(width, height, "$label main")
-                            assertTouchTarget("model-menu")
+                            assertTouchTarget(settingsNavTag())
 
                             onNodeWithTag("model-PORTFOLIO").performClick()
                             waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
@@ -60,7 +60,7 @@ class AccessibilityTest {
                             assertTouchTarget("balance-visibility")
                             assertEyeTogglePublishesState()
 
-                            onNodeWithTag("model-INSIGHTS").performClick()
+                            openInsights()
                             waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("insights-fees").fetchSemanticsNodes().isNotEmpty() }
                             assertClickableControlsAreNamed("$label insights")
                             assertDestinationsInWindow(width, height, "$label insights")
@@ -110,11 +110,18 @@ class AccessibilityTest {
         height: Int,
         screen: String,
     ) {
-        for (page in ModelPage.entries) {
-            val bounds = onNodeWithTag("model-${page.name}").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val common = listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.ACTIVITY).map { "model-${it.name}" }
+        val destinations =
+            if (width >= 700) {
+                common + listOf("model-INSIGHTS", "model-ACCOUNTS", "model-SETTINGS")
+            } else {
+                common + "model-MORE"
+            }
+        for (page in destinations) {
+            val bounds = onNodeWithTag(page).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(
                 bounds.left >= 0f && bounds.top >= 0f && bounds.right <= width && bounds.bottom <= height,
-                "$screen: ${page.name} destination $bounds is outside ${width}x$height",
+                "$screen: $page destination $bounds is outside ${width}x$height",
             )
         }
     }

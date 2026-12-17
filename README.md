@@ -10,6 +10,8 @@ Valroot stores exact amounts in SQLite and keeps a versioned ledger with source 
 
 See [Find a settings section, reset History filters, and filter Favorites](docs/guide/sprint-features.md) for three shortcuts that work on the device.
 
+See [the workspace guide](docs/redesign.md) for the updated navigation, themes and build commands.
+
 ## Build and run
 
 Run these commands from the project root, including after extracting a source ZIP. The Gradle build does not require Git history. On Linux or macOS, run `chmod +x gradlew` if your extractor does not preserve executable permissions. On Windows, use `gradlew.bat` instead.

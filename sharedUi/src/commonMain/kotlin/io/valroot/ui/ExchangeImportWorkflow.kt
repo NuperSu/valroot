@@ -104,7 +104,7 @@ private fun ExchangeImportContent(
             }
         }
     }
-    FormDialog("Import exchange exports", { if (!busy) close() }) {
+    AccountFlowDialog("Import exchange exports", busy, close) {
         Text("Choose Binance or Bybit ZIP/CSV exports, or MEXC XLSX exports. Files stay on this device.")
         OutlinedButton(enabled = !busy, modifier = Modifier.testTag("exchange-import-files"), onClick = {
             busy = true

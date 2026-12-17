@@ -206,7 +206,10 @@ internal fun ColumnScope.SecurityWorkflow(
                 enabled = !selecting && !restoring && backupWork == null,
             ) { Text("Clear selection") }
         }
-        if (openedBackup == null) return
+        if (openedBackup == null) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("restore-file-error")) }
+            return
+        }
     }
     // Enter moves from the password to its confirmation (or the restore checkbox), and confirms on the last field.
     SecretField("Password (at least 8 characters)", password) { password = it }

@@ -97,7 +97,7 @@ class ReleaseCaptureTest {
                     onNodeWithTag("add-transaction").performClick()
                     capture(prefix, "add-method")
                     onNodeWithContentDescription("Close").performClick()
-                    onNodeWithTag("model-INSIGHTS").performClick()
+                    openInsights()
                     waitForIdle()
                     capture(prefix, "insights")
                     scrollThrough(
@@ -116,7 +116,7 @@ class ReleaseCaptureTest {
                         waitForIdle()
                     }
                     repeat(3) {
-                        if (onAllNodesWithTag("model-menu").fetchSemanticsNodes().isEmpty()) {
+                        if (!hasSettingsNavigation()) {
                             onNodeWithTag("model-back").performClick()
                             waitForIdle()
                         }
@@ -163,11 +163,11 @@ class ReleaseCaptureTest {
                         onNodeWithTag("model-PORTFOLIO").performClick()
                         mainClock.advanceTimeBy(1_000)
                         capture(prefix, "portfolio")
-                        onNodeWithTag("model-INSIGHTS").performClick()
+                        openInsights()
                         mainClock.advanceTimeBy(1_000)
                         capture(prefix, "insights")
                         screens.countDown()
-                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Balance").fetchSemanticsNodes().isNotEmpty() }
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("insights-fees").fetchSemanticsNodes().isNotEmpty() }
                         capture(prefix, "insights-loaded")
                     }
                 } finally {

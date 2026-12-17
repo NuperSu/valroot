@@ -299,7 +299,13 @@ internal class ProductShellState(
         }
     }
 
+    var accountDetailsBack: (() -> Unit)? = null
+
     fun goBack() {
+        accountDetailsBack?.let { close ->
+            close()
+            return
+        }
         when {
             advancedMode -> returnFromAdvanced()
             selectedAsset != null -> selectedAsset = null

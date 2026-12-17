@@ -41,7 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.valroot.ui.ValrootBrand
+import io.valroot.ui.ValrootMark
 
 internal fun desktopNavigationWidth(compact: Boolean) = if (compact) 64.dp else 184.dp
 
@@ -76,7 +76,7 @@ internal fun ModelDesktopNavigation(
                 horizontalArrangement = if (compact) Arrangement.Center else Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DesktopBrandMark(ValrootBrand.green)
+                ValrootMark(Modifier.size(28.dp).clearAndSetSemantics {})
                 if (!compact) {
                     Text(
                         "Valroot",
@@ -89,12 +89,15 @@ internal fun ModelDesktopNavigation(
             }
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val pages =
-                    if (state.pinSettings) listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.ACTIVITY, ModelPage.INSIGHTS)
-                    else state.navigation
+                    if (state.pinSettings) {
+                        listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.ACTIVITY, ModelPage.INSIGHTS)
+                    } else {
+                        state.navigation
+                    }
                 pages.forEach { page ->
                     DesktopNavigationItem(
                         page.label,
-                        page.name.lowercase(),
+                        if (page == ModelPage.MAIN) "markets" else page.name.lowercase(),
                         "model-${page.name}",
                         page == state.page && !state.settingsOpen && !accountsSelected,
                         compact,
@@ -270,19 +273,6 @@ private fun DesktopToolbarAction(
         }
         if (!compact) {
             Text(label, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun DesktopBrandMark(tint: Color) {
-    Canvas(Modifier.size(22.dp).clearAndSetSemantics {}) {
-        val w = size.width
-        val h = size.height
-        for (index in 0..2) {
-            val barHeight = h * (.35f + .22f * index)
-            val x = w * (.04f + .32f * index)
-            drawRoundRect(tint, Offset(x, h * .88f - barHeight), Size(w * .24f, barHeight), CornerRadius(w * .05f))
         }
     }
 }

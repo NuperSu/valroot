@@ -77,7 +77,7 @@ class AmountPrivacyTest {
                 app.settings.setHideAmounts(true)
                 runDesktopComposeUiTest(width = 600, height = 1400) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
                     openSettings()
                     openSettingsRow("settings-data")
                     openSettingsRow("settings-history")

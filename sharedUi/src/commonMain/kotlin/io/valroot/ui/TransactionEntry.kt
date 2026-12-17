@@ -1,5 +1,6 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.application.TransactionDraft
@@ -237,201 +239,208 @@ internal fun TransactionEntry(
     }
     val assetChoices = if (trade) options.filter { it.id != quote } else options
     val quoteChoices = if (trade) options.filter { it.id != selected } else options
-    ModelTransactionDialog(
-        ModelTransactionDialogState(
-            manual,
-            assetChoices,
-            selected,
-            ModelTransactionType.valueOf(type),
-            "Local manual account",
-            "${ticker(selected)}/${ticker(quote)}",
-            atMillis,
-            price,
-            amount,
-            fee,
-            notes,
-            label = label,
-            canSave =
-                !saving &&
-                    runCatching {
-                        validate()
-                    }.isSuccess,
-            saving = saving,
-            types = ModelTransactionType.entries,
-            showPrice =
-                type in listOf("BUY", "SELL", "DEPOSIT", "REWARD"),
-            showFee = type != "FEE",
-            message =
-                if (!manual) {
-                    null
-                } else {
-                    error
-                        ?: runCatching {
+    if (!review || !inline) {
+        ModelTransactionDialog(
+            ModelTransactionDialogState(
+                manual,
+                assetChoices,
+                selected,
+                ModelTransactionType.valueOf(type),
+                "Local manual account",
+                "${ticker(selected)}/${ticker(quote)}",
+                atMillis,
+                price,
+                amount,
+                fee,
+                notes,
+                label = label,
+                canSave =
+                    !saving &&
+                        runCatching {
                             validate()
-                        }.exceptionOrNull()?.let {
-                            if (amount.isBlank()) "Enter an amount and select the transaction accounts." else it.message
-                        }
-                },
-            saveLabel = "Review transaction",
-            priceLabel =
-                if (trade) {
-                    "Price per ${ticker(selected)} in ${ticker(quote)}" + if (marketPriced && !priceEdited) " · market price then" else ""
-                } else {
-                    "Value per ${ticker(selected)} in ${ticker(quote)} then (optional)"
-                },
-            nowMillis = nowMillis,
-            feeLabel = "Fee amount (${ticker(feeAsset)})",
-            canImport = true,
-            editing = initialDraft != null,
-        ),
-        ModelTransactionDialogActions(
-            { if (!saving) onClose() },
-            onWallet,
-            onManual,
-            onImport,
-            { choice ->
-                val coin = searched[choice]
-                if (coin == null) {
-                    selected = choice
-                } else {
-                    scope.launch {
-                        try {
-                            val asset = withContext(host.dispatcher) { app.market.coinAsset(coin) }
-                            added = added + ModelAssetOption(asset.value, coin.symbol, coin.name)
-                            selected = asset.value
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            error = "Could not add ${coin.name}. Check available storage, then retry."
+                        }.isSuccess,
+                saving = saving,
+                types = ModelTransactionType.entries,
+                showPrice =
+                    type in listOf("BUY", "SELL", "DEPOSIT", "REWARD"),
+                showFee = type != "FEE",
+                message =
+                    if (!manual) {
+                        null
+                    } else {
+                        error
+                            ?: runCatching {
+                                validate()
+                            }.exceptionOrNull()?.let {
+                                if (amount.isBlank()) "Enter an amount and select the transaction accounts." else it.message
+                            }
+                    },
+                saveLabel = "Review transaction",
+                priceLabel =
+                    if (trade) {
+                        "Price per ${ticker(selected)} in ${ticker(quote)}" +
+                            if (marketPriced && !priceEdited) " · market price then" else ""
+                    } else {
+                        "Value per ${ticker(selected)} in ${ticker(quote)} then (optional)"
+                    },
+                nowMillis = nowMillis,
+                feeLabel = "Fee amount (${ticker(feeAsset)})",
+                canImport = true,
+                editing = initialDraft != null,
+            ),
+            ModelTransactionDialogActions(
+                { if (!saving) onClose() },
+                onWallet,
+                onManual,
+                onImport,
+                { choice ->
+                    val coin = searched[choice]
+                    if (coin == null) {
+                        selected = choice
+                    } else {
+                        scope.launch {
+                            try {
+                                val asset = withContext(host.dispatcher) { app.market.coinAsset(coin) }
+                                added = added + ModelAssetOption(asset.value, coin.symbol, coin.name)
+                                selected = asset.value
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                error = "Could not add ${coin.name}. Check available storage, then retry."
+                            }
                         }
                     }
-                }
-            },
-            {
-                type = it.name
-                destination = ""
-                incoming = false
-            },
-            { field, value ->
-                error = null
-                when (field) {
-                    ModelDraftField.PRICE -> {
-                        price = value
-                        priceEdited = true
-                    }
-                    ModelDraftField.AMOUNT -> amount = value
-                    ModelDraftField.FEE -> fee = value
-                    ModelDraftField.LABEL -> label = value
-                    ModelDraftField.NOTES -> notes = value
-                }
-            },
-            {
-                try {
-                    validate()
+                },
+                {
+                    type = it.name
+                    destination = ""
+                    incoming = false
+                },
+                { field, value ->
                     error = null
-                    reviewed = validate()
-                    review = true
-                } catch (
-                    e: Exception,
+                    when (field) {
+                        ModelDraftField.PRICE -> {
+                            price = value
+                            priceEdited = true
+                        }
+                        ModelDraftField.AMOUNT -> amount = value
+                        ModelDraftField.FEE -> fee = value
+                        ModelDraftField.LABEL -> label = value
+                        ModelDraftField.NOTES -> notes = value
+                    }
+                },
+                {
+                    try {
+                        validate()
+                        error = null
+                        reviewed = validate()
+                        review = true
+                    } catch (
+                        e: Exception,
+                    ) {
+                        error = e.message ?: "Check the transaction fields"
+                    }
+                },
+                onExchange = onExchange,
+                onExchangeImport = onExchangeImport,
+                onDate = { atMillis = it },
+                searchAssets = { query ->
+                    val (found, links) = withContext(host.dispatcher) { app.market.searchCoins(query) to app.market.coinLinks() }
+                    // A coin one of the listed assets is priced as is that asset (a held token, an exchange coin, Bitcoin).
+                    val known =
+                        options
+                            .mapNotNull { option -> links[AssetId(option.id)]?.let { it to option.id } }
+                            .distinctBy { it.first }
+                            .toMap()
+                    found.map { coin ->
+                        val existing = known[coin.coinId]
+                        val id = existing ?: "coingecko:${coin.coinId}"
+                        if (existing == null) searched = searched + (id to coin)
+                        ModelAssetOption(id, coin.symbol, coin.name)
+                    }
+                },
+            ),
+            inline = inline,
+            detailsControls = {
+                OutlinedTextField(counterparty, {
+                    counterparty = it
+                }, label = {
+                    Text("External counterparty (optional)")
+                }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                if (type != "FEE") TransactionChoice("Fee asset", options.map { it.id to it.ticker }, feeAsset) { feeAsset = it }
+                if (fee.isNotBlank() &&
+                    feeAsset != selected &&
+                    feeAsset != quote
                 ) {
-                    error = e.message ?: "Check the transaction fields"
+                    OutlinedTextField(
+                        feePrice,
+                        { feePrice = it },
+                        label = { Text("Evidenced fee unit price ($quote)") },
+                        singleLine = true,
+                        keyboardOptions = enterKeyboard(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             },
-            onExchange = onExchange,
-            onExchangeImport = onExchangeImport,
-            onDate = { atMillis = it },
-            searchAssets = { query ->
-                val (found, links) = withContext(host.dispatcher) { app.market.searchCoins(query) to app.market.coinLinks() }
-                // A coin one of the listed assets is priced as is that asset (a held token, an exchange coin, Bitcoin).
-                val known =
-                    options
-                        .mapNotNull { option -> links[AssetId(option.id)]?.let { it to option.id } }
-                        .distinctBy { it.first }
-                        .toMap()
-                found.map { coin ->
-                    val existing = known[coin.coinId]
-                    val id = existing ?: "coingecko:${coin.coinId}"
-                    if (existing == null) searched = searched + (id to coin)
-                    ModelAssetOption(id, coin.symbol, coin.name)
-                }
-            },
-        ),
-        inline = inline,
-        detailsControls = {
-            OutlinedTextField(counterparty, {
-                counterparty = it
-            }, label = {
-                Text("External counterparty (optional)")
-            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
-            if (type != "FEE") TransactionChoice("Fee asset", options.map { it.id to it.ticker }, feeAsset) { feeAsset = it }
-            if (fee.isNotBlank() &&
-                feeAsset != selected &&
-                feeAsset != quote
-            ) {
+        ) {
+            TransactionChoice("Account", accounts.map { it.id.value to it.label } + ("" to "New local account…"), account) { account = it }
+            if (account.isEmpty()) {
                 OutlinedTextField(
-                    feePrice,
-                    { feePrice = it },
-                    label = { Text("Evidenced fee unit price ($quote)") },
+                    accountName,
+                    { accountName = it },
+                    label = { Text("New local account name") },
                     singleLine = true,
                     keyboardOptions = enterKeyboard(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-            }
-        },
-    ) {
-        TransactionChoice("Account", accounts.map { it.id.value to it.label } + ("" to "New local account…"), account) { account = it }
-        if (account.isEmpty()) {
-            OutlinedTextField(
-                accountName,
-                { accountName = it },
-                label = { Text("New local account name") },
-                singleLine = true,
-                keyboardOptions = enterKeyboard(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(enabled = accountName.isNotBlank() && !saving, onClick = {
-                saving = true
-                scope.launch {
-                    try {
-                        val value =
-                            withContext(host.dispatcher) {
-                                val ownerId =
-                                    owner ?: OwnerId(transactionIdentity()).also { app.accounts.saveOwner(Owner(it, "Local owner")) }
-                                owner = ownerId
-                                Account(
-                                    AccountId(transactionIdentity()),
-                                    ownerId,
-                                    accountName.trim(),
-                                    AccountKind.ACCOUNT,
-                                ).also { app.accounts.saveAccount(it) }
-                            }
-                        newAccounts = newAccounts + value
-                        account = value.id.value
-                        accountName = ""
-                        onAccountCreated()
-                    } catch (
-                        cancelled: CancellationException,
-                    ) {
-                        throw cancelled
-                    } catch (e: Exception) {
-                        error = e.message ?: "Could not create account"
-                    } finally {
-                        saving = false
+                Button(enabled = accountName.isNotBlank() && !saving, onClick = {
+                    saving = true
+                    scope.launch {
+                        try {
+                            val value =
+                                withContext(host.dispatcher) {
+                                    val ownerId =
+                                        owner ?: OwnerId(transactionIdentity()).also { app.accounts.saveOwner(Owner(it, "Local owner")) }
+                                    owner = ownerId
+                                    Account(
+                                        AccountId(transactionIdentity()),
+                                        ownerId,
+                                        accountName.trim(),
+                                        AccountKind.ACCOUNT,
+                                    ).also { app.accounts.saveAccount(it) }
+                                }
+                            newAccounts = newAccounts + value
+                            account = value.id.value
+                            accountName = ""
+                            onAccountCreated()
+                        } catch (
+                            cancelled: CancellationException,
+                        ) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not create account"
+                        } finally {
+                            saving = false
+                        }
                     }
-                }
-            }) { Text("Create local account") }
-        }
-        TransactionChoice("Quote asset", quoteChoices.map { it.id to it.ticker }, quote) { quote = it }
-        if (type == "TRANSFER") {
-            TransactionChoice("Destination", listOf("" to "External / unknown") + accounts.map { it.id.value to it.label }, destination) {
-                destination =
-                    it
-                ; incoming = false
+                }) { Text("Create local account") }
             }
-            if (destination.isEmpty()) {
-                TransactionChoice("Direction", listOf("out" to "To external", "in" to "From external"), if (incoming) "in" else "out") {
-                    incoming =
-                        it == "in"
+            TransactionChoice("Quote asset", quoteChoices.map { it.id to it.ticker }, quote) { quote = it }
+            if (type == "TRANSFER") {
+                TransactionChoice(
+                    "Destination",
+                    listOf("" to "External / unknown") + accounts.map { it.id.value to it.label },
+                    destination,
+                ) {
+                    destination =
+                        it
+                    ; incoming = false
+                }
+                if (destination.isEmpty()) {
+                    TransactionChoice("Direction", listOf("out" to "To external", "in" to "From external"), if (incoming) "in" else "out") {
+                        incoming =
+                            it == "in"
+                    }
                 }
             }
         }
@@ -440,13 +449,14 @@ internal fun TransactionEntry(
         // Save records the draft Review showed; after the form is recreated, the restored fields are that draft.
         val shown = reviewed ?: runCatching { validate() }.getOrNull()
         val prepared = shown?.let { runCatching { TransactionDrafts.prepare(it, scales) }.getOrNull() }
-        AlertDialog(onDismissRequest = {
+        val editDraft: () -> Unit = {
             if (!saving) {
                 review = false
                 reviewed = null
             }
-        }, title = { Text("Review transaction", Modifier.testTag("transaction-review-title")) }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        }
+        val reviewDetails: @Composable (Modifier) -> Unit = { modifier ->
+            Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${ModelTransactionType.valueOf(shown?.type?.name ?: type).label} · ${dateTime(shown?.atMillis ?: atMillis)}")
                 prepared?.activity?.movements?.forEach { m ->
                     val amount = m.amount.decimal(scales[m.amount.assetId] ?: 0)
@@ -463,7 +473,8 @@ internal fun TransactionEntry(
                 Text(notes)
                 error?.let { Text(it) }
             }
-        }, confirmButton = {
+        }
+        val confirmSave: @Composable () -> Unit = {
             TextButton(enabled = prepared != null && !saving, modifier = Modifier.testTag("transaction-confirm"), onClick = {
                 val value = shown ?: validate()
                 saving = true
@@ -493,12 +504,28 @@ internal fun TransactionEntry(
                     }
                 }
             }) { Text(if (saving) "Saving…" else "Save transaction") }
-        }, dismissButton = {
-            TextButton(enabled = !saving, onClick = {
-                review = false
-                reviewed = null
-            }) { Text("Edit draft") }
-        })
+        }
+        if (inline) {
+            WorkflowScreen(
+                "Review transaction",
+                onBack = editDraft,
+                busy = saving,
+                backLabel = "Edit draft",
+                titleTag = "transaction-review-title",
+            ) {
+                Text("Check the amounts and accounts before saving.")
+                reviewDetails(Modifier.weight(1f))
+                confirmSave()
+            }
+        } else {
+            AlertDialog(
+                onDismissRequest = editDraft,
+                title = { Text("Review transaction", Modifier.testTag("transaction-review-title")) },
+                text = { reviewDetails(Modifier) },
+                confirmButton = confirmSave,
+                dismissButton = { TextButton(enabled = !saving, onClick = editDraft) { Text("Edit draft") } },
+            )
+        }
     }
 }
 

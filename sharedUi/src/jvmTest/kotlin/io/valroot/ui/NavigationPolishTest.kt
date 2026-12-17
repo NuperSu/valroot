@@ -2,6 +2,7 @@ package io.valroot.ui
 
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -74,8 +75,8 @@ class NavigationPolishTest {
                 )
                 runDesktopComposeUiTest(width = 420, height = 1400) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("model-menu").performClick()
+                    waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
+                    openSettings()
                     onNodeWithTag("settings-connections").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("connection-zzz-bybit").fetchSemanticsNodes().isNotEmpty() }
                     val row =
@@ -108,19 +109,48 @@ class NavigationPolishTest {
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 420, height = 900) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-INSIGHTS").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("model-INSIGHTS").performClick()
-                    onNodeWithTag("model-menu").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("General").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("model-INSIGHTS").assertIsSelected()
+                    waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
+                    openInsights()
+                    openSettings()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("settings-general").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-MORE").assertIsSelected()
                     onNodeWithTag("model-back").performClick()
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("add-transaction").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("add-transaction").performClick()
                     onNodeWithTag("choose-csv").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Import CSV file").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("Close").performClick()
+                    onNodeWithText("Back").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("choose-csv").fetchSemanticsNodes().isNotEmpty() }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun desktopRailLeavesCoinForAccountsAndActivity() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.demo.seed()
+                runDesktopComposeUiTest(width = 1440, height = 900) {
+                    setContent { ValrootApp(app, host) }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("coin-BTC").performScrollTo().performClick()
+                    onNodeWithTag("model-back").assertIsDisplayed()
+                    onNodeWithTag("model-ACCOUNTS").performClick()
+                    onNodeWithTag("model-ACCOUNTS").assertIsSelected()
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodesWithTag("accounts-import-history").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    onNodeWithTag("model-ACTIVITY").performClick()
+                    onNodeWithTag("model-ACTIVITY").assertIsSelected()
+                    onNodeWithTag("activity-search").assertIsDisplayed()
+                    onNodeWithTag("activity-filters-toggle").performClick()
+                    onNodeWithTag("activity-kind-filter").assertIsDisplayed()
                 }
             }
         }

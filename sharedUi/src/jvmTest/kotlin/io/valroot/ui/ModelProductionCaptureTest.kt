@@ -61,10 +61,12 @@ class ModelProductionCaptureTest {
                         waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Saved prices").fetchSemanticsNodes().isNotEmpty() }
                         onNodeWithText("EXAMPLE DATA · stored only on this device").assertIsDisplayed()
                         capture("main")
-                        for (heading in listOf("Saved prices", "Favorites", "Load market data")) {
+                        for (heading in listOf("Saved prices", "Load market data")) {
                             onNodeWithTag("model-content").performScrollToNode(hasText(heading))
                             capture("main-${heading.lowercase().replace(' ', '-')}")
                         }
+                        onNodeWithTag("market-view-favorites").performScrollTo().performClick()
+                        capture("main-favorites")
                         onNodeWithTag("model-PORTFOLIO").performClick()
                         waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
                         capture("portfolio")
@@ -108,7 +110,7 @@ class ModelProductionCaptureTest {
                         onNodeWithText("Notes").performScrollTo()
                         capture("manual-bottom")
                         onNodeWithContentDescription("Close").performClick()
-                        onNodeWithTag("model-INSIGHTS").performClick()
+                        openInsights()
                         capture("insights")
                         for (heading in listOf(
                             "Cost basis and gains",

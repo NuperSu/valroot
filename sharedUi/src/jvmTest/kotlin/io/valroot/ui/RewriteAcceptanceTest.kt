@@ -92,7 +92,7 @@ class RewriteAcceptanceTest {
                         onNodeWithText("Sell").performScrollTo().performClick()
                         capture("manual-sell")
                         onNodeWithContentDescription("Close").performClick()
-                        onNodeWithTag("model-INSIGHTS").performClick()
+                        openInsights()
                         capture("insights")
                         onNodeWithTag("model-content").performScrollToNode(hasText("Cost basis and gains"))
                         capture("insights-cost-basis")
@@ -172,7 +172,8 @@ class RewriteAcceptanceTest {
                 assertTrue(app.snapshot().valuations.isEmpty())
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("market-view-favorites").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("market-view-favorites").performClick()
                     waitUntil(
                         timeoutMillis = 10_000,
                     ) { onAllNodesWithTag("market-favorites-bitcoin:btc").fetchSemanticsNodes().isNotEmpty() }

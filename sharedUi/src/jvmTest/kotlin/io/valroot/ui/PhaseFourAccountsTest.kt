@@ -119,7 +119,7 @@ class PhaseFourAccountsTest {
                 val before = app.csv.export()
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10000) { hasSettingsNavigation() }
                     openConnections()
                     waitUntil(timeoutMillis = 10000) { onAllNodesWithTag("connection-demo-wallet").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("connection-demo-wallet").performScrollTo().performClick()
@@ -153,6 +153,7 @@ class PhaseFourAccountsTest {
                             .contains("valroot:archived")
                     }
                     onNodeWithTag("connection-demo-wallet").performScrollTo().performClick()
+                    onNodeWithText("More account tools").performScrollTo().performClick()
                     onNodeWithText("Review UTXOs").performScrollTo().performClick()
                     onNodeWithText("UTXO comparison details").assertIsDisplayed()
                     onNodeWithText("Close").performClick()

@@ -39,10 +39,34 @@ internal fun ProductDialogs(
     // Whether the open CSV import was chosen from Add, so closing it returns there.
     var csvFromAdd by rememberSaveable { mutableStateOf(false) }
     var exchangeImportFromAdd by rememberSaveable { mutableStateOf(false) }
+    var chooserFromAdd by rememberSaveable { mutableStateOf(false) }
+    var connectionParent by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun returnToAccountChooser() {
+        when (connectionParent) {
+            "wallet" -> shell.connectChooser = true
+            "exchange" -> shell.exchangeChooser = true
+        }
+        connectionParent = null
+    }
+
+    fun finishAccountConnection() {
+        chooserFromAdd = false
+        connectionParent = null
+    }
 
     val selectedActivity = shell.selectedActivity
-    val accountFlow = snapshot != null && (shell.modelConnect || shell.modelEvmConnect || shell.modelSolanaConnect)
-    val importFlow = shell.csvImport
+    val accountFlow =
+        snapshot != null &&
+            (
+                shell.connectChooser ||
+                    shell.exchangeChooser ||
+                    shell.modelConnect ||
+                    shell.modelEvmConnect ||
+                    shell.modelSolanaConnect ||
+                    shell.exchangeConnect != null
+            )
+    val importFlow = shell.csvImport || (snapshot != null && shell.dialog == "exchange-import")
     val foreground = selectedActivity != null || shell.modelAdd || accountFlow || importFlow
     if (selectedActivity != null && snapshot != null) {
         val item = selectedActivity
@@ -117,10 +141,12 @@ internal fun ProductDialogs(
                 onManual = { shell.modelManual = true },
                 onClose = { shell.modelAdd = false },
                 onWallet = {
+                    chooserFromAdd = true
                     shell.modelAdd = false
                     shell.connectChooser = true
                 },
                 onExchange = {
+                    chooserFromAdd = true
                     shell.modelAdd = false
                     shell.exchangeChooser = true
                 },
@@ -162,22 +188,28 @@ internal fun ProductDialogs(
         if ((shell.connectChooser || shell.exchangeChooser) && snapshot != null) {
             WalletKindDialog(
                 onBitcoin = {
+                    connectionParent = "wallet"
                     shell.connectChooser = false
                     shell.modelConnect = true
                 },
                 onSolana = {
+                    connectionParent = "wallet"
                     shell.connectChooser = false
                     shell.modelSolanaConnect = true
                 },
                 onEvm = {
+                    connectionParent = "wallet"
                     shell.connectChooser = false
                     shell.modelEvmConnect = true
                 },
                 onDismiss = {
                     shell.connectChooser = false
                     shell.exchangeChooser = false
+                    if (chooserFromAdd) shell.modelAdd = true
+                    chooserFromAdd = false
                 },
                 onExchange = { kind ->
+                    connectionParent = if (shell.exchangeChooser) "exchange" else "wallet"
                     shell.connectChooser = false
                     shell.exchangeChooser = false
                     shell.exchangeConnect = kind.id
@@ -195,8 +227,14 @@ internal fun ProductDialogs(
                         host,
                         snapshot,
                         shell.selectedPortfolio,
-                        close = { shell.exchangeConnect = null },
-                        onSaved = { shell.execute("${kind.label} account saved") {} },
+                        close = {
+                            shell.exchangeConnect = null
+                            returnToAccountChooser()
+                        },
+                        onSaved = {
+                            finishAccountConnection()
+                            shell.execute("${kind.label} account saved") {}
+                        },
                         notify = shell.presenter::notify,
                     )
                 }
@@ -208,8 +246,12 @@ internal fun ProductDialogs(
                     host,
                     snapshot,
                     shell.selectedPortfolio,
-                    close = { shell.modelSolanaConnect = false },
+                    close = {
+                        shell.modelSolanaConnect = false
+                        returnToAccountChooser()
+                    },
                     onSaved = {
+                        finishAccountConnection()
                         shell.sourceFlowState.removeState("solana-connect")
                         shell.execute("Solana address saved") {}
                     },
@@ -225,8 +267,12 @@ internal fun ProductDialogs(
                     host,
                     snapshot,
                     shell.selectedPortfolio,
-                    close = { shell.modelEvmConnect = false },
+                    close = {
+                        shell.modelEvmConnect = false
+                        returnToAccountChooser()
+                    },
                     onSaved = {
+                        finishAccountConnection()
                         shell.sourceFlowState.removeState("evm-connect")
                         shell.execute("EVM address saved") {}
                     },
@@ -242,8 +288,12 @@ internal fun ProductDialogs(
                     host,
                     snapshot,
                     shell.selectedPortfolio,
-                    close = { shell.modelConnect = false },
+                    close = {
+                        shell.modelConnect = false
+                        returnToAccountChooser()
+                    },
                     onSaved = {
+                        finishAccountConnection()
                         shell.sourceFlowState.removeState("bitcoin-connect")
                         shell.execute("Public Bitcoin source saved") {}
                     },

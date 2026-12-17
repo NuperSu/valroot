@@ -61,7 +61,7 @@ class CoinDetailTabsTest {
                 onNodeWithTag("coin-detail-tabs").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
                 val topEdges = mutableSetOf<Dp>()
                 for (tab in ModelCoinTab.entries) {
-                    val control = onNodeWithTag("detail-${tab.label}")
+                    val control = onNodeWithTag("detail-${tab.testName}")
                     control.assertIsDisplayed().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
                     val bounds = control.getBoundsInRoot()
                     assertTrue(bounds.left >= 16.dp && bounds.right <= (width - 16).dp, "Clipped tab at $width dp: ${tab.label}")

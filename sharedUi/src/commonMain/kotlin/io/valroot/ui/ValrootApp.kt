@@ -159,17 +159,15 @@ internal fun Product(
         if (pricePhase != PriceRefreshPhase.IDLE) shell.observedPriceWork = true
         if (pricePhase == PriceRefreshPhase.IDLE && shell.observedPriceWork) {
             shell.observedPriceWork = false
+            val userRequested = shell.priceRequested
             shell.priceRequested = false
             val result = withContext(host.dispatcher) { app.prices.automaticStatus()?.let(::readableTimes) }
             shell.refreshDetails = result ?: "Price refresh finished. Saved values remain available."
             if (result != shell.notifiedPriceResult || result == null) {
-                presenter.notify(
-                    if (result?.startsWith("Last refresh succeeded") == true) {
-                        "Prices refreshed"
-                    } else {
-                        "Price refresh finished · see refresh details"
-                    },
-                )
+                val succeeded = result?.startsWith("Last refresh succeeded") == true
+                if (userRequested || !succeeded && result != null) {
+                    presenter.notify(if (succeeded) "Prices refreshed" else "Price refresh finished · see refresh status in Settings")
+                }
                 shell.notifiedPriceResult = result
             }
         }
@@ -191,35 +189,6 @@ internal fun Product(
     LaunchedEffect(presenter, shell.snackbar) {
         launch { lastingNotices?.receiveAsFlow()?.collect { shell.snackbar.showSnackbar(it) } }
         presenter.messages.collect { shell.snackbar.showSnackbar(it) }
-    }
-    if (shell.marketDisclosure) {
-        AlertDialog(
-            onDismissRequest = { shell.marketDisclosure = false },
-            title = { Text("Load market data from CoinGecko?") },
-            text = {
-                Text(
-                    "Main shows the top 250 coins by market cap, trending coins and daily movers from CoinGecko, with their " +
-                        "logos. CoinGecko receives your display currency and IP address; no wallet data is sent. " +
-                        "US dollar prices of coins on EVM chains come from DefiLlama, which receives those coins and " +
-                        "your IP address. " +
-                        "Without an API key, CoinGecko allows a few requests per minute; you can add a free key in " +
-                        "Settings › Provider access.",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        shell.marketDisclosure = false
-                        scope.launch {
-                            withContext(host.dispatcher) { applyMarketDataConsent(app, host, true) }
-                            shell.refreshMarkets()
-                        }
-                    },
-                    modifier = Modifier.testTag("market-consent-confirm"),
-                ) { Text("Load") }
-            },
-            dismissButton = { TextButton(onClick = { shell.marketDisclosure = false }) { Text("Cancel") } },
-        )
     }
     if (shell.automaticDisclosure) {
         AlertDialog(
@@ -282,7 +251,11 @@ internal fun Product(
     val canGoBack = shell.advancedMode || shell.selectedAsset != null || shell.page == Page.ACCOUNTS || shell.page == Page.SETTINGS
     BackHandler(enabled = canGoBack && !shell.modalOpen, onBack = shell::goBack)
     val workspaceUiState = rememberSaveableStateHolder()
-    CompositionLocalProvider(LocalAmountsHidden provides shell.generalPreferences.hideAmounts) {
+    val registerAccountDetailsBack: ((() -> Unit)?) -> Unit = remember(shell) { { shell.accountDetailsBack = it } }
+    CompositionLocalProvider(
+        LocalAmountsHidden provides (!preferencesReady || shell.generalPreferences.hideAmounts),
+        LocalAccountDetailsBack provides registerAccountDetailsBack,
+    ) {
         BoxWithConstraints(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).onPreviewKeyEvent { event ->
                 if (canGoBack && !shell.modalOpen && event.key == Key.Escape && event.type == KeyEventType.KeyUp) {

@@ -18,12 +18,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +55,8 @@ import io.valroot.ui.model.SettingsNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal val LocalAccountDetailsBack = compositionLocalOf<((() -> Unit)?) -> Unit> { {} }
 
 internal enum class AccountTool { RULES, RECONCILIATION, UTXO }
 
@@ -98,6 +103,12 @@ internal fun AccountsWorkspace(
         }
     }
     val detail = accounts?.find { it.account.id.value == selected }
+    val registerBack = LocalAccountDetailsBack.current
+    val closeDetail by rememberUpdatedState<() -> Unit>({ if (!busy && archive == null) selected = null })
+    DisposableEffect(detail?.account?.id, registerBack) {
+        if (detail != null) registerBack { closeDetail() }
+        onDispose { if (detail != null) registerBack(null) }
+    }
     if (detail == null && compact) {
         // The connection being synced from its row, and each row's last result, shown under it.
         var syncingId by remember { mutableStateOf<String?>(null) }

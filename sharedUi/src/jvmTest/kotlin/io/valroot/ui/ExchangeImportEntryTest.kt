@@ -24,7 +24,7 @@ class ExchangeImportEntryTest {
                 app.settings.updateOnboarding(OnboardingAction.Skip)
                 runDesktopComposeUiTest(width = 390, height = 844) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
                     openSettings()
                     openSettingsRow("settings-data")
                     openSettingsRow("settings-exchange-import")
@@ -46,7 +46,7 @@ class ExchangeImportEntryTest {
                     onNodeWithTag("add-transaction").performClick()
                     onNodeWithTag("choose-exchange-import").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("exchange-import-files").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("Close").performClick()
+                    onNodeWithText("Back").performClick()
                     onNodeWithTag("choose-exchange-import").assertIsEnabled()
                 }
             }

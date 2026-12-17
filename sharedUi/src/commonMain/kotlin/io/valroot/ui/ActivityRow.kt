@@ -73,10 +73,12 @@ internal fun ActivityRow(
         val values: @Composable () -> Unit = {
             Column(horizontalAlignment = Alignment.End) {
                 amounts.quantities.forEach { (asset, units) ->
-                    val meta = data.valuations.find { it.asset == asset }?.metadata
+                    val meta =
+                        data.valuations.find { it.asset == asset }?.metadata
+                            ?: data.hiddenAssets.find { it.asset == asset }?.metadata
                     val value =
                         meta?.let { "${formatUnits(units, it.decimals)} ${it.symbol}" }
-                            ?: "$units units (${asset.value.substringAfterLast(':')})"
+                            ?: "$units atomic units (${asset.value.substringAfterLast(':')})"
                     val signed = if (units.sign > 0) "+$value" else value
                     Text(
                         signed.hiddenIf(hidden),

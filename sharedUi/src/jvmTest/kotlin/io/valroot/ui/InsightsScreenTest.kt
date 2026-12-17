@@ -55,7 +55,7 @@ class InsightsScreenTest {
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     onNodeWithTag("insights-cost-basis").assertDoesNotExist()
                     onNodeWithText("1Y").performScrollTo().performClick()
-                    onNodeWithTag("model-INSIGHTS").performClick()
+                    openInsights()
                     onNodeWithText("POSITION VALUE · QUANTITY × PRICE · 1Y").performScrollTo().assertExists()
                 }
             }

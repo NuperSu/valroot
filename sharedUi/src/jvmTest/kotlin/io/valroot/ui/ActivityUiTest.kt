@@ -392,7 +392,7 @@ class ActivityUiTest {
                     setContent { ValrootApp(app, host) }
                     waitUntil(
                         timeoutMillis = 30_000,
-                    ) { onAllNodesWithTag("model-menu", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                    ) { hasSettingsNavigation() }
                     openAdvancedTools()
                     waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("more-ACTIVITY").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("more-ACTIVITY").performClick()
@@ -442,7 +442,7 @@ class ActivityUiTest {
                     waitUntil(
                         timeoutMillis = 10_000,
                     ) { onAllNodesWithText("1 activities", substring = true).fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("model-INSIGHTS").performClick()
+                    openInsights()
                     onNodeWithText("Cost basis records, classification and export").performScrollTo().performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasText("↓  Export all active activity CSV"))
                     onNodeWithText("↓  Export all active activity CSV").performClick()

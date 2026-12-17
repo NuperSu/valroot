@@ -295,6 +295,24 @@ class PhaseTwoProjectionTest {
     }
 
     @Test
+    fun portfolioCursorGetsExactCentsFromTheSelectedObservation() {
+        val points =
+            listOf(
+                HistoryPoint(0, listOf(valuation("9999999999999999.01"))),
+                HistoryPoint(1, emptyList()),
+                HistoryPoint(2, listOf(valuation("9999999999999999.02"))),
+            )
+        val shown = requireNotNull(portfolioChartData(points, AssetId("USD"), false))
+        assertEquals(shown.values.first(), shown.values.last())
+        assertEquals("$9,999,999,999,999,999.01", shown.exactValueAt?.invoke(0))
+        assertEquals(null, shown.exactValueAt?.invoke(1))
+        assertEquals("$9,999,999,999,999,999.02", shown.exactValueAt?.invoke(2))
+        val hidden = requireNotNull(portfolioChartData(points, AssetId("USD"), true))
+        assertTrue(hidden.hideValues)
+        assertEquals(null, hidden.exactValueAt)
+    }
+
+    @Test
     fun sparseHistoryCoverageCountsMissingAndPartialChartPoints() {
         val priced = valuation("100")
         val unpriced = valuation(null)

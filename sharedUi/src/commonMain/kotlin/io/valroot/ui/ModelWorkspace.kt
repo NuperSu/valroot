@@ -4,10 +4,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +40,8 @@ import io.valroot.ui.model.LocalCoinLogos
 import io.valroot.ui.model.ModelAlertEditorState
 import io.valroot.ui.model.ModelCoinIdentity
 import io.valroot.ui.model.ModelCoinTab
+import io.valroot.ui.model.ModelMarketRanking
+import io.valroot.ui.model.ModelMarketView
 import io.valroot.ui.model.ModelPage
 import io.valroot.ui.model.ModelShell
 import io.valroot.ui.model.ModelShellState
@@ -55,6 +53,8 @@ internal fun Page.shellPage(): ModelPage =
     when (this) {
         Page.HOME -> ModelPage.MAIN
         Page.REPORTS -> ModelPage.INSIGHTS
+        Page.ACTIVITY -> ModelPage.ACTIVITY
+        Page.SETTINGS, Page.ACCOUNTS -> ModelPage.MORE
         else -> ModelPage.PORTFOLIO
     }
 
@@ -63,6 +63,8 @@ internal fun ModelPage.primaryPage(): Page =
         ModelPage.MAIN -> Page.HOME
         ModelPage.PORTFOLIO -> Page.OVERVIEW
         ModelPage.INSIGHTS -> Page.REPORTS
+        ModelPage.ACTIVITY -> Page.ACTIVITY
+        ModelPage.MORE -> Page.SETTINGS
     }
 
 @Composable
@@ -126,8 +128,6 @@ internal fun ModelWorkspace(
     onSyncDetails: () -> Unit,
     /** Opens what the sync banner reports on: the connections, each with what it needs. */
     onSyncAttention: () -> Unit = onSyncDetails,
-    /** The main page Settings or Accounts was opened from, whose tab stays selected there. */
-    returnPage: Page? = null,
     settingsTitle: String? = null,
     onAutomatic: (Boolean) -> Unit,
     onWifi: (Boolean) -> Unit,
@@ -141,10 +141,12 @@ internal fun ModelWorkspace(
     onTransaction: (EffectiveActivity) -> Unit = {},
     statusContent: @Composable () -> Unit = {},
     onMarketRefresh: (maxAgeMillis: Long) -> Unit = {},
+    marketConsent: @Composable () -> Unit = {},
     onToggleAmounts: () -> Unit = {},
     chartStyle: ChartStyle = ChartStyle.LINE,
     onChartStyle: (ChartStyle) -> Unit = {},
     settingsContent: (@Composable ColumnScope.(onAdvanced: (Page) -> Unit) -> Unit)? = null,
+    activityContent: @Composable (PortfolioSnapshot, Boolean) -> Unit = { _, _ -> },
 ) {
     val transactionScope = rememberCoroutineScope()
     val amountsHidden = LocalAmountsHidden.current
@@ -171,8 +173,17 @@ internal fun ModelWorkspace(
     }
     val marketOverviewState = remember(app) { mutableStateOf<MarketOverview?>(null) }
     var marketOverview by marketOverviewState
-    var coinSearch by rememberSaveable { mutableStateOf(false) }
-    // Null means collapsed. Retain the query when a coin detail replaces Main.
+    var marketSearchFocus by remember { mutableStateOf(false) }
+    var marketSearchQuery by rememberSaveable { mutableStateOf("") }
+    val marketViewState = rememberSaveable { mutableStateOf(ModelMarketView.DISCOVER) }
+    val marketRankingState = rememberSaveable { mutableStateOf(ModelMarketRanking.TOP) }
+
+    fun focusMarketSearch() {
+        marketViewState.value = ModelMarketView.DISCOVER
+        marketSearchFocus = true
+    }
+
+    // Keep the selected market view and its filter when an asset detail temporarily replaces it.
     val favoritesFilterState = rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(app, dataRevision, snapshot?.currency) {
         marketOverview = host.loadOrNull { app.market.overview() } ?: marketOverview
@@ -194,6 +205,9 @@ internal fun ModelWorkspace(
     // Coin pages load alerts and consent on the host dispatcher. A load for another asset is ignored, so the page never
     // shows the previous coin's alerts.
     val selectedCoin = selectedAsset?.asset
+    // An on-demand catalog result has no persistent asset ID; it can be starred from its actual search result.
+    val canToggleSelectedFavorite =
+        selectedCoin?.let { !it.value.startsWith("coingecko:") || it in marketOverview?.assetKeys?.values.orEmpty() } == true
     val coinMarketState = remember { mutableStateOf<CoinMarketLoad?>(null) }
     var coinReload by remember { mutableStateOf(0) }
     val alertEditorState = remember(selectedCoin) { mutableStateOf<ModelAlertEditorState?>(null) }
@@ -325,8 +339,7 @@ internal fun ModelWorkspace(
     val timelineErrorState = remember { mutableStateOf(false) }
     val timelineRetryState = remember { mutableStateOf(0) }
     val timelineLoadingState = remember { mutableStateOf(false) }
-    val transactionExplanationState = rememberSaveable { mutableStateOf(false) }
-    var transactionExplanation by transactionExplanationState
+    val transactionExplanationState = rememberSaveable(selectedCoin) { mutableStateOf(false) }
     val exportMessageState = remember { mutableStateOf<String?>(null) }
     LaunchedEffect(app, timelineFilter, transactionType, dataRevision, snapshot, timelineRetryState.value) {
         val data = snapshot
@@ -336,15 +349,7 @@ internal fun ModelWorkspace(
             }
         }
     }
-    if (transactionExplanation) {
-        AlertDialog(onDismissRequest = { transactionExplanation = false }, title = { Text("Transaction values") }, text = {
-            Text(
-                "Average buy and sell prices are what each coin cost or brought, without fees. A trade paid in another asset, such as USDT, counts at that asset's price at the time of the trade. Pending and reversed transactions are left out; when some trades have no price, the average says how many it covers. Worth Now values the amount at today's price, Worth Then at the price recorded with the trade or the saved market price of that time. Neither is an investment return. A missing party, cost or price shows as —.",
-            )
-        }, confirmButton = { TextButton(onClick = { transactionExplanation = false }) { Text("Close") } })
-    }
-    val priceDetailsState = rememberSaveable { mutableStateOf(false) }
-    var priceDetails by priceDetailsState
+    val priceDetailsState = rememberSaveable(selectedCoin) { mutableStateOf(false) }
     val priceLoadingState = remember { mutableStateOf(false) }
     val priceErrorState = remember { mutableStateOf(false) }
     val priceRetryState = remember { mutableStateOf(0) }
@@ -371,48 +376,6 @@ internal fun ModelWorkspace(
                     portfolioMovementSummary(app.analytics.report(start, selectedPortfolio), after, known::get)
                 } ?: "Deposits and payments could not be loaded."
         }
-    }
-    if (explain && snapshot != null) {
-        val unpriced = pricingSummary(snapshot.valuations).missing
-        val hasPriceGaps = chart.any { historyUnpriced(it) > 0 } || unpriced > 0
-        AlertDialog(
-            onDismissRequest = { explain = false },
-            title = { Text("Explain value change") },
-            text = {
-                Column(
-                    Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).testTag("portfolio-value-explanation"),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    portfolioCoverageDates(chart).forEach { Text(it) }
-                    listOfNotNull(
-                        portfolioHistoryCoverage(chart).note,
-                        portfolioValueChange(chart, snapshot.currency, HISTORY_RANGE_LABELS[period] ?: "Selected period", amountsHidden),
-                        reportedChangeNote(chart, snapshot.currency, amountsHidden),
-                        historicalPerpPnlNote(chart),
-                        portfolioPriceSummary(chart),
-                        "Value change includes money moved in or out and changes in prices.",
-                        movementSummary.hiddenIf(amountsHidden),
-                    ).forEach { Text(it) }
-                    if (hasPriceGaps) {
-                        Text(
-                            "A saved quote for the holding near each missing date fills the gap. Check the price sources or download available history.",
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { explain = false }) { Text("Close") } },
-            dismissButton =
-                if (hasPriceGaps) {
-                    {
-                        TextButton(onClick = {
-                            explain = false
-                            onOpenPrices()
-                        }) { Text("Price sources") }
-                    }
-                } else {
-                    null
-                },
-        )
     }
     val tabState = rememberSaveable { mutableStateOf(ModelCoinTab.GENERAL.name) }
     val expandedState = rememberSaveable { mutableStateOf(true) }
@@ -462,7 +425,6 @@ internal fun ModelWorkspace(
         remember(app, selectedAsset?.asset, snapshot?.currency, coinRange) {
             mutableStateOf<List<MarketPricePoint>>(emptyList())
         }
-    val prices by pricesState
     LaunchedEffect(app, selectedAsset?.asset, snapshot?.currency, coinRange, dataRevision, priceRetryState.value) {
         val asset = selectedAsset?.asset
         val quote = snapshot?.currency
@@ -476,22 +438,9 @@ internal fun ModelWorkspace(
             }
         }
     }
-    if (priceDetails) {
-        AlertDialog(onDismissRequest = { priceDetails = false }, title = { Text("Saved unit-price observations") }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                prices.mapNotNull { it.price }.distinctBy { it.id }.sortedByDescending { it.validAtMillis }.forEach { observation ->
-                    Text("${quotePrice(observation.price.value, observation.price.quoteAssetId)} per unit")
-                    val source = if (observation.manual) "Saved override" else observation.providerId?.value?.let(::providerName)
-                    Text("${source ?: "Source unavailable"} · ${dateTime(observation.validAtMillis)}")
-                    Text("Observed ${dateTime(observation.observedAtMillis)}")
-                }
-                if (prices.none { it.price != null }) Text("No eligible saved observations in this range.")
-            }
-        }, confirmButton = { TextButton(onClick = { priceDetails = false }) { Text("Close") } })
-    }
     // Settings and Accounts keep the tab of the page they were opened from.
     val auxiliary = page == Page.SETTINGS || page == Page.ACCOUNTS
-    val modelPage = (if (auxiliary) returnPage ?: page else page).shellPage()
+    val modelPage = page.shellPage()
     val dark = appearance.shellDark()
     val title =
         selectedAsset?.let { it.metadata?.symbol ?: it.asset.value }
@@ -528,11 +477,15 @@ internal fun ModelWorkspace(
                 showBack = selectedAsset != null || auxiliary,
                 refreshing = refreshing,
                 refreshQueued = refreshQueued,
-                menuItems = listOf("Settings"),
+                menuItems = emptyList(),
                 dark = dark,
-                showRefresh = !host.pullToRefresh,
-                pullToRefresh = host.pullToRefresh && !auxiliary,
+                showRefresh = !auxiliary && page != Page.ACTIVITY,
+                pullToRefresh = host.pullToRefresh && !auxiliary && page != Page.ACTIVITY,
                 settingsOpen = page == Page.SETTINGS,
+                desktopChrome = !host.pullToRefresh,
+                pinSettings = true,
+                scrollContent = page != Page.ACTIVITY,
+                navigation = listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.ACTIVITY, ModelPage.MORE),
             ),
             onPage = {
                 onAsset(null)
@@ -541,22 +494,24 @@ internal fun ModelWorkspace(
             onBack = { if (selectedAsset != null) onAsset(null) else onBackAux() },
             onMenu = {
                 when (it) {
-                    "Settings" -> onPage(Page.SETTINGS)
+                    "Settings" -> {
+                        onAsset(null)
+                        onPage(Page.SETTINGS)
+                    }
                     else -> onRefreshDetails()
                 }
             },
             onRefresh = onRefresh,
+            desktopAccounts = {
+                onAsset(null)
+                onPage(Page.ACCOUNTS)
+            },
+            desktopAccountsSelected = page == Page.ACCOUNTS,
             onAdd = if (page == Page.OVERVIEW && selectedAsset == null) onAdd else null,
             statusContent = statusContent,
-            onSearch = if (page == Page.HOME && selectedAsset == null) ({ coinSearch = true }) else null,
+            onSearch = if (page == Page.HOME && selectedAsset == null) ::focusMarketSearch else null,
         ) { wide, short ->
             val data = snapshot
-            if (coinSearch && data != null) {
-                CoinSearchDialog(app, host, marketOverview, data, favorites, onFavorite, onOpen = {
-                    coinSearch = false
-                    onAsset(it)
-                }) { coinSearch = false }
-            }
             if (data?.sampleData == true) {
                 Text(
                     "EXAMPLE DATA · stored only on this device",
@@ -570,6 +525,8 @@ internal fun ModelWorkspace(
             }
             if (data == null) {
                 Text("Opening your portfolio")
+            } else if (page == Page.ACTIVITY) {
+                activityContent(data, wide)
             } else if (selectedAsset != null) {
                 ModelCoinBranch(
                     app = app,
@@ -581,6 +538,8 @@ internal fun ModelWorkspace(
                     chartStyle = chartStyle,
                     timelineFilter = timelineFilter,
                     amountsHidden = amountsHidden,
+                    favorite = selectedAsset.asset in favorites,
+                    onToggleFavorite = if (canToggleSelectedFavorite) ({ onFavorite(selectedAsset.asset) }) else null,
                     transactionScope = transactionScope,
                     onChartStyle = onChartStyle,
                     onAdvanced = onAdvanced,
@@ -625,6 +584,27 @@ internal fun ModelWorkspace(
                     accountingState = accountingController.report,
                     pricesState = pricesState,
                 )
+            } else if (page == Page.HOME) {
+                marketConsent()
+                MarketWorkspace(
+                    app = app,
+                    host = host,
+                    overview = marketOverview,
+                    data = data,
+                    favorites = favorites,
+                    wide = wide,
+                    favoritesFilter = favoritesFilterState,
+                    view = marketViewState,
+                    ranking = marketRankingState,
+                    query = marketSearchQuery,
+                    onQuery = { marketSearchQuery = it },
+                    focusRequested = marketSearchFocus,
+                    onFocusHandled = { marketSearchFocus = false },
+                    onFindCoin = ::focusMarketSearch,
+                    onFavorite = onFavorite,
+                    onOpen = onAsset,
+                    onLoadMarkets = { onMarketRefresh(60_000L) },
+                )
             } else {
                 ModelPortfolioPages(
                     app = app,
@@ -642,12 +622,10 @@ internal fun ModelWorkspace(
                     assetPreference = assetPreference,
                     showPortfolioChart = showPortfolioChart,
                     syncStatus = syncStatus,
-                    favorites = favorites,
                     amountsHidden = amountsHidden,
                     wide = wide,
                     short = short,
                     settingsContent = settingsContent,
-                    onFavorite = onFavorite,
                     onPeriod = onPeriod,
                     onCurrency = onCurrency,
                     onAsset = onAsset,
@@ -658,25 +636,68 @@ internal fun ModelWorkspace(
                     onToggleAmounts = onToggleAmounts,
                     onAutomatic = onAutomatic,
                     onWifi = onWifi,
-                    onMarketRefresh = onMarketRefresh,
                     onAccountChanged = onAccountChanged,
                     onAccountTool = onAccountTool,
                     onAdd = onAdd,
                     onNewPortfolio = onNewPortfolio,
                     onConnectBitcoin = onConnectBitcoin,
                     hiddenReviewState = hiddenReviewState,
-                    marketOverviewState = marketOverviewState,
-                    favoritesFilterState = favoritesFilterState,
                     accountingState = accountingController.report,
                     accountingError = accountingController.error.value,
                     currencyMenuState = currencyMenuState,
                     sortMenuState = sortMenuState,
                     filterMenuState = filterMenuState,
                     explainState = explainState,
+                    valueExplanation = {
+                        if (explain) {
+                            PortfolioValueExplanation(
+                                data,
+                                chart,
+                                period,
+                                amountsHidden,
+                                movementSummary,
+                                onOpenPrices,
+                            )
+                        }
+                    },
                     worthAssetState = worthAssetState,
                     insightsDataState = insightsDataState,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PortfolioValueExplanation(
+    data: PortfolioSnapshot,
+    chart: List<HistoryPoint>,
+    period: Int,
+    amountsHidden: Boolean,
+    movementSummary: String,
+    onOpenPrices: () -> Unit,
+) {
+    val hasPriceGaps = chart.any { historyUnpriced(it) > 0 } || pricingSummary(data.valuations).missing > 0
+    Column(Modifier.testTag("portfolio-value-explanation"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("About value change", style = MaterialTheme.typography.titleSmall)
+        val periodLabel = HISTORY_RANGE_LABELS[period] ?: "Selected period"
+        val details =
+            portfolioCoverageDates(chart) +
+                listOfNotNull(
+                    portfolioHistoryCoverage(chart).note,
+                    portfolioValueChange(chart, data.currency, periodLabel, amountsHidden),
+                    reportedChangeNote(chart, data.currency, amountsHidden),
+                    historicalPerpPnlNote(chart),
+                    portfolioPriceSummary(chart),
+                    "Value change includes deposits, withdrawals and changes in prices. It is not investment return.",
+                    movementSummary.hiddenIf(amountsHidden),
+                )
+        details.forEach {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (hasPriceGaps) {
+            Text("Some holdings are missing quotes for part of this range.", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onOpenPrices) { Text("Review price sources") }
         }
     }
 }

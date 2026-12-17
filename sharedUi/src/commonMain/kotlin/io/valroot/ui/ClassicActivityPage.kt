@@ -159,14 +159,24 @@ internal fun LazyListScope.classicActivityItems(
             }
         } else {
             if (modern) {
-                data.activities.groupBy { date(it.activity.occurredAtEpochMillis) }.forEach { (day, activities) ->
-                    item(key = "date-$day") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(day, style = MaterialTheme.typography.labelLarge)
-                            HorizontalDivider()
+                data.activities.forEachIndexed { index, entry ->
+                    val activity = entry.activity
+                    val day = date(activity.occurredAtEpochMillis)
+                    val pending = activity.status == io.valroot.core.ledger.ActivityStatus.PENDING
+                    val previous = data.activities.getOrNull(index - 1)?.activity
+                    val id = activity.id.value
+                    if (previous == null ||
+                        date(previous.occurredAtEpochMillis) != day ||
+                        (previous.status == io.valroot.core.ledger.ActivityStatus.PENDING) != pending
+                    ) {
+                        item(key = "header:$id") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(if (pending) "Pending · $day" else day, style = MaterialTheme.typography.labelLarge)
+                                HorizontalDivider()
+                            }
                         }
                     }
-                    items(activities, key = { it.activity.id.value }) { entry ->
+                    item(key = "entry:$id") {
                         ActivityRow(entry, data, compact, activityAccounts, modern = true) { shell.selectedActivity = entry }
                     }
                 }

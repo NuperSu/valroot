@@ -1,21 +1,30 @@
 package io.valroot.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.valroot.core.model.AssetId
 import io.valroot.ui.model.ChartStyle
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun ModelLayout(
     shell: ProductShellState,
@@ -26,6 +35,7 @@ internal fun ModelLayout(
     val app = shell.app
     val host = shell.host
     val snapshot = shell.snapshot
+    val scope = rememberCoroutineScope()
 
     suspend fun saveProviderKey(
         label: String,
@@ -58,7 +68,8 @@ internal fun ModelLayout(
             page = shell.page,
             snapshot =
                 snapshot?.takeIf {
-                    shell.page !in setOf(Page.OVERVIEW, Page.REPORTS) || shell.snapshotFilter.portfolio == shell.selectedPortfolio
+                    shell.page !in setOf(Page.OVERVIEW, Page.REPORTS, Page.ACCOUNTS) ||
+                        shell.snapshotFilter.portfolio == shell.selectedPortfolio
                 },
             selectedPortfolio = if (shell.page == Page.HOME) null else shell.selectedPortfolio,
             selectedAsset = shell.selectedAsset,
@@ -89,6 +100,7 @@ internal fun ModelLayout(
                     if (!shell.advancedMode) shell.advancedOrigin = emptyList()
                 }
                 shell.page = it
+                if (it != Page.HOME) shell.marketDisclosure = false
             },
             onBackAux = shell::goBack,
             onPortfolio = { shell.selectedPortfolio = it },
@@ -115,6 +127,29 @@ internal fun ModelLayout(
                 }
             },
             onMarketRefresh = { age -> shell.refreshMarkets(age, age > 60_000L) },
+            marketConsent = {
+                if (shell.marketDisclosure) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Load market data?", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "CoinGecko receives your display currency and IP address for market prices and logos. " +
+                                "It does not receive your wallet addresses. DefiLlama receives the EVM coins it prices and your IP address. " +
+                                "You can change this in Settings.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                shell.marketDisclosure = false
+                                scope.launch {
+                                    withContext(host.dispatcher) { applyMarketDataConsent(app, host, true) }
+                                    shell.refreshMarkets()
+                                }
+                            }, modifier = Modifier.testTag("market-consent-confirm")) { Text("Load market data") }
+                            TextButton(onClick = { shell.marketDisclosure = false }) { Text("Not now") }
+                        }
+                    }
+                }
+            },
             onToggleAmounts = { shell.saveGeneral(shell.generalPreferences.copy(hideAmounts = !shell.generalPreferences.hideAmounts)) },
             chartStyle = if (shell.generalPreferences.candleCharts) ChartStyle.CANDLES else ChartStyle.LINE,
             onChartStyle = { style ->
@@ -187,6 +222,7 @@ internal fun ModelLayout(
                     host.hasLock,
                     openAdvanced,
                     SettingsActions(
+                        onLoadPriceStatus = { withContext(host.dispatcher) { app.prices.automaticStatus()?.let(::readableTimes) } },
                         onAccounts = { shell.page = Page.ACCOUNTS },
                         onInsights = { shell.page = Page.REPORTS },
                         onAutomatic = shell::changeAutomaticRefresh,
@@ -208,7 +244,12 @@ internal fun ModelLayout(
                                 host.saveFile("valroot-activities.csv", app.csv.export().encodeToByteArray(), shell::notify)
                             }
                         },
-                        onConnect = { shell.connectChooser = true },
+                        onConnect = {
+                            shell.manualAsset = null
+                            shell.modelEditingId = null
+                            shell.modelManual = false
+                            shell.modelAdd = true
+                        },
                         onLockNow = host::lock,
                         onRemoveLock = {
                             host.removeLockPassword {
@@ -257,6 +298,8 @@ internal fun ModelLayout(
                             hasOneInchKey = shell.hasOneInchKey,
                             hasEtherscanKey = shell.hasEtherscanKey,
                             deviceSyncSupported = host.deviceSyncSupported,
+                            priceRefreshPhase = shell.pricePhase,
+                            priceRefreshDetails = shell.refreshDetails,
                         ),
                     notifications = { NotificationSettingsSection(app, host) },
                     csvImports = { CsvImportHistorySection(app, host, onChanged = { shell.revision++ }) },
@@ -269,7 +312,12 @@ internal fun ModelLayout(
                             shell.selectedPortfolio,
                             shell.hostRevision + shell.revision,
                             shell.syncStatus,
-                            onConnect = { shell.connectChooser = true },
+                            onConnect = {
+                                shell.manualAsset = null
+                                shell.modelEditingId = null
+                                shell.modelManual = false
+                                shell.modelAdd = true
+                            },
                             onProviderAccess = { shell.settingsSection.value = "keys" },
                             onHistory = { shell.modelHistory = true },
                             onAdvanced = openAdvanced,
