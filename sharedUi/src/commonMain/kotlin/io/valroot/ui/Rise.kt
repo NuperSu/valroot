@@ -91,6 +91,16 @@ internal fun StartupPending(ready: Boolean): Boolean {
     return true
 }
 
+/** Settled C01 artwork without restarting the launch animation. */
+@Composable
+internal fun ValrootMark(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        scale(size.minDimension / 128f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            bars.forEach { drawPath(it, Color(0xFF38DC5B)) }
+        }
+    }
+}
+
 // The paths and spline controls from design/logo/valroot-rise.svg in its 128-unit coordinate system.
 private val rise = CubicBezierEasing(0.25f, 0.53f, 0.28f, 1f)
 private val settle = CubicBezierEasing(0.38f, 0f, 0.28f, 1f)
