@@ -37,10 +37,18 @@ class SolanaUiTest {
         var saved: String? = "existing"
         runDesktopComposeUiTest(width = 800, height = 1000) {
             setContent {
-                AlchemyKeyDialog(true, {
-                    saved = it
-                    null
-                }, "Helius", HELIUS_KEY_HELP, "helius", {})
+                ProviderKeyEditor(
+                    name = "Helius",
+                    tag = "helius",
+                    hasKey = true,
+                    help = HELIUS_KEY_HELP,
+                    valid = { it.isNotBlank() },
+                    save = {
+                        saved = it
+                        null
+                    },
+                    close = {},
+                )
             }
             onNodeWithTag("helius-key-field").performTextInput("test-helius-key-123456789")
             onNodeWithTag("helius-key-save").performClick()

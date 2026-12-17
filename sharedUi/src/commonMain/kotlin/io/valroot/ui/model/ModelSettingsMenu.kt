@@ -48,7 +48,6 @@ private val foreground @Composable get() = MaterialTheme.colorScheme.onSurface
 private val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 private val card @Composable get() = MaterialTheme.colorScheme.surface
 private val divider @Composable get() = MaterialTheme.colorScheme.surfaceVariant
-private val green @Composable get() = MaterialTheme.colorScheme.primary
 
 /** Unavailable rows stay visible but dimmed and inert, so the menu shows what is planned without pretending it works. */
 private const val UNAVAILABLE_ALPHA = 0.38f
@@ -61,6 +60,7 @@ fun SettingsMenuRow(
     icon: SettingsIcon,
     title: String,
     tag: String,
+    summary: String? = null,
     onClick: () -> Unit,
 ) {
     Column {
@@ -72,10 +72,13 @@ fun SettingsMenuRow(
                 .padding(vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val tint = green
-            Canvas(Modifier.size(26.dp).clearAndSetSemantics {}) { drawSettingsIcon(icon, tint) }
-            Spacer(Modifier.width(18.dp))
-            Text(title, color = foreground, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            val tint = muted
+            Canvas(Modifier.size(24.dp).clearAndSetSemantics {}) { drawSettingsIcon(icon, tint) }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = foreground, style = MaterialTheme.typography.titleMedium)
+                summary?.let { Text(it, color = muted, style = MaterialTheme.typography.bodySmall) }
+            }
             Chevron()
         }
         HorizontalDivider(color = divider)

@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val HELIUS_KEY_HELP =
-    "Free key from helius.dev. Valroot reads Solana SOL, fungible token and native staking history with it. Stays on this device."
+    "Free key from helius.dev. Valroot reads Solana SOL, fungible token and native staking history with it. Encrypted portable backups can include this key."
 
 internal fun solanaAddressProblem(input: String): String? =
     if (input.isBlank() || SolanaIds.isAddress(input.trim())) null else "Enter a Solana public address (Base58, 32 bytes)."
@@ -81,6 +81,7 @@ internal fun SolanaConnectDialog(
     val addressProblem = solanaAddressProblem(address)
     val blocker =
         when {
+            keyDialog -> "Save or cancel the key edit before connecting."
             label.isBlank() -> "Enter an account name."
             canonical == null -> "Enter a valid Solana public address."
             tracked == null &&
@@ -187,11 +188,30 @@ internal fun SolanaConnectDialog(
                     "Helius reads address history and needs a free key. Add one here, or later in Settings › Provider access.",
                     modifier = Modifier.testTag("solana-key-status"),
                 )
-                OutlinedButton(enabled = editable, onClick = { keyDialog = true }, modifier = Modifier.testTag("solana-key-add")) {
+                OutlinedButton(
+                    enabled = editable && !keyDialog,
+                    onClick = { keyDialog = true },
+                    modifier = Modifier.testTag("solana-key-add"),
+                ) {
                     Text("Add Helius key")
                 }
             }
             null -> Unit
+        }
+        if (keyDialog) {
+            ProviderKeyEditor(
+                "Helius",
+                "helius",
+                hasKey = keyPresent == true,
+                help = HELIUS_KEY_HELP,
+                valid = { it.isNotBlank() },
+                save = { key ->
+                    val problem = withContext(host.dispatcher) { saveHeliusKey(app, key) }
+                    if (problem == null) keyPresent = key != null
+                    problem
+                },
+                close = { keyDialog = false },
+            )
         }
         PortfolioChoiceField(ownershipScope)
         OwnerChoiceField(ownershipScope)
@@ -213,20 +233,6 @@ internal fun SolanaConnectDialog(
             runningLabel = "Refreshing…",
             onSubmit = { canonical?.let(::submit) },
             onRetry = ::requestRefresh,
-        )
-    }
-    if (keyDialog) {
-        AlchemyKeyDialog(
-            hasKey = keyPresent == true,
-            save = { key ->
-                val problem = withContext(host.dispatcher) { saveHeliusKey(app, key) }
-                if (problem == null) keyPresent = key != null
-                problem
-            },
-            name = "Helius",
-            help = HELIUS_KEY_HELP,
-            tag = "helius",
-            close = { keyDialog = false },
         )
     }
 }

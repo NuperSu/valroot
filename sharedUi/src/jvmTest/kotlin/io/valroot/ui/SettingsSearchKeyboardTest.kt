@@ -6,7 +6,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -28,8 +27,8 @@ class SettingsSearchKeyboardTest {
                 app.settings.updateOnboarding(OnboardingAction.Skip)
                 runDesktopComposeUiTest(width = 411, height = 914) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-menu").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("model-menu").performClick()
+                    waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
+                    openSettings()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("settings-search").fetchSemanticsNodes().isNotEmpty() }
                     val search = onNodeWithTag("settings-search").performScrollTo()
                     search.performSemanticsAction(SemanticsActions.RequestFocus)

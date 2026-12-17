@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
@@ -61,19 +60,19 @@ internal val DEFAULT_EVM_CHAIN_IDS: List<Long> = listOf(1L, 56L, 8453L, 137L, 42
 /** Explains the Alchemy key in Settings and in the connect flow. */
 internal const val ALCHEMY_KEY_HELP =
     "Free key from alchemy.com (create an app, then enable the networks you use, such as BNB Smart Chain, Base, Polygon and HyperEVM). " +
-        "Valroot reads the history of EVM addresses with it. Stays on this device."
+        "Valroot reads the history of your public EVM addresses with it."
 
 /** Explains the optional 1inch key in Settings. */
 internal const val ONE_INCH_KEY_HELP =
     "Optional free key from business.1inch.com. On BNB Smart Chain, Arbitrum, OP and Gnosis, Alchemy does not list coins " +
         "a contract pays you, such as swap proceeds; Valroot finds them in 1inch's history and reads each amount from the " +
-        "transaction's trace. 1inch receives your EVM addresses and your IP address. Stays on this device."
+        "transaction's trace. 1inch receives your EVM addresses and your IP address."
 
 /** Explains the optional Etherscan key in Settings. */
 internal const val ETHERSCAN_KEY_HELP =
     "Optional key from etherscan.io. On HyperEVM, Alchemy does not list HYPE a contract pays you, such as swap proceeds; " +
         "Valroot reads them from Etherscan's internal transactions. From December 1, 2026, HyperEVM needs Etherscan's Lite " +
-        "plan or above. Etherscan receives your EVM addresses and your IP address. Stays on this device."
+        "plan or above. Etherscan receives your EVM addresses and your IP address."
 
 /** The reason an EVM address cannot be tracked, or null when it is valid or still empty. */
 internal fun evmAddressProblem(input: String): String? {
@@ -132,136 +131,70 @@ internal fun rememberEvmChainChoices(
     return choices
 }
 
-/**
- * Alchemy key status and entry, shared by Settings and the connect flow, and the same for other providers' keys through
- * [name], [help] and [tag]. [save] returns the rejection message or null.
- */
-@Composable
-internal fun AlchemyKeyDialog(
-    hasKey: Boolean,
-    save: suspend (String?) -> String?,
-    name: String = "Alchemy",
-    help: String = ALCHEMY_KEY_HELP,
-    tag: String = "alchemy",
-    close: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var key by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    fun submit(value: String?) {
-        busy = true
-        scope.launch {
-            val problem = save(value)
-            busy = false
-            if (problem == null) close() else error = problem
-        }
-    }
-    AlertDialog(
-        onDismissRequest = { if (!busy) close() },
-        title = { Text("$name API key") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(help)
-                OutlinedTextField(
-                    key,
-                    {
-                        key = it
-                        error = null
-                    },
-                    singleLine = true,
-                    enabled = !busy,
-                    isError = error != null,
-                    label = { Text("$name API key") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = enterKeyboard(last = true, base = SecretKeyboard),
-                    keyboardActions = enterActions { if (key.isNotBlank() && !busy) submit(key.trim()) },
-                    modifier = Modifier.fillMaxWidth().testTag("$tag-key-field"),
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("$tag-key-error")) }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = key.isNotBlank() && !busy,
-                onClick = { submit(key.trim()) },
-                modifier = Modifier.testTag("$tag-key-save"),
-            ) { Text("Save") }
-        },
-        dismissButton = {
-            Row {
-                if (hasKey) {
-                    TextButton(
-                        enabled = !busy,
-                        onClick = { submit(null) },
-                        modifier = Modifier.testTag("$tag-key-remove"),
-                    ) { Text("Remove") }
-                }
-                TextButton(enabled = !busy, onClick = close) { Text("Cancel") }
-            }
-        },
-    )
-}
-
-/** First step of Connect Wallet: the kind of source to track. */
+/** Choose what to track, before asking for a public address or read-only exchange key. */
 @Composable
 internal fun WalletKindDialog(
     onBitcoin: () -> Unit,
     onEvm: () -> Unit,
     onDismiss: () -> Unit,
-    onExchange: ((io.valroot.core.exchange.ExchangeKind) -> Unit)? = null,
+    onExchange: ((ExchangeKind) -> Unit)? = null,
     onSolana: (() -> Unit)? = null,
-    /** Lists the exchange accounts, for Connect Exchange Account; otherwise only wallets, which Connect Wallet offers. */
     exchangesOnly: Boolean = false,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (exchangesOnly) "Which exchange account?" else "What do you want to track?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!exchangesOnly) {
-                    OutlinedButton(onClick = onBitcoin, modifier = Modifier.fillMaxWidth().testTag("connect-kind-bitcoin")) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Bitcoin", style = MaterialTheme.typography.titleSmall)
-                            Text("Public address, descriptor or xpub", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    OutlinedButton(onClick = onEvm, modifier = Modifier.fillMaxWidth().testTag("connect-kind-evm")) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("EVM address (Ethereum and other chains)", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "One public address on EVM chains and Hyperliquid",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                    onSolana?.let { open ->
-                        OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().testTag("connect-kind-solana")) {
-                            Column {
-                                Text("Solana", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "SOL, fungible tokens and native staking · public address only",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                    }
-                }
-                onExchange?.takeIf { exchangesOnly }?.let { open ->
-                    ExchangeKind.entries.filter { it.credentials == ExchangeCredentials.API_KEY }.forEach { kind ->
-                        OutlinedButton(onClick = { open(kind) }, modifier = Modifier.fillMaxWidth().testTag("connect-kind-${kind.id}")) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${kind.label} account", style = MaterialTheme.typography.titleSmall)
-                                Text(exchangeChoiceText(kind), style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
+    val title = if (exchangesOnly) "Choose an exchange" else "Choose a wallet network"
+
+    @Composable
+    fun Choices() {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                if (exchangesOnly) {
+                    "Connect with a read-only API key. Never allow trading or withdrawals."
+                } else {
+                    "Use a public address or Bitcoin public wallet. Never enter a private key or recovery phrase."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!exchangesOnly) {
+                SourceChoice("Bitcoin", "Public address, descriptor or extended public key", "connect-kind-bitcoin", onBitcoin)
+                SourceChoice("Ethereum and EVM networks", "Public address across EVM chains and Hyperliquid", "connect-kind-evm", onEvm)
+                onSolana?.let { open ->
+                    SourceChoice("Solana", "SOL, token balances and native staking", "connect-kind-solana", open)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            onExchange?.takeIf { exchangesOnly }?.let { open ->
+                ExchangeKind.entries.filter { it.credentials == ExchangeCredentials.API_KEY }.forEach { kind ->
+                    SourceChoice("${kind.label} account", exchangeChoiceText(kind), "connect-kind-${kind.id}") { open(kind) }
+                }
+            }
+        }
+    }
+
+    if (LocalForegroundWorkflow.current) {
+        AccountFlowDialog(title, busy = false, close = onDismiss) { Choices() }
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(title) },
+            text = { Choices() },
+            confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun SourceChoice(
+    title: String,
+    detail: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 /**
@@ -364,6 +297,7 @@ internal fun EvmConnectDialog(
     val addressProblem = evmAddressProblem(address)
     val blocker =
         when {
+            keyDialog -> "Save or cancel the key edit before connecting."
             label.isBlank() -> "Enter an account name."
             canonical == null -> "Enter a valid EVM address."
             selected.isEmpty() -> "Choose at least one chain."
@@ -502,11 +436,30 @@ internal fun EvmConnectDialog(
                         "Add an Alchemy key here or in Settings › Provider access.",
                     modifier = Modifier.testTag("evm-key-status"),
                 )
-                OutlinedButton(enabled = editable, onClick = { keyDialog = true }, modifier = Modifier.testTag("evm-key-add")) {
+                OutlinedButton(
+                    enabled = editable && !keyDialog,
+                    onClick = { keyDialog = true },
+                    modifier = Modifier.testTag("evm-key-add"),
+                ) {
                     Text("Add Alchemy key")
                 }
             }
             null -> Unit
+        }
+        if (keyDialog) {
+            ProviderKeyEditor(
+                "Alchemy",
+                "alchemy",
+                hasKey = keyPresent == true,
+                help = ALCHEMY_KEY_HELP,
+                valid = { it.isNotBlank() },
+                save = { key ->
+                    val problem = withContext(host.dispatcher) { saveAlchemyKey(app, key) }
+                    if (problem == null) keyPresent = key != null
+                    problem
+                },
+                close = { keyDialog = false },
+            )
         }
         EvmChainPicker(choices, selected, locked = emptySet(), enabled = editable) { id ->
             selected = if (id in selected) selected - id else selected + id
@@ -530,17 +483,6 @@ internal fun EvmConnectDialog(
             runningLabel = "Refreshing…",
             onSubmit = { canonical?.let(::submit) },
             onRetry = ::requestRefresh,
-        )
-    }
-    if (keyDialog) {
-        AlchemyKeyDialog(
-            hasKey = keyPresent == true,
-            save = { key ->
-                val problem = withContext(host.dispatcher) { saveAlchemyKey(app, key) }
-                if (problem == null) keyPresent = key != null
-                problem
-            },
-            close = { keyDialog = false },
         )
     }
 }

@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -104,7 +103,7 @@ class OnboardingHandoffUiTest {
                         onNodeWithTag("onboarding").performScrollToNode(hasText("Skip setup for now"))
                         onNodeWithText("Skip setup for now").performClick()
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
                         }
                         assertTrue(app.settings.onboarding()!!.skipped)
                         assertOfflineAndEmpty(app, host)
@@ -117,11 +116,9 @@ class OnboardingHandoffUiTest {
                     runDesktopComposeUiTest(width = 1000, height = 900) {
                         setContent { ValrootApp(app, host) }
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
                         }
-                        openAdvancedTools()
-                        onNodeWithTag("workspace-menu").performClick()
-                        onAllNodesWithText("Settings").onLast().performClick()
+                        openRedesignSettings()
                         openSettingsRow("settings-support")
                         openSettingsRow("settings-resume-setup")
                         waitUntil(timeoutMillis = 10_000) {
@@ -139,7 +136,7 @@ class OnboardingHandoffUiTest {
                         onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-finish"))
                         onNodeWithTag("onboarding-finish").performClick()
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
                         }
                         assertOfflineAndEmpty(app, host)
                     }
@@ -151,7 +148,7 @@ class OnboardingHandoffUiTest {
                     runDesktopComposeUiTest(width = 1000, height = 900) {
                         setContent { ValrootApp(app, host) }
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
                         }
                         onNodeWithTag("onboarding").assertDoesNotExist()
                         onNodeWithText("Track a Bitcoin wallet").assertDoesNotExist()

@@ -50,6 +50,8 @@ class SettingsMenuTest {
             onNodeWithTag("automatic-refresh").assertDoesNotExist()
             onNodeWithTag("settings-connections").performClick()
             onNodeWithTag("automatic-refresh").performClick()
+            assertEquals(emptyList(), calls, "Opening the explanation is not provider consent")
+            onNodeWithTag("automatic-refresh-confirm").performClick()
             onNodeWithTag("settings-back").performClick()
             onNodeWithTag("settings-portfolio").performClick()
             onNodeWithTag("settings-hide-empty").performClick()
@@ -183,6 +185,93 @@ class SettingsMenuTest {
                 ),
                 saved.last(),
             )
+        }
+    }
+
+    @Test fun disablingAppLockRequiresASeparateDeliberateAction() {
+        val state = mutableStateOf("security")
+        var removed = 0
+        val actions =
+            SettingsActions(
+                onAutomatic = {},
+                onWifi = {},
+                onCurrency = {},
+                onAppearance = {},
+                onAssetPreference = {},
+                onDialog = {},
+                onExportCsv = {},
+                onConnect = {},
+                onLockNow = {},
+                onRemoveLock = { removed++ },
+                onSetup = {},
+            )
+        runDesktopComposeUiTest(width = 390, height = 900) {
+            setContent {
+                ValrootTheme(AppearanceTheme.DARK) {
+                    Column {
+                        ProductSettings(
+                            null,
+                            RefreshPreferences(),
+                            false,
+                            AppearanceTheme.DARK,
+                            AssetListPreference(),
+                            true,
+                            {},
+                            actions,
+                            sectionState = state,
+                        )
+                    }
+                }
+            }
+            onNodeWithTag("settings-lock").performClick()
+            assertEquals(0, removed)
+            onNodeWithText("Cancel").performClick()
+            assertEquals(0, removed)
+            onNodeWithTag("settings-lock").performClick()
+            onNodeWithTag("settings-remove-lock-confirm").performClick()
+            assertEquals(1, removed)
+        }
+    }
+
+    @Test fun queuedPriceRefreshAndLastFailureAreVisibleWithoutStartingARefresh() {
+        val state = mutableStateOf("general")
+        val actions =
+            SettingsActions(
+                onAutomatic = { error("Opening status must not enable refresh") },
+                onWifi = {},
+                onCurrency = {},
+                onAppearance = {},
+                onAssetPreference = {},
+                onDialog = { error("Opening status must not show a modal") },
+                onExportCsv = {},
+                onConnect = {},
+                onLockNow = {},
+                onRemoveLock = {},
+                onSetup = {},
+                onLoadPriceStatus = { "Some price requests failed. Saved prices retained." },
+            )
+        runDesktopComposeUiTest(width = 390, height = 900) {
+            setContent {
+                ValrootTheme(AppearanceTheme.DARK) {
+                    Column {
+                        ProductSettings(
+                            null,
+                            RefreshPreferences(),
+                            false,
+                            AppearanceTheme.DARK,
+                            AssetListPreference(),
+                            false,
+                            {},
+                            actions,
+                            device = SettingsDevice(priceRefreshPhase = PriceRefreshPhase.QUEUED),
+                            sectionState = state,
+                        )
+                    }
+                }
+            }
+            onNodeWithTag("settings-price-status").performClick()
+            onNodeWithText("Update queued. Saved prices stay available.").assertExists()
+            onNodeWithText("Some price requests failed. Saved prices retained.").assertExists()
         }
     }
 

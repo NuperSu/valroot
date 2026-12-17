@@ -75,7 +75,7 @@ internal fun exchangeKeyHelp(kind: ExchangeKind): String {
                     "Valroot keeps what it reads from the first sync on. "
         }
     return text + "${kind.label} receives requests signed with this key, and your IP address. " +
-        "The key and secret stay on this device and are not included in backups."
+        "The key and secret are stored securely on this device. Password-encrypted backups can include them; device sync does not."
 }
 
 private val EXCHANGE_KEY_TEXT = Regex("[A-Za-z0-9]{10,128}")

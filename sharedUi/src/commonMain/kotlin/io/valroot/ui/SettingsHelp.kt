@@ -63,8 +63,8 @@ internal val helpTopics =
                     "1inch for EVM. Hyperliquid receives connected EVM addresses and your IP address " +
                     "for account checks and spot history. " +
                     "Bybit, Binance and MEXC receive requests signed with " +
-                    "each tracked account's read-only key, and your IP address; the key and secret stay on this device and are " +
-                    "not in backups.",
+                    "each tracked account's read-only key, and your IP address. The key and secret are stored securely here. " +
+                    "Password-encrypted backups can include them; device sync does not.",
             ),
         ),
         HelpTopic(
