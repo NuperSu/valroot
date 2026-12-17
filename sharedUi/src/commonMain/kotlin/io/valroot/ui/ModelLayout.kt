@@ -1,10 +1,16 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import io.valroot.core.model.AssetId
 import io.valroot.ui.model.ChartStyle
 import kotlinx.coroutines.withContext
@@ -75,7 +81,9 @@ internal fun ModelLayout(
                 shell.execute("Favorites saved") { app.market.setFavorites(updated) }
             },
             onPage = {
-                if (it == Page.ACCOUNTS || it == Page.SETTINGS) shell.modelReturnPage = shell.page.name
+                if ((it == Page.ACCOUNTS || it == Page.SETTINGS) && shell.page !in setOf(Page.ACCOUNTS, Page.SETTINGS)) {
+                    shell.modelReturnPage = shell.page.name
+                }
                 if (shell.page == Page.SETTINGS && it != shell.page && shell.settingsFromTools.isNotEmpty()) {
                     shell.settingsFromTools = emptyList()
                     if (!shell.advancedMode) shell.advancedOrigin = emptyList()
@@ -118,7 +126,11 @@ internal fun ModelLayout(
                 shell.modelManual = false
                 shell.modelAdd = true
             },
-            onAdvanced = { destination ->
+            onAdvanced = openAdvanced@{ destination ->
+                if (destination == Page.ACTIVITY && shell.selectedAsset == null) {
+                    shell.page = Page.ACTIVITY
+                    return@openAdvanced
+                }
                 val current = shell.presenter.state
                 shell.advancedOrigin =
                     listOf(
@@ -147,7 +159,6 @@ internal fun ModelLayout(
             onRefreshDetails = { shell.showPriceRefreshDetails("Price refresh has not run.") },
             onOpenPrices = { shell.dialog = "price" },
             onSyncDetails = { shell.modelHistory = true },
-            returnPage = Page.entries.firstOrNull { it.name == shell.modelReturnPage },
             settingsTitle = settingsSectionTitle(shell.settingsSection.value),
             onSyncAttention = {
                 shell.modelReturnPage = shell.page.name
@@ -176,7 +187,9 @@ internal fun ModelLayout(
                     host.hasLock,
                     openAdvanced,
                     SettingsActions(
-                        onAutomatic = shell::onAutomaticSwitch,
+                        onAccounts = { shell.page = Page.ACCOUNTS },
+                        onInsights = { shell.page = Page.REPORTS },
+                        onAutomatic = shell::changeAutomaticRefresh,
                         onWifi = { enabled ->
                             val updated = shell.preferences.copy(wifiOnly = enabled).also { shell.preferences = it }
                             shell.execute("Refresh settings saved") { host.updateRefreshPreferences(updated) }
@@ -266,6 +279,17 @@ internal fun ModelLayout(
                         )
                     }
                 }
+            },
+            activityContent = { data, wide ->
+                val activityAccounts =
+                    remember(data.ownership, shell.snapshotFilter) {
+                        activityAccountScope(data.ownership, shell.snapshotFilter)
+                    }
+                LazyColumn(
+                    Modifier.fillMaxSize().testTag("activity-page"),
+                    state = rememberLazyListState(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) { classicActivityItems(shell, data, !wide, activityAccounts, modern = true) }
             },
             onManual = { asset ->
                 shell.modelEditingId = null

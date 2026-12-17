@@ -35,15 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -222,172 +215,152 @@ fun ModelTransactionDialog(
     state: ModelTransactionDialogState,
     actions: ModelTransactionDialogActions,
     detailsControls: @Composable () -> Unit = {},
+    inline: Boolean = false,
     controls: @Composable () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val selected = state.assets.firstOrNull { it.id == state.selectedAsset }
-    Dialog(onDismissRequest = actions.onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        // A phone gets the whole screen; a wide window a centred panel, so the page behind stays in view.
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val wide = maxWidth >= 850.dp
-            Surface(
-                Modifier
-                    .onPreviewKeyEvent { event ->
-                        if (event.key == Key.Escape) {
-                            if (event.type == KeyEventType.KeyDown) actions.onClose()
-                            true
-                        } else {
-                            false
-                        }
-                    }.then(
-                        if (wide) {
-                            if (state.manual) {
-                                Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(0.9f)
-                            } else {
-                                Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                            }
-                        } else {
-                            Modifier.fillMaxSize()
+    val body: @Composable androidx.compose.foundation.layout.ColumnScope.(Boolean) -> Unit = { wide ->
+        Column(
+            (
+                if (state.manual ||
+                    !wide ||
+                    inline
+                ) {
+                    Modifier.weight(1f)
+                } else {
+                    Modifier
+                }
+            ).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (!state.manual) {
+                ModelAddSourceChoices(
+                    actions.onWallet,
+                    actions.onExchange,
+                    actions.onExchangeImport,
+                    actions.onImport,
+                    actions.onManual,
+                    state.canConnectWallet,
+                    state.canImport,
+                    state.canManual,
+                )
+            } else {
+                TypeChips(state.types, state.type, actions.onType)
+                io.valroot.ui.DateTimeField(
+                    "Date & time",
+                    state.dateMillis,
+                    state.nowMillis,
+                    actions.onDate,
+                    Modifier.fillMaxWidth(),
+                )
+                var picking by remember { mutableStateOf(false) }
+                Box(Modifier.testTag("asset-choice")) {
+                    FormCapsule(
+                        "Asset: ${state.assets.find { it.id == state.selectedAsset }?.ticker ?: state.selectedAsset} ▾",
+                        true,
+                    ) { picking = true }
+                }
+                if (picking) {
+                    ModelAssetPicker(
+                        state.assets,
+                        actions.searchAssets,
+                        {
+                            picking = false
+                            actions.onAsset(it)
                         },
-                    ),
-                color = c.background,
-                shape = if (wide) RoundedCornerShape(20.dp) else androidx.compose.ui.graphics.RectangleShape,
+                    ) { picking = false }
+                }
+                OutlinedTextField(state.amount, {
+                    actions.onField(ModelDraftField.AMOUNT, it)
+                }, label = {
+                    Text("Amount (${state.type.label})")
+                }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                controls()
+                if (state.showPrice) {
+                    OutlinedTextField(
+                        state.price,
+                        {
+                            actions.onField(ModelDraftField.PRICE, it)
+                        },
+                        label = {
+                            Text(
+                                state.priceLabel,
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = enterKeyboard(),
+                        modifier =
+                            Modifier.fillMaxWidth().testTag(
+                                "transaction-price",
+                            ),
+                    )
+                }
+                var details by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { details = !details }, modifier = Modifier.testTag("transaction-details")) {
+                    Text(if (details) "Hide counterparty, fee and notes" else "Counterparty, fee and notes")
+                }
+                if (details) {
+                    detailsControls()
+                    if (state.showFee) {
+                        OutlinedTextField(state.fee, {
+                            actions.onField(ModelDraftField.FEE, it)
+                        }, label = {
+                            Text(
+                                state.feeLabel,
+                            )
+                        }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
+                    }
+                    actions.onSupportedManual?.let { open ->
+                        TextButton(onClick = open) { Text("Record deposit, payment or reward") }
+                    }
+                    OutlinedTextField(
+                        state.label,
+                        { actions.onField(ModelDraftField.LABEL, it) },
+                        label = { Text("Label (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().tabMovesFocus(),
+                    )
+                    OutlinedTextField(state.notes, {
+                        actions.onField(ModelDraftField.NOTES, it)
+                    }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth().tabMovesFocus())
+                }
+            }
+            state.message?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
+        }
+        if (state.manual) {
+            Button(
+                onClick = actions.onSave,
+                enabled = state.canSave && !state.saving,
+                modifier = Modifier.fillMaxWidth().testTag("preview-save-transaction"),
             ) {
-                Column(Modifier.padding(18.dp)) {
-                    val verb = if (state.editing) "Edit" else "New"
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (state.manual) {
-                                "$verb ${selected?.ticker ?: state.selectedAsset} ${state.type.label.lowercase()}"
-                            } else {
-                                "Add to your portfolio"
-                            },
-                            modifier = Modifier.weight(1f),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp,
-                        )
-                        TextButton(
-                            onClick = actions.onClose,
-                            modifier =
-                                Modifier.semantics {
-                                    contentDescription = "Close"
-                                },
-                        ) { Text("×", color = c.onSurface, fontSize = 28.sp) }
-                    }
-                    Column(
-                        (
-                            if (state.manual ||
-                                !wide
-                            ) {
-                                Modifier.weight(1f)
-                            } else {
-                                Modifier
-                            }
-                        ).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        if (!state.manual) {
-                            ModelAddSourceChoices(
-                                actions.onWallet,
-                                actions.onExchange,
-                                actions.onExchangeImport,
-                                actions.onImport,
-                                actions.onManual,
-                                state.canConnectWallet,
-                                state.canImport,
-                                state.canManual,
-                            )
-                        } else {
-                            TypeChips(state.types, state.type, actions.onType)
-                            io.valroot.ui.DateTimeField(
-                                "Date & time",
-                                state.dateMillis,
-                                state.nowMillis,
-                                actions.onDate,
-                                Modifier.fillMaxWidth(),
-                            )
-                            var picking by remember { mutableStateOf(false) }
-                            Box(Modifier.testTag("asset-choice")) {
-                                FormCapsule(
-                                    "Asset: ${state.assets.find { it.id == state.selectedAsset }?.ticker ?: state.selectedAsset} ▾",
-                                    true,
-                                ) { picking = true }
-                            }
-                            if (picking) {
-                                ModelAssetPicker(
-                                    state.assets,
-                                    actions.searchAssets,
-                                    {
-                                        picking = false
-                                        actions.onAsset(it)
-                                    },
-                                ) { picking = false }
-                            }
-                            OutlinedTextField(state.amount, {
-                                actions.onField(ModelDraftField.AMOUNT, it)
-                            }, label = {
-                                Text("Amount (${state.type.label})")
-                            }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
-                            controls()
-                            if (state.showPrice) {
-                                OutlinedTextField(
-                                    state.price,
-                                    {
-                                        actions.onField(ModelDraftField.PRICE, it)
-                                    },
-                                    label = {
-                                        Text(
-                                            state.priceLabel,
-                                        )
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = enterKeyboard(),
-                                    modifier =
-                                        Modifier.fillMaxWidth().testTag(
-                                            "transaction-price",
-                                        ),
-                                )
-                            }
-                            var details by rememberSaveable { mutableStateOf(false) }
-                            TextButton(onClick = { details = !details }, modifier = Modifier.testTag("transaction-details")) {
-                                Text(if (details) "Hide counterparty, fee and notes" else "Counterparty, fee and notes")
-                            }
-                            if (details) {
-                                detailsControls()
-                                if (state.showFee) {
-                                    OutlinedTextField(state.fee, {
-                                        actions.onField(ModelDraftField.FEE, it)
-                                    }, label = {
-                                        Text(
-                                            state.feeLabel,
-                                        )
-                                    }, singleLine = true, keyboardOptions = enterKeyboard(), modifier = Modifier.fillMaxWidth())
-                                }
-                                actions.onSupportedManual?.let { open ->
-                                    TextButton(onClick = open) { Text("Record deposit, payment or reward") }
-                                }
-                                OutlinedTextField(
-                                    state.label,
-                                    { actions.onField(ModelDraftField.LABEL, it) },
-                                    label = { Text("Label (optional)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().tabMovesFocus(),
-                                )
-                                OutlinedTextField(state.notes, {
-                                    actions.onField(ModelDraftField.NOTES, it)
-                                }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth().tabMovesFocus())
-                            }
+                Text(state.saveLabel)
+            }
+        }
+    }
+    val verb = if (state.editing) "Edit" else "New"
+    val title =
+        if (state.manual) {
+            "$verb ${selected?.ticker ?: state.selectedAsset} ${state.type.label.lowercase()}"
+        } else {
+            "Add to your portfolio"
+        }
+    if (inline) {
+        io.valroot.ui.WorkflowScreen(title, actions.onClose) { body(true) }
+    } else {
+        Dialog(onDismissRequest = actions.onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val wide = maxWidth >= 850.dp
+                Surface(
+                    if (wide) Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(.9f) else Modifier.fillMaxSize(),
+                    color = c.background,
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                            TextButton(onClick = actions.onClose) { Text("Close") }
                         }
-                        state.message?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
-                    }
-                    if (state.manual) {
-                        Button(
-                            onClick = actions.onSave,
-                            enabled = state.canSave && !state.saving,
-                            modifier = Modifier.fillMaxWidth().testTag("preview-save-transaction"),
-                        ) {
-                            Text(state.saveLabel)
-                        }
+                        body(wide)
                     }
                 }
             }

@@ -2,15 +2,14 @@ package io.valroot.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,7 +97,8 @@ internal fun AccountsWorkspace(
             loading = false
         }
     }
-    if (compact) {
+    val detail = accounts?.find { it.account.id.value == selected }
+    if (detail == null && compact) {
         // The connection being synced from its row, and each row's last result, shown under it.
         var syncingId by remember { mutableStateOf<String?>(null) }
         val results = remember { mutableStateMapOf<String, String>() }
@@ -114,7 +114,7 @@ internal fun AccountsWorkspace(
                 onChanged()
             }
         }
-    } else {
+    } else if (detail == null) {
         Column {
             if (shouldShowSyncBanner(sync, data.sourceStatus)) {
                 val operation =
@@ -185,105 +185,114 @@ internal fun AccountsWorkspace(
             TextButton(onClick = { onAdvanced(Page.ACCOUNTS) }) { Text("Account and sync tools") }
         }
     }
-    accounts?.find { it.account.id.value == selected }?.let { detail ->
+    detail?.let { detail ->
         val archived = "valroot:archived" in detail.account.tags
         val needsKey = detail.needsConnectionKey()
-        AlertDialog(onDismissRequest = { if (!busy) selected = null }, title = { Text(detail.account.label) }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Connection", fontWeight = FontWeight.SemiBold)
-                val providers = accountProviderLabels(detail, data.sourceEndpoint)
-                Text(providers.joinToString().ifEmpty { "Local records" })
-                Text(detail.lastSyncMillis?.let { "Last synced ${relativeAgo(it)}" } ?: "Not synced yet")
-                val exchangeConnection = detail.sources.any { ExchangeKind.ofNetwork(it.identity.networkId) != null }
-                if (!needsKey || !exchangeConnection) {
-                    detail.attention?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Column(Modifier.fillMaxWidth().testTag("account-detail-page"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(enabled = !busy, onClick = { selected = null }) { Text("All accounts") }
+            Text(detail.account.label, style = MaterialTheme.typography.headlineMedium)
+            Text("Connection", style = MaterialTheme.typography.titleSmall)
+            val providers = accountProviderLabels(detail, data.sourceEndpoint)
+            Text(providers.joinToString().ifEmpty { "Local records" })
+            Text(detail.lastSyncMillis?.let { "Last synced ${relativeAgo(it)}" } ?: "Not synced yet")
+            val exchangeConnection = detail.sources.any { ExchangeKind.ofNetwork(it.identity.networkId) != null }
+            if (!needsKey || !exchangeConnection) {
+                detail.attention?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+            if (!archived && detail.needsAlchemyKey() && onProviderAccess != null) {
+                TextButton(onClick = {
+                    selected = null
+                    onProviderAccess()
+                }) { Text("Open provider access") }
+            }
+            Text("Portfolio · " + detail.portfolios.joinToString().ifEmpty { "All portfolios" })
+            var showProvenance by rememberSaveable(detail.account.id.value) { mutableStateOf(false) }
+            detail.accepted?.let { accepted ->
+                TextButton(onClick = { showProvenance = !showProvenance }) {
+                    Text(if (showProvenance) "Hide source details" else "Source details")
                 }
-                if (!archived && detail.needsAlchemyKey() && onProviderAccess != null) {
-                    TextButton(onClick = {
-                        selected = null
-                        onProviderAccess()
-                    }) { Text("Open provider access") }
-                }
-                Text("Portfolio · " + detail.portfolios.joinToString().ifEmpty { "All portfolios" })
-                detail.accepted?.let { accepted ->
+                if (showProvenance) {
                     val endpoint = detail.acceptedProviderEndpoint ?: "Saved provider identity ${accepted.providerSourceId}"
-                    Text("Accepted snapshot · ${accepted.observedAt}\n$endpoint")
+                    Text("Saved snapshot · ${accepted.observedAt}\n$endpoint", style = MaterialTheme.typography.bodySmall)
                 }
-                if (!archived && !needsKey && detail.sources.any { it.enabled }) {
-                    TextButton(
-                        enabled = sync.phase != SyncPhase.SYNCING,
-                        onClick = {
-                            host.refreshAccount(detail.account.id) {
-                                request = it
-                                onChanged()
-                            }
-                        },
-                    ) { Text("Refresh this connection") }
-                }
-                SelectionContainer {
-                    Column {
-                        detail.sources
-                            .filter {
-                                it.identity.networkId != EVM_FAMILY &&
-                                    it.identity.networkId != SolanaIds.NETWORK_ID &&
-                                    ExchangeKind.ofNetwork(
-                                        it.identity.networkId,
-                                    ) == null
-                            }.forEach {
-                                Text(
-                                    "${it.label}\n${it.identity.canonicalKey}",
-                                )
-                            }
-                    }
-                }
-                detail.sources.filter { it.identity.networkId == SolanaIds.NETWORK_ID }.forEach {
-                    SolanaAddressDetails(app, host, it.accountId, it.identity.canonicalKey, revision, onChanged)
-                }
-                detail.sources.filter { it.identity.networkId == EVM_FAMILY }.forEach {
-                    EvmAddressDetails(app, host, it.accountId, it.identity.canonicalKey, revision, onChanged)
-                }
-                detail.sources.forEach { source ->
-                    ExchangeKind.ofNetwork(source.identity.networkId)?.let { kind ->
-                        ExchangeAccountDetails(kind, app, host, source.accountId, revision, onChanged, detail.account.label, data)
-                    }
-                }
-                if (detail.derivedAddresses >
-                    0
-                ) {
-                    Text(
-                        "${detail.derivedAddresses} derived address${if (detail.derivedAddresses == 1) "" else "es"} · manage in account tools",
-                    )
-                }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                Text(if (archived) "Saved holdings (archived)" else "Holdings in this account")
-                // Balances of zero are left out; amounts are rounded as in lists and named by where they are.
-                val held = detail.holdings.filter { it.amount.atomicUnits.sign != 0 }
-                if (held.isEmpty()) Text("No recorded holdings")
-                val hidden = LocalAmountsHidden.current
-                held.forEach { asset ->
-                    val place = holdingPlace(asset.asset)?.let { " · $it" }.orEmpty()
-                    Text(
-                        "${holdingQuantity(asset).hiddenIf(hidden)}$place · ${(
-                            asset.value?.let { money(it, data.currency) } ?: "—"
-                        ).hiddenIf(hidden)}",
-                    )
-                }
-                if (!archived) {
-                    if (detail.sources.any { it.identity.networkId == BITCOIN_MAINNET }) {
-                        TextButton(onClick = onHistory, modifier = Modifier.testTag("account-refresh-history")) {
-                            Text("Bitcoin history tools")
+            }
+            if (!archived && !needsKey && detail.sources.any { it.enabled }) {
+                TextButton(
+                    enabled = sync.phase != SyncPhase.SYNCING,
+                    onClick = {
+                        host.refreshAccount(detail.account.id) {
+                            request = it
+                            onChanged()
                         }
-                    }
-                    detail.sources.filter { it.role == TargetRole.WALLET }.forEach { wallet ->
-                        TextButton(enabled = !busy && sync.phase != SyncPhase.SYNCING, onClick = {
-                            request = "Discovery requested; progress is shown in Accounts."
-                            host.discoverWallet(wallet.id) { request = it }
-                        }) { Text("Discover addresses · ${wallet.label}") }
+                    },
+                ) { Text("Refresh this connection") }
+            }
+            SelectionContainer {
+                Column {
+                    detail.sources
+                        .filter {
+                            it.identity.networkId != EVM_FAMILY &&
+                                it.identity.networkId != SolanaIds.NETWORK_ID &&
+                                ExchangeKind.ofNetwork(
+                                    it.identity.networkId,
+                                ) == null
+                        }.forEach {
+                            Text(
+                                "${it.label}\n${it.identity.canonicalKey}",
+                            )
+                        }
+                }
+            }
+            detail.sources.filter { it.identity.networkId == SolanaIds.NETWORK_ID }.forEach {
+                SolanaAddressDetails(app, host, it.accountId, it.identity.canonicalKey, revision, onChanged)
+            }
+            detail.sources.filter { it.identity.networkId == EVM_FAMILY }.forEach {
+                EvmAddressDetails(app, host, it.accountId, it.identity.canonicalKey, revision, onChanged)
+            }
+            detail.sources.forEach { source ->
+                ExchangeKind.ofNetwork(source.identity.networkId)?.let { kind ->
+                    ExchangeAccountDetails(kind, app, host, source.accountId, revision, onChanged, detail.account.label, data)
+                }
+            }
+            if (detail.derivedAddresses >
+                0
+            ) {
+                Text(
+                    "${detail.derivedAddresses} derived address${if (detail.derivedAddresses == 1) "" else "es"} · manage in account tools",
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+            Text(if (archived) "Saved holdings (archived)" else "Holdings in this account")
+            // Balances of zero are left out; amounts are rounded as in lists and named by where they are.
+            val held = detail.holdings.filter { it.amount.atomicUnits.sign != 0 }
+            if (held.isEmpty()) Text("No recorded holdings")
+            val hidden = LocalAmountsHidden.current
+            held.forEach { asset ->
+                val place = holdingPlace(asset.asset)?.let { " · $it" }.orEmpty()
+                Text(
+                    "${holdingQuantity(asset).hiddenIf(hidden)}$place · ${(
+                        asset.value?.let { money(it, data.currency) } ?: "—"
+                    ).hiddenIf(hidden)}",
+                )
+            }
+            if (!archived) {
+                if (detail.sources.any { it.identity.networkId == BITCOIN_MAINNET }) {
+                    TextButton(onClick = onHistory, modifier = Modifier.testTag("account-refresh-history")) {
+                        Text("Bitcoin history tools")
                     }
                 }
-                request?.let { Text(it) }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                Text("Ownership and review", fontWeight = FontWeight.SemiBold)
+                detail.sources.filter { it.role == TargetRole.WALLET }.forEach { wallet ->
+                    TextButton(enabled = !busy && sync.phase != SyncPhase.SYNCING, onClick = {
+                        request = "Discovery requested; progress is shown in Accounts."
+                        host.discoverWallet(wallet.id) { request = it }
+                    }) { Text("Discover addresses · ${wallet.label}") }
+                }
+            }
+            request?.let { Text(it) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+            var advanced by rememberSaveable(detail.account.id.value) { mutableStateOf(false) }
+            TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide account tools" else "More account tools") }
+            if (advanced) {
                 TextButton(onClick = {
                     selected = null
                     onAdvanced(Page.ACCOUNTS)
@@ -307,26 +316,26 @@ internal fun AccountsWorkspace(
                         onAdvanced(Page.REPORTS)
                     }) { Text("Order verification and accounting") }
                 }
-                TextButton(
-                    enabled = !busy && sync.phase != SyncPhase.SYNCING,
-                    colors =
-                        if (archived) {
-                            ButtonDefaults.textButtonColors()
-                        } else {
-                            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        },
-                    modifier =
-                        Modifier.testTag(
-                            "account-archive-action",
-                        ),
-                    onClick = {
-                        archive =
-                            detail.account.id.value
-                    },
-                ) { Text(if (archived) "Restore account" else "Archive account") }
-                error?.let { Text(it) }
             }
-        }, confirmButton = { TextButton(enabled = !busy, onClick = { selected = null }) { Text("Close") } })
+            TextButton(
+                enabled = !busy && sync.phase != SyncPhase.SYNCING,
+                colors =
+                    if (archived) {
+                        ButtonDefaults.textButtonColors()
+                    } else {
+                        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    },
+                modifier =
+                    Modifier.testTag(
+                        "account-archive-action",
+                    ),
+                onClick = {
+                    archive =
+                        detail.account.id.value
+                },
+            ) { Text(if (archived) "Restore account" else "Archive account") }
+            error?.let { Text(it) }
+        }
     }
     accounts?.find { it.account.id.value == archive }?.let { detail ->
         val restoring = "valroot:archived" in detail.account.tags

@@ -82,6 +82,7 @@ internal fun TransactionEntry(
     onAccountCreated: () -> Unit,
     onExchange: (() -> Unit)? = null,
     onExchangeImport: (() -> Unit)? = null,
+    inline: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val assets = (data.valuations + data.marketCoins.map { it.detailValuation() }).distinctBy { it.asset }
@@ -355,6 +356,7 @@ internal fun TransactionEntry(
                 }
             },
         ),
+        inline = inline,
         detailsControls = {
             OutlinedTextField(counterparty, {
                 counterparty = it

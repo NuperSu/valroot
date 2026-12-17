@@ -17,7 +17,7 @@ internal enum class Page(
     val label: String,
     val glyph: String,
 ) {
-    HOME("Main", "⌂"),
+    HOME("Markets", "⌂"),
     OVERVIEW("Portfolio", "◈"),
     ACTIVITY("Activity", "⇄"),
     ACCOUNTS("Accounts", "▣"),

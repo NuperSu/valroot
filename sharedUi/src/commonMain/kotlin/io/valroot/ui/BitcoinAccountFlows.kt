@@ -58,6 +58,14 @@ internal fun AccountFlowDialog(
     close: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalForegroundWorkflow.current) {
+        WorkflowScreen(title, onBack = close, busy = busy) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                content()
+            }
+        }
+        return
+    }
     Dialog(onDismissRequest = {
         if (!busy) close()
     }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !busy, dismissOnClickOutside = false)) {

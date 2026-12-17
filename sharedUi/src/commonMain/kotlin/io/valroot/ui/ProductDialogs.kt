@@ -10,6 +10,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +29,10 @@ import kotlin.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ProductDialogs(shell: ProductShellState) {
+internal fun ProductDialogs(
+    shell: ProductShellState,
+    workspace: @Composable () -> Unit,
+) {
     val app = shell.app
     val host = shell.host
     val snapshot = shell.snapshot
@@ -36,116 +40,68 @@ internal fun ProductDialogs(shell: ProductShellState) {
     var csvFromAdd by rememberSaveable { mutableStateOf(false) }
     var exchangeImportFromAdd by rememberSaveable { mutableStateOf(false) }
 
-    if ((shell.connectChooser || shell.exchangeChooser) && snapshot != null) {
-        WalletKindDialog(
-            onBitcoin = {
-                shell.connectChooser = false
-                shell.modelConnect = true
-            },
-            onSolana = {
-                shell.connectChooser = false
-                shell.modelSolanaConnect = true
-            },
-            onEvm = {
-                shell.connectChooser = false
-                shell.modelEvmConnect = true
-            },
-            onDismiss = {
-                shell.connectChooser = false
-                shell.exchangeChooser = false
-            },
-            onExchange = { kind ->
-                shell.connectChooser = false
-                shell.exchangeChooser = false
-                shell.exchangeConnect = kind.id
-            },
-            exchangesOnly = shell.exchangeChooser,
-        )
-    }
-    ExchangeKind.entries
-        .firstOrNull { it.id == shell.exchangeConnect && it != ExchangeKind.HYPERLIQUID }
-        ?.let { kind ->
-            if (snapshot != null) {
-                ExchangeConnectDialog(
-                    kind,
-                    app,
-                    host,
-                    snapshot,
-                    shell.selectedPortfolio,
-                    close = { shell.exchangeConnect = null },
-                    onSaved = { shell.execute("${kind.label} account saved") {} },
-                    notify = shell.presenter::notify,
-                )
-            }
+    val selectedActivity = shell.selectedActivity
+    val accountFlow = snapshot != null && (shell.modelConnect || shell.modelEvmConnect || shell.modelSolanaConnect)
+    val importFlow = shell.csvImport
+    val foreground = selectedActivity != null || shell.modelAdd || accountFlow || importFlow
+    if (selectedActivity != null && snapshot != null) {
+        val item = selectedActivity
+        val amountsHidden = LocalAmountsHidden.current
+        // Coins no longer held still need a symbol and decimals to show their amounts.
+        var activityMetadata by remember(item.activity.id) { mutableStateOf(emptyMap<AssetId, AssetMetadata>()) }
+        LaunchedEffect(item.activity.id) {
+            host.loadOrNull { app.assets.metadata(item.activity.movements.map { it.amount.assetId }) }?.let { activityMetadata = it }
         }
-    if (shell.modelSolanaConnect && snapshot != null) {
-        shell.sourceFlowState.SaveableStateProvider("solana-connect") {
-            SolanaConnectDialog(
-                app,
-                host,
-                snapshot,
-                shell.selectedPortfolio,
-                close = { shell.modelSolanaConnect = false },
-                onSaved = {
-                    shell.sourceFlowState.removeState("solana-connect")
-                    shell.execute("Solana address saved") {}
+        ActivityDialog(
+            item,
+            snapshot,
+            {
+                if (item.original.manual) {
+                    shell.selectedManualDraft?.let { draft ->
+                        val executionTime = Instant.fromEpochMilliseconds(draft.atMillis)
+                        Text("${draft.type.name} · ${draft.asset.value}/${draft.quote.value} · $executionTime")
+                        draft.unitPrice?.takeUnless { amountsHidden }?.let {
+                            Text(
+                                "Execution / acquisition evidence: ${quotePrice(it, draft.quote)} per unit",
+                            )
+                        }
+                        draft.feeUnitPrice?.takeUnless { amountsHidden }?.let {
+                            Text("Fee conversion evidence: ${quotePrice(it, draft.quote)} per ${draft.feeAsset?.value}")
+                        }
+                        Text("Fees are separate expense disposals at zero proceeds. Trade consideration excludes fees.")
+                    }
+                } else {
+                    ActivityEvidence(app, host, item.activity.id, if (shell.page == Page.HOME) null else shell.selectedPortfolio)
+                }
+            },
+            { shell.selectedActivity = null },
+            edit =
+                if (item.original.manual && shell.selectedManualCanEdit && shell.selectedManualDraft?.id == item.activity.id) {
+                    {
+                        shell.modelEditingId = item.activity.id.value
+                        shell.modelEditingDraft = null
+                        shell.modelManual = true
+                        shell.modelAdd = true
+                        shell.selectedActivity = null
+                    }
+                } else {
+                    null
                 },
-                notify = shell.presenter::notify,
-                syncStatus = shell.syncStatus,
-            )
-        }
-    }
-    if (shell.modelEvmConnect && snapshot != null) {
-        shell.sourceFlowState.SaveableStateProvider("evm-connect") {
-            EvmConnectDialog(
-                app,
-                host,
-                snapshot,
-                shell.selectedPortfolio,
-                close = { shell.modelEvmConnect = false },
-                onSaved = {
-                    shell.sourceFlowState.removeState("evm-connect")
-                    shell.execute("EVM address saved") {}
+            reverse =
+                if (item.original.manual) {
+                    {
+                        shell.execute("Manual transaction reversed; history retained") { app.transactions.reverseManual(item.activity.id) }
+                        shell.selectedActivity = null
+                    }
+                } else {
+                    null
                 },
-                notify = shell.presenter::notify,
-                syncStatus = shell.syncStatus,
-            )
+            metadata = activityMetadata,
+        ) { overlay ->
+            shell.execute("Correction saved; original evidence preserved") { app.transactions.saveOverlay(overlay) }
+            shell.selectedActivity = null
         }
-    }
-    if (shell.modelConnect && snapshot != null) {
-        shell.sourceFlowState.SaveableStateProvider("bitcoin-connect") {
-            BitcoinConnectDialog(
-                app,
-                host,
-                snapshot,
-                shell.selectedPortfolio,
-                close = { shell.modelConnect = false },
-                onSaved = {
-                    shell.sourceFlowState.removeState("bitcoin-connect")
-                    shell.execute("Public Bitcoin source saved") {}
-                },
-                notify = shell.presenter::notify,
-                syncStatus = shell.syncStatus,
-            )
-        }
-    }
-    if (shell.modelHistory && snapshot != null) {
-        shell.sourceFlowState.SaveableStateProvider("bitcoin-history") {
-            BitcoinHistoryDialog(
-                app,
-                host,
-                snapshot,
-                shell.syncStatus,
-                close = { shell.modelHistory = false },
-                onSaved = {
-                    shell.sourceFlowState.removeState("bitcoin-history")
-                    shell.execute("Bitcoin source settings saved") {}
-                },
-                notify = shell.presenter::notify,
-            )
-        }
-    }
-    if (shell.modelAdd &&
+    } else if (shell.modelAdd &&
         snapshot != null &&
         (shell.modelEditingId == null || shell.modelEditingDraft?.id?.value == shell.modelEditingId)
     ) {
@@ -185,180 +141,252 @@ internal fun ProductDialogs(shell: ProductShellState) {
                     shell.modelEditingDraft = null
                     shell.execute("Transaction saved on this device") {}
                 },
+                inline = true,
                 onAccountCreated = { shell.execute("Local account created") {} },
             )
         }
+    } else if (!accountFlow && !importFlow) {
+        if (foreground) {
+            WorkflowScreen("Opening transaction", onBack = {
+                shell.modelAdd = false
+                shell.selectedActivity = null
+            }) {
+                Text("Loading saved transaction details…")
+            }
+        } else {
+            workspace()
+        }
     }
-    shell.refreshDetails?.takeIf { shell.showRefreshDetails }?.let { details ->
-        AlertDialog(
-            onDismissRequest = { shell.showRefreshDetails = false },
-            title = { Text("Price refresh") },
-            text = { Text(details) },
-            confirmButton = { TextButton(onClick = { shell.showRefreshDetails = false }) { Text("Close") } },
-        )
-    }
-    if (shell.dialog == "utxo") {
-        UtxoReviewDialog(app, host) { shell.dialog = null }
-    }
-    if (shell.dialog == "device-sync" && host.deviceSyncSupported) {
-        DeviceSyncDialog(host = host, close = { shell.dialog = null }, notify = shell::notify)
-    }
-    if (shell.csvImport) {
-        // Closing an import opened from Add returns to Add's choices, as Back does from its other steps.
-        CsvImportFlow(
-            app,
-            host,
-            onClose = {
-                shell.csvImport = false
-                if (csvFromAdd) shell.modelAdd = true
-                csvFromAdd = false
-            },
-            onChanged = { shell.revision++ },
-        )
-    }
-    val openDialog = shell.dialog
-    if (openDialog == "wallet" && snapshot != null) {
-        WalletDialog(
-            snapshot.copy(
-                sourceEndpoint = shell.sourceDraftEndpoint ?: snapshot.sourceEndpoint,
-                sourceConsent = shell.sourceDraftConsent ?: snapshot.sourceConsent,
-            ),
-            app,
-            host,
-            { shell.dialog = null },
-            {
-                shell.notify(it)
-                shell.revision++
-            },
-            host::discoverWallet,
-        )
-    }
-    if (openDialog != null &&
-        openDialog != "wallet" &&
-        openDialog != "device-sync" &&
-        openDialog != "add" &&
-        openDialog != ProductDialog.ACTIVITY.key &&
-        snapshot != null
-    ) {
-        WorkflowDialog(
-            openDialog,
-            snapshot.copy(
-                sourceEndpoint = shell.sourceDraftEndpoint ?: snapshot.sourceEndpoint,
-                sourceConsent = shell.sourceDraftConsent ?: snapshot.sourceConsent,
-            ),
-            app,
-            host,
-            {
-                shell.dialog = null
-                if (openDialog == "exchange-import" && exchangeImportFromAdd) {
-                    exchangeImportFromAdd = false
-                    shell.modelAdd = true
+
+    CompositionLocalProvider(LocalForegroundWorkflow provides (accountFlow || importFlow)) {
+        if ((shell.connectChooser || shell.exchangeChooser) && snapshot != null) {
+            WalletKindDialog(
+                onBitcoin = {
+                    shell.connectChooser = false
+                    shell.modelConnect = true
+                },
+                onSolana = {
+                    shell.connectChooser = false
+                    shell.modelSolanaConnect = true
+                },
+                onEvm = {
+                    shell.connectChooser = false
+                    shell.modelEvmConnect = true
+                },
+                onDismiss = {
+                    shell.connectChooser = false
+                    shell.exchangeChooser = false
+                },
+                onExchange = { kind ->
+                    shell.connectChooser = false
+                    shell.exchangeChooser = false
+                    shell.exchangeConnect = kind.id
+                },
+                exchangesOnly = shell.exchangeChooser,
+            )
+        }
+        ExchangeKind.entries
+            .firstOrNull { it.id == shell.exchangeConnect && it != ExchangeKind.HYPERLIQUID }
+            ?.let { kind ->
+                if (snapshot != null) {
+                    ExchangeConnectDialog(
+                        kind,
+                        app,
+                        host,
+                        snapshot,
+                        shell.selectedPortfolio,
+                        close = { shell.exchangeConnect = null },
+                        onSaved = { shell.execute("${kind.label} account saved") {} },
+                        notify = shell.presenter::notify,
+                    )
                 }
-            },
-            { success, action -> shell.execute(success, action) },
-            {
-                shell.notify(it)
-                shell.revision++
-            },
-            { endpoint, allowed ->
-                shell.sourceDraftEndpoint = endpoint
-                shell.sourceDraftConsent = allowed
-            },
-            initialAsset = shell.manualAsset,
-        )
-    }
-    shell.addressWallet?.let { wallet ->
-        AlertDialog(
-            onDismissRequest = { shell.addressWallet = null },
-            title = { Text(wallet.label) },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(snapshot!!.ownership.targets.filter { it.walletId == wallet.id }, key = { it.id.value }) { target ->
-                        Column {
-                            Text(target.label, fontWeight = FontWeight.Medium)
-                            Text(target.identity.canonicalKey, fontSize = 12.sp)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { shell.addressWallet = null }) { Text("Close") } },
-        )
-    }
-    shell.removeAccount?.let { account ->
-        AlertDialog(
-            onDismissRequest = { shell.removeAccount = null },
-            title = { Text("Archive ${account.label}?") },
-            text = {
-                Text(
-                    "The account and its subaccounts will be hidden from active portfolios and their public address " +
-                        "queries will stop. Saved addresses, activity, and accounting decisions stay on this device. This does not delete the account or its history. Restore it from Archived accounts on this page.",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        shell.execute("Account archived; saved history retained") { app.accounts.archiveAccount(account.id) }
-                        shell.selectedAccount = null
-                        shell.removeAccount = null
+            }
+        if (shell.modelSolanaConnect && snapshot != null) {
+            shell.sourceFlowState.SaveableStateProvider("solana-connect") {
+                SolanaConnectDialog(
+                    app,
+                    host,
+                    snapshot,
+                    shell.selectedPortfolio,
+                    close = { shell.modelSolanaConnect = false },
+                    onSaved = {
+                        shell.sourceFlowState.removeState("solana-connect")
+                        shell.execute("Solana address saved") {}
                     },
-                    enabled = !shell.busy && shell.syncStatus.phase != SyncPhase.SYNCING,
-                    modifier = Modifier.testTag("confirm-archive-account"),
-                ) { Text("Archive account") }
-            },
-            dismissButton = { TextButton(onClick = { shell.removeAccount = null }) { Text("Keep account") } },
-        )
-    }
-    shell.sourceScanTarget?.let { target -> SourceScanDialog(app, host, target) { shell.sourceScanTarget = null } }
-    shell.selectedActivity?.let { item ->
-        // Coins no longer held still need a symbol and decimals to show their amounts.
-        var activityMetadata by remember(item.activity.id) { mutableStateOf(emptyMap<AssetId, AssetMetadata>()) }
-        LaunchedEffect(item.activity.id) {
-            host.loadOrNull { app.assets.metadata(item.activity.movements.map { it.amount.assetId }) }?.let { activityMetadata = it }
+                    notify = shell.presenter::notify,
+                    syncStatus = shell.syncStatus,
+                )
+            }
         }
-        ActivityDialog(
-            item,
-            snapshot!!,
-            {
-                if (item.original.manual) {
-                    shell.selectedManualDraft?.let { draft ->
-                        val executionTime = Instant.fromEpochMilliseconds(draft.atMillis)
-                        Text("${draft.type.name} · ${draft.asset.value}/${draft.quote.value} · $executionTime")
-                        draft.unitPrice?.let { Text("Execution / acquisition evidence: ${quotePrice(it, draft.quote)} per unit") }
-                        draft.feeUnitPrice?.let {
-                            Text("Fee conversion evidence: ${quotePrice(it, draft.quote)} per ${draft.feeAsset?.value}")
-                        }
-                        Text("Fees are separate expense disposals at zero proceeds. Trade consideration excludes fees.")
-                    }
-                } else {
-                    ActivityEvidence(app, host, item.activity.id, if (shell.page == Page.HOME) null else shell.selectedPortfolio)
-                }
-            },
-            { shell.selectedActivity = null },
-            edit =
-                if (item.original.manual && shell.selectedManualCanEdit && shell.selectedManualDraft?.id == item.activity.id) {
-                    {
-                        shell.modelEditingId = item.activity.id.value
-                        shell.modelEditingDraft = null
-                        shell.modelManual = true
+        if (shell.modelEvmConnect && snapshot != null) {
+            shell.sourceFlowState.SaveableStateProvider("evm-connect") {
+                EvmConnectDialog(
+                    app,
+                    host,
+                    snapshot,
+                    shell.selectedPortfolio,
+                    close = { shell.modelEvmConnect = false },
+                    onSaved = {
+                        shell.sourceFlowState.removeState("evm-connect")
+                        shell.execute("EVM address saved") {}
+                    },
+                    notify = shell.presenter::notify,
+                    syncStatus = shell.syncStatus,
+                )
+            }
+        }
+        if (shell.modelConnect && snapshot != null) {
+            shell.sourceFlowState.SaveableStateProvider("bitcoin-connect") {
+                BitcoinConnectDialog(
+                    app,
+                    host,
+                    snapshot,
+                    shell.selectedPortfolio,
+                    close = { shell.modelConnect = false },
+                    onSaved = {
+                        shell.sourceFlowState.removeState("bitcoin-connect")
+                        shell.execute("Public Bitcoin source saved") {}
+                    },
+                    notify = shell.presenter::notify,
+                    syncStatus = shell.syncStatus,
+                )
+            }
+        }
+        if (shell.modelHistory && snapshot != null) {
+            shell.sourceFlowState.SaveableStateProvider("bitcoin-history") {
+                BitcoinHistoryDialog(
+                    app,
+                    host,
+                    snapshot,
+                    shell.syncStatus,
+                    close = { shell.modelHistory = false },
+                    onSaved = {
+                        shell.sourceFlowState.removeState("bitcoin-history")
+                        shell.execute("Bitcoin source settings saved") {}
+                    },
+                    notify = shell.presenter::notify,
+                )
+            }
+        }
+        shell.refreshDetails?.takeIf { shell.showRefreshDetails }?.let { details ->
+            AlertDialog(
+                onDismissRequest = { shell.showRefreshDetails = false },
+                title = { Text("Price refresh") },
+                text = { Text(details) },
+                confirmButton = { TextButton(onClick = { shell.showRefreshDetails = false }) { Text("Close") } },
+            )
+        }
+        if (shell.dialog == "utxo") {
+            UtxoReviewDialog(app, host) { shell.dialog = null }
+        }
+        if (shell.dialog == "device-sync" && host.deviceSyncSupported) {
+            DeviceSyncDialog(host = host, close = { shell.dialog = null }, notify = shell::notify)
+        }
+        if (shell.csvImport) {
+            // Closing an import opened from Add returns to Add's choices, as Back does from its other steps.
+            CsvImportFlow(
+                app,
+                host,
+                onClose = {
+                    shell.csvImport = false
+                    if (csvFromAdd) shell.modelAdd = true
+                    csvFromAdd = false
+                },
+                onChanged = { shell.revision++ },
+            )
+        }
+        val openDialog = shell.dialog
+        if (openDialog == "wallet" && snapshot != null) {
+            WalletDialog(
+                snapshot.copy(
+                    sourceEndpoint = shell.sourceDraftEndpoint ?: snapshot.sourceEndpoint,
+                    sourceConsent = shell.sourceDraftConsent ?: snapshot.sourceConsent,
+                ),
+                app,
+                host,
+                { shell.dialog = null },
+                {
+                    shell.notify(it)
+                    shell.revision++
+                },
+                host::discoverWallet,
+            )
+        }
+        if (openDialog != null &&
+            openDialog != "wallet" &&
+            openDialog != "device-sync" &&
+            openDialog != "add" &&
+            openDialog != ProductDialog.ACTIVITY.key &&
+            snapshot != null
+        ) {
+            WorkflowDialog(
+                openDialog,
+                snapshot.copy(
+                    sourceEndpoint = shell.sourceDraftEndpoint ?: snapshot.sourceEndpoint,
+                    sourceConsent = shell.sourceDraftConsent ?: snapshot.sourceConsent,
+                ),
+                app,
+                host,
+                {
+                    shell.dialog = null
+                    if (openDialog == "exchange-import" && exchangeImportFromAdd) {
+                        exchangeImportFromAdd = false
                         shell.modelAdd = true
-                        shell.selectedActivity = null
                     }
-                } else {
-                    null
                 },
-            reverse =
-                if (item.original.manual) {
-                    {
-                        shell.execute("Manual transaction reversed; history retained") { app.transactions.reverseManual(item.activity.id) }
-                        shell.selectedActivity = null
-                    }
-                } else {
-                    null
+                { success, action -> shell.execute(success, action) },
+                {
+                    shell.notify(it)
+                    shell.revision++
                 },
-            metadata = activityMetadata,
-        ) { overlay ->
-            shell.execute("Correction saved; original evidence preserved") { app.transactions.saveOverlay(overlay) }
-            shell.selectedActivity = null
+                { endpoint, allowed ->
+                    shell.sourceDraftEndpoint = endpoint
+                    shell.sourceDraftConsent = allowed
+                },
+                initialAsset = shell.manualAsset,
+            )
         }
+        shell.addressWallet?.let { wallet ->
+            AlertDialog(
+                onDismissRequest = { shell.addressWallet = null },
+                title = { Text(wallet.label) },
+                text = {
+                    LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(snapshot!!.ownership.targets.filter { it.walletId == wallet.id }, key = { it.id.value }) { target ->
+                            Column {
+                                Text(target.label, fontWeight = FontWeight.Medium)
+                                Text(target.identity.canonicalKey, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { shell.addressWallet = null }) { Text("Close") } },
+            )
+        }
+        shell.removeAccount?.let { account ->
+            AlertDialog(
+                onDismissRequest = { shell.removeAccount = null },
+                title = { Text("Archive ${account.label}?") },
+                text = {
+                    Text(
+                        "The account and its subaccounts will be hidden from active portfolios and their public address " +
+                            "queries will stop. Saved addresses, activity, and accounting decisions stay on this device. This does not delete the account or its history. Restore it from Archived accounts on this page.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            shell.execute("Account archived; saved history retained") { app.accounts.archiveAccount(account.id) }
+                            shell.selectedAccount = null
+                            shell.removeAccount = null
+                        },
+                        enabled = !shell.busy && shell.syncStatus.phase != SyncPhase.SYNCING,
+                        modifier = Modifier.testTag("confirm-archive-account"),
+                    ) { Text("Archive account") }
+                },
+                dismissButton = { TextButton(onClick = { shell.removeAccount = null }) { Text("Keep account") } },
+            )
+        }
+        shell.sourceScanTarget?.let { target -> SourceScanDialog(app, host, target) { shell.sourceScanTarget = null } }
     }
 }

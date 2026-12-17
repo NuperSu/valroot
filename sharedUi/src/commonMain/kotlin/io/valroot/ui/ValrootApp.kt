@@ -93,6 +93,8 @@ internal fun Product(
     onPortfolioOpened: () -> Unit = {},
     initialAdd: Boolean = false,
     onAddOpened: () -> Unit = {},
+    initialRestore: Boolean = false,
+    onRestoreOpened: () -> Unit = {},
 ) {
     val presenter = rememberProductPresenter(app, host)
     val scope = rememberCoroutineScope()
@@ -241,6 +243,12 @@ internal fun Product(
             dismissButton = { TextButton(onClick = { shell.automaticDisclosure = false }) { Text("Cancel") } },
         )
     }
+    LaunchedEffect(initialRestore) {
+        if (initialRestore) {
+            shell.dialog = ProductDialog.RESTORE.key
+            onRestoreOpened()
+        }
+    }
     LaunchedEffect(shell.dialog, initialAdd) {
         val manual = shell.dialog == ProductDialog.ACTIVITY.key
         if (shell.dialog == "add" || initialAdd || manual) {
@@ -266,7 +274,8 @@ internal fun Product(
             } else {
                 0.dp
             }
-    val modelMode = !shell.advancedMode && shell.page in setOf(Page.HOME, Page.OVERVIEW, Page.REPORTS, Page.ACCOUNTS, Page.SETTINGS)
+    val modelMode =
+        !shell.advancedMode && shell.page in setOf(Page.HOME, Page.OVERVIEW, Page.ACTIVITY, Page.REPORTS, Page.ACCOUNTS, Page.SETTINGS)
     LaunchedEffect(shell.page, shell.advancedMode) {
         if (shell.page != Page.SETTINGS && !shell.advancedMode) shell.settingsSection.value = ""
     }
@@ -285,24 +294,25 @@ internal fun Product(
             },
         ) {
             val compact = maxWidth < 700.dp
-            if (modelMode) {
-                workspaceUiState.SaveableStateProvider("workspace") {
-                    ModelLayout(shell, appearance, onAppearance, onSetup)
+            ProductDialogs(shell) {
+                workspaceUiState.SaveableStateProvider("work-area") {
+                    if (modelMode) {
+                        ModelLayout(shell, appearance, onAppearance, onSetup)
+                    } else {
+                        ClassicLayout(
+                            shell = shell,
+                            compact = compact,
+                            appearance = appearance,
+                            moreScroll = moreScroll,
+                            activityScroll = activityScroll,
+                            accountScroll = accountScroll,
+                            reportScroll = reportScroll,
+                            snackbarInset = snackbarInset,
+                            setSnackbarHeight = { snackbarHeight = it },
+                        )
+                    }
                 }
-            } else {
-                ClassicLayout(
-                    shell = shell,
-                    compact = compact,
-                    appearance = appearance,
-                    moreScroll = moreScroll,
-                    activityScroll = activityScroll,
-                    accountScroll = accountScroll,
-                    reportScroll = reportScroll,
-                    snackbarInset = snackbarInset,
-                    setSnackbarHeight = { snackbarHeight = it },
-                )
             }
-            ProductDialogs(shell)
         }
     }
 }

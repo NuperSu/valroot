@@ -30,9 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,32 +54,28 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.ui.MinimumTouchTarget
 import io.valroot.ui.TouchTarget
+import io.valroot.ui.ValrootDesignTheme
 import io.valroot.ui.model.ModelPortfolioSummary
 import io.valroot.ui.model.ModelPortfolioSummaryState
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val White = Color(0xFFF5F5F5)
-private val Muted = Color(0xFF969696)
-private val Card = Color(0xFF171717)
-private val Pill = Color(0xFF252525)
-private val Green = Color(0xFF27D569)
 
 enum class ModelPage(
     val label: String,
 ) {
-    MAIN("Main"),
+    MAIN("Markets"),
     PORTFOLIO("Portfolio"),
     INSIGHTS("Insights"),
+    ACTIVITY("Activity"),
+    MORE("More"),
 }
 
 data class ModelShellState(
@@ -102,6 +95,9 @@ data class ModelShellState(
     val settingsOpen: Boolean = false,
     /** Lazy tool pages own their scrolling. */
     val scrollContent: Boolean = true,
+    val desktopChrome: Boolean = showRefresh,
+    val pinSettings: Boolean = false,
+    val navigation: List<ModelPage> = listOf(ModelPage.MAIN, ModelPage.PORTFOLIO, ModelPage.INSIGHTS),
 )
 
 /** True in a window too short for more than a few lines, such as a phone in landscape: pages keep their notices brief. */
@@ -111,64 +107,7 @@ val LocalShortWindow = androidx.compose.runtime.compositionLocalOf { false }
 fun ModelTheme(
     dark: Boolean = true,
     content: @Composable () -> Unit,
-) {
-    MaterialTheme(
-        colorScheme =
-            if (dark) {
-                darkColorScheme(
-                    background = Color.Black,
-                    surface = Card,
-                    onSurface = White,
-                    primary = Green,
-                    // Text and switch thumbs on green: a dark green, not Material's default purple.
-                    onPrimary = Color(0xFF073A2D),
-                    surfaceVariant = Pill,
-                    onSurfaceVariant = Muted,
-                    tertiary = Color(0xFF8057FF),
-                    secondary = Color(0xFFFF5C99),
-                    tertiaryContainer = Color(0xFFFFCE58),
-                    secondaryContainer = Color(0xFF242017),
-                    onSecondaryContainer = Color(0xFFC6B06D),
-                    error = Color(0xFFFF3558),
-                    outlineVariant = Color(0xFF303030),
-                    // Banners, menus and dialogs: the app's greys and greens instead of Material's purple defaults.
-                    primaryContainer = Color(0xFF15261B),
-                    onPrimaryContainer = White,
-                    surfaceContainerLowest = Color.Black,
-                    surfaceContainerLow = Card,
-                    surfaceContainer = Card,
-                    surfaceContainerHigh = Color(0xFF1F1F1F),
-                    surfaceContainerHighest = Pill,
-                )
-            } else {
-                lightColorScheme(
-                    background = Color(0xFFF7F7F7),
-                    surface = Color.White,
-                    onSurface = Color(0xFF171717),
-                    primary = Color(0xFF087B39),
-                    surfaceVariant = Color(0xFFE8E8E8),
-                    onSurfaceVariant = Color(0xFF666666),
-                    primaryContainer = Color(0xFFE3F3E8),
-                    onPrimaryContainer = Color(0xFF171717),
-                    secondaryContainer = Color(0xFFE3F3E8),
-                    onSecondaryContainer = Color(0xFF171717),
-                    surfaceContainerLowest = Color.White,
-                    surfaceContainerLow = Color(0xFFF7F7F7),
-                    surfaceContainer = Color.White,
-                    surfaceContainerHigh = Color.White,
-                    surfaceContainerHighest = Color(0xFFE8E8E8),
-                    outlineVariant = Color(0xFFE0E0E0),
-                )
-            },
-        typography = Typography(bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, letterSpacing = 0.sp)),
-    ) {
-        val ring = MaterialTheme.colorScheme.primary
-        val indication = remember(ring) { FocusRingIndication(androidx.compose.material3.ripple(), ring) }
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication) {
-            content()
-        }
-    }
-}
+) = ValrootDesignTheme(dark, content)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -183,50 +122,86 @@ fun ModelShell(
     /** Opens coin search; null where the page has none. */
     onSearch: (() -> Unit)? = null,
     toolActions: @Composable () -> Unit = {},
+    desktopAccounts: (() -> Unit)? = null,
+    desktopAccountsSelected: Boolean = false,
     content: @Composable ColumnScope.(wide: Boolean, short: Boolean) -> Unit,
 ) {
     ModelTheme(state.dark) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints {
-                val wide = maxWidth >= 850.dp
+                // The production desktop host uses explicit toolbar refresh rather than touch pull-to-refresh.
+                val desktop = state.desktopChrome && maxWidth >= 700.dp
+                val compactDesktop = desktop && maxWidth < 1024.dp
+                val compactToolbar = desktop && (compactDesktop || LocalDensity.current.fontScale > 1.25f)
+                val desktopGutter = if (compactDesktop) 20.dp else 32.dp
+                val bodyWidth = maxWidth - desktopNavigationWidth(compactDesktop) - desktopGutter * 2
+                val wide = if (desktop) bodyWidth >= 760.dp else maxWidth >= 850.dp
+                val viewportMax =
+                    when {
+                        desktop -> 1320.dp
+                        wide -> 1120.dp
+                        else -> 680.dp
+                    }
+                val bodyGutter =
+                    when {
+                        desktop -> desktopGutter
+                        wide -> 32.dp
+                        else -> 16.dp
+                    }
                 val short = maxHeight < 850.dp
                 // A phone in landscape is too short for a bottom bar: destinations move to a narrow rail at the side.
                 val rail = !wide && maxHeight < 480.dp && maxWidth > maxHeight
                 val shortWindow = maxHeight < 480.dp
                 Row(Modifier.fillMaxSize()) {
-                    if (wide) {
+                    if (desktop) {
+                        ModelDesktopNavigation(state, compactDesktop, onPage, onMenu, desktopAccounts, desktopAccountsSelected)
+                    } else if (wide) {
                         SideNavigation(
                             state.page,
+                            state.navigation,
                             onPage,
                             state.sidebarFooter,
                             state.settingsOpen,
-                            if ("Settings" in state.menuItems) ({ onMenu("Settings") }) else null,
+                            if (!state.pinSettings && "Settings" in state.menuItems) ({ onMenu("Settings") }) else null,
                         )
                     }
-                    if (rail) RailNavigation(state.page, onPage)
+                    if (!desktop && rail) RailNavigation(state.page, state.navigation, onPage)
                     Column(Modifier.weight(1f)) {
-                        // On wide windows the bar spans the content column, so its controls line up with the page.
-                        Box(
-                            Modifier
-                                .widthIn(max = if (wide) 1120.dp else Dp.Infinity)
-                                .fillMaxWidth()
-                                .align(Alignment.CenterHorizontally)
-                                .padding(horizontal = if (wide) 20.dp else 0.dp),
-                        ) {
-                            ModelHeader(
-                                state.title,
-                                state.showBack,
-                                onBack,
-                                onMenu,
-                                onRefresh,
-                                state.menuItems,
-                                state.refreshQueued,
-                                state.refreshing,
-                                onAdd,
-                                onSearch,
-                                state.showRefresh,
-                                toolActions,
-                            )
+                        if (desktop) {
+                            Box(
+                                Modifier
+                                    .widthIn(max = viewportMax)
+                                    .fillMaxWidth()
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(horizontal = desktopGutter),
+                            ) {
+                                ModelDesktopToolbar(state, compactToolbar, onBack, onRefresh, onAdd, onSearch, toolActions)
+                            }
+                            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        } else {
+                            // On wide windows the bar spans the content column, so its controls line up with the page.
+                            Box(
+                                Modifier
+                                    .widthIn(max = if (wide) 1120.dp else Dp.Infinity)
+                                    .fillMaxWidth()
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(horizontal = if (wide) 20.dp else 0.dp),
+                            ) {
+                                ModelHeader(
+                                    state.title,
+                                    state.showBack,
+                                    onBack,
+                                    onMenu,
+                                    onRefresh,
+                                    state.menuItems,
+                                    state.refreshQueued,
+                                    state.refreshing,
+                                    onAdd,
+                                    onSearch,
+                                    state.showRefresh,
+                                    toolActions,
+                                )
+                            }
                         }
                         RefreshablePage(
                             state.pullToRefresh,
@@ -238,7 +213,7 @@ fun ModelShell(
                                 CompositionLocalProvider(LocalShortWindow provides shortWindow) {
                                     Column(
                                         Modifier
-                                            .widthIn(max = if (wide) 1120.dp else 680.dp)
+                                            .widthIn(max = viewportMax)
                                             .fillMaxWidth()
                                             .align(Alignment.TopCenter)
                                             .then(
@@ -250,7 +225,7 @@ fun ModelShell(
                                                     Modifier.fillMaxHeight()
                                                 },
                                             ).testTag("model-content")
-                                            .padding(horizontal = if (wide) 32.dp else 16.dp)
+                                            .padding(horizontal = bodyGutter)
                                             .padding(top = 12.dp, bottom = 24.dp),
                                         verticalArrangement = Arrangement.spacedBy(22.dp),
                                     ) { content(wide, short) }
@@ -258,7 +233,7 @@ fun ModelShell(
                             }
                         }
                         statusContent()
-                        if (!wide && !rail) BottomNavigation(state.page, onPage)
+                        if (!desktop && !wide && !rail) BottomNavigation(state.page, state.navigation, onPage)
                     }
                 }
             }
@@ -476,29 +451,32 @@ private fun NavigationItem(
 @Composable
 private fun BottomNavigation(
     page: ModelPage,
+    navigation: List<ModelPage>,
     select: (ModelPage) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(top = 12.dp, bottom = 18.dp)) {
-        ModelPage.entries.forEach { item -> NavigationItem(item, page, select, Modifier.weight(1f)) }
+        navigation.forEach { item -> NavigationItem(item, page, select, Modifier.weight(1f)) }
     }
 }
 
 @Composable
 private fun RailNavigation(
     page: ModelPage,
+    navigation: List<ModelPage>,
     select: (ModelPage) -> Unit,
 ) {
     Column(
         Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {
-        ModelPage.entries.forEach { item -> NavigationItem(item, page, select, Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
+        navigation.forEach { item -> NavigationItem(item, page, select, Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
     }
 }
 
 @Composable
 private fun SideNavigation(
     page: ModelPage,
+    navigation: List<ModelPage>,
     select: (ModelPage) -> Unit,
     footer: String?,
     settingsOpen: Boolean,
@@ -512,8 +490,8 @@ private fun SideNavigation(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(bottom = 34.dp),
         )
-        ModelPage.entries.forEach { item ->
-            SideNavigationItem(item.label, item.name.lowercase(), !settingsOpen && page == item, "model-${item.name}") { select(item) }
+        navigation.forEach { item ->
+            SideNavigationItem(item.label, item.name.lowercase(), page == item && (!settingsOpen || item == ModelPage.MORE), "model-${item.name}") { select(item) }
         }
         onSettings?.let { SideNavigationItem("Settings", "settings", settingsOpen, "model-SETTINGS", it) }
         Spacer(Modifier.weight(1f))
@@ -547,7 +525,7 @@ private fun SideNavigationItem(
 }
 
 @Composable
-private fun ModelIcon(
+internal fun ModelIcon(
     name: String,
     modifier: Modifier,
     tint: Color,
@@ -565,6 +543,15 @@ private fun ModelIcon(
             yy: Float,
         ) = drawLine(tint, Offset(x * w, y * h), Offset(xx * w, yy * h), s, StrokeCap.Round)
         when (name) {
+            "activity" -> {
+                line(.12f, .33f, .86f, .33f)
+                line(.7f, .17f, .86f, .33f)
+                line(.7f, .49f, .86f, .33f)
+                line(.86f, .68f, .12f, .68f)
+                line(.28f, .52f, .12f, .68f)
+                line(.28f, .84f, .12f, .68f)
+            }
+            "more" -> listOf(.22f, .5f, .78f).forEach { drawCircle(tint, s * .8f, Offset(w * it, h * .5f)) }
             "add" -> {
                 line(.5f, .16f, .5f, .84f)
                 line(.16f, .5f, .84f, .5f)

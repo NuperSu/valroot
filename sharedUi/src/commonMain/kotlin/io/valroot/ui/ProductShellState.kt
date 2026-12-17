@@ -244,7 +244,6 @@ internal class ProductShellState(
             }
             if (!consent) {
                 priceRequested = false
-                selectedAsset = null
                 dialog = "price"
                 return@launch
             }

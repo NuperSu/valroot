@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,11 +17,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,11 +55,76 @@ internal fun ActivityRow(
     data: PortfolioSnapshot,
     compact: Boolean,
     accounts: Set<AccountId>,
+    modern: Boolean = false,
     onClick: () -> Unit,
 ) {
     val a = item.activity
-    val amounts = activityRowAmounts(a, accounts)
+    val amounts = remember(a, accounts) { activityRowAmounts(a, accounts) }
     val hidden = LocalAmountsHidden.current
+    if (modern) {
+        val scheme = MaterialTheme.colorScheme
+        val names =
+            a.movements.map { it.accountId }.distinct().mapNotNull { id ->
+                data.ownership.accounts
+                    .find { it.id == id }
+                    ?.label
+            }
+        val label = item.label ?: activityName(a) ?: activityKindLabel(a.kind)
+        val values: @Composable () -> Unit = {
+            Column(horizontalAlignment = Alignment.End) {
+                amounts.quantities.forEach { (asset, units) ->
+                    val meta = data.valuations.find { it.asset == asset }?.metadata
+                    val value =
+                        meta?.let { "${formatUnits(units, it.decimals)} ${it.symbol}" }
+                            ?: "$units units (${asset.value.substringAfterLast(':')})"
+                    val signed = if (units.sign > 0) "+$value" else value
+                    Text(
+                        signed.hiddenIf(hidden),
+                        style = ValrootType.numeric,
+                        textAlign = TextAlign.End,
+                        color = scheme.onSurface,
+                    )
+                }
+                if (a.status != ActivityStatus.CONFIRMED) {
+                    Text(
+                        a.status.name
+                            .lowercase()
+                            .replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
+        val info: @Composable () -> Unit = {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(
+                names.joinToString(" · ").ifEmpty { activityKindLabel(a.kind) },
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Open activity details",
+                        onClick = onClick,
+                    ).padding(horizontal = 4.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) { info() }
+                Column(Modifier.weight(if (compact) .9f else .65f), horizontalAlignment = Alignment.End) { values() }
+            }
+            HorizontalDivider(color = scheme.outlineVariant)
+        }
+        return
+    }
     if (!compact) {
         Row(
             Modifier
