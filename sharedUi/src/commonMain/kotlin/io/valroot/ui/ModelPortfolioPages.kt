@@ -109,6 +109,7 @@ internal fun ColumnScope.ModelPortfolioPages(
     onConnectBitcoin: () -> Unit,
     hiddenReviewState: MutableState<Boolean>,
     marketOverviewState: MutableState<MarketOverview?>,
+    favoritesFilterState: MutableState<String?>,
     accountingState: MutableState<AccountingView?>,
     /** The accounting report failed; Insights shows cost basis as unavailable instead of loading. */
     accountingError: Boolean,
@@ -163,6 +164,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     holdings = data.valuations,
                 ),
                 wide,
+                favoritesFilterState = favoritesFilterState,
             ) { action ->
                 when (action) {
                     is ModelMainAction.ToggleFavorite -> onFavorite(AssetId(action.identity.id))

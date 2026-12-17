@@ -3,17 +3,17 @@ package io.valroot.ui.model
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,6 +85,7 @@ data class ModelSummaryColors(
     val negative: Color = Color(0xFFFF3558),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelPortfolioSummary(
     state: ModelPortfolioSummaryState,
@@ -283,15 +284,18 @@ fun ModelPortfolioSummary(
                 Text(state.chartBottomLabel, color = colors.muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd))
             }
         }
-        Row(
-            Modifier.fillMaxWidth().then(
-                if (!wide && LocalDensity.current.fontScale > 1f) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
-            ),
+        val rangePadding = if (!wide && LocalDensity.current.fontScale > 1f) 6.dp else 10.dp
+        // Keep every action visible: wrap the chips, not their labels, when enlarged text no longer fits one row.
+        FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             state.ranges.forEach { label ->
                 Text(
                     label,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (label in state.enabledRanges && label == state.selectedRange) colors.foreground else colors.muted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -311,7 +315,7 @@ fun ModelPortfolioSummary(
                                 role = Role.Tab,
                                 enabled = label in state.enabledRanges,
                             ) { onRangeSelected(label) }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                            .padding(horizontal = rangePadding, vertical = 9.dp),
                 )
             }
         }

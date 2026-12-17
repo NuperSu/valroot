@@ -73,7 +73,7 @@ internal class SnapshotActivityReader(
                     "SELECT a.id FROM ledger_activities a WHERE $where ORDER BY (a.status='PENDING') DESC, CAST(a.occurred AS INTEGER) DESC, a.id COLLATE BINARY LIMIT ? OFFSET ?",
                     arguments + listOf(filter.limit.toString(), filter.offset.toString()),
                 )
-            val page = ids.map { requireNotNull(activities.currentById(ActivityId(requireNotNull(it.single())))) }
+            val page = activities.currentByIds(ids.map { ActivityId(requireNotNull(it.single())) })
             return SnapshotActivities(overlays.classifyCurrent(page), total, pending, emptyList())
         }
         return scan(filter, selected, ledger)

@@ -83,11 +83,13 @@ internal fun OnboardingProduct(
     }
     val current = state
     if (!loaded) {
+        if (error == null && StartupPending(ready = false)) return
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(error ?: "Opening your portfolio")
             if (error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     } else if (current != null && !current.completed && !current.skipped) {
+        if (StartupPending(ready = true)) return
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             OnboardingScreen(current, busy, error, { update(it) }, onAdd = {
                 update(OnboardingAction.Complete) { openAdd = true }

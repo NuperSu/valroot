@@ -47,6 +47,18 @@ fun interface EsploraTransport {
     fun get(path: String): String
 }
 
+internal fun EsploraTransport.addressCounts(address: String): Pair<Long, Long> {
+    val json = Json.parseBounded(get("/address/$address")).jsonObject
+
+    fun txCount(group: String) =
+        json
+            .getValue(group)
+            .jsonObject
+            .getValue("tx_count")
+            .jsonPrimitive.long
+    return txCount("chain_stats") to txCount("mempool_stats")
+}
+
 /** Requests disclose the watched address to the selected Esplora server. */
 class EsploraHistoryFetcher(
     addressByAccount: Map<AccountId, String>,

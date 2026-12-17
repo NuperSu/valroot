@@ -55,6 +55,8 @@ internal class ProductPresenter(
     private var cacheRevision: Long? = null
     private val messageChannel = Channel<String>(Channel.UNLIMITED)
     val messages = messageChannel.receiveAsFlow()
+    var initialSnapshotFailed by mutableStateOf(false)
+        private set
     private var snapshotRequest = 0L
     private var chartRequest = 0L
     private var activeMutations = 0
@@ -176,7 +178,10 @@ internal class ProductPresenter(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            if (request == snapshotRequest) notify("Your data could not be loaded. Check storage and reopen the app.")
+            if (request == snapshotRequest) {
+                if (state.snapshot == null) initialSnapshotFailed = true
+                notify("Your data could not be loaded. Check storage and reopen the app.")
+            }
         } finally {
             if (request == snapshotRequest) update { copy(snapshotLoading = false) }
         }

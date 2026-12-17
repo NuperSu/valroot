@@ -22,13 +22,7 @@ data class MexcRequest(
 ) {
     init {
         require(path.startsWith("/api/v3/") && path.all { it.isLetterOrDigit() || it in "/-_" })
-        require(
-            query.all { (name, value) ->
-                name.all(Char::isLetterOrDigit) &&
-                    value.isNotEmpty() &&
-                    value.all { it.code in 33..126 && it !in "&#?=" }
-            },
-        )
+        HmacQuery.requireQuery(query)
     }
 
     val queryString: String get() = HmacQuery.query(query)

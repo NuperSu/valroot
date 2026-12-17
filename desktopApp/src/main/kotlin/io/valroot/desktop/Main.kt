@@ -1,6 +1,8 @@
 package io.valroot.desktop
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -9,6 +11,11 @@ import androidx.compose.ui.window.application
 import io.valroot.core.ApplicationInfo
 import io.valroot.core.storage.DeviceSecretKeyFile
 import io.valroot.ui.ValrootApp
+import io.valroot.ui.ValrootStartScreen
+import io.valroot.ui.ValrootStartup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -41,11 +48,6 @@ fun main(args: Array<String>) {
     if (!demo) DesktopLog.start(paths.cache)
     // API secrets in the database are sealed with a key kept outside the data folder; the demo keeps it in memory.
     if (!demo) DeviceSecretKeyFile.use(paths.secretKey)
-    val opened =
-        runCatching { DesktopHost(directory, demo, logoCache = paths.cache) }
-            .onFailure { if (it !is DataFolderInUse) DesktopLog.failure("Opening local data", it) }
-    val host = opened.getOrNull()
-    val inUse = opened.exceptionOrNull() is DataFolderInUse
     val appIcon =
         runCatching {
             androidx.compose.ui.graphics.painter
@@ -54,51 +56,72 @@ fun main(args: Array<String>) {
     application {
         val showLegacy = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(legacy != null) }
         Window(
-            onCloseRequest = {
-                host?.close()
-                exitApplication()
-            },
+            onCloseRequest = ::exitApplication,
             title = ApplicationInfo.NAME,
             icon = appIcon,
             state = WindowState(width = dimension("--width", 1100).dp, height = dimension("--height", 800).dp),
         ) {
-            if (showLegacy.value && legacy != null) {
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { showLegacy.value = false },
-                    title = { Text("Restore your Windows portfolio") },
-                    text = { Text(legacyWindowsProfileNotice(legacy, paths.data)) },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(onClick = { showLegacy.value = false }) { Text("Continue") }
-                    },
-                )
-            }
-            if (host == null) {
-                Text(
-                    if (inUse) {
-                        DataFolderInUse().message!!
-                    } else {
-                        "Could not open local data (${opened.exceptionOrNull()?.let { it::class.simpleName }}). Check available " +
-                            "storage and database compatibility; details are in ${DesktopLog.FILE_NAMES} in ${paths.cache}."
-                    },
-                )
-            } else {
-                androidx.compose.runtime.DisposableEffect(window) {
-                    // Every Valroot window counts, so focus moving between the main window and a dialog is not leaving
-                    // the app, while leaving from a dialog is.
-                    val listener =
-                        java.awt.event.AWTEventListener { event ->
-                            if (event is java.awt.event.WindowEvent && event.oppositeWindow == null) {
-                                when (event.id) {
-                                    java.awt.event.WindowEvent.WINDOW_LOST_FOCUS -> host.left()
-                                    java.awt.event.WindowEvent.WINDOW_GAINED_FOCUS -> host.returned()
+            ValrootStartup {
+                val opened by produceState<Result<DesktopHost>?>(null) {
+                    var active: DesktopHost? = null
+                    try {
+                        value =
+                            withContext(Dispatchers.IO) {
+                                runCatching { DesktopHost(directory, demo, logoCache = paths.cache) }
+                                    .onSuccess { active = it }
+                                    .onFailure { if (it !is DataFolderInUse) DesktopLog.failure("Opening local data", it) }
+                            }
+                        awaitCancellation()
+                    } finally {
+                        active?.close()
+                    }
+                }
+                val result = opened
+                if (result == null) {
+                    ValrootStartScreen()
+                    return@ValrootStartup
+                }
+                val host = result.getOrNull()
+                if (showLegacy.value && legacy != null) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showLegacy.value = false },
+                        title = { Text("Restore your Windows portfolio") },
+                        text = { Text(legacyWindowsProfileNotice(legacy, paths.data)) },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { showLegacy.value = false }) { Text("Continue") }
+                        },
+                    )
+                }
+                if (host == null) {
+                    Text(
+                        if (result.exceptionOrNull() is DataFolderInUse) {
+                            DataFolderInUse().message!!
+                        } else {
+                            "Could not open local data (${result.exceptionOrNull()?.let { it::class.simpleName }}). Check available " +
+                                "storage and database compatibility; details are in ${DesktopLog.FILE_NAMES} in ${paths.cache}."
+                        },
+                    )
+                } else {
+                    androidx.compose.runtime.DisposableEffect(window) {
+                        // Every Valroot window counts, so focus moving between the main window and a dialog is not leaving
+                        // the app, while leaving from a dialog is.
+                        val listener =
+                            java.awt.event.AWTEventListener { event ->
+                                if (event is java.awt.event.WindowEvent && event.oppositeWindow == null) {
+                                    when (event.id) {
+                                        java.awt.event.WindowEvent.WINDOW_LOST_FOCUS -> host.left()
+                                        java.awt.event.WindowEvent.WINDOW_GAINED_FOCUS -> host.returned()
+                                    }
                                 }
                             }
-                        }
-                    val toolkit = java.awt.Toolkit.getDefaultToolkit()
-                    toolkit.addAWTEventListener(listener, java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK)
-                    onDispose { toolkit.removeAWTEventListener(listener) }
+                        val toolkit = java.awt.Toolkit.getDefaultToolkit()
+                        toolkit.addAWTEventListener(listener, java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK)
+                        onDispose { toolkit.removeAWTEventListener(listener) }
+                    }
+                    val locked = host.locked.value
+                    DesktopLocalFilesHelp(visibleLocalFiles(directory, paths.cache, demo, locked)) { host.savedThemeKey }
+                    ValrootApp(host.app.value, host, locked)
                 }
-                ValrootApp(host.app.value, host, host.locked.value)
             }
         }
     }

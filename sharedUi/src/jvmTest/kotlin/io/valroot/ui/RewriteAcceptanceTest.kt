@@ -221,36 +221,24 @@ class RewriteAcceptanceTest {
                     onNodeWithText("New local account name").performScrollTo().performTextInput("Manual account")
                     onNodeWithText("Create local account").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
-                        app
-                            .snapshot()
-                            .ownership.accounts.size == 1 &&
-                            onAllNodesWithText("Amount (Deposit)").fetchSemanticsNodes().isNotEmpty()
+                        onAllNodesWithText("Account: Manual account ▾").fetchSemanticsNodes().isNotEmpty()
                     }
-                    val account =
-                        app
-                            .snapshot()
-                            .ownership.accounts
-                            .single()
+                    val ownership = app.snapshot().ownership
+                    val account = ownership.accounts.single()
                     assertEquals("Manual account", account.label)
-                    assertTrue(
-                        app
-                            .snapshot()
-                            .ownership.targets
-                            .isEmpty(),
-                    )
+                    assertTrue(ownership.targets.isEmpty())
                     onNodeWithText("Amount (Deposit)").performScrollTo().performTextInput("0.00000001")
                     onNodeWithTag("transaction-details").performScrollTo().performClick()
                     onNodeWithText("Notes").performScrollTo().performTextInput("First satoshi")
                     onNodeWithTag("preview-save-transaction").performClick()
                     onNodeWithTag("transaction-confirm").performClick()
-                    waitUntil(timeoutMillis = 10_000) { app.snapshot().activityTotal == 1 }
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodesWithText("1 activities · matching filters").fetchSemanticsNodes().isNotEmpty()
+                    }
                     onNodeWithText("Type: Deposit").assertIsDisplayed()
-                    val activity =
-                        app
-                            .snapshot()
-                            .activities
-                            .single()
-                            .activity
+                    val saved = app.snapshot()
+                    assertEquals(1, saved.activityTotal)
+                    val activity = saved.activities.single().activity
                     assertEquals(io.valroot.core.ledger.ActivityKind.DEPOSIT, activity.kind)
                     assertTrue(activity.manual)
                     val movement = activity.movements.single()

@@ -193,42 +193,17 @@ internal class HyperEvmSync(
         recovered.saveItems(address, chain, BLOCK, fetched.associate { it.number.toString() to "${it.timestampMillis}|${it.hash}" })
         val (coins, tokens) = HyperEvm.toLists(transfers, known + fetched.associateBy { it.number })
 
-        val candidates =
-            (coins.filter { it.from == address }.map { it.hash } + tokens.filter { it.from == address }.map { it.transactionHash })
-                .distinct()
         val receipts =
-            candidates
-                .chunked(Alchemy.RECEIPT_BATCH)
-                .flatMap { batch ->
-                    Alchemy
-                        .parseReceiptsByHash(post(rpc, Alchemy.receiptsBody(batch)), batch)
-                        .values
-                        .map { requireNotNull(it) { "Sent transaction receipt not available" } }
-                }.filter { it.from == address }
-                .associateBy { it.hash }
+            sentReceipts(address, coins, tokens) { batch ->
+                Alchemy.parseReceiptsByHash(post(rpc, Alchemy.receiptsBody(batch)), batch)
+            }
         val sent = Alchemy.parseQuantity(post(rpc, Alchemy.nonceAtBody(address, through)))
         val listed = coins.associateBy { it.hash }
         val found =
             connector
                 .recoverSentTransactions(app, address, chain, sent, receipts.keys)
                 .filter { it.hash !in listed && it.hash !in receipts && (it.blockNumber ?: Long.MAX_VALUE) <= through }
-        val withFees =
-            coins.map { tx -> receipts[tx.hash]?.let { tx.copy(fee = it.fee, success = it.success, position = it.position) } ?: tx } +
-                receipts.values.filter { it.hash !in listed }.map { receipt ->
-                    // A sent transaction listed only through its token transfers: zero HYPE moved, fee from the receipt.
-                    val token = tokens.first { it.transactionHash == receipt.hash }
-                    EvmTransaction(
-                        receipt.hash,
-                        receipt.blockNumber,
-                        receipt.position,
-                        token.timestampMillis,
-                        address,
-                        token.contract,
-                        ExactInteger.ZERO,
-                        receipt.fee,
-                        receipt.success,
-                    )
-                } + found
+        val withFees = applyReceipts(coins, tokens, listed, receipts) + found
         val internalNote = readInternal(app, address, through)
         val internalThrough = recovered.items(address, chain, INTERNAL_PROGRESS)[INTERNAL_STREAM]?.toLongOrNull() ?: -1L
         val internal =

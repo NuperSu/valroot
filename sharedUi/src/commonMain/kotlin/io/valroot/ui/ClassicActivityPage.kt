@@ -72,6 +72,12 @@ internal fun LazyListScope.classicActivityItems(
                 shell.activityNetwork = it
                 shell.offset = 0
             }
+            if (shell.presenter.state.hasActivityFilters) {
+                TextButton(
+                    onClick = { shell.presenter.dispatch(ProductEvent.ClearActivityFilters) },
+                    modifier = Modifier.testTag("activity-clear-filters"),
+                ) { Text("Clear filters") }
+            }
         }
     }
     shell.presenter.state.activityAsset?.let { asset ->
@@ -112,7 +118,11 @@ internal fun LazyListScope.classicActivityItems(
             item {
                 EmptyCard(
                     "No matching activity",
-                    "Try another filter or sync an account to fetch its history.",
+                    if (shell.presenter.state.hasActivityFilters) {
+                        "Change or clear the filters to broaden the results."
+                    } else {
+                        "Add a transaction or sync an account to fetch its history."
+                    },
                 )
             }
         } else {

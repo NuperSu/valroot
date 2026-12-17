@@ -1,6 +1,5 @@
 package io.valroot.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.valroot.ui.model.ModelPage
 import io.valroot.ui.model.ModelShell
 import io.valroot.ui.model.ModelShellState
 import io.valroot.ui.model.RefreshablePage
@@ -73,12 +71,7 @@ internal fun ClassicLayout(
     ModelShell(
         state =
             ModelShellState(
-                page =
-                    when (page) {
-                        Page.HOME -> ModelPage.MAIN
-                        Page.REPORTS -> ModelPage.INSIGHTS
-                        else -> ModelPage.PORTFOLIO
-                    },
+                page = page.shellPage(),
                 title =
                     when (page) {
                         Page.ACTIVITY -> "History"
@@ -88,24 +81,11 @@ internal fun ClassicLayout(
                 showBack = true,
                 refreshing = shell.pricePhase == PriceRefreshPhase.RUNNING,
                 refreshQueued = shell.pricePhase == PriceRefreshPhase.QUEUED,
-                dark =
-                    when (appearance) {
-                        AppearanceTheme.DARK -> true
-                        AppearanceTheme.LIGHT -> false
-                        AppearanceTheme.SYSTEM -> isSystemInDarkTheme()
-                    },
+                dark = appearance.shellDark(),
                 pullToRefresh = false,
                 scrollContent = false,
             ),
-        onPage = { destination ->
-            onPrimaryPage(
-                when (destination) {
-                    ModelPage.MAIN -> Page.HOME
-                    ModelPage.PORTFOLIO -> Page.OVERVIEW
-                    ModelPage.INSIGHTS -> Page.REPORTS
-                },
-            )
-        },
+        onPage = { onPrimaryPage(it.primaryPage()) },
         onBack = shell::returnFromAdvanced,
         onMenu = { onPrimaryPage(Page.SETTINGS) },
         onRefresh = { shell.refreshPrices(true) },

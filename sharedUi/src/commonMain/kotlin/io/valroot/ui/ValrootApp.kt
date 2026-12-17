@@ -64,7 +64,7 @@ fun ValrootApp(
             val workspaceState = rememberSaveableStateHolder()
             val notices = remember { Channel<String>(Channel.UNLIMITED) }
             if (locked) {
-                Surface(Modifier.fillMaxSize(), color = Paper) { LockScreen(platform) }
+                if (!StartupPending(ready = true)) LockScreen(platform)
             } else {
                 workspaceState.SaveableStateProvider(workspaceKey) {
                     CompositionLocalProvider(LocalLastingNotices provides notices) {
@@ -109,10 +109,12 @@ internal fun Product(
     LaunchedEffect(app, host, hostRevision) {
         shell.preferences = withContext(host.dispatcher) { host.refreshPreferences() }
     }
+    var preferencesReady by remember(app) { mutableStateOf(false) }
     LaunchedEffect(app, hostRevision, shell.revision) {
         shell.assetPreference = withContext(host.dispatcher) { app.settings.assetList() }
         shell.marketFavorites = withContext(host.dispatcher) { app.market.favorites() }
         shell.generalPreferences = withContext(host.dispatcher) { app.settings.general() }
+        preferencesReady = true
         shell.biometric = host.biometricUnlock()
     }
     // Keys can also be saved from Connect Wallet dialogs, so their status is read again on every page change.
@@ -123,7 +125,9 @@ internal fun Product(
         shell.hasOneInchKey = withContext(host.dispatcher) { app.evm.oneInchApiKey() != null }
         shell.hasEtherscanKey = withContext(host.dispatcher) { app.evm.etherscanApiKey() != null }
     }
-    ApplyLandingPage(app, host, shell.page, { shell.page = it }, openPortfolio, onPortfolioOpened)
+    val landingReady = ApplyLandingPage(app, host, shell.page, { shell.page = it }, openPortfolio, onPortfolioOpened)
+    val ready = presenter.state.snapshot != null && preferencesReady && landingReady
+    if (StartupPending(ready || presenter.initialSnapshotFailed)) return
     LaunchedEffect(shell.revision) {
         if (shell.revision != 0) onLocalDataChanged()
         // Workflow dialogs change automatic refresh through the same action, so cached preferences reload after each change.

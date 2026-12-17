@@ -253,7 +253,12 @@ object Alchemy {
     }
 
     /** A JSON-RPC batch of receipt requests. */
-    fun receiptsBody(hashes: List<String>): String {
+    fun receiptsBody(hashes: List<String>): String = hashBatch("eth_getTransactionReceipt", hashes)
+
+    private fun hashBatch(
+        method: String,
+        hashes: List<String>,
+    ): String {
         require(hashes.size in 1..RECEIPT_BATCH)
         return buildJsonArray {
             hashes.forEachIndexed { index, hash ->
@@ -261,7 +266,7 @@ object Alchemy {
                     buildJsonObject {
                         put("jsonrpc", "2.0")
                         put("id", index)
-                        put("method", "eth_getTransactionReceipt")
+                        put("method", method)
                         put("params", buildJsonArray { add(JsonPrimitive(hash(hash))) })
                     },
                 )
@@ -357,21 +362,7 @@ object Alchemy {
     }
 
     /** A JSON-RPC batch of transaction lookups, for their nonces. */
-    fun transactionsBody(hashes: List<String>): String {
-        require(hashes.size in 1..RECEIPT_BATCH)
-        return buildJsonArray {
-            hashes.forEachIndexed { index, hash ->
-                add(
-                    buildJsonObject {
-                        put("jsonrpc", "2.0")
-                        put("id", index)
-                        put("method", "eth_getTransactionByHash")
-                        put("params", buildJsonArray { add(JsonPrimitive(hash(hash))) })
-                    },
-                )
-            }
-        }.toString()
-    }
+    fun transactionsBody(hashes: List<String>): String = hashBatch("eth_getTransactionByHash", hashes)
 
     /** Nonces by requested transaction hash; every transaction must be available and match its request. */
     fun parseNonces(

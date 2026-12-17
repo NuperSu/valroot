@@ -30,7 +30,6 @@ import io.valroot.core.application.LandingPage
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.model.AssetId
 import io.valroot.ui.model.SettingsActionRow
-import io.valroot.ui.model.SettingsIcon
 import io.valroot.ui.model.SettingsMenuRow
 import io.valroot.ui.model.SettingsNote
 import io.valroot.ui.model.SettingsSectionLabel
@@ -93,17 +92,9 @@ private fun currencyLabel(code: String?) = currencies.firstOrNull { it.first == 
 /** Title shown by the shell for an open Settings section. */
 internal fun settingsSectionTitle(section: String): String? =
     when (section) {
-        "general" -> "General"
-        "portfolio" -> "Portfolio"
-        "notifications" -> "Notifications"
-        "connections" -> "Connections"
-        "keys" -> "Provider access"
-        "security" -> "Security"
-        "data" -> "Devices & Data"
-        "support" -> "Support"
         "csv" -> "CSV Import History"
         "help" -> "Help"
-        else -> null
+        else -> SettingsDestination.entries.firstOrNull { it.route == section }?.title
     }
 
 internal fun settingsParentSection(section: String): String = if (section == "csv") "data" else ""
@@ -530,14 +521,17 @@ internal fun ColumnScope.ProductSettings(
                 AppearanceSelector(appearance, actions.onAppearance)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-            SettingsMenuRow(SettingsIcon.GENERAL, "General", "settings-general") { section = "general" }
-            SettingsMenuRow(SettingsIcon.PORTFOLIO, "Portfolio", "settings-portfolio") { section = "portfolio" }
-            SettingsMenuRow(SettingsIcon.NOTIFICATIONS, "Notifications", "settings-notifications") { section = "notifications" }
-            SettingsMenuRow(SettingsIcon.CONNECTIONS, "Connections", "settings-connections") { section = "connections" }
-            SettingsMenuRow(SettingsIcon.KEYS, "Provider access", "settings-keys") { section = "keys" }
-            SettingsMenuRow(SettingsIcon.SECURITY, "Security", "settings-security") { section = "security" }
-            SettingsMenuRow(SettingsIcon.DATA, "Devices & Data", "settings-data") { section = "data" }
-            SettingsMenuRow(SettingsIcon.SUPPORT, "Support", "settings-support") { section = "support" }
+            var searching by remember { mutableStateOf(false) }
+            SettingsActionRow(SETTINGS_SEARCH_LABEL, tag = "settings-search") { searching = true }
+            if (searching) {
+                SettingsSearchDialog(onDismiss = { searching = false }) { destination ->
+                    searching = false
+                    section = destination.route
+                }
+            }
+            SettingsDestination.entries.forEach { destination ->
+                SettingsMenuRow(destination.icon, destination.title, "settings-${destination.route}") { section = destination.route }
+            }
         }
     }
 }

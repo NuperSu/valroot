@@ -27,7 +27,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * The desktop [PlatformActions]. It builds the shared [DesktopState] and the helpers that own each area, keeps the
+ * The desktop [JvmPlatformActions]. It builds the shared [DesktopState] and the helpers that own each area, keeps the
  * wallet-history schedule, and forwards every action to the helper that owns it.
  */
 internal class DesktopHost(

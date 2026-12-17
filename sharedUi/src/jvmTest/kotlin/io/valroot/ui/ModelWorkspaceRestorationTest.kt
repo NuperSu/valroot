@@ -252,6 +252,7 @@ class ModelWorkspaceRestorationTest {
                 runDesktopComposeUiTest(width = 1200, height = 900) {
                     setContent { ValrootApp(app, host) }
                     onNodeWithTag("model-PORTFOLIO").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-history").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("portfolio-history").performScrollTo().performClick()
                     onNodeWithTag("model-back").assertIsDisplayed()
                     onNodeWithText("Search activity").assertIsDisplayed()

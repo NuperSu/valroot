@@ -247,29 +247,7 @@ fun ColumnScope.ModelCoinDetail(
             Text(state.portfolio, color = c.onSurfaceVariant, fontSize = 12.sp)
         }
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ModelCoinTab.entries.forEach { tab ->
-            val selected = state.tab == tab
-            Box(
-                Modifier
-                    .clip(CircleShape)
-                    .background(if (selected) c.surfaceVariant else Color.Transparent)
-                    .border(1.dp, c.surfaceVariant, CircleShape)
-                    .selectable(selected = selected, role = Role.Tab) {
-                        actions.onTab(tab)
-                    }.testTag("detail-${tab.label}")
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    tab.label,
-                    color = if (selected) c.onSurface else c.onSurfaceVariant,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                )
-            }
-        }
-    }
+    CoinDetailTabs(state.tab, actions.onTab)
     when (state.tab) {
         ModelCoinTab.GENERAL -> {
             val changeColor =

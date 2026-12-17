@@ -26,6 +26,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
+// A json_each(...) table-valued function supplies rows, but has no mutable state to watch.
+private val tableReference = Regex("""(?i)\b(?:FROM|JOIN)\s+(?!json_each\s*\()([a-z_][a-z0-9_]*)""")
+
+private fun readTables(sql: String): Sequence<String> = tableReference.findAll(sql).map { it.groupValues[1].lowercase() }
+
 /** Cached ledgers and holdings follow every connection's writes, and one read sees one state of the database. */
 class LedgerRevisionTest {
     private val account = AccountId("main")
@@ -139,6 +144,14 @@ class LedgerRevisionTest {
     }
 
     /** Every table the ledger replay reads raises the revision when it changes, and the counter stays out of backups. */
+    @Test fun tableReadRecorderSkipsJsonRowsButKeepsNamedJoins() {
+        val sql =
+            "SELECT m.* FROM json_each(?) page CROSS JOIN ledger_movements m ON m.activity_id=page.value " +
+                "JOIN JSON_EACH (?) scope ON m.account_id=scope.value JOIN ledger_sources s ON m.activity_id=s.activity_id"
+        assertEquals(setOf("ledger_movements", "ledger_sources"), readTables(sql).toSet())
+        assertEquals(setOf("json_each", "ledger_activities"), readTables("SELECT * FROM json_each JOIN ledger_activities").toSet())
+    }
+
     @Test fun theRevisionWatchesEveryTableTheLedgerReplayReads() {
         val db = Recording(BundledSqliteDatabase(":memory:"))
         db.use {
@@ -218,7 +231,7 @@ class LedgerRevisionTest {
             sql: String,
             arguments: List<String?>,
         ): List<List<String?>> {
-            reads += Regex("(?i)\\b(?:FROM|JOIN)\\s+([a-z_][a-z0-9_]*)").findAll(sql).map { it.groupValues[1] }
+            reads += readTables(sql)
             return inner.query(sql, arguments)
         }
 

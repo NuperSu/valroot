@@ -130,7 +130,8 @@ data class SolanaTransaction(
          */
         fun parse(entry: JsonObject): SolanaTransaction {
             val version = (entry["version"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: "legacy"
-            if (version !in VERSIONS) throw UnsupportedSolanaTransaction(positionOf(entry), version)
+            val position = positionOf(entry)
+            if (version !in VERSIONS) throw UnsupportedSolanaTransaction(position, version)
             return try {
                 val transaction = entry.getValue("transaction").jsonObject
                 val message = transaction.getValue("message").jsonObject
@@ -161,8 +162,8 @@ data class SolanaTransaction(
                                 group.jsonObject.getValue("instructions").jsonArray
                         }
                 val instructions =
-                    message.getValue("instructions").jsonArray.flatMapIndexed { position, top ->
-                        listOf(instruction(top)) + inner[position].orEmpty().map(::instruction)
+                    message.getValue("instructions").jsonArray.flatMapIndexed { index, top ->
+                        listOf(instruction(top)) + inner[index].orEmpty().map(::instruction)
                     }
 
                 fun lamports(key: String) = meta.getValue(key).jsonArray.map { ExactInteger.parse(it.jsonPrimitive.content) }
@@ -191,20 +192,10 @@ data class SolanaTransaction(
                                 runCatching { ExactDecimal.parse(display).compareTo(ExactDecimal(raw, decimals)) == 0 }.getOrDefault(false),
                         )
                     }
-                val signature =
-                    transaction
-                        .getValue("signatures")
-                        .jsonArray
-                        .first()
-                        .jsonPrimitive.content
-                require(SolanaIds.isSignature(signature)) { "Invalid signature" }
                 SolanaTransaction(
-                    signature,
-                    entry
-                        .getValue("slot")
-                        .jsonPrimitive.content
-                        .toLong(),
-                    (entry["transactionIndex"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.toInt(),
+                    position.signature,
+                    position.slot,
+                    position.index,
                     (entry["blockTime"] as? JsonPrimitive)
                         ?.takeIf { it !is JsonNull }
                         ?.content
@@ -231,7 +222,7 @@ data class SolanaTransaction(
                 }
             } catch (failure: RuntimeException) {
                 if (failure is kotlin.coroutines.cancellation.CancellationException) throw failure
-                throw UnsupportedSolanaTransaction(positionOf(entry), UNREADABLE)
+                throw UnsupportedSolanaTransaction(position, UNREADABLE)
             }
         }
 

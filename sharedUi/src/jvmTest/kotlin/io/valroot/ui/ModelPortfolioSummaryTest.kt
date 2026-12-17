@@ -1,19 +1,29 @@
 package io.valroot.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.OwnerId
 import io.valroot.core.model.PortfolioId
+import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
 import io.valroot.core.ownership.Owner
@@ -23,6 +33,7 @@ import io.valroot.ui.model.ModelPortfolioSummary
 import io.valroot.ui.model.ModelPortfolioSummaryState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class ModelPortfolioSummaryTest {
@@ -48,6 +59,40 @@ class ModelPortfolioSummaryTest {
             assertEquals(true, app.snapshot().hasActiveAccounts)
             app.accounts.archiveAccount(outside.id)
             assertEquals(false, app.snapshot().hasActiveAccounts)
+        }
+    }
+
+    @Test
+    fun compactPortfolioKeepsCaretAndEveryRangeVisibleAtLargeText() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.demo.seed()
+                runDesktopComposeUiTest(width = 390, height = 930) {
+                    setContent {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                            ValrootApp(app, host)
+                        }
+                    }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-history").fetchSemanticsNodes().isNotEmpty() }
+
+                    val label = onNodeWithText("All portfolios", useUnmergedTree = true).getBoundsInRoot()
+                    val caret = onNodeWithTag("portfolio-selector-caret", useUnmergedTree = true).getBoundsInRoot()
+                    assertTrue(caret.left >= label.right && caret.top >= label.top && caret.bottom <= label.bottom)
+                    onNodeWithTag("portfolio-history").assertIsDisplayed()
+
+                    for (range in HISTORY_RANGE_LABELS.values) {
+                        val chip = onNodeWithText(range).assertIsDisplayed()
+                        val visible = chip.getBoundsInRoot()
+                        val full = chip.getUnclippedBoundsInRoot()
+                        assertTrue(visible.right - visible.left >= full.right - full.left - 0.5.dp, "$range is clipped")
+                    }
+                    onNodeWithText("ALL").performClick().assertIsSelected()
+                }
+            }
         }
     }
 
