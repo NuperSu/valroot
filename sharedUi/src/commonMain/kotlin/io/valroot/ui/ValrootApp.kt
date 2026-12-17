@@ -73,7 +73,7 @@ fun ValrootApp(
             val workspaceState = rememberSaveableStateHolder()
             val notices = remember { kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED) }
             if (locked) {
-                Surface(Modifier.fillMaxSize(), color = Paper) { LockScreen(platform) }
+                if (!StartupPending(ready = true)) LockScreen(platform)
             } else {
                 workspaceState.SaveableStateProvider(workspaceKey) {
                     CompositionLocalProvider(LocalLastingNotices provides notices) {
@@ -156,6 +156,7 @@ internal fun Product(
     val snapshotFilter = presenter.state.snapshotFilter
     var revision by presenter.field({ it.revision }) { presenter.update { copy(revision = it) } }
     val dashboardRevision by host.dataRevision.collectAsState()
+    var preferencesReady by remember(app) { mutableStateOf(false) }
     var generalPreferences by remember(app) { mutableStateOf(GeneralPreferences()) }
     var biometric by remember(host) { mutableStateOf(host.biometricUnlock()) }
     var hasCoingeckoKey by remember(app) { mutableStateOf(false) }
@@ -168,6 +169,7 @@ internal fun Product(
         assetPreference = withContext(host.dispatcher) { app.settings.assetList() }
         marketFavorites = withContext(host.dispatcher) { app.market.favorites() }
         generalPreferences = withContext(host.dispatcher) { app.settings.general() }
+        preferencesReady = true
         biometric = host.biometricUnlock()
     }
     // Keys can also be saved from Connect Wallet dialogs, so their status is read again on every page change.
@@ -178,7 +180,9 @@ internal fun Product(
         hasOneInchKey = withContext(host.dispatcher) { app.evm.oneInchApiKey() != null }
         hasEtherscanKey = withContext(host.dispatcher) { app.evm.etherscanApiKey() != null }
     }
-    ApplyLandingPage(app, host, page, { page = it }, openPortfolio, onPortfolioOpened)
+    val landingReady = ApplyLandingPage(app, host, page, { page = it }, openPortfolio, onPortfolioOpened)
+    val ready = snapshot != null && preferencesReady && landingReady
+    if (StartupPending(ready || presenter.initialSnapshotFailed)) return
     LaunchedEffect(revision) {
         if (revision != 0) onLocalDataChanged()
     }

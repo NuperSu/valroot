@@ -23,7 +23,7 @@ internal fun ApplyLandingPage(
     setPage: (Page) -> Unit,
     openPortfolio: Boolean,
     onPortfolioOpened: () -> Unit,
-) {
+): Boolean {
     var landingApplied by rememberSaveable { mutableStateOf(false) }
     // Read when the saved choice arrives, not at launch: a page opened meanwhile stays open.
     val currentPage by rememberUpdatedState(page)
@@ -49,4 +49,5 @@ internal fun ApplyLandingPage(
             }
         }
     }
+    return landingApplied
 }

@@ -2,6 +2,8 @@
 
 The production default renders the shared `ModelShell` and typed shared screen components in `sharedUi`. `ModelWorkspace` adapts saved application data to each screen's typed state and sends actions to application workflows. The `uiModel` host supplies illustrative fixture data to the same presentation components. Dark, Light and System appearances are available.
 
+Android and desktop share the [Rise animation](../design/logo/valroot-rise.svg). The three bars rise once while local data opens. The completed mark stays centered until the lock screen, setup, or first local portfolio snapshot is ready. Background refresh and chart history can continue after the first screen appears. Opening errors appear immediately.
+
 ## Destinations and action map
 
 | Destination | Content and actions |

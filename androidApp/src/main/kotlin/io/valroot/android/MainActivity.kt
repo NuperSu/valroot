@@ -6,11 +6,10 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.core.net.toUri
 import io.valroot.ui.ValrootApp
 import io.valroot.ui.ValrootStartScreen
+import io.valroot.ui.ValrootStartup
 import io.valroot.ui.valrootThemeIsDark
 import kotlinx.coroutines.flow.update
 
@@ -38,15 +37,12 @@ class MainActivity : ComponentActivity() {
             savedInstanceState.getString(PENDING_BACKUP)?.let { host?.receive(it.toUri()) }
         }
         setContent {
-            if (opened == null) {
-                ValrootStartScreen(themeKey = null, failed = true, message = "")
-            } else {
-                val app = opened.app.value
-                if (app != null) {
+            ValrootStartup(animate = savedInstanceState == null) {
+                val app = opened?.app?.value
+                if (opened != null && app != null) {
                     ValrootApp(app, opened, opened.locked.value)
                 } else {
-                    val status by opened.syncStatus.collectAsState()
-                    ValrootStartScreen(startTheme, opened.openFailed.value, status.message.takeIf { status.phase == io.valroot.ui.SyncPhase.SYNCING }.orEmpty())
+                    ValrootStartScreen(failed = opened == null || opened.openFailed.value)
                 }
             }
         }
