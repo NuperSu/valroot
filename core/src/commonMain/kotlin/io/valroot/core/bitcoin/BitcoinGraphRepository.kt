@@ -5,7 +5,6 @@ import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.isHash64
 import io.valroot.core.sortedByKeys
 import io.valroot.core.storage.SqliteDatabase
-import io.valroot.core.storage.sha256
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
@@ -31,6 +30,37 @@ data class BitcoinGraphSnapshot(
     val comparison: BitcoinUtxoComparison?,
     val replacementEvidence: List<BitcoinReplacementEvidence>,
 )
+
+// Both snapshot formats project txid/vout in columns 1–2 and provider address/value/height/hash in 4–7.
+// The discriminator and reconstructed flag differ between the legacy table and the delta facts.
+internal fun BitcoinUtxoGraph.storedMismatch(
+    row: List<String?>,
+    kind: String?,
+    reconstructed: Boolean,
+): BitcoinUtxoMismatch {
+    val point = BitcoinOutpoint(row[1]!!, row[2]!!.toLong())
+    return BitcoinUtxoMismatch(
+        BitcoinUtxoMismatchKind.valueOf(kind!!),
+        point,
+        if (reconstructed) ownedOutputs.single { it.outpoint == point } else null,
+        row[4]?.let { address ->
+            EsploraUtxo(
+                address,
+                point,
+                ExactInteger.parse(row[5]!!),
+                row[6]?.let { BitcoinBlockAnchor(it.toLong(), row[7]!!) },
+            )
+        },
+    )
+}
+
+internal fun List<String?>.storedReplacement(start: Int = 0): BitcoinReplacementEvidence =
+    BitcoinReplacementEvidence(
+        BitcoinOutpoint(this[start]!!, this[start + 1]!!.toLong()),
+        this[start + 2]!!,
+        this[start + 3]!!,
+        BitcoinReplacementEvidenceKind.valueOf(this[start + 4]!!),
+    )
 
 internal val bitcoinGraphTables =
     listOf(
@@ -104,13 +134,8 @@ class BitcoinGraphRepository(
         Instant.parse(observedAt)
         require(rawChecksums.keys == graph.transactions.keys) { "Every graph transaction requires its raw checksum" }
         require(rawChecksums.values.all { it.isHash64() }) { "Invalid raw checksum" }
-        val previousId =
-            db
-                .query(
-                    "SELECT id FROM bitcoin_graph_snapshots WHERE scope_key=? ORDER BY id DESC LIMIT 1",
-                    listOf(scopeKey(graph.ownedAddresses)),
-                ).singleOrNull()
-                ?.single()
+        val scope = scopeKey(graph.ownedAddresses)
+        val previousId = latestId(scope)
         val spenders =
             graph.transactions.values
                 .flatMap { tx ->
@@ -121,7 +146,7 @@ class BitcoinGraphRepository(
             "bitcoin_graph_snapshots",
             listOf(
                 id.toString(),
-                scopeKey(graph.ownedAddresses),
+                scope,
                 providerSourceId,
                 anchor.height.toString(),
                 anchor.hash,
@@ -244,28 +269,24 @@ class BitcoinGraphRepository(
             }
         }
         val evidence = mutableSetOf<BitcoinReplacementEvidence>()
+
+        fun recordReplacement(
+            point: BitcoinOutpoint,
+            old: String,
+            newer: String,
+            confirmed: Boolean,
+        ) {
+            val kind = if (confirmed) BitcoinReplacementEvidenceKind.CONFIRMED else BitcoinReplacementEvidenceKind.POSSIBLE
+            evidence.add(BitcoinReplacementEvidence(point, old, newer, kind))
+        }
         graph.conflicts.forEach { conflict ->
+            val winner = conflict.confirmedSpender
             conflict.spenders.forEach { old ->
-                conflict.spenders
-                    .filter {
-                        it != old &&
-                            (conflict.confirmedSpender == null || it == conflict.confirmedSpender)
-                    }.forEach { newer ->
-                        evidence.add(
-                            BitcoinReplacementEvidence(
-                                conflict.outpoint,
-                                old,
-                                newer,
-                                if (conflict.confirmedSpender ==
-                                    null
-                                ) {
-                                    BitcoinReplacementEvidenceKind.POSSIBLE
-                                } else {
-                                    BitcoinReplacementEvidenceKind.CONFIRMED
-                                },
-                            ),
-                        )
+                conflict.spenders.forEach { newer ->
+                    if (newer != old && (winner == null || newer == winner)) {
+                        recordReplacement(conflict.outpoint, old, newer, winner != null)
                     }
+                }
             }
         }
         if (previousId != null) {
@@ -277,18 +298,7 @@ class BitcoinGraphRepository(
                     if (row[0] !in graph.transactions) {
                         val point = BitcoinOutpoint(row[1]!!, row[2]!!.toLong())
                         spenders[point].orEmpty().forEach { newer ->
-                            evidence.add(
-                                BitcoinReplacementEvidence(
-                                    point,
-                                    row[0]!!,
-                                    newer.id,
-                                    if (newer.confirmed) {
-                                        BitcoinReplacementEvidenceKind.CONFIRMED
-                                    } else {
-                                        BitcoinReplacementEvidenceKind.POSSIBLE
-                                    },
-                                ),
-                            )
+                            recordReplacement(point, row[0]!!, newer.id, newer.confirmed)
                         }
                     }
                 }
@@ -299,18 +309,8 @@ class BitcoinGraphRepository(
                 ).forEach { row ->
                     val competing = graph.transactions[row[3]]
                     if (competing != null && row[2] !in graph.transactions) {
-                        evidence.add(
-                            BitcoinReplacementEvidence(
-                                BitcoinOutpoint(row[0]!!, row[1]!!.toLong()),
-                                row[2]!!,
-                                competing.id,
-                                if (competing.confirmed) {
-                                    BitcoinReplacementEvidenceKind.CONFIRMED
-                                } else {
-                                    BitcoinReplacementEvidenceKind.POSSIBLE
-                                },
-                            ),
-                        )
+                        val point = BitcoinOutpoint(row[0]!!, row[1]!!.toLong())
+                        recordReplacement(point, row[2]!!, competing.id, competing.confirmed)
                     }
                 }
         }
@@ -352,15 +352,16 @@ class BitcoinGraphRepository(
             snapshot(it.single()!!.toLong())!!
         }
 
-    fun latest(ownedAddresses: Map<String, AccountId>): BitcoinGraphSnapshot? =
+    private fun latestId(scope: String): String? =
         db
             .query(
                 "SELECT id FROM bitcoin_graph_snapshots WHERE scope_key=? ORDER BY id DESC LIMIT 1",
-                listOf(scopeKey(ownedAddresses)),
+                listOf(scope),
             ).singleOrNull()
             ?.single()
-            ?.toLong()
-            ?.let(::snapshot)
+
+    fun latest(ownedAddresses: Map<String, AccountId>): BitcoinGraphSnapshot? =
+        latestId(scopeKey(ownedAddresses))?.toLong()?.let(::snapshot)
 
     fun latest(): BitcoinGraphSnapshot? =
         db
@@ -514,28 +515,7 @@ class BitcoinGraphRepository(
                 BitcoinUtxoComparison(
                     rows(
                         "SELECT kind,txid,vout,reconstructed,provider_address,provider_value,provider_height,provider_hash FROM bitcoin_graph_utxo_diffs WHERE snapshot_id=? ORDER BY position",
-                    ).map { row ->
-                        val point = BitcoinOutpoint(row[1]!!, row[2]!!.toLong())
-                        BitcoinUtxoMismatch(
-                            BitcoinUtxoMismatchKind.valueOf(row[0]!!),
-                            point,
-                            if (row[3] ==
-                                "0"
-                            ) {
-                                null
-                            } else {
-                                graph.ownedOutputs.single { it.outpoint == point }
-                            },
-                            row[4]?.let { address ->
-                                EsploraUtxo(
-                                    address,
-                                    point,
-                                    ExactInteger.parse(row[5]!!),
-                                    row[6]?.let { BitcoinBlockAnchor(it.toLong(), row[7]!!) },
-                                )
-                            },
-                        )
-                    },
+                    ).map { row -> graph.storedMismatch(row, row[0], reconstructed = row[3] != "0") },
                     rows(
                         "SELECT txid,vout FROM bitcoin_graph_missing_parents WHERE snapshot_id=? AND kind='COMPARISON' ORDER BY txid,vout",
                     ).map {
@@ -546,14 +526,7 @@ class BitcoinGraphRepository(
         val replacements =
             rows(
                 "SELECT parent_txid,parent_vout,previous_txid,competing_txid,kind FROM bitcoin_graph_replacements WHERE snapshot_id=? ORDER BY parent_txid,parent_vout,previous_txid,competing_txid",
-            ).map {
-                BitcoinReplacementEvidence(
-                    BitcoinOutpoint(it[0]!!, it[1]!!.toLong()),
-                    it[2]!!,
-                    it[3]!!,
-                    BitcoinReplacementEvidenceKind.valueOf(it[4]!!),
-                )
-            }
+            ).map { it.storedReplacement() }
         return BitcoinGraphSnapshot(
             id,
             head[0]!!,
@@ -574,10 +547,5 @@ class BitcoinGraphRepository(
         values: List<String?>,
     ) = db.execute("INSERT INTO $table VALUES (${values.joinToString(",") { "?" }})", values)
 
-    private fun scopeKey(owners: Map<String, AccountId>): String =
-        sha256(
-            owners.sortedByKeys().entries.joinToString(
-                "",
-            ) { (address, account) -> "${address.length}:$address${account.value.length}:${account.value}" },
-        )
+    private fun scopeKey(owners: Map<String, AccountId>) = BitcoinGraphDeltaRepository.scopeKey(owners)
 }

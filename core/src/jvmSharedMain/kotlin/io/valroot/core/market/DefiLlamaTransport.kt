@@ -1,8 +1,8 @@
 package io.valroot.core.market
 
+import io.valroot.core.connectors.readBoundedUtf8
 import io.valroot.core.market.DefiLlamaException
 import io.valroot.core.market.DefiLlamaPrices
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -37,19 +37,7 @@ class DefiLlamaTransport(
             val response = connection.responseCode
             if (response == 429) throw DefiLlamaException(true, "DefiLlama rate limit reached")
             if (response !in 200..299) throw DefiLlamaException(false, "DefiLlama is unavailable")
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > LIMIT) throw DefiLlamaException(false, "DefiLlama response is too large")
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray().toString(Charsets.UTF_8)
-            }
+            return connection.inputStream.readBoundedUtf8(LIMIT) { DefiLlamaException(false, "DefiLlama response is too large") }
         } catch (_: IOException) {
             throw DefiLlamaException(false, "DefiLlama could not be reached")
         } finally {

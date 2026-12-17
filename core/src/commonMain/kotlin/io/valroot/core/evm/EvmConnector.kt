@@ -281,40 +281,10 @@ class EvmConnector(
         }
         if (network.internalTransfers && recheck && !checkedOneInch) readOneInch(app, address, chain, internalListed = true)
 
-        // Receipts for every transaction the address may have sent: fee, status and the actual sender.
-        val candidates =
-            (transactions.filter { it.from == address }.map { it.hash } + tokens.filter { it.from == address }.map { it.transactionHash })
-                .distinct()
-        val receipts =
-            candidates
-                .chunked(Alchemy.RECEIPT_BATCH)
-                .flatMap { batch ->
-                    receipts(chain, batch)
-                        .values
-                        .map { requireNotNull(it) { "Sent transaction receipt not available" } }
-                }.filter { it.from == address }
-                .associateBy { it.hash }
+        val receipts = sentReceipts(address, transactions, tokens) { receipts(chain, it) }
         val listed = transactions.associateBy { it.hash }
         val found = recoverSentTransactions(app, address, chain, sent, receipts.keys).filter { it.hash !in listed && it.hash !in receipts }
-        val withFees =
-            transactions.map { tx ->
-                receipts[tx.hash]?.let { tx.copy(fee = it.fee, success = it.success, position = it.position) } ?: tx
-            } +
-                receipts.values.filter { it.hash !in listed }.map { receipt ->
-                    // A sent transaction listed only through its token transfers: zero native value, fee from the receipt.
-                    val token = tokens.first { it.transactionHash == receipt.hash }
-                    EvmTransaction(
-                        receipt.hash,
-                        receipt.blockNumber,
-                        receipt.position,
-                        token.timestampMillis,
-                        address,
-                        token.contract,
-                        ExactInteger.ZERO,
-                        receipt.fee,
-                        receipt.success,
-                    )
-                } + found
+        val withFees = applyReceipts(transactions, tokens, listed, receipts) + found
         val positions = positions(app, address, chain, withFees, internal, tokens)
         // The head is saved only after the balance check below, so a failed check is repeated next refresh.
         app.evm.applyChainHistory(account, address, chain, EvmDecoder.group(chain, withFees, internal, tokens, positions), head = null)
@@ -674,3 +644,40 @@ class EvmConnector(
         const val CONTRACT_NOTE = "Payments made by contracts are not listed on this chain"
     }
 }
+
+/** Fetch possible senders' receipts in transfer order, keeping only those paid by the tracked address. */
+internal fun sentReceipts(
+    address: String,
+    coins: List<EvmTransaction>,
+    tokens: List<EvmTokenTransfer>,
+    fetch: (List<String>) -> Map<String, EvmReceipt?>,
+): Map<String, EvmReceipt> =
+    (coins.filter { it.from == address }.map { it.hash } + tokens.filter { it.from == address }.map { it.transactionHash })
+        .distinct()
+        .chunked(Alchemy.RECEIPT_BATCH)
+        .flatMap { batch -> fetch(batch).values.map { requireNotNull(it) { "Sent transaction receipt not available" } } }
+        .filter { it.from == address }
+        .associateBy { it.hash }
+
+internal fun applyReceipts(
+    coins: List<EvmTransaction>,
+    tokens: List<EvmTokenTransfer>,
+    listed: Map<String, EvmTransaction>,
+    receipts: Map<String, EvmReceipt>,
+): List<EvmTransaction> =
+    coins.map { tx -> receipts[tx.hash]?.let { tx.copy(fee = it.fee, success = it.success, position = it.position) } ?: tx } +
+        receipts.values.filter { it.hash !in listed }.map { receipt ->
+            // A transaction listed only through token transfers: zero native value, fee from the receipt.
+            val token = tokens.first { it.transactionHash == receipt.hash }
+            EvmTransaction(
+                receipt.hash,
+                receipt.blockNumber,
+                receipt.position,
+                token.timestampMillis,
+                receipt.from,
+                token.contract,
+                ExactInteger.ZERO,
+                receipt.fee,
+                receipt.success,
+            )
+        }

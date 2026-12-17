@@ -1,31 +1,30 @@
 package io.valroot.android
 
-import androidx.core.content.edit
-import androidx.core.graphics.drawable.toDrawable
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.MutableState
+import androidx.core.content.edit
+import androidx.core.graphics.drawable.toDrawable
 import io.valroot.core.application.PortfolioApplication
-import io.valroot.core.bitcoin.BlockstreamTransport
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.storage.BundledSqliteDatabase
 import io.valroot.ui.BiometricUnlock
 import io.valroot.ui.OrderBookResult
-import io.valroot.ui.PlatformActions
 import io.valroot.ui.RefreshPreferences
 import io.valroot.ui.UnlockResult
+import io.valroot.ui.host.JvmPlatformActions
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import java.nio.file.Files
 
 /**
- * The Android [PlatformActions]. It builds the shared [AndroidState] and the helpers that own each area, opens the
+ * The Android [JvmPlatformActions]. It builds the shared [AndroidState] and the helpers that own each area, opens the
  * database on the background executor, and forwards every action to the helper that owns it.
  */
 internal class AndroidHost(
     private val activity: ComponentActivity,
     recreated: Boolean = false,
-) : PlatformActions {
+) : JvmPlatformActions {
     private val state = AndroidState(activity)
     private val prices = AndroidPrices(state)
     private val sync = AndroidSync(state, prices)
@@ -44,7 +43,8 @@ internal class AndroidHost(
     override val logoCacheDirectory: String = activity.cacheDir.resolve("logos").path
     override val defaultDeviceName: String
         get() =
-            android.provider.Settings.Global.getString(activity.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+            android.provider.Settings.Global
+                .getString(activity.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
                 ?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
 
     val app: MutableState<PortfolioApplication?> get() = state.app
@@ -74,7 +74,10 @@ internal class AndroidHost(
             try {
                 Files.createDirectories(state.file.parent)
                 state.db = BundledSqliteDatabase(state.file.toString())
-                val opened = io.valroot.core.storage.ProcessStorageCheck.open { check -> PortfolioApplication(state.db, System::currentTimeMillis, check) }
+                val opened =
+                    io.valroot.core.storage.ProcessStorageCheck.open { check ->
+                        PortfolioApplication(state.db, System::currentTimeMillis, check)
+                    }
                 opened.settings.lockDelayMillis()?.let { privacyLock.delayMillis = it }
                 if (runCatching { sync.reconcileRefreshPreferences(opened) }.isFailure) {
                     runCatching { opened.prices.recordAutomaticSchedulingFailure() }
@@ -94,19 +97,13 @@ internal class AndroidHost(
         onResult: (String) -> Unit,
     ) = backups.saveFile(name, bytes, onResult)
 
-    override fun openExchangeExports(
-        onResult: (List<io.valroot.core.exchange.imports.ImportTable>?, String?) -> Unit,
-    ) = AndroidImports(state).open(onResult)
+    override fun openExchangeExports(onResult: (List<io.valroot.core.exchange.imports.ImportTable>?, String?) -> Unit) =
+        AndroidImports(state).open(onResult)
 
     override fun openTextFile(
         maxChars: Int,
         onResult: (name: String, text: String?) -> Unit,
     ) = backups.openTextFile(maxChars, onResult)
-
-    override fun saveBackup(
-        password: String,
-        onResult: (String) -> Unit,
-    ) = saveBackup(password, emptySet(), onResult)
 
     override fun saveBackup(
         password: String,
@@ -183,29 +180,14 @@ internal class AndroidHost(
 
     override fun refresh(onResult: (String) -> Unit) = sync.refresh(onResult)
 
-    override fun refreshAccount(account: io.valroot.core.model.AccountId, onResult: (String) -> Unit) =
-        sync.refreshAccount(account, onResult)
+    override fun refreshAccount(
+        account: io.valroot.core.model.AccountId,
+        onResult: (String) -> Unit,
+    ) = sync.refreshAccount(account, onResult)
 
     override fun recoverBitcoinHistory(onResult: (String) -> Unit) = sync.recoverBitcoinHistory(onResult)
 
     override fun refreshWithoutBitcoin(onResult: (String) -> Unit) = sync.refreshWithoutBitcoin(onResult)
-
-    override fun exchangeKeyInfo(
-        kind: io.valroot.core.exchange.ExchangeKind,
-        key: String,
-        secret: String,
-    ): io.valroot.core.exchange.ExchangeKeyInfo =
-        io.valroot.core.exchange.JvmExchanges
-            .of(kind)
-            .checkKey(key, secret)
-
-    override fun exchangeAddressInfo(
-        kind: io.valroot.core.exchange.ExchangeKind,
-        address: String,
-    ): io.valroot.core.exchange.ExchangeKeyInfo =
-        io.valroot.core.exchange.JvmExchanges
-            .of(kind)
-            .checkAddress(address)
 
     override fun refreshPreferences(): RefreshPreferences = sync.refreshPreferences()
 
@@ -255,21 +237,12 @@ internal class AndroidHost(
 
     override fun removeLockPassword(onResult: (String) -> Unit) = privacyLock.removeLockPassword(onResult)
 
-    override fun checkBitcoinEndpoint(endpoint: String): String? =
-        try {
-            io.valroot.core.bitcoin.requireMainnetEndpoint(BlockstreamTransport(endpoint))
-            null
-        } catch (failure: io.valroot.core.bitcoin.BitcoinProviderException) {
-            failure.reason.userMessage
-        } catch (_: Exception) {
-            "Could not check this endpoint. Use an HTTPS Esplora API address."
-        }
-
     override fun lock() = privacyLock.lock()
 
-    override fun eraseLocalData(onResult: (String) -> Unit) = backups.eraseData {
-        onResult(if (it) "Local portfolio data erased" else "Could not finish erasing; retry")
-    }
+    override fun eraseLocalData(onResult: (String) -> Unit) =
+        backups.eraseData {
+            onResult(if (it) "Local portfolio data erased" else "Could not finish erasing; retry")
+        }
 
     override fun eraseAndRemoveLock(onResult: (String) -> Unit) = privacyLock.eraseAndRemoveLock(onResult)
 

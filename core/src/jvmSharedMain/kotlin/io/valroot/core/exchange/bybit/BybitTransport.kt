@@ -1,11 +1,11 @@
 package io.valroot.core.exchange.bybit
 
+import io.valroot.core.connectors.readBoundedUtf8
 import io.valroot.core.exchange.ExchangeTransport
 import io.valroot.core.exchange.bybit.Bybit
 import io.valroot.core.exchange.bybit.BybitException
 import io.valroot.core.exchange.bybit.BybitRequest
 import io.valroot.core.model.AccountId
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -134,16 +134,8 @@ class BybitTransport(
                 401 -> throw IllegalStateException("Bybit did not accept this API key.")
                 !in 200..299 -> throw IllegalStateException("Bybit is unavailable.")
             }
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    check(output.size() + count <= MAX_RESPONSE_BYTES) { "Bybit returned a response that is too large." }
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray().toString(Charsets.UTF_8)
+            return connection.inputStream.readBoundedUtf8(MAX_RESPONSE_BYTES) {
+                IllegalStateException("Bybit returned a response that is too large.")
             }
         } catch (_: SocketTimeoutException) {
             throw IllegalStateException("Bybit did not respond in time.")

@@ -3,6 +3,7 @@ package io.valroot.testing
 import io.valroot.core.accounting.QuoteValue
 import io.valroot.core.accounting.Treatment
 import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.bitcoin.BitcoinGraphRepository
 import io.valroot.core.bitcoin.EsploraTransport
@@ -44,6 +45,14 @@ fun verifyBitcoinAccountingWorkflow(openDatabase: () -> SqliteDatabase) {
              "block_height":${heights[index]},"block_hash":"${hashes[index]}"}}
             """.trimIndent()
     }
+
+    fun usd(amount: String) = QuoteValue(AssetId("USD"), Rational.of(amount))
+
+    fun checkWalletBalance(snapshot: PortfolioSnapshot) {
+        val amount = snapshot.valuations.single().amount
+        assertEquals("100", amount.atomicUnits.toString())
+    }
+
     var omitProviderUtxos = false
     val transport =
         EsploraTransport { path ->
@@ -60,6 +69,17 @@ fun verifyBitcoinAccountingWorkflow(openDatabase: () -> SqliteDatabase) {
         }
     openDatabase().use { db ->
         val app = PortfolioApplication(db) { 1_000_000L }
+
+        fun checkUnverifiedOrder() {
+            val uncertain = app.accounting.report().orderingUncertain
+            assertTrue(uncertain.isNotEmpty())
+            val disposals =
+                app.accounting
+                    .report()
+                    .report.disposals
+            disposals.forEach { assertNull(it.basis) }
+        }
+
         val owner = OwnerId("owner")
         val account = AccountId("account")
         app.accounts.saveOwner(Owner(owner, "Owner"))
@@ -76,95 +96,35 @@ fun verifyBitcoinAccountingWorkflow(openDatabase: () -> SqliteDatabase) {
         app.sources.setConsent(true)
         app.bitcoin.refresh(transport)
         val snapshot = app.snapshot()
-        assertEquals(
-            "100",
-            snapshot.valuations
-                .single()
-                .amount.atomicUnits
-                .toString(),
-        )
+        checkWalletBalance(snapshot)
         snapshot.activities.forEach { item ->
             app.accounting.saveTreatments(
                 item.activity.id,
                 item.activity.movements.map { movement ->
-                    val quote =
-                        QuoteValue(
-                            AssetId("USD"),
-                            Rational.of(
-                                if (item.activity.id.value
-                                        .endsWith(ids.first())
-                                ) {
-                                    "10"
-                                } else {
-                                    "100"
-                                },
-                            ),
-                        )
                     if (movement.amount.atomicUnits.sign > 0) {
-                        Treatment.Acquire(movement.id, quote)
+                        val firstDeposit =
+                            item.activity.id.value
+                                .endsWith(ids.first())
+                        Treatment.Acquire(movement.id, usd(if (firstDeposit) "10" else "100"))
                     } else {
-                        Treatment.Dispose(
-                            movement.id,
-                            QuoteValue(
-                                AssetId("USD"),
-                                Rational.of(
-                                    if (movement.role ==
-                                        MovementRole.FEE
-                                    ) {
-                                        "0"
-                                    } else {
-                                        "90"
-                                    },
-                                ),
-                            ),
-                            movement.role == MovementRole.FEE,
-                        )
+                        val fee = movement.role == MovementRole.FEE
+                        Treatment.Dispose(movement.id, usd(if (fee) "0" else "90"), fee)
                     }
                 },
             )
         }
-        assertTrue(
-            app.accounting
-                .report()
-                .orderingUncertain
-                .isNotEmpty(),
-        )
-        app
-            .accounting
-            .report()
-            .report.disposals
-            .forEach { assertNull(it.basis) }
+        checkUnverifiedOrder()
         app.bitcoin.verifyAccountingOrder(transport)
         val verified = app.accounting.report()
         assertTrue(verified.orderingUncertain.isEmpty())
-        assertEquals(
-            "9/1",
-            verified.report.disposals
-                .single { !it.fee }
-                .basis
-                .toString(),
-        )
-        assertEquals(
-            "81/1",
-            verified.report.disposals
-                .single { !it.fee }
-                .gain
-                .toString(),
-        )
-        assertEquals(
-            "1/1",
-            verified.report.disposals
-                .single { it.fee }
-                .basis
-                .toString(),
-        )
-        assertEquals(
-            "100/1",
-            verified.report.lots
-                .single()
-                .basis
-                .toString(),
-        )
+        val disposals = verified.report.disposals
+        val sale = disposals.single { !it.fee }
+        assertEquals("9/1", sale.basis.toString())
+        assertEquals("81/1", sale.gain.toString())
+        val fee = disposals.single { it.fee }
+        assertEquals("1/1", fee.basis.toString())
+        val lot = verified.report.lots.single()
+        assertEquals("100/1", lot.basis.toString())
         app.bitcoin.refresh(transport)
         assertEquals(0, app.snapshot().sourceStatus.utxoMismatchCount)
         assertEquals(verified, app.accounting.report())
@@ -172,15 +132,7 @@ fun verifyBitcoinAccountingWorkflow(openDatabase: () -> SqliteDatabase) {
         omitProviderUtxos = true
         app.bitcoin.refresh(transport, recoverHistory = true)
         assertTrue(app.snapshot().sourceStatus.utxoMismatchCount > 0)
-        assertEquals(
-            "100",
-            app
-                .snapshot()
-                .valuations
-                .single()
-                .amount.atomicUnits
-                .toString(),
-        )
+        checkWalletBalance(app.snapshot())
         omitProviderUtxos = false
         app.bitcoin.refresh(transport, recoverHistory = true)
         assertEquals(0, app.snapshot().sourceStatus.utxoMismatchCount)
@@ -200,17 +152,7 @@ fun verifyBitcoinAccountingWorkflow(openDatabase: () -> SqliteDatabase) {
         }
         hashes[2] = "f".repeat(64)
         app.bitcoin.refresh(transport)
-        assertTrue(
-            app.accounting
-                .report()
-                .orderingUncertain
-                .isNotEmpty(),
-        )
-        app
-            .accounting
-            .report()
-            .report.disposals
-            .forEach { assertNull(it.basis) }
+        checkUnverifiedOrder()
         app.bitcoin.verifyAccountingOrder(transport)
         assertEquals(verified, app.accounting.report())
     }

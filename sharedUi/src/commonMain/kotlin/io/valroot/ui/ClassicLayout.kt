@@ -20,9 +20,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -99,41 +97,21 @@ internal fun ClassicLayout(
     io.valroot.ui.model.ModelShell(
         state =
             io.valroot.ui.model.ModelShellState(
-                page =
-                    when (page) {
-                        Page.HOME -> io.valroot.ui.model.ModelPage.MAIN
-                        Page.REPORTS -> io.valroot.ui.model.ModelPage.INSIGHTS
-                        else -> io.valroot.ui.model.ModelPage.PORTFOLIO
-                    },
+                page = page.shellPage(),
                 title =
-                    if (page == Page.ACTIVITY) {
-                        "History"
-                    } else if (page == Page.REPORTS) {
-                        "Accounting"
-                    } else {
-                        page.label
+                    when (page) {
+                        Page.ACTIVITY -> "History"
+                        Page.REPORTS -> "Accounting"
+                        else -> page.label
                     },
                 showBack = true,
                 refreshing = pricePhase == PriceRefreshPhase.RUNNING,
                 refreshQueued = pricePhase == PriceRefreshPhase.QUEUED,
-                dark =
-                    when (appearance) {
-                        AppearanceTheme.DARK -> true
-                        AppearanceTheme.LIGHT -> false
-                        AppearanceTheme.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
-                    },
+                dark = appearance.shellDark(),
                 pullToRefresh = false,
                 scrollContent = false,
             ),
-        onPage = { destination ->
-            onPrimaryPage(
-                when (destination) {
-                    io.valroot.ui.model.ModelPage.MAIN -> Page.HOME
-                    io.valroot.ui.model.ModelPage.PORTFOLIO -> Page.OVERVIEW
-                    io.valroot.ui.model.ModelPage.INSIGHTS -> Page.REPORTS
-                },
-            )
-        },
+        onPage = { onPrimaryPage(it.primaryPage()) },
         onBack = onReturnFromAdvanced,
         onMenu = { onPrimaryPage(Page.SETTINGS) },
         onRefresh = { refreshPrices(true) },
@@ -177,7 +155,6 @@ internal fun ClassicLayout(
                 state =
                     when (page) {
                         Page.MORE -> moreScroll
-                        Page.ACTIVITY -> activityScroll
                         Page.ACCOUNTS -> accountScroll
                         Page.REPORTS -> reportScroll
                         else -> activityScroll

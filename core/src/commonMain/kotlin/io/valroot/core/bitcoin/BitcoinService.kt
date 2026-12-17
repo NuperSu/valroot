@@ -10,6 +10,7 @@ import io.valroot.core.connectors.RegisteredConnector
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.market.AssetDefinition
 import io.valroot.core.market.AssetMetadata
+import io.valroot.core.model.AccountId
 import io.valroot.core.model.SourceId
 import io.valroot.core.model.SyncJobId
 import io.valroot.core.model.isHash64
@@ -33,6 +34,17 @@ import kotlinx.serialization.json.putJsonObject
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
+internal fun TrackingTarget.isBitcoinLeaf(): Boolean =
+    role == TargetRole.LEAF && identity.networkId == BITCOIN_MAINNET && identity.kind == "address"
+
+private fun List<TrackingTarget>.addressOwners(conflictMessage: String? = null): Map<String, AccountId> =
+    groupBy { bitcoinMainnetAddress(it.identity.canonicalKey) }.mapValues { (_, group) ->
+        val owner = group.first().accountId
+        val unique = group.all { it.accountId == owner }
+        if (conflictMessage == null) require(unique) else require(unique) { conflictMessage }
+        owner
+    }
+
 /** Bitcoin history: refreshing tracked addresses through an Esplora provider, scan state, UTXO review and order verification. */
 class BitcoinService internal constructor(
     ctx: AppContext,
@@ -43,18 +55,13 @@ class BitcoinService internal constructor(
         limit: Int = 25,
         expectedSnapshotId: Long? = null,
     ): io.valroot.core.bitcoin.BitcoinUtxoReviewPage {
-        val claims =
+        val addresses =
             ownership
                 .load()
                 .targets
-                .filter {
-                    it.enabled &&
-                        it.role == io.valroot.core.ownership.TargetRole.LEAF &&
-                        it.identity.networkId == BITCOIN_MAINNET &&
-                        it.identity.kind == "address"
-                }.groupBy { bitcoinMainnetAddress(it.identity.canonicalKey) }
-        require(claims.values.all { group -> group.map { it.accountId }.distinct().size == 1 })
-        return bitcoinGraph.utxoReview(claims.mapValues { it.value.first().accountId }, offset, limit, expectedSnapshotId)
+                .filter { it.enabled && it.isBitcoinLeaf() }
+                .addressOwners()
+        return bitcoinGraph.utxoReview(addresses, offset, limit, expectedSnapshotId)
     }
 
     /**
@@ -69,7 +76,7 @@ class BitcoinService internal constructor(
         verifyBlockPositions: Boolean = false,
         recoverHistory: Boolean = false,
         providerEndpoint: String = app.sources.endpoint(),
-        accounts: Set<io.valroot.core.model.AccountId>? = null,
+        accounts: Set<AccountId>? = null,
         onProgress: (BitcoinScanProgress) -> Unit = {},
     ): List<JobState> {
         require(app.sources.consent()) { "Source consent required" }
@@ -124,11 +131,11 @@ class BitcoinService internal constructor(
     }
 
     /** Each account whose addresses a completed scan covered was checked now, whether or not it found anything new. */
-    private fun recordChecked(accounts: Collection<io.valroot.core.model.AccountId>) =
+    private fun recordChecked(accounts: Collection<AccountId>) =
         accounts.toSet().forEach { putSetting("$CHECKED_PREFIX${it.value}", now().toString()) }
 
     /** When the account's Bitcoin addresses were last checked completely; null when no scan covering them completed. */
-    fun lastCheckedMillis(account: io.valroot.core.model.AccountId): Long? = setting("$CHECKED_PREFIX${account.value}")?.toLongOrNull()
+    fun lastCheckedMillis(account: AccountId): Long? = setting("$CHECKED_PREFIX${account.value}")?.toLongOrNull()
 
     @OptIn(ExperimentalTime::class)
     private fun refreshScan(
@@ -137,32 +144,20 @@ class BitcoinService internal constructor(
         recoverHistory: Boolean,
         providerEndpoint: String,
         onProgress: (BitcoinScanProgress) -> Unit,
-        accounts: Set<io.valroot.core.model.AccountId>?,
+        accounts: Set<AccountId>?,
         onStart: (tip: String) -> Unit,
     ): List<JobState> {
         require(app.sources.consent()) { "Source consent required" }
-        val bitcoinTargets =
-            ownership.load().targets.filter {
-                it.role == io.valroot.core.ownership.TargetRole.LEAF &&
-                    it.identity.networkId == BITCOIN_MAINNET &&
-                    it.identity.kind == "address"
-            }
+        val bitcoinTargets = ownership.load().targets.filter { it.isBitcoinLeaf() }
         val targets = bitcoinTargets.filter { it.enabled && (accounts == null || it.accountId in accounts) }
-        val ownedClaims = bitcoinTargets.groupBy { bitcoinMainnetAddress(it.identity.canonicalKey) }
-        require(
-            ownedClaims.values.all { group ->
-                group.map { it.accountId }.distinct().size == 1
-            },
-        ) { "Address assigned to multiple accounts" }
-        val ownedAddresses = ownedClaims.mapValues { it.value.first().accountId }
+        val ownedAddresses = bitcoinTargets.addressOwners("Address assigned to multiple accounts")
         val reconciledAccounts =
             bitcoinTargets
                 .groupBy { it.accountId }
                 .filter { (id, group) -> (accounts == null || id in accounts) && group.all { it.enabled } }
                 .keys
-        val claims = targets.groupBy { bitcoinMainnetAddress(it.identity.canonicalKey) }
-        require(claims.values.all { group -> group.map { it.accountId }.distinct().size == 1 }) { "Address assigned to multiple accounts" }
-        val addresses = claims.mapValues { it.value.first().accountId }
+        // All claims were validated above, including disabled and out-of-scope addresses.
+        val addresses = targets.associate { bitcoinMainnetAddress(it.identity.canonicalKey) to it.accountId }
         if (addresses.isEmpty()) {
             if (accounts == null) bitcoinStage.clear()
             return emptyList()
@@ -196,19 +191,7 @@ class BitcoinService internal constructor(
         onStart(startTip)
 
         fun summary(address: String): Pair<Long, Long> {
-            val json = Json.parseBounded(transport.get("/address/$address")).jsonObject
-            val chain =
-                json
-                    .getValue("chain_stats")
-                    .jsonObject
-                    .getValue("tx_count")
-                    .jsonPrimitive.long
-            val mempool =
-                json
-                    .getValue("mempool_stats")
-                    .jsonObject
-                    .getValue("tx_count")
-                    .jsonPrimitive.long
+            val (chain, mempool) = transport.addressCounts(address)
             require(chain >= 0 && mempool >= 0)
             return chain to mempool
         }
@@ -433,12 +416,7 @@ class BitcoinService internal constructor(
                 require(app.sources.endpoint() == providerEndpoint) {
                     throw BitcoinProviderException(BitcoinProviderFailure.HISTORY_CHANGED)
                 }
-                val currentTargets =
-                    ownership.loadInTransaction().targets.filter {
-                        it.role == io.valroot.core.ownership.TargetRole.LEAF &&
-                            it.identity.networkId == BITCOIN_MAINNET &&
-                            it.identity.kind == "address"
-                    }
+                val currentTargets = ownership.loadInTransaction().targets.filter { it.isBitcoinLeaf() }
 
                 fun scanScope(targets: List<TrackingTarget>) =
                     targets.associate {
@@ -488,18 +466,13 @@ class BitcoinService internal constructor(
         onProgress: (BitcoinScanProgress) -> Unit = {},
     ) {
         require(app.sources.consent()) { "Source consent required" }
-        val targets =
-            ownership.load().targets.filter {
-                it.role == io.valroot.core.ownership.TargetRole.LEAF &&
-                    it.identity.networkId == BITCOIN_MAINNET &&
-                    it.identity.kind == "address"
-            }
-        val claims = targets.groupBy { bitcoinMainnetAddress(it.identity.canonicalKey) }
-        require(claims.values.all { group -> group.map { it.accountId }.distinct().size == 1 })
-        val addresses = claims.mapValues { it.value.first().accountId }
-        val decoder =
-            io.valroot.core.bitcoin
-                .BitcoinDecoder(addresses)
+        val addresses =
+            ownership
+                .load()
+                .targets
+                .filter { it.isBitcoinLeaf() }
+                .addressOwners()
+        val decoder = BitcoinDecoder(addresses)
         val entries =
             ledger().activities.map { it.original }.filter {
                 !it.manual &&

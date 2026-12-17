@@ -1,5 +1,6 @@
 package io.valroot.core.market
 
+import io.valroot.core.connectors.readBoundedUtf8
 import io.valroot.core.market.KrakenRateLimitedException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -61,17 +62,7 @@ class KrakenPriceTransport(
                 throw KrakenRateLimitedException(delay)
             }
             require(response in 200..299) { "Price provider unavailable" }
-            return connection.inputStream.use { input ->
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    require(output.size() + count <= 1_048_576) { "Price response too large" }
-                    output.write(buffer, 0, count)
-                }
-                output.toString("UTF-8")
-            }
+            return connection.inputStream.readBoundedUtf8(1_048_576) { IllegalArgumentException("Price response too large") }
         } finally {
             connection.disconnect()
         }

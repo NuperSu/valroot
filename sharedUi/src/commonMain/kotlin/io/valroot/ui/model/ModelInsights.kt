@@ -323,33 +323,6 @@ fun ModelInsights(
 }
 
 @Composable
-private fun RangeRow(
-    ranges: List<String>,
-    selected: String,
-    onRange: (String) -> Unit,
-) {
-    val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        ranges.forEach { range ->
-            val chosen = range == selected
-            Text(
-                range,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (chosen) c.onSurface else c.onSurfaceVariant,
-                modifier =
-                    Modifier
-                        .clip(CircleShape)
-                        .background(if (chosen) c.surfaceVariant else Color.Transparent)
-                        .selectable(chosen, role = Role.RadioButton) { onRange(range) }
-                        .testTag("insights-range-$range")
-                        .padding(horizontal = 9.dp, vertical = 8.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun MetricRows(rows: List<ModelMetric>) {
     val c = MaterialTheme.colorScheme
     rows.forEach { row ->

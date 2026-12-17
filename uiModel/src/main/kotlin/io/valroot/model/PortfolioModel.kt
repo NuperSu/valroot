@@ -66,39 +66,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Instant
 
-private val White = Color(0xFFF5F5F5)
 private val Muted = Color(0xFF969696)
-private val Card = Color(0xFF171717)
-private val Pill = Color(0xFF252525)
-private val Green = Color(0xFF27D569)
-private val Red = Color(0xFFFF3558)
 private val Purple = Color(0xFF8057FF)
 private val Gold = Color(0xFFFFCE58)
 
-/** Static design fixtures, deliberately independent of portfolio repositories and providers. */
-private data class Coin(
-    val ticker: String,
-    val name: String,
-    val price: String,
-    val change: String,
-    val color: Color,
-    val mark: String,
-)
-
-private val coins =
-    listOf(
-        Coin("BTC", "Bitcoin", "$78,035.62", "+0.99%", Color(0xFFFF9910), "₿"),
-        Coin("ETH", "Ethereum", "$2,271.91", "+1.34%", Color(0xFF637EE9), ""),
-        Coin("XRP", "XRP", "$1.25", "+0.71%", Color(0xFF242424), ""),
-        Coin("SOL", "Solana", "$184.32", "−0.10%", Color(0xFF2EC6B7), ""),
-        Coin("BNB", "BNB", "$705.88", "+0.69%", Color(0xFFF4BB25), ""),
-        Coin("HYPE", "Hyperliquid", "$38.42", "−0.06%", Color(0xFF073A36), "≈"),
-        Coin("USDT", "Tether", "$1.00", "+0.06%", Color(0xFF269E82), "₮"),
-    )
-
 typealias ModelPage = io.valroot.ui.model.ModelPage
 
-private val LocalCoinClick = staticCompositionLocalOf<(Coin) -> Unit> { {} }
+private val LocalCoinClick = staticCompositionLocalOf<(ModelCoinIdentity) -> Unit> { {} }
 
 /** Independent visual prototype. Interaction changes preview state only. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,7 +80,7 @@ private val LocalCoinClick = staticCompositionLocalOf<(Coin) -> Unit> { {} }
 fun PortfolioModel(initialPage: ModelPage = ModelPage.PORTFOLIO) {
     var page by rememberSaveable { mutableStateOf(initialPage) }
     var coinTicker by rememberSaveable { mutableStateOf<String?>(null) }
-    val coin = coins.firstOrNull { it.ticker == coinTicker }
+    val coin = coins.firstOrNull { it.identity.ticker == coinTicker }
     var auxiliary by rememberSaveable { mutableStateOf<String?>(null) }
     var transaction by rememberSaveable { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -132,7 +106,7 @@ fun PortfolioModel(initialPage: ModelPage = ModelPage.PORTFOLIO) {
                 state =
                     ModelShellState(
                         page,
-                        coin?.name ?: auxiliary ?: page.label,
+                        coin?.identity?.name ?: auxiliary ?: page.label,
                         coin != null || auxiliary != null,
                         refreshing,
                         sidebarFooter = "UI MODEL\nIllustrative crypto portfolio",
@@ -205,42 +179,7 @@ private fun ColumnScope.PortfolioContent(
             selectedRange = range,
             changeTone = ModelChangeTone.POSITIVE,
             smoothChart = true,
-            chartPoints =
-                listOf(
-                    .02f,
-                    .04f,
-                    .07f,
-                    .13f,
-                    .23f,
-                    .45f,
-                    .35f,
-                    .27f,
-                    .14f,
-                    .5f,
-                    .53f,
-                    .58f,
-                    .63f,
-                    .59f,
-                    .54f,
-                    .5f,
-                    .49f,
-                    .49f,
-                    .6f,
-                    .48f,
-                    .5f,
-                    .54f,
-                    .59f,
-                    .64f,
-                    .66f,
-                    .71f,
-                    .72f,
-                    .73f,
-                    .8f,
-                    .91f,
-                    .98f,
-                    .97f,
-                    .94f,
-                ),
+            chartPoints = fixtureChart,
             chartTopLabel = "$77.53",
             chartBottomLabel = "$76.70",
         ),
@@ -254,7 +193,7 @@ private fun ColumnScope.PortfolioContent(
         ModelPortfolioHoldingsState(
             listOf(
                 ModelHoldingRow(
-                    ModelCoinIdentity(first.ticker, first.name, first.color, first.mark),
+                    first.identity,
                     "0.0009934 | $78,035.04",
                     "$77.52",
                     "+0.76",
@@ -264,7 +203,7 @@ private fun ColumnScope.PortfolioContent(
             ),
             "Highest Holdings  ⌄",
         ),
-        onHolding = { identity -> coins.find { it.ticker == identity.ticker }?.let(open) },
+        onHolding = open,
         onSort = {},
         onView = {},
     )
@@ -273,22 +212,18 @@ private fun ColumnScope.PortfolioContent(
 @Composable
 private fun MainContent(wide: Boolean) {
     val open = LocalCoinClick.current
-    val fixture =
-        coins.map {
-            ModelMarketCoin(ModelCoinIdentity(it.ticker, it.name, it.color, it.mark), it.price, it.change, fixtureChart, smoothChart = true)
-        }
     ModelMain(
         ModelMainState(
-            fixture.take(4),
-            listOf(fixture[0], fixture[1], fixture[3]),
-            listOf(fixture[5], fixture[3], fixture[4], fixture[1]),
-            listOf(fixture[1], fixture[0], fixture[2], fixture[4]),
-            listOf(fixture[3], fixture[5]),
+            coins.take(4),
+            listOf(coins[0], coins[1], coins[3]),
+            listOf(coins[5], coins[3], coins[4], coins[1]),
+            listOf(coins[1], coins[0], coins[2], coins[4]),
+            listOf(coins[3], coins[5]),
         ),
         wide,
     ) { action ->
         when (action) {
-            is ModelMainAction.OpenCoin -> coins.find { it.ticker == action.identity.ticker }?.let(open)
+            is ModelMainAction.OpenCoin -> open(action.identity)
             is ModelMainAction.ToggleFavorite -> Unit
             ModelMainAction.LoadMarkets -> Unit
         }
@@ -372,9 +307,47 @@ private val fixtureChart =
         .94f,
     )
 
+/** Static design fixtures, deliberately independent of portfolio repositories and providers. */
+private fun fixtureCoin(
+    identity: ModelCoinIdentity,
+    price: String,
+    change: String,
+) = ModelMarketCoin(identity, price, change, fixtureChart, smoothChart = true)
+
+private val coins =
+    listOf(
+        fixtureCoin(ModelCoinIdentity("BTC", "Bitcoin", Color(0xFFFF9910), "₿"), "$78,035.62", "+0.99%"),
+        fixtureCoin(ModelCoinIdentity("ETH", "Ethereum", Color(0xFF637EE9), ""), "$2,271.91", "+1.34%"),
+        fixtureCoin(ModelCoinIdentity("XRP", "XRP", Color(0xFF242424), ""), "$1.25", "+0.71%"),
+        fixtureCoin(ModelCoinIdentity("SOL", "Solana", Color(0xFF2EC6B7), ""), "$184.32", "−0.10%"),
+        fixtureCoin(ModelCoinIdentity("BNB", "BNB", Color(0xFFF4BB25), ""), "$705.88", "+0.69%"),
+        fixtureCoin(ModelCoinIdentity("HYPE", "Hyperliquid", Color(0xFF073A36), "≈"), "$38.42", "−0.06%"),
+        fixtureCoin(ModelCoinIdentity("USDT", "Tether", Color(0xFF269E82), "₮"), "$1.00", "+0.06%"),
+    )
+
+private val fixtureBuy =
+    ModelTransactionCard(
+        id = "Buy",
+        kind = "Buy",
+        dateAndSource = "2 Sep 2026 · Manual",
+        from = "Manual entry",
+        to = "My Wallet",
+        amount = "0.0009934",
+        fee = "$0.84",
+        worthNow = "$77.52",
+        worthThen = "$70.00",
+        account = "My Wallet",
+    )
+private val fixtureTransactions =
+    listOf(
+        fixtureBuy.copy(id = "Deposit", kind = "Deposit", dateAndSource = "4 Sep 2026 · Wallet", from = "Other wallet"),
+        fixtureBuy,
+        fixtureBuy.copy(id = "Fee", kind = "Fee", amount = "0.000010"),
+    )
+
 @Composable
 private fun ColumnScope.CoinDetail(
-    coin: Coin,
+    coin: ModelMarketCoin,
     portfolio: String,
     add: () -> Unit,
 ) {
@@ -386,38 +359,11 @@ private fun ColumnScope.CoinDetail(
     var condition by rememberSaveable { mutableStateOf(AlertCondition.MOVE) }
     var threshold by rememberSaveable { mutableStateOf("5") }
     var savedThreshold by rememberSaveable { mutableStateOf("5") }
-    val transactions =
-        listOf("Deposit" to "4 Sep 2026 · Wallet", "Buy" to "2 Sep 2026 · Manual", "Fee" to "2 Sep 2026 · Manual").map { (kind, date) ->
-            ModelTransactionCard(
-                kind,
-                kind,
-                date,
-                if (kind ==
-                    "Deposit"
-                ) {
-                    "Other wallet"
-                } else {
-                    "Manual entry"
-                },
-                "My Wallet",
-                if (kind ==
-                    "Fee"
-                ) {
-                    "0.000010"
-                } else {
-                    "0.0009934"
-                },
-                "$0.84",
-                "$77.52",
-                "$70.00",
-                account = "My Wallet",
-            )
-        }
     ModelCoinDetail(
         ModelCoinDetailState(
-            ticker = coin.ticker,
-            mark = coin.mark,
-            logoColor = coin.color,
+            ticker = coin.identity.ticker,
+            mark = coin.identity.mark,
+            logoColor = coin.identity.color,
             portfolio = portfolio,
             metrics =
                 listOf(
@@ -432,7 +378,7 @@ private fun ColumnScope.CoinDetail(
             tab = tab,
             price = coin.price,
             change = "+24.41%",
-            priceSource = "Global average · ${coin.ticker}/USD",
+            priceSource = "Global average · ${coin.identity.ticker}/USD",
             selectedRange = range,
             chartPoints = fixtureChart,
             chartTopLabel = "$87,351.93",
@@ -443,21 +389,21 @@ private fun ColumnScope.CoinDetail(
                     ModelMetric("Avg. Sell Price", "—"),
                     ModelMetric("Transactions", "3"),
                 ),
-            transactions = transactions,
+            transactions = fixtureTransactions,
             alerts =
                 listOf(
                     ModelAlertRule(
                         "preview",
                         "Significant Price Change",
-                        "When ${coin.ticker} moves $savedThreshold% since your last visit",
+                        "When ${coin.identity.ticker} moves $savedThreshold% since your last visit",
                         enabled,
-                        "${coin.ticker}/USD · Global average",
+                        "${coin.identity.ticker}/USD · Global average",
                     ),
                 ),
             smoothChart = true,
             bidHeader = "Bid (USD)",
             askHeader = "Ask (USD)",
-            orderSource = "${coin.ticker}/USD · Illustrative order book",
+            orderSource = "${coin.identity.ticker}/USD · Illustrative order book",
             orderRows = List(8) { n -> ModelOrderRow("0.0${12 + n}", "${78035 - n * 12}.00", "${78036 + n * 12}.00", "0.0${18 + n}") },
             canAddAlert = true,
         ),
@@ -484,12 +430,12 @@ private fun ColumnScope.CoinDetail(
 
 @Composable
 private fun TransactionForm(
-    initial: Coin,
+    initial: ModelMarketCoin,
     direct: Boolean,
     close: () -> Unit,
 ) {
     var manual by rememberSaveable { mutableStateOf(direct) }
-    var selected by rememberSaveable { mutableStateOf(initial.ticker) }
+    var selected by rememberSaveable { mutableStateOf(initial.identity.ticker) }
     var type by rememberSaveable { mutableStateOf(ModelTransactionType.BUY) }
     var amount by rememberSaveable { mutableStateOf("") }
     var price by rememberSaveable { mutableStateOf("78157.96") }
@@ -503,7 +449,7 @@ private fun TransactionForm(
             manual = manual,
             assets =
                 coins.take(3).map {
-                    ModelAssetOption(it.ticker, it.ticker, it.name)
+                    ModelAssetOption(it.identity.ticker, it.identity.ticker, it.identity.name)
                 },
             selectedAsset = selected,
             type = type,

@@ -1,11 +1,11 @@
 package io.valroot.core.exchange.binance
 
+import io.valroot.core.connectors.readBoundedUtf8
 import io.valroot.core.exchange.ExchangeTransport
 import io.valroot.core.exchange.binance.Binance
 import io.valroot.core.exchange.binance.BinanceParsers
 import io.valroot.core.exchange.binance.BinanceRequest
 import io.valroot.core.model.AccountId
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -144,15 +144,5 @@ class BinanceTransport(
     }
 
     private fun read(stream: InputStream): String =
-        stream.use { input ->
-            val output = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                check(output.size() + count <= MAX_RESPONSE_BYTES) { "Binance returned a response that is too large." }
-                output.write(buffer, 0, count)
-            }
-            output.toByteArray().toString(Charsets.UTF_8)
-        }
+        stream.readBoundedUtf8(MAX_RESPONSE_BYTES) { IllegalStateException("Binance returned a response that is too large.") }
 }

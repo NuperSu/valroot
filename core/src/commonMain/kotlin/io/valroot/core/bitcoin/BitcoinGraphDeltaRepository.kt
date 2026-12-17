@@ -1,7 +1,6 @@
 package io.valroot.core.bitcoin
 
 import io.valroot.core.model.AccountId
-import io.valroot.core.model.ExactInteger
 import io.valroot.core.sortedByKeys
 import io.valroot.core.storage.SqliteDatabase
 import io.valroot.core.storage.sha256
@@ -252,45 +251,11 @@ class BitcoinGraphDeltaRepository(
                 null
             } else {
                 BitcoinUtxoComparison(
-                    facts.filter { it[0] == "D" }.map { r ->
-                        val point = BitcoinOutpoint(r[1]!!, r[2]!!.toLong())
-                        BitcoinUtxoMismatch(
-                            BitcoinUtxoMismatchKind.valueOf(r[3]!!),
-                            point,
-                            if (r[8] ==
-                                "1"
-                            ) {
-                                graph.ownedOutputs.single { it.outpoint == point }
-                            } else {
-                                null
-                            },
-                            r[4]?.let {
-                                EsploraUtxo(
-                                    it,
-                                    point,
-                                    ExactInteger.parse(r[5]!!),
-                                    r[6]?.let { height ->
-                                        BitcoinBlockAnchor(height.toLong(), r[7]!!)
-                                    },
-                                )
-                            },
-                        )
-                    },
+                    facts.filter { it[0] == "D" }.map { row -> graph.storedMismatch(row, row[3], reconstructed = row[8] == "1") },
                     graph.missingParents,
                 )
             }
-        val evidence =
-            facts
-                .filter {
-                    it[0] == "R"
-                }.map {
-                    BitcoinReplacementEvidence(
-                        BitcoinOutpoint(it[1]!!, it[2]!!.toLong()),
-                        it[3]!!,
-                        it[4]!!,
-                        BitcoinReplacementEvidenceKind.valueOf(it[5]!!),
-                    )
-                }
+        val evidence = facts.filter { it[0] == "R" }.map { it.storedReplacement(start = 1) }
         return BitcoinGraphSnapshot(
             id,
             head[1]!!,

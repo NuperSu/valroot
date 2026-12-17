@@ -41,12 +41,7 @@ internal class AndroidBackups(
                 } else {
                     state.executor.execute {
                         val resolver = state.activity.contentResolver
-                        val name =
-                            runCatching {
-                                resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                                    if (it.moveToFirst()) it.getString(0) else null
-                                }
-                            }.getOrNull() ?: "import.csv"
+                        val name = resolver.displayName(uri) ?: "import.csv"
                         val text = runCatching { resolver.openInputStream(uri)?.let { readBoundedText(it, maxChars) } }.getOrNull()
                         state.main.post { if (!state.closed) onResult(name, text) }
                     }
@@ -61,7 +56,10 @@ internal class AndroidBackups(
         onResult: (String) -> Unit,
     ) {
         state.main.post {
-            state.files.chooseDestination(io.valroot.ui.host.backupFileName(System.currentTimeMillis())) { uri ->
+            state.files.chooseDestination(
+                io.valroot.ui.host
+                    .backupFileName(System.currentTimeMillis()),
+            ) { uri ->
                 if (uri == null) {
                     onResult("Backup was not saved")
                 } else {
@@ -211,14 +209,17 @@ internal class AndroidBackups(
 
     private val workflow = BackupWorkflow(restoreHost, state.threads, state.backupWork)
 
-    fun eraseData(onResult: (Boolean) -> Unit) = workflow.erase(
-        ::runExclusive,
-        { DeviceSyncWorkflow.forgetBaselines(state.file.toAbsolutePath().parent) },
-        onResult,
-    )
+    fun eraseData(onResult: (Boolean) -> Unit) =
+        workflow.erase(
+            ::runExclusive,
+            { DeviceSyncWorkflow.forgetBaselines(state.file.toAbsolutePath().parent) },
+            onResult,
+        )
 
-
-    private fun runExclusive(task: () -> Unit, released: () -> Unit): Boolean {
+    private fun runExclusive(
+        task: () -> Unit,
+        released: () -> Unit,
+    ): Boolean {
         RefreshWorker.syncExecutor.execute {
             try {
                 task()
@@ -229,8 +230,15 @@ internal class AndroidBackups(
         return true
     }
 
-    private val deviceSync = DeviceSyncWorkflow(state.file.toAbsolutePath().parent, restoreHost, state.threads, state.backupWork, workflow, ::runExclusive)
+    private val deviceSync =
+        DeviceSyncWorkflow(state.file.toAbsolutePath().parent, restoreHost, state.threads, state.backupWork, workflow, ::runExclusive)
 
-    fun syncDevices(url: String, username: String, webDavPassword: String, encryptionPassword: String, resolutions: Map<String, Boolean>, onResult: (io.valroot.ui.DeviceSyncResult) -> Unit) =
-        deviceSync.sync(url, username, webDavPassword, encryptionPassword, resolutions, onResult)
+    fun syncDevices(
+        url: String,
+        username: String,
+        webDavPassword: String,
+        encryptionPassword: String,
+        resolutions: Map<String, Boolean>,
+        onResult: (io.valroot.ui.DeviceSyncResult) -> Unit,
+    ) = deviceSync.sync(url, username, webDavPassword, encryptionPassword, resolutions, onResult)
 }

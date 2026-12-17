@@ -130,8 +130,6 @@ internal val Teal: Color @Composable get() = MaterialTheme.colorScheme.primary
 internal val Mint: Color @Composable get() = MaterialTheme.colorScheme.primaryContainer
 internal val Orange: Color @Composable get() = localFinancialColors.current.warning
 internal val WarningSurface: Color @Composable get() = localFinancialColors.current.warningSurface
-internal val FinancialGain: Color @Composable get() = localFinancialColors.current.gain
-internal val FinancialLoss: Color @Composable get() = localFinancialColors.current.loss
 internal val Corners = RoundedCornerShape(22.dp)
 
 @OptIn(ExperimentalLayoutApi::class)

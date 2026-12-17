@@ -50,15 +50,94 @@ internal fun solanaAddressProblem(input: String): String? =
 internal fun saveHeliusKey(
     app: PortfolioApplication,
     key: String?,
-): String? =
-    try {
-        app.solana.setHeliusApiKey(key)
-        null
-    } catch (rejected: IllegalArgumentException) {
-        rejected.message ?: "That does not look like a Helius API key."
-    }
+): String? = saveWalletKey("a Helius") { app.solana.setHeliusApiKey(key) }
 
 internal fun shortSolanaAddress(address: String): String = address.take(6) + "…" + address.takeLast(4)
+
+@Composable
+internal fun WalletAddressFields(
+    network: String,
+    editable: Boolean,
+    label: String,
+    address: String,
+    displayAddress: String?,
+    addressProblem: String?,
+    onLabel: (String) -> Unit,
+    onAddress: (String) -> Unit,
+    onDone: () -> Unit,
+) {
+    val tag = network.lowercase()
+    OutlinedTextField(
+        label,
+        onLabel,
+        enabled = editable,
+        singleLine = true,
+        label = { Text("Account name") },
+        keyboardOptions = enterKeyboard(),
+        modifier = Modifier.fillMaxWidth().testTag("$tag-connect-name"),
+    )
+    OutlinedTextField(
+        address,
+        onAddress,
+        enabled = editable,
+        singleLine = true,
+        isError = addressProblem != null,
+        label = { Text("$network address") },
+        keyboardOptions = enterKeyboard(last = true),
+        keyboardActions = enterActions(onDone),
+        supportingText = {
+            addressProblem?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("$tag-connect-address-error"),
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth().testTag("$tag-connect-address"),
+    )
+    displayAddress?.let { Text("Address: $it", style = MaterialTheme.typography.bodySmall) }
+    Text("Public address only. Never enter a private key or recovery phrase.")
+}
+
+@Composable
+internal fun WalletConnectAction(
+    tag: String,
+    action: String,
+    requested: Boolean,
+    saving: Boolean,
+    blocker: String?,
+    failed: Boolean,
+    refresh: SyncStatus?,
+    hostReply: String?,
+    error: String?,
+    onConfirm: () -> Unit,
+) {
+    if (!requested) {
+        blocker?.let { Text(it, modifier = Modifier.testTag("$tag-connect-blocker")) }
+    } else {
+        Text(
+            refresh?.message ?: hostReply ?: "Tracked. Loading history…",
+            color = if (refresh?.phase == SyncPhase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("$tag-connect-status"),
+        )
+    }
+    Button(
+        enabled = if (!requested) !saving && blocker == null else failed,
+        modifier = Modifier.fillMaxWidth().testTag("$tag-connect-confirm"),
+        onClick = onConfirm,
+    ) {
+        Text(
+            when {
+                saving -> "Saving…"
+                !requested -> action
+                failed -> "Retry refresh"
+                else -> "Refreshing…"
+            },
+        )
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("$tag-connect-error")) }
+}
 
 @Composable
 internal fun SolanaConnectDialog(
@@ -139,11 +218,7 @@ internal fun SolanaConnectDialog(
     fun submit(valid: String) {
         saving = true
         error = null
-        val suffix =
-            kotlin.random.Random
-                .nextLong()
-                .toString()
-                .removePrefix("-")
+        val suffix = walletIdSuffix()
         val accountId = AccountId("solana-account-$suffix")
         val ownerId = ownerChoice ?: OwnerId("owner-$suffix")
         val title = label.trim()
@@ -188,37 +263,16 @@ internal fun SolanaConnectDialog(
     AccountFlowDialog("Connect Solana address", saving, close) {
         val editable = tracked == null && !saving
         Text("Watch-only · Solana mainnet")
-        OutlinedTextField(
+        WalletAddressFields(
+            "Solana",
+            editable,
             label,
-            { label = it },
-            enabled = editable,
-            singleLine = true,
-            label = { Text("Account name") },
-            keyboardOptions = enterKeyboard(),
-            modifier = Modifier.fillMaxWidth().testTag("solana-connect-name"),
-        )
-        OutlinedTextField(
             address,
-            { address = it },
-            enabled = editable,
-            singleLine = true,
-            isError = addressProblem != null,
-            label = { Text("Solana address") },
-            keyboardOptions = enterKeyboard(last = true),
-            keyboardActions = enterActions { if (!requested && !saving && blocker == null) canonical?.let { submit(it) } },
-            supportingText = {
-                addressProblem?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("solana-connect-address-error"),
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth().testTag("solana-connect-address"),
-        )
-        canonical?.let { Text("Address: $it", style = MaterialTheme.typography.bodySmall) }
-        Text("Public address only. Never enter a private key or recovery phrase.")
+            canonical,
+            addressProblem,
+            onLabel = { label = it },
+            onAddress = { address = it },
+        ) { if (!requested && !saving && blocker == null) canonical?.let { submit(it) } }
         when (keyPresent) {
             true -> Text("Helius key: added on this device.", modifier = Modifier.testTag("solana-key-status"))
             false -> {
@@ -248,32 +302,9 @@ internal fun SolanaConnectDialog(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!requested) {
-            blocker?.let { Text(it, modifier = Modifier.testTag("solana-connect-blocker")) }
-        } else {
-            Text(
-                refresh?.message ?: hostReply ?: "Tracked. Loading history…",
-                color = if (refresh?.phase == SyncPhase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("solana-connect-status"),
-            )
+        WalletConnectAction("solana", "Track address", requested, saving, blocker, failed, refresh, hostReply, error) {
+            if (requested) requestRefresh() else canonical?.let { submit(it) }
         }
-        Button(
-            enabled = if (!requested) !saving && blocker == null else failed,
-            modifier = Modifier.fillMaxWidth().testTag("solana-connect-confirm"),
-            onClick = {
-                if (requested) requestRefresh() else canonical?.let { submit(it) }
-            },
-        ) {
-            Text(
-                when {
-                    saving -> "Saving…"
-                    !requested -> "Track address"
-                    failed -> "Retry refresh"
-                    else -> "Refreshing…"
-                },
-            )
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("solana-connect-error")) }
     }
     if (keyDialog) {
         AlchemyKeyDialog(

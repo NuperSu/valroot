@@ -7,7 +7,6 @@ import io.valroot.core.application.BitcoinWalletDiscovery
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.PortfolioId
 import io.valroot.core.model.TrackingTargetId
-import io.valroot.core.model.parseBounded
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
 import io.valroot.core.ownership.Owner
@@ -16,15 +15,14 @@ import io.valroot.core.ownership.TargetRole
 import io.valroot.core.ownership.TrackingTarget
 import io.valroot.core.storage.OwnershipSnapshot
 import io.valroot.core.storage.sha256
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 
 /** Bitcoin wallets from public descriptors or xpubs: saving them and discovering their used addresses. */
 class BitcoinWalletService internal constructor(
     ctx: AppContext,
 ) : AppService(ctx) {
+    private fun TrackingTarget.isBitcoinWallet(): Boolean =
+        role == TargetRole.WALLET && identity.networkId == BITCOIN_MAINNET && identity.kind == "wallet"
+
     /** Equivalent wallet expressions must cover the same derivation scope. */
     private fun sameWalletSource(
         first: String,
@@ -60,10 +58,7 @@ class BitcoinWalletService internal constructor(
                 val catalog = ownership.loadInTransaction()
                 val equivalent =
                     catalog.targets.filter {
-                        it.role == TargetRole.WALLET &&
-                            it.identity.networkId == BITCOIN_MAINNET &&
-                            it.identity.kind == "wallet" &&
-                            sameWalletSource(it.identity.canonicalKey, normalized.identity.canonicalKey)
+                        it.isBitcoinWallet() && sameWalletSource(it.identity.canonicalKey, normalized.identity.canonicalKey)
                     }
 
                 fun hasAddresses(wallet: TrackingTarget) = catalog.targets.any { it.walletId == wallet.id }
@@ -154,9 +149,7 @@ class BitcoinWalletService internal constructor(
         val owners = snapshot.accounts.associate { it.id to it.ownerId }
         val owner = owners[accountId] ?: return emptyList()
         return snapshot.targets.filter {
-            it.role == TargetRole.LEAF &&
-                it.identity.networkId == BITCOIN_MAINNET &&
-                it.identity.kind == "address" &&
+            it.isBitcoinLeaf() &&
                 it.identity.canonicalKey == address &&
                 it.walletId == null &&
                 it.accountId != accountId &&
@@ -178,9 +171,7 @@ class BitcoinWalletService internal constructor(
         val conflict =
             snapshot.targets.firstOrNull {
                 it.id != childId &&
-                    it.role == TargetRole.LEAF &&
-                    it.identity.networkId == BITCOIN_MAINNET &&
-                    it.identity.kind == "address" &&
+                    it.isBitcoinLeaf() &&
                     it.identity.canonicalKey == address &&
                     !(it.accountId == accountId && (it.walletId == null || it.walletId == walletId))
             } ?: return null
@@ -202,12 +193,7 @@ class BitcoinWalletService internal constructor(
         require(gapLimit in 1..100 && maxAddressesPerBranch in gapLimit..10000)
         val catalog = ownership.load()
         val target = requireNotNull(catalog.targets.firstOrNull { it.id == walletId }) { "Unknown wallet" }
-        require(
-            target.enabled &&
-                target.role == TargetRole.WALLET &&
-                target.identity.networkId == BITCOIN_MAINNET &&
-                target.identity.kind == "wallet",
-        ) { "Enabled Bitcoin wallet required" }
+        require(target.enabled && target.isBitcoinWallet()) { "Enabled Bitcoin wallet required" }
         val wallet = bitcoinWallet(target.identity.canonicalKey)
         val oldChildren = catalog.targets.filter { it.walletId == walletId }
         val children = mutableListOf<TrackingTarget>()
@@ -226,19 +212,7 @@ class BitcoinWalletService internal constructor(
             var index = 0
             while (index < maxAddressesPerBranch) {
                 val address = wallet.address(branch, index)
-                val json = Json.parseBounded(transport.get("/address/$address")).jsonObject
-                val chain =
-                    json
-                        .getValue("chain_stats")
-                        .jsonObject
-                        .getValue("tx_count")
-                        .jsonPrimitive.long
-                val mempool =
-                    json
-                        .getValue("mempool_stats")
-                        .jsonObject
-                        .getValue("tx_count")
-                        .jsonPrimitive.long
+                val (chain, mempool) = transport.addressCounts(address)
                 require(chain >= 0 && mempool >= 0) { "Invalid address summary" }
                 val hasActivity = chain > 0 || mempool > 0
                 if (hasActivity) used++
@@ -327,11 +301,7 @@ class BitcoinWalletService internal constructor(
                 .orEmpty()
         return catalog.targets
             .filter {
-                it.enabled &&
-                    it.role == TargetRole.WALLET &&
-                    it.identity.networkId == BITCOIN_MAINNET &&
-                    it.identity.kind == "wallet" &&
-                    it.accountId !in archived
+                it.enabled && it.isBitcoinWallet() && it.accountId !in archived
             }.filter { wallet ->
                 val children = catalog.targets.filter { it.walletId == wallet.id }
                 if (children.isEmpty()) return@filter true

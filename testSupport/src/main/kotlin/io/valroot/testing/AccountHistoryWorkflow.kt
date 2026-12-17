@@ -52,6 +52,9 @@ fun verifyAccountHistoryWorkflow(openDatabase: () -> SqliteDatabase) {
                 else -> error("Unexpected fixture request $path")
             }
         }
+
+    fun PortfolioApplication.fixtureOverview() = analytics.accountOverview().single { it.account.id == account }
+
     openDatabase().use { db ->
         val app = PortfolioApplication(db) { now }
         val owner = OwnerId("owner")
@@ -71,15 +74,10 @@ fun verifyAccountHistoryWorkflow(openDatabase: () -> SqliteDatabase) {
             providerEndpoint = "https://blockstream.info/api",
             portfolio = PortfolioId("scope"),
         )
-        check(
-            app.analytics
-                .accountOverview()
-                .single { it.account.id == account }
-                .accepted == null,
-        )
+        check(app.fixtureOverview().accepted == null)
         check(app.bitcoinWallets.discover(wallet, transport).addresses == 1)
         check(app.bitcoin.refresh(transport).all { it == JobState.COMPLETED })
-        val accepted = app.analytics.accountOverview().single { it.account.id == account }
+        val accepted = app.fixtureOverview()
         check(accepted.currentSourcesAccepted)
         check(accepted.portfolios == listOf("Fixture portfolio"))
         check(accepted.accepted?.observedAt == "2023-11-14T22:13:20Z")
@@ -96,12 +94,7 @@ fun verifyAccountHistoryWorkflow(openDatabase: () -> SqliteDatabase) {
         reportedTransactions = 2
         check(app.bitcoin.refresh(transport).any { it != JobState.COMPLETED })
         check(app.snapshot().activities.map { it.activity.id } == ids)
-        check(
-            app.analytics
-                .accountOverview()
-                .single { it.account.id == account }
-                .accepted == accepted.accepted,
-        )
+        check(app.fixtureOverview().accepted == accepted.accepted)
         failing = false
         reportedTransactions = 1
         val reopened = PortfolioApplication(db) { now }
@@ -109,23 +102,14 @@ fun verifyAccountHistoryWorkflow(openDatabase: () -> SqliteDatabase) {
         check(reopened.csv.export() == csv)
         reopened.accounts.archiveAccount(account)
         check(reopened.snapshot().valuations.none { it.amount.atomicUnits.sign != 0 })
-        check(
-            reopened.analytics
-                .accountOverview()
-                .single { it.account.id == account }
-                .accepted != null,
-        )
+        check(reopened.fixtureOverview().accepted != null)
         reopened.accounts.archiveAccount(account, false)
         check(reopened.snapshot().activities.map { it.activity.id } == ids)
         check(reopened.bitcoin.refresh(transport, recoverHistory = true).all { it == JobState.COMPLETED })
         check(reopened.csv.export() == csv)
-        val acceptedBeforeChange =
-            reopened.analytics
-                .accountOverview()
-                .single { it.account.id == account }
-                .accepted
+        val acceptedBeforeChange = reopened.fixtureOverview().accepted
         reopened.bitcoin.configureSource("https://example.org/api", true)
-        val changed = reopened.analytics.accountOverview().single { it.account.id == account }
+        val changed = reopened.fixtureOverview()
         check(changed.accepted == acceptedBeforeChange && !changed.currentSourcesAccepted)
         reopened.bitcoin.configureSource("https://blockstream.info/api", true)
         reopened.bitcoinWallets.save(
@@ -138,12 +122,7 @@ fun verifyAccountHistoryWorkflow(openDatabase: () -> SqliteDatabase) {
             ),
             consentAccepted = true,
         )
-        check(
-            !reopened.analytics
-                .accountOverview()
-                .single { it.account.id == account }
-                .currentSourcesAccepted,
-        )
+        check(!reopened.fixtureOverview().currentSourcesAccepted)
         reopened.settings.setRefreshPreferences(automatic = true, wifiOnly = true)
         reopened.prices.setAutomaticConsent(true)
         val backup = reopened.backup.export("account-fixture-password".toCharArray())

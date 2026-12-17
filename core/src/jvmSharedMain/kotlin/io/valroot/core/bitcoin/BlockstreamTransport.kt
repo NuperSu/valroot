@@ -4,6 +4,7 @@ import io.valroot.core.bitcoin.BitcoinProviderException
 import io.valroot.core.bitcoin.BitcoinProviderFailure
 import io.valroot.core.bitcoin.EsploraTransport
 import io.valroot.core.bitcoin.PacedEsploraTransport
+import io.valroot.core.connectors.readBoundedUtf8
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -69,22 +70,9 @@ class BlockstreamTransport(
             // provider would reject too (Esplora refuses an address with too much history with 400).
             if (response in 500..599) throw BitcoinProviderException(BitcoinProviderFailure.TEMPORARILY_UNAVAILABLE)
             if (response !in 200..299) throw BitcoinProviderException(BitcoinProviderFailure.UNAVAILABLE)
-            val bytes =
-                connection.inputStream.use { input ->
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    var total = 0
-                    while (true) {
-                        ensureRequestActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        if (total > MAX_RESPONSE_BYTES) throw BitcoinProviderException(BitcoinProviderFailure.RESPONSE_TOO_LARGE)
-                        output.write(buffer, 0, count)
-                    }
-                    output.toByteArray()
-                }
-            return bytes.toString(Charsets.UTF_8)
+            return connection.inputStream.readBoundedUtf8(MAX_RESPONSE_BYTES, beforeRead = ::ensureRequestActive) {
+                BitcoinProviderException(BitcoinProviderFailure.RESPONSE_TOO_LARGE)
+            }
         } catch (_: SocketTimeoutException) {
             ensureRequestActive()
             throw BitcoinProviderException(BitcoinProviderFailure.TIMEOUT)

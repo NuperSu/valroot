@@ -16,6 +16,15 @@ fun ByteArray.toHex(): String = joinToString("") { (it.toInt() and 0xff).toStrin
  * HMAC-SHA256 of everything before it under the secret.
  */
 object HmacQuery {
+    internal fun requireQuery(params: List<Pair<String, String>>) =
+        require(
+            params.all { (name, value) ->
+                name.all(Char::isLetterOrDigit) &&
+                    value.isNotEmpty() &&
+                    value.all { it.code in 33..126 && it !in "&#?=" }
+            },
+        )
+
     fun query(params: List<Pair<String, String>>): String = params.joinToString("&") { (name, value) -> "$name=$value" }
 
     /** The query to sign: [params] with the timestamp and receive window appended. */

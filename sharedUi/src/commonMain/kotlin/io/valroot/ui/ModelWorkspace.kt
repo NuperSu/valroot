@@ -14,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import io.valroot.core.application.MarketPricePoint
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.ledger.ActivityStatus
+import io.valroot.core.market.CandleRange
 import io.valroot.core.market.EvmPlatform
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
@@ -48,6 +50,43 @@ import io.valroot.ui.model.ModelShellState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal fun Page.shellPage(): ModelPage =
+    when (this) {
+        Page.HOME -> ModelPage.MAIN
+        Page.REPORTS -> ModelPage.INSIGHTS
+        else -> ModelPage.PORTFOLIO
+    }
+
+internal fun ModelPage.primaryPage(): Page =
+    when (this) {
+        ModelPage.MAIN -> Page.HOME
+        ModelPage.PORTFOLIO -> Page.OVERVIEW
+        ModelPage.INSIGHTS -> Page.REPORTS
+    }
+
+@Composable
+internal fun AppearanceTheme.shellDark(): Boolean =
+    this == AppearanceTheme.DARK || (this == AppearanceTheme.SYSTEM && isSystemInDarkTheme())
+
+private suspend fun <T> PlatformActions.loadInto(
+    target: MutableState<T>,
+    loading: MutableState<Boolean>,
+    error: MutableState<Boolean>,
+    fetch: () -> T,
+) {
+    loading.value = true
+    error.value = false
+    try {
+        target.value = withContext(dispatcher) { fetch() }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        error.value = true
+    } finally {
+        loading.value = false
+    }
+}
 
 @Composable
 internal fun ModelWorkspace(
@@ -65,13 +104,13 @@ internal fun ModelWorkspace(
     appearance: AppearanceTheme,
     preferences: RefreshPreferences,
     wifiOnlyRefreshSupported: Boolean,
-    assetPreference: io.valroot.core.application.AssetListPreference,
+    assetPreference: AssetListPreference,
     showPortfolioChart: Boolean = true,
     refreshing: Boolean,
     refreshQueued: Boolean,
     syncStatus: SyncStatus,
-    favorites: Set<io.valroot.core.model.AssetId>,
-    onFavorite: (io.valroot.core.model.AssetId) -> Unit,
+    favorites: Set<AssetId>,
+    onFavorite: (AssetId) -> Unit,
     onPage: (Page) -> Unit,
     onBackAux: () -> Unit,
     onPortfolio: (PortfolioId?) -> Unit,
@@ -113,7 +152,6 @@ internal fun ModelWorkspace(
     val coinAssetsState = remember(app, selectedAsset?.asset) { mutableStateOf<Set<AssetId>>(emptySet()) }
     var coinAssets by coinAssetsState
     val chainChoicesState = remember(app, selectedAsset?.asset) { mutableStateOf<List<EvmPlatform>>(emptyList()) }
-    var chainChoices by chainChoicesState
     val hiddenReviewState = rememberSaveable { mutableStateOf(false) }
     var hiddenReview by hiddenReviewState
     LaunchedEffect(app, dataRevision, selectedAsset?.asset) {
@@ -129,20 +167,13 @@ internal fun ModelWorkspace(
                 (coinId?.let { app.assets.forCoin(it) }?.toSet() ?: emptySet()) to app.evm.chainChoices()
             } ?: return@LaunchedEffect
         coinAssets = ids
-        chainChoices = choices
+        chainChoicesState.value = choices
     }
     val marketOverviewState = remember(app) { mutableStateOf<MarketOverview?>(null) }
     var marketOverview by marketOverviewState
     var coinSearch by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(app, dataRevision, snapshot?.currency) {
-        marketOverview =
-            try {
-                withContext(host.dispatcher) { app.market.overview() }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                marketOverview
-            }
+        marketOverview = host.loadOrNull { app.market.overview() } ?: marketOverview
     }
     // With Auto-sync on, opening Main refreshes market lists older than the scheduled age, once per launch.
     var marketOpenChecked by rememberSaveable { mutableStateOf(false) }
@@ -162,7 +193,6 @@ internal fun ModelWorkspace(
     // shows the previous coin's alerts.
     val selectedCoin = selectedAsset?.asset
     val coinMarketState = remember { mutableStateOf<CoinMarketLoad?>(null) }
-    var coinMarket by coinMarketState
     var coinReload by remember { mutableStateOf(0) }
     val alertEditorState = remember(selectedCoin) { mutableStateOf<ModelAlertEditorState?>(null) }
     var alertEditor by alertEditorState
@@ -171,19 +201,14 @@ internal fun ModelWorkspace(
     val orderNoticeState = remember(selectedCoin) { mutableStateOf<String?>(null) }
     LaunchedEffect(app, selectedCoin, dataRevision, coinReload) {
         if (selectedCoin != null) {
-            try {
-                coinMarket = loadCoinMarket(app, host, selectedCoin)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Keeps the previous load; the Alerts tab stays empty until a later load succeeds.
-            }
+            // Keeps the previous load; the Alerts tab stays empty until a later load succeeds.
+            catchingFailures { coinMarketState.value = loadCoinMarket(app, host, selectedCoin) }
         }
     }
 
     /** Runs one change on the host dispatcher, then reloads the coin page. A failure is passed on, never dropped. */
     fun changeCoin(
-        onDone: () -> Unit = {},
+        onDone: () -> Unit,
         onFailure: (Exception) -> Unit,
         change: () -> Unit,
     ) {
@@ -204,6 +229,12 @@ internal fun ModelWorkspace(
         alertEditor = alertEditor?.let(update)
     }
 
+    fun alertChanged(closeEditor: Boolean) {
+        if (closeEditor) alertEditor = null
+        alertNotice = null
+        host.notificationSettingsChanged()
+    }
+
     fun saveAlert(
         coinId: String,
         editor: ModelAlertEditorState,
@@ -217,11 +248,7 @@ internal fun ModelWorkspace(
             }
         alertEditor = editor.copy(saving = true, error = null)
         changeCoin(
-            onDone = {
-                alertEditor = null
-                alertNotice = null
-                host.notificationSettingsChanged()
-            },
+            onDone = { alertChanged(closeEditor = true) },
             onFailure = { failure ->
                 alertEditor =
                     editor.copy(error = (failure as? IllegalArgumentException)?.message ?: "Could not save this alert. Try again.")
@@ -234,10 +261,7 @@ internal fun ModelWorkspace(
         enabled: Boolean,
     ) {
         changeCoin(
-            onDone = {
-                alertNotice = null
-                host.notificationSettingsChanged()
-            },
+            onDone = { alertChanged(closeEditor = false) },
             onFailure = { alertNotice = "Could not change this alert. Try again." },
         ) { app.notifications.setAlertEnabled(id, enabled) }
     }
@@ -248,11 +272,7 @@ internal fun ModelWorkspace(
     ) {
         alertEditor = editor.copy(saving = true, error = null)
         changeCoin(
-            onDone = {
-                alertEditor = null
-                alertNotice = null
-                host.notificationSettingsChanged()
-            },
+            onDone = { alertChanged(closeEditor = true) },
             onFailure = { alertEditor = editor.copy(error = "Could not delete this alert. Try again.") },
         ) { app.notifications.deleteAlert(id) }
     }
@@ -286,12 +306,7 @@ internal fun ModelWorkspace(
             sameCoin = if (selectedAsset == null) emptySet() else coinAssets - selectedAsset.asset,
             offset = transactionOffset,
             limit = 20,
-            status =
-                transactionStatus
-                    .takeIf {
-                        it !=
-                            "All"
-                    }?.let(ActivityStatus::valueOf),
+            status = transactionStatus.takeUnless { it == "All" }?.let(ActivityStatus::valueOf),
         )
     val timelineState =
         remember(
@@ -305,31 +320,17 @@ internal fun ModelWorkspace(
         ) {
             mutableStateOf<TransactionTimeline?>(null)
         }
-    var timeline by timelineState
     val timelineErrorState = remember { mutableStateOf(false) }
-    var timelineError by timelineErrorState
     val timelineRetryState = remember { mutableStateOf(0) }
-    var timelineRetry by timelineRetryState
     val timelineLoadingState = remember { mutableStateOf(false) }
-    var timelineLoading by timelineLoadingState
     val transactionExplanationState = rememberSaveable { mutableStateOf(false) }
     var transactionExplanation by transactionExplanationState
     val exportMessageState = remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(app, timelineFilter, transactionType, dataRevision, snapshot, timelineRetry) {
+    LaunchedEffect(app, timelineFilter, transactionType, dataRevision, snapshot, timelineRetryState.value) {
         val data = snapshot
         if (selectedAsset != null && data != null) {
-            timelineLoading = true
-            timelineError = false
-            try {
-                timeline = withContext(host.dispatcher) { transactionTimeline(app, data, timelineFilter, transactionType) }
-            } catch (
-                cancelled: CancellationException,
-            ) {
-                throw cancelled
-            } catch (_: Exception) {
-                timelineError = true
-            } finally {
-                timelineLoading = false
+            host.loadInto(timelineState, timelineLoadingState, timelineErrorState) {
+                transactionTimeline(app, data, timelineFilter, transactionType)
             }
         }
     }
@@ -343,11 +344,8 @@ internal fun ModelWorkspace(
     val priceDetailsState = rememberSaveable { mutableStateOf(false) }
     var priceDetails by priceDetailsState
     val priceLoadingState = remember { mutableStateOf(false) }
-    var priceLoading by priceLoadingState
     val priceErrorState = remember { mutableStateOf(false) }
-    var priceError by priceErrorState
     val priceRetryState = remember { mutableStateOf(0) }
-    var priceRetry by priceRetryState
     val explainState = rememberSaveable { mutableStateOf(false) }
     var explain by explainState
     val currencyMenuState = remember { mutableStateOf(false) }
@@ -361,21 +359,15 @@ internal fun ModelWorkspace(
             movementSummary = "There is no saved history for this range yet."
         }
         if (explain && start != null && end != null) {
-            try {
-                movementSummary =
-                    withContext(host.dispatcher) {
-                        val after = app.analytics.report(end, selectedPortfolio)
-                        val known =
-                            (snapshot?.valuations.orEmpty() + after.allocation)
-                                .mapNotNull { valuation -> valuation.metadata?.let { valuation.asset to it } }
-                                .toMap()
-                        portfolioMovementSummary(app.analytics.report(start, selectedPortfolio), after, known::get)
-                    }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                movementSummary = "Deposits and payments could not be loaded."
-            }
+            movementSummary =
+                host.loadOrNull {
+                    val after = app.analytics.report(end, selectedPortfolio)
+                    val known =
+                        (snapshot?.valuations.orEmpty() + after.allocation)
+                            .mapNotNull { valuation -> valuation.metadata?.let { valuation.asset to it } }
+                            .toMap()
+                    portfolioMovementSummary(app.analytics.report(start, selectedPortfolio), after, known::get)
+                } ?: "Deposits and payments could not be loaded."
         }
     }
     if (explain && snapshot != null) {
@@ -421,7 +413,6 @@ internal fun ModelWorkspace(
         )
     }
     val tabState = rememberSaveable { mutableStateOf(ModelCoinTab.GENERAL.name) }
-    var tab by tabState
     val expandedState = rememberSaveable { mutableStateOf(true) }
     var chosenCoinRange by rememberSaveable(selectedAsset?.asset?.value) { mutableStateOf<String?>(null) }
     val coinListing =
@@ -448,10 +439,6 @@ internal fun ModelWorkspace(
             dataRevision,
             page,
         )
-    val accountingState = accountingController.report
-    val accountingLoadingState = accountingController.loading
-    val accountingErrorState = accountingController.error
-    val accountingError by accountingErrorState
     val worthAssetState = rememberSaveable { mutableStateOf<String?>(null) }
     val rangeStart = chart.firstOrNull()?.atMillis
     val rangeEnd = chart.lastOrNull()?.atMillis
@@ -473,32 +460,17 @@ internal fun ModelWorkspace(
         remember(app, selectedAsset?.asset, snapshot?.currency, coinRange) {
             mutableStateOf<List<MarketPricePoint>>(emptyList())
         }
-    var prices by pricesState
-    LaunchedEffect(app, selectedAsset?.asset, snapshot?.currency, coinRange, dataRevision, priceRetry) {
+    val prices by pricesState
+    LaunchedEffect(app, selectedAsset?.asset, snapshot?.currency, coinRange, dataRevision, priceRetryState.value) {
         val asset = selectedAsset?.asset
         val quote = snapshot?.currency
         // Market-only coins have no saved prices; their page uses the CoinGecko listing instead.
         if (asset != null && quote != null && !asset.value.startsWith("coingecko:")) {
             val end = app.analytics.evaluationTimeMillis()
-            val start =
-                (
-                    io.valroot.core.market.CandleRange
-                        .of(coinRange) ?: io.valroot.core.market.CandleRange.DAY
-                ).startMillis(end)
+            val start = (CandleRange.of(coinRange) ?: CandleRange.DAY).startMillis(end)
             val span = end - start
-            priceLoading = true
-            priceError = false
-            try {
-                prices =
-                    withContext(host.dispatcher) {
-                        app.analytics.priceSeries(asset, quote, (0..60).map { start + span * it / 60 })
-                    }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                priceError = true
-            } finally {
-                priceLoading = false
+            host.loadInto(pricesState, priceLoadingState, priceErrorState) {
+                app.analytics.priceSeries(asset, quote, (0..60).map { start + span * it / 60 })
             }
         }
     }
@@ -516,18 +488,9 @@ internal fun ModelWorkspace(
         }, confirmButton = { TextButton(onClick = { priceDetails = false }) { Text("Close") } })
     }
     // Settings and Accounts keep the tab of the page they were opened from.
-    val modelPage =
-        when (if (page == Page.SETTINGS || page == Page.ACCOUNTS) returnPage ?: page else page) {
-            Page.HOME -> ModelPage.MAIN
-            Page.REPORTS -> ModelPage.INSIGHTS
-            else -> ModelPage.PORTFOLIO
-        }
-    val dark =
-        when (appearance) {
-            AppearanceTheme.DARK -> true
-            AppearanceTheme.LIGHT -> false
-            AppearanceTheme.SYSTEM -> isSystemInDarkTheme()
-        }
+    val auxiliary = page == Page.SETTINGS || page == Page.ACCOUNTS
+    val modelPage = (if (auxiliary) returnPage ?: page else page).shellPage()
+    val dark = appearance.shellDark()
     val title =
         selectedAsset?.let { it.metadata?.symbol ?: it.asset.value }
             ?: settingsTitle.takeIf { page == Page.SETTINGS } ?: page.label
@@ -537,21 +500,17 @@ internal fun ModelWorkspace(
     val logoUrls =
         remember(marketOverview) {
             val overview = marketOverview
-            if (overview == null || !overview.consent) {
-                emptyMap()
-            } else {
-                (
-                    overview.trending?.items.orEmpty().mapNotNull { coin ->
-                        coin.image?.let { overview.assetKeys[coin.coinId]?.value to it }
-                    } +
-                        overview.markets?.items.orEmpty().mapNotNull { coin ->
-                            coin.image?.let {
-                                overview.assetKeys[coin.coinId]?.value to
-                                    it
-                            }
-                        }
-                ).mapNotNull { (key, url) -> key?.let { it to url } }.toMap() +
-                    overview.assetLogos.mapKeys { it.key.value }
+            if (overview == null || !overview.consent) return@remember emptyMap()
+            buildMap<String, String> {
+                fun addLogo(
+                    coinId: String,
+                    image: String?,
+                ) {
+                    if (image != null) overview.assetKeys[coinId]?.let { put(it.value, image) }
+                }
+                overview.trending?.items?.forEach { addLogo(it.coinId, it.image) }
+                overview.markets?.items?.forEach { addLogo(it.coinId, it.image) }
+                overview.assetLogos.forEach { (asset, url) -> put(asset.value, url) }
             }
         }
     if (hiddenReview) {
@@ -564,24 +523,18 @@ internal fun ModelWorkspace(
             ModelShellState(
                 modelPage,
                 title,
-                showBack = selectedAsset != null || page == Page.ACCOUNTS || page == Page.SETTINGS,
+                showBack = selectedAsset != null || auxiliary,
                 refreshing = refreshing,
                 refreshQueued = refreshQueued,
                 menuItems = listOf("Settings"),
                 dark = dark,
                 showRefresh = !host.pullToRefresh,
-                pullToRefresh = host.pullToRefresh && page != Page.SETTINGS && page != Page.ACCOUNTS,
+                pullToRefresh = host.pullToRefresh && !auxiliary,
                 settingsOpen = page == Page.SETTINGS,
             ),
             onPage = {
                 onAsset(null)
-                onPage(
-                    when (it) {
-                        ModelPage.MAIN -> Page.HOME
-                        ModelPage.PORTFOLIO -> Page.OVERVIEW
-                        ModelPage.INSIGHTS -> Page.REPORTS
-                    },
-                )
+                onPage(it.primaryPage())
             },
             onBack = { if (selectedAsset != null) onAsset(null) else onBackAux() },
             onMenu = {
@@ -660,14 +613,14 @@ internal fun ModelWorkspace(
                     priceLoadingState = priceLoadingState,
                     priceErrorState = priceErrorState,
                     priceRetryState = priceRetryState,
-                    accountingLoadingState = accountingLoadingState,
-                    accountingErrorState = accountingErrorState,
+                    accountingLoadingState = accountingController.loading,
+                    accountingErrorState = accountingController.error,
                     tabState = tabState,
                     expandedState = expandedState,
                     coinRange = coinRange,
                     onCoinRange = { chosenCoinRange = it },
                     listing = coinListing,
-                    accountingState = accountingState,
+                    accountingState = accountingController.report,
                     pricesState = pricesState,
                 )
             } else {
@@ -711,8 +664,8 @@ internal fun ModelWorkspace(
                     onConnectBitcoin = onConnectBitcoin,
                     hiddenReviewState = hiddenReviewState,
                     marketOverviewState = marketOverviewState,
-                    accountingState = accountingState,
-                    accountingError = accountingError,
+                    accountingState = accountingController.report,
+                    accountingError = accountingController.error.value,
                     currencyMenuState = currencyMenuState,
                     sortMenuState = sortMenuState,
                     filterMenuState = filterMenuState,

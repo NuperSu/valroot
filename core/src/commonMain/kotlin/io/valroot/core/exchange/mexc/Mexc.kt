@@ -3,12 +3,14 @@ package io.valroot.core.exchange.mexc
 import io.valroot.core.exchange.ExchangeApiException
 import io.valroot.core.exchange.ExchangeContract
 import io.valroot.core.exchange.HmacQuery
+import io.valroot.core.exchange.array
+import io.valroot.core.exchange.decimal
+import io.valroot.core.exchange.text
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -21,13 +23,7 @@ data class MexcRequest(
 ) {
     init {
         require(path.startsWith("/api/v3/") && path.all { it.isLetterOrDigit() || it in "/-_" })
-        require(
-            query.all { (name, value) ->
-                name.all(Char::isLetterOrDigit) &&
-                    value.isNotEmpty() &&
-                    value.all { it.code in 33..126 && it !in "&#?=" }
-            },
-        )
+        HmacQuery.requireQuery(query)
     }
 
     val queryString: String get() = HmacQuery.query(query)
@@ -413,21 +409,6 @@ object Mexc {
     }
 
     private val ZERO = ExactDecimal.parse("0")
-
-    private fun JsonObject.text(name: String): String =
-        when (val value = this[name]) {
-            null, is JsonNull -> ""
-            is JsonPrimitive -> value.content
-            else -> ""
-        }
-
-    private fun JsonObject.array(name: String): List<JsonElement> = (this[name] as? JsonArray).orEmpty()
-
-    private fun decimal(text: String): ExactDecimal? =
-        text
-            .takeIf {
-                it.isNotBlank()
-            }?.let { runCatching { ExactDecimal.parse(it) }.getOrNull() }
 
     private fun required(
         o: JsonObject,

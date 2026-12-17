@@ -1,13 +1,13 @@
 package io.valroot.core.exchange.binance
 
 import io.valroot.core.exchange.ExchangeContract
+import io.valroot.core.exchange.array
+import io.valroot.core.exchange.decimal
+import io.valroot.core.exchange.text
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -301,21 +301,6 @@ internal fun sum(
     if (parts.isEmpty()) return null
     return parts.reduce { a, b -> a + b }
 }
-
-internal fun JsonObject.text(name: String): String =
-    when (val value = this[name]) {
-        null, is JsonNull -> ""
-        is JsonPrimitive -> value.content
-        else -> ""
-    }
-
-internal fun JsonObject.array(name: String): List<JsonElement> = (this[name] as? JsonArray).orEmpty()
-
-internal fun decimal(text: String): ExactDecimal? =
-    text
-        .takeIf {
-            it.isNotBlank()
-        }?.let { runCatching { ExactDecimal.parse(it) }.getOrNull() }
 
 internal fun required(
     o: JsonObject,

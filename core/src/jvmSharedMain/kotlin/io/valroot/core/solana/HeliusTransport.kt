@@ -1,8 +1,7 @@
 package io.valroot.core.solana
 
-import java.io.ByteArrayOutputStream
+import io.valroot.core.connectors.readBoundedUtf8
 import java.io.IOException
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -107,7 +106,9 @@ class HeliusTransport(
                 403 -> if (method == Helius.HISTORY) throw HeliusRpcException(403) else throw IllegalStateException(REJECTED_KEY_MESSAGE)
                 !in 200..299 -> throw IllegalStateException("Helius is unavailable.")
             }
-            return connection.inputStream.use { readCapped(it) }
+            return connection.inputStream.readBoundedUtf8(MAX_RESPONSE_BYTES) {
+                IllegalStateException("Helius returned a response that is too large.")
+            }
         } catch (_: SocketTimeoutException) {
             throw IllegalStateException("Helius did not respond in time.")
         } catch (_: IOException) {
@@ -115,18 +116,6 @@ class HeliusTransport(
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun readCapped(input: InputStream): String {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            check(output.size() + count <= MAX_RESPONSE_BYTES) { "Helius returned a response that is too large." }
-            output.write(buffer, 0, count)
-        }
-        return output.toByteArray().toString(Charsets.UTF_8)
     }
 
     /** Retry-After in seconds or as an HTTP date, capped at one minute; a missing or unreadable value uses the cap. */

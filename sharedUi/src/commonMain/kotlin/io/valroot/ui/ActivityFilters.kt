@@ -1,12 +1,8 @@
 package io.valroot.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,32 +12,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun FilterKinds(
-    selected: ActivityKind?,
-    onSelect: (ActivityKind?) -> Unit,
-) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(
-            selected == null,
-            { onSelect(null) },
-            label = { Text("All") },
-        )
-        ; ActivityKind.entries.forEach { kind ->
-            FilterChip(selected == kind, {
-                onSelect(kind)
-            }, label = { Text(kind.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) })
-        }
-    }
-}
 
 @Composable
 internal fun FilterActivityStatus(

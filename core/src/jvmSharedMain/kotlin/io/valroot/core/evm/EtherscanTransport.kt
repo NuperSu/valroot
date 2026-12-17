@@ -1,6 +1,6 @@
 package io.valroot.core.evm
 
-import java.io.ByteArrayOutputStream
+import io.valroot.core.connectors.readBoundedUtf8
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -59,16 +59,8 @@ class EtherscanTransport(
                 }
                 !in 200..299 -> throw IllegalStateException("Etherscan is unavailable.")
             }
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    check(output.size() + count <= MAX_RESPONSE_BYTES) { "Etherscan returned a response that is too large." }
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray().toString(Charsets.UTF_8)
+            return connection.inputStream.readBoundedUtf8(MAX_RESPONSE_BYTES) {
+                IllegalStateException("Etherscan returned a response that is too large.")
             }
         } catch (_: SocketTimeoutException) {
             throw IllegalStateException("Etherscan did not respond in time.")

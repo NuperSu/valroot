@@ -1,7 +1,7 @@
 package io.valroot.core.evm
 
+import io.valroot.core.connectors.readBoundedUtf8
 import io.valroot.core.evm.OneInch
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -59,16 +59,8 @@ class OneInchTransport(
                 401, 403 -> throw IllegalStateException("1inch rejected the API key. Replace it in Settings › Provider access.")
                 !in 200..299 -> throw IllegalStateException("1inch is unavailable.")
             }
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    check(output.size() + count <= MAX_RESPONSE_BYTES) { "1inch returned a response that is too large." }
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray().toString(Charsets.UTF_8)
+            return connection.inputStream.readBoundedUtf8(MAX_RESPONSE_BYTES) {
+                IllegalStateException("1inch returned a response that is too large.")
             }
         } catch (_: SocketTimeoutException) {
             throw IllegalStateException("1inch did not respond in time.")

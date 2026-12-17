@@ -1,10 +1,10 @@
 package io.valroot.core.market
 
+import io.valroot.core.connectors.readBoundedUtf8
 import io.valroot.core.market.CoingeckoProviderException
 import io.valroot.core.market.CoingeckoProviderFailure
 import io.valroot.core.market.CoingeckoTransport
 import io.valroot.core.market.PacedCoingeckoTransport
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -126,18 +126,8 @@ class HttpCoingeckoTransport(
             if (response == 401 || response == 403) throw CoingeckoProviderException(CoingeckoProviderFailure.ACCESS_DENIED)
             if (response == 429) throw CoingeckoProviderException(CoingeckoProviderFailure.RATE_LIMITED)
             if (response !in 200..299) throw CoingeckoProviderException(CoingeckoProviderFailure.UNAVAILABLE)
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > limit) throw CoingeckoProviderException(CoingeckoProviderFailure.INVALID_RESPONSE)
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray().toString(Charsets.UTF_8)
+            return connection.inputStream.readBoundedUtf8(limit) {
+                CoingeckoProviderException(CoingeckoProviderFailure.INVALID_RESPONSE)
             }
         } catch (_: SocketTimeoutException) {
             throw CoingeckoProviderException(CoingeckoProviderFailure.OFFLINE)

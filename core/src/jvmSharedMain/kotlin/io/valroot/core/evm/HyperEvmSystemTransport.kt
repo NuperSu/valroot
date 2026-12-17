@@ -1,11 +1,11 @@
 package io.valroot.core.evm
 
+import io.valroot.core.connectors.readBoundedUtf8
 import io.valroot.core.model.parseBounded
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -76,16 +76,8 @@ class HyperEvmSystemTransport(
                 }
                 !in 200..299 -> throw IllegalStateException("HyperEVM is unavailable.")
             }
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    check(output.size() + count <= MAX_RESPONSE_BYTES) { "HyperEVM returned a response that is too large." }
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray().toString(Charsets.UTF_8)
+            return connection.inputStream.readBoundedUtf8(MAX_RESPONSE_BYTES) {
+                IllegalStateException("HyperEVM returned a response that is too large.")
             }
         } catch (_: SocketTimeoutException) {
             throw IllegalStateException("HyperEVM did not respond in time.")

@@ -1,5 +1,6 @@
 package io.valroot.android
 
+import android.content.ContentResolver
 import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
@@ -109,12 +110,7 @@ class BackupFiles(
     }
 
     /** The name the document provider shows for [uri], or null when it has none. */
-    fun displayName(uri: Uri): String? =
-        runCatching {
-            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            }
-        }.getOrNull()
+    fun displayName(uri: Uri): String? = resolver.displayName(uri)
 
     /** Small generated files such as CSV exports. */
     fun save(
@@ -167,6 +163,14 @@ class BackupFiles(
  * some keep the type Valroot saved it with.
  */
 internal val BACKUP_TYPES = arrayOf("application/octet-stream", "application/x-valroot")
+
+/** Reads the display name without propagating a document provider's query failure. */
+internal fun ContentResolver.displayName(uri: Uri): String? =
+    runCatching {
+        query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull()
 
 /** Whether [name] is a Valroot backup's name; an unknown name is accepted and the backup's own header decides. */
 internal fun isBackupName(name: String?) = name == null || name.endsWith(".valroot", ignoreCase = true)

@@ -1,9 +1,8 @@
 package io.valroot.core.evm
 
+import io.valroot.core.connectors.readBoundedUtf8
 import io.valroot.core.evm.Alchemy
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -106,7 +105,9 @@ class AlchemyTransport(
                 401, 403 -> throw IllegalStateException(REJECTED_KEY_MESSAGE)
                 !in 200..299 -> throw IllegalStateException("Alchemy is unavailable.")
             }
-            return connection.inputStream.use { readCapped(it) }
+            return connection.inputStream.readBoundedUtf8(MAX_RESPONSE_BYTES) {
+                EvmResponseTooLarge("Alchemy returned a response that is too large.")
+            }
         } catch (_: SocketTimeoutException) {
             throw IllegalStateException("Alchemy did not respond in time.")
         } catch (_: IOException) {
@@ -114,18 +115,6 @@ class AlchemyTransport(
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun readCapped(input: InputStream): String {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            if (output.size() + count > MAX_RESPONSE_BYTES) throw EvmResponseTooLarge("Alchemy returned a response that is too large.")
-            output.write(buffer, 0, count)
-        }
-        return output.toByteArray().toString(Charsets.UTF_8)
     }
 
     /** Retry-After in seconds or as an HTTP date, capped at one minute; a missing or unreadable value uses the cap. */

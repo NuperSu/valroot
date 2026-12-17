@@ -55,6 +55,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 import kotlin.time.Instant
 
 /** Chains preselected in the connect flow: Ethereum, BNB Smart Chain, Base, Polygon, Arbitrum One and OP Mainnet. */
@@ -78,6 +79,8 @@ internal const val ETHERSCAN_KEY_HELP =
         "plan or above. Etherscan receives your EVM addresses and your IP address. Stays on this device."
 
 private const val EVM_REPLY_WAIT_MILLIS = 3_000L
+
+internal fun walletIdSuffix(): String = Random.nextLong().toString().removePrefix("-")
 
 /** The reason an EVM address cannot be tracked, or null when it is valid or still empty. */
 internal fun evmAddressProblem(input: String): String? {
@@ -104,6 +107,18 @@ internal fun evmSyncTime(millis: Long): String =
         .take(16)
         .replace('T', ' ') + " UTC"
 
+/** Return the core's validation message; other failures still propagate to the caller. */
+internal inline fun saveWalletKey(
+    provider: String,
+    save: () -> Unit,
+): String? =
+    try {
+        save()
+        null
+    } catch (rejected: IllegalArgumentException) {
+        rejected.message ?: "That does not look like $provider API key."
+    }
+
 /**
  * Stores or removes the Alchemy key and returns the core's message when it is rejected, otherwise null. Call on the
  * host dispatcher.
@@ -111,37 +126,19 @@ internal fun evmSyncTime(millis: Long): String =
 internal fun saveAlchemyKey(
     app: PortfolioApplication,
     key: String?,
-): String? =
-    try {
-        app.evm.setAlchemyApiKey(key)
-        null
-    } catch (rejected: IllegalArgumentException) {
-        rejected.message ?: "That does not look like an Alchemy API key."
-    }
+): String? = saveWalletKey("an Alchemy") { app.evm.setAlchemyApiKey(key) }
 
 /** Stores or removes the 1inch key and returns the core's message when it is rejected, otherwise null. */
 internal fun saveOneInchKey(
     app: PortfolioApplication,
     key: String?,
-): String? =
-    try {
-        app.evm.setOneInchApiKey(key)
-        null
-    } catch (rejected: IllegalArgumentException) {
-        rejected.message ?: "That does not look like a 1inch API key."
-    }
+): String? = saveWalletKey("a 1inch") { app.evm.setOneInchApiKey(key) }
 
 /** Stores or removes the Etherscan key and returns the core's message when it is rejected, otherwise null. */
 internal fun saveEtherscanKey(
     app: PortfolioApplication,
     key: String?,
-): String? =
-    try {
-        app.evm.setEtherscanApiKey(key)
-        null
-    } catch (rejected: IllegalArgumentException) {
-        rejected.message ?: "That does not look like an Etherscan API key."
-    }
+): String? = saveWalletKey("an Etherscan") { app.evm.setEtherscanApiKey(key) }
 
 /** The chains Alchemy serves, read on the host dispatcher. Names come from CoinGecko when its catalog is cached. */
 @Composable
@@ -226,6 +223,22 @@ internal fun AlchemyKeyDialog(
     )
 }
 
+@Composable
+private fun WalletKindButton(
+    tag: String,
+    label: String,
+    description: String,
+    spacing: Arrangement.Vertical = Arrangement.spacedBy(4.dp),
+    onClick: () -> Unit,
+) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("connect-kind-$tag")) {
+        Column(verticalArrangement = spacing) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(description, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 /** First step of Connect Wallet: the kind of source to track. */
 @Composable
 internal fun WalletKindDialog(
@@ -243,41 +256,26 @@ internal fun WalletKindDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!exchangesOnly) {
-                    OutlinedButton(onClick = onBitcoin, modifier = Modifier.fillMaxWidth().testTag("connect-kind-bitcoin")) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Bitcoin", style = MaterialTheme.typography.titleSmall)
-                            Text("Public address, descriptor or xpub", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    OutlinedButton(onClick = onEvm, modifier = Modifier.fillMaxWidth().testTag("connect-kind-evm")) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("EVM address (Ethereum and other chains)", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "One public address on EVM chains and Hyperliquid",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
+                    WalletKindButton("bitcoin", "Bitcoin", "Public address, descriptor or xpub", onClick = onBitcoin)
+                    WalletKindButton(
+                        "evm",
+                        "EVM address (Ethereum and other chains)",
+                        "One public address on EVM chains and Hyperliquid",
+                        onClick = onEvm,
+                    )
                     onSolana?.let { open ->
-                        OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().testTag("connect-kind-solana")) {
-                            Column {
-                                Text("Solana", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "SOL, fungible tokens and native staking · public address only",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
+                        WalletKindButton(
+                            "solana",
+                            "Solana",
+                            "SOL, fungible tokens and native staking · public address only",
+                            Arrangement.Top,
+                            open,
+                        )
                     }
                 }
                 onExchange?.takeIf { exchangesOnly }?.let { open ->
                     ExchangeKind.entries.filter { it.credentials == ExchangeCredentials.API_KEY }.forEach { kind ->
-                        OutlinedButton(onClick = { open(kind) }, modifier = Modifier.fillMaxWidth().testTag("connect-kind-${kind.id}")) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${kind.label} account", style = MaterialTheme.typography.titleSmall)
-                                Text(exchangeChoiceText(kind), style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
+                        WalletKindButton(kind.id, "${kind.label} account", exchangeChoiceText(kind)) { open(kind) }
                     }
                 }
             }
@@ -430,11 +428,7 @@ internal fun EvmConnectDialog(
     fun submit(valid: String) {
         saving = true
         error = null
-        val suffix =
-            kotlin.random.Random
-                .nextLong()
-                .toString()
-                .removePrefix("-")
+        val suffix = walletIdSuffix()
         val accountId = AccountId("evm-account-$suffix")
         val ownerId = ownerChoice ?: OwnerId("owner-$suffix")
         val title = label.trim()
@@ -511,37 +505,16 @@ internal fun EvmConnectDialog(
     AccountFlowDialog("Connect EVM address", saving, close) {
         val editable = tracked == null && !saving
         Text("Watch-only · EVM chains and Hyperliquid")
-        OutlinedTextField(
+        WalletAddressFields(
+            "EVM",
+            editable,
             label,
-            { label = it },
-            enabled = editable,
-            singleLine = true,
-            label = { Text("Account name") },
-            keyboardOptions = enterKeyboard(),
-            modifier = Modifier.fillMaxWidth().testTag("evm-connect-name"),
-        )
-        OutlinedTextField(
             address,
-            { address = it },
-            enabled = editable,
-            singleLine = true,
-            isError = addressProblem != null,
-            label = { Text("EVM address") },
-            keyboardOptions = enterKeyboard(last = true),
-            keyboardActions = enterActions { if (!requested && !saving && blocker == null) canonical?.let { submit(it) } },
-            supportingText = {
-                addressProblem?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("evm-connect-address-error"),
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth().testTag("evm-connect-address"),
-        )
-        canonical?.let { Text("Address: ${eip55(it)}", style = MaterialTheme.typography.bodySmall) }
-        Text("Public address only. Never enter a private key or recovery phrase.")
+            canonical?.let(::eip55),
+            addressProblem,
+            onLabel = { label = it },
+            onAddress = { address = it },
+        ) { if (!requested && !saving && blocker == null) canonical?.let { submit(it) } }
         TransactionChoice(
             "Portfolio",
             listOf("" to "All portfolios") + data.ownership.portfolios.map { it.id.value to it.label },
@@ -577,32 +550,9 @@ internal fun EvmConnectDialog(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!requested) {
-            blocker?.let { Text(it, modifier = Modifier.testTag("evm-connect-blocker")) }
-        } else {
-            Text(
-                refresh?.message ?: hostReply ?: "Tracked. Loading history…",
-                color = if (refresh?.phase == SyncPhase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("evm-connect-status"),
-            )
+        WalletConnectAction("evm", "Connect address", requested, saving, blocker, failed, refresh, hostReply, error) {
+            if (requested) requestRefresh() else canonical?.let { submit(it) }
         }
-        Button(
-            enabled = if (!requested) !saving && blocker == null else failed,
-            modifier = Modifier.fillMaxWidth().testTag("evm-connect-confirm"),
-            onClick = {
-                if (requested) requestRefresh() else canonical?.let { submit(it) }
-            },
-        ) {
-            Text(
-                when {
-                    saving -> "Saving…"
-                    !requested -> "Connect address"
-                    failed -> "Retry refresh"
-                    else -> "Refreshing…"
-                },
-            )
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("evm-connect-error")) }
     }
     if (keyDialog) {
         AlchemyKeyDialog(
