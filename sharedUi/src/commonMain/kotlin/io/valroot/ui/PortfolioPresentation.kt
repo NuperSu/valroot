@@ -67,8 +67,9 @@ internal fun portfolioChartData(
             }
             if (hasReportedEndpoint) add(points.lastIndex)
         }
+    val exact = points.map(::historyTotal)
     return ChartData(
-        points.map { point -> historyTotal(point)?.toString()?.toDoubleOrNull()?.takeIf(Double::isFinite) },
+        exact.map { it?.toString()?.toDoubleOrNull()?.takeIf(Double::isFinite) },
         points.map { it.atMillis },
         { it.asMoney(currency) },
         { chartTime(it, span) },
@@ -83,6 +84,12 @@ internal fun portfolioChartData(
                     }
                 }
                 if (hasReportedEndpoint) put(points.lastIndex, REPORTED_CURRENT_POINT_NOTE)
+            },
+        exactValueAt =
+            if (hideValues) {
+                null
+            } else {
+                { index -> exact.getOrNull(index)?.let { money(it, currency) } }
             },
     )
 }

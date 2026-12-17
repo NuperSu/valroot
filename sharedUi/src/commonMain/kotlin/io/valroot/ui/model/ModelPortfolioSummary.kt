@@ -9,16 +9,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +45,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.ui.TouchTarget
+import io.valroot.ui.ValrootColors
+import io.valroot.ui.ValrootShape
+import io.valroot.ui.tabular
 
 /** Preformatted values and normalized chart observations supplied by the host. */
 data class ModelPortfolioSummaryState(
@@ -73,6 +78,10 @@ data class ModelPortfolioSummaryState(
     val chart: ChartData? = null,
     /** A new range is loading; the previous chart and change stay visible, dimmed. */
     val loading: Boolean = false,
+    val balanceLabel: String = "Portfolio value",
+    /** Separate current valuation provenance from the selected chart range's coverage. */
+    val valuationNote: String? = null,
+    val historyError: Boolean = false,
 )
 
 enum class ModelChangeTone { POSITIVE, NEGATIVE, NEUTRAL }
@@ -81,8 +90,9 @@ data class ModelSummaryColors(
     val foreground: Color = Color(0xFFF5F5F5),
     val muted: Color = Color(0xFF969696),
     val capsule: Color = Color(0xFF252525),
-    val positive: Color = Color(0xFF27D569),
-    val negative: Color = Color(0xFFFF3558),
+    val positive: Color = Color(0xFF38DC5B),
+    val negative: Color = Color(0xFFFF5268),
+    val selected: Color = positive,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -100,9 +110,10 @@ fun ModelPortfolioSummary(
         ModelSummaryColors(
             foreground = MaterialTheme.colorScheme.onSurface,
             muted = MaterialTheme.colorScheme.onSurfaceVariant,
-            capsule = MaterialTheme.colorScheme.surfaceVariant,
-            positive = MaterialTheme.colorScheme.primary,
-            negative = MaterialTheme.colorScheme.error,
+            capsule = ValrootColors.current.selectedSurface,
+            positive = ValrootColors.current.positive,
+            negative = ValrootColors.current.negative,
+            selected = MaterialTheme.colorScheme.primary,
         ),
 ) {
     val changeColor =
@@ -111,40 +122,49 @@ fun ModelPortfolioSummary(
             ModelChangeTone.NEGATIVE -> colors.negative
             ModelChangeTone.NEUTRAL -> colors.muted
         }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            // One line that shrinks to fit, so a long balance or enlarged text never wraps into itself.
-            BasicText(
-                state.balance,
-                modifier = Modifier.weight(1f, fill = false),
-                style = TextStyle(fontWeight = FontWeight.Bold, color = colors.foreground, letterSpacing = (-1).sp),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 48.sp),
-            )
-            Box {
+    val theme = MaterialTheme.typography
+    val showChartPlaceholder =
+        state.showChart && state.chart == null && state.chartPoints.count { it != null } < 2
+    val chartHeight =
+        when {
+            short -> 110.dp
+            state.compactChart -> 108.dp
+            wide -> 224.dp
+            else -> 165.dp
+        }
+    Column(
+        Modifier.fillMaxWidth().testTag("portfolio-summary"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Controls sit above the large number instead of squeezing it horizontally.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    state.currency,
+                    state.balanceLabel,
                     color = colors.muted,
-                    fontSize = 17.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier =
-                        Modifier
-                            .then(
-                                if (onCurrency !=
-                                    null
-                                ) {
-                                    Modifier.clickable(role = Role.Button, onClick = onCurrency)
-                                } else {
-                                    Modifier
-                                },
-                            ).padding(bottom = 10.dp),
+                    style = theme.labelLarge,
+                    modifier = Modifier.testTag("portfolio-balance-label"),
                 )
-                currencyMenuContent()
+                state.valuationNote?.let {
+                    Text(it, color = colors.muted, style = theme.bodySmall, modifier = Modifier.testTag("portfolio-price-coverage"))
+                }
+            }
+            if (onCurrency != null) {
+                Box {
+                    TextButton(
+                        onClick = onCurrency,
+                        modifier =
+                            Modifier
+                                .testTag("portfolio-currency")
+                                .semantics { stateDescription = "Display currency" },
+                    ) { Text(state.currency, fontWeight = FontWeight.Medium, maxLines = 1) }
+                    currencyMenuContent()
+                }
+            } else {
+                Text(state.currency, color = colors.muted, style = theme.labelLarge, maxLines = 1)
             }
             onToggleAmounts?.let { toggle ->
                 TouchTarget(
-                    modifier = Modifier.padding(bottom = 12.dp),
                     target =
                         Modifier
                             .clip(CircleShape)
@@ -157,81 +177,84 @@ fun ModelPortfolioSummary(
                                 stateDescription = if (state.amountsHidden) "Amounts hidden" else "Amounts shown"
                             }.testTag("balance-visibility"),
                 ) {
-                    Canvas(Modifier.size(26.dp).padding(3.dp)) { drawEye(colors.muted, closed = state.amountsHidden) }
+                    Canvas(Modifier.size(25.dp).padding(3.dp)) { drawEye(colors.muted, closed = state.amountsHidden) }
                 }
             }
         }
-        state.secondaryBalance?.let {
-            Text(it, color = colors.muted, fontSize = 15.sp, modifier = Modifier.testTag("portfolio-secondary-balance"))
-        }
-        state.changeLabel?.let { Text(it, color = colors.muted, fontSize = 12.sp) }
-        Row(
-            Modifier.alpha(if (state.loading) .4f else 1f).testTag("portfolio-value-change"),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(state.change, color = changeColor, fontSize = 17.sp)
-            if (state.percentChange != "—") {
-                Text(
-                    state.percentChange,
-                    color = changeColor,
-                    fontSize = 14.sp,
+
+        BasicText(
+            state.balance,
+            modifier = Modifier.fillMaxWidth().testTag("portfolio-balance"),
+            style =
+                TextStyle(
                     fontWeight = FontWeight.SemiBold,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(changeColor.copy(alpha = .17f))
-                            .padding(horizontal = 3.dp, vertical = 1.dp),
-                )
-            }
-        }
-        if (state.changeIncludesMovements) {
-            Text("Includes money moved in and out.", color = colors.muted, fontSize = 12.sp)
-        }
-        state.historyCoverage?.let {
-            Text(it, color = colors.muted, fontSize = 12.sp, modifier = Modifier.testTag("portfolio-history-coverage"))
-        }
-        state.changeNote?.let {
+                    color = colors.foreground,
+                    letterSpacing = (-0.9).sp,
+                    fontFeatureSettings = "tnum",
+                ),
+            maxLines = 2,
+            autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = if (wide) 56.sp else 46.sp),
+        )
+        state.secondaryBalance?.let {
             Text(
                 it,
                 color = colors.muted,
-                fontSize = 12.sp,
-                modifier = Modifier.alpha(if (state.loading) .4f else 1f).testTag("portfolio-change-note"),
+                style = theme.bodyMedium.tabular,
+                modifier = Modifier.testTag("portfolio-secondary-balance"),
             )
         }
-        if (onExplain != null) {
-            TextButton(onClick = onExplain) { Text("Explain value change") }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val label =
+                when {
+                    state.loading && (state.chart != null || state.changeIncludesMovements || state.chartPoints.any { it != null }) ->
+                        "Previous history shown · loading ${state.selectedRange}…"
+                    state.loading -> "Updating ${state.selectedRange} history…"
+                    state.historyError -> "History unavailable · ${state.selectedRange}"
+                    else -> state.changeLabel ?: "Value change · ${state.selectedRange}"
+                }
+            Text(label, color = colors.muted, style = theme.labelMedium, modifier = Modifier.testTag("portfolio-range-status"))
+            FlowRow(
+                Modifier.testTag("portfolio-value-change"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    state.change,
+                    color = if (state.loading || state.historyError) colors.muted else changeColor,
+                    style = theme.titleMedium.tabular,
+                )
+                if (state.percentChange != "—") {
+                    Text(
+                        state.percentChange,
+                        color = if (state.loading || state.historyError) colors.muted else changeColor,
+                        style = theme.titleMedium.tabular.copy(fontWeight = FontWeight.Normal),
+                    )
+                }
+            }
+            if (state.changeIncludesMovements) {
+                Text("Includes deposits and withdrawals · not an investment return", color = colors.muted, style = theme.bodySmall)
+            }
         }
+
+        PortfolioRangeControls(state, colors, wide, onRangeSelected)
         if (state.showChart && state.chart != null) {
             // A portfolio's value is not traded, so it has no candles: always a line.
             ModelInteractiveChart(
                 state.chart,
                 ChartStyle.LINE,
-                Modifier.testTag("portfolio-chart").alpha(if (state.loading) .4f else 1f).fillMaxWidth().height(
-                    if (state.compactChart) {
-                        110.dp
-                    } else if (wide) {
-                        200.dp
-                    } else if (short) {
-                        100.dp
-                    } else {
-                        200.dp
-                    },
-                ),
+                Modifier
+                    .testTag("portfolio-chart")
+                    .alpha(if (state.loading || state.historyError) .55f else 1f)
+                    .fillMaxWidth()
+                    .height(chartHeight),
                 tint = colors.positive,
                 falling = colors.negative,
                 smooth = state.smoothChart,
             )
         } else if (state.showChart && state.chartPoints.count { it != null } >= 2) {
             Box(
-                Modifier.testTag("portfolio-chart").fillMaxWidth().height(
-                    if (wide) {
-                        200.dp
-                    } else if (short) {
-                        100.dp
-                    } else {
-                        200.dp
-                    },
-                ),
+                Modifier.testTag("portfolio-chart").fillMaxWidth().height(chartHeight),
             ) {
                 Canvas(Modifier.fillMaxSize().padding(vertical = 20.dp)) {
                     val values = state.chartPoints
@@ -272,7 +295,7 @@ fun ModelPortfolioSummary(
                                     }
                                 drawPath(
                                     area,
-                                    Brush.verticalGradient(listOf(trend.copy(alpha = .2f), trend.copy(alpha = 0f))),
+                                    Brush.verticalGradient(listOf(trend.copy(alpha = .12f), trend.copy(alpha = 0f))),
                                 )
                                 drawPath(path, trend, style = Stroke(1.6.dp.toPx()))
                             }
@@ -284,38 +307,92 @@ fun ModelPortfolioSummary(
                 Text(state.chartBottomLabel, color = colors.muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd))
             }
         }
-        val rangePadding = if (!wide && LocalDensity.current.fontScale > 1f) 6.dp else 10.dp
-        // Keep every action visible: wrap the chips, not their labels, when enlarged text no longer fits one row.
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            state.ranges.forEach { label ->
+        if (showChartPlaceholder) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 60.dp)
+                    .clip(ValrootShape.selection)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    when {
+                        state.loading -> "Waiting for saved observations…"
+                        state.historyError -> "Saved history could not be loaded."
+                        else -> state.historyCoverage ?: "Not enough saved observations to draw a chart."
+                    },
+                    color = colors.muted,
+                    style = theme.bodySmall,
+                    modifier = Modifier.testTag("portfolio-history-coverage"),
+                )
+            }
+        }
+        val coverage = state.historyCoverage.takeUnless { showChartPlaceholder }
+        if (coverage != null || state.changeNote != null || onExplain != null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (coverage != null || state.changeNote != null) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        coverage?.let {
+                            Text(
+                                it,
+                                color = colors.muted,
+                                style = theme.bodySmall,
+                                modifier = Modifier.testTag("portfolio-history-coverage"),
+                            )
+                        }
+                        state.changeNote?.let {
+                            Text(it, color = colors.muted, style = theme.bodySmall, modifier = Modifier.testTag("portfolio-change-note"))
+                        }
+                    }
+                }
+                if (onExplain != null) {
+                    TextButton(onClick = onExplain) { Text("Explain value change", style = theme.labelMedium) }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PortfolioRangeControls(
+    state: ModelPortfolioSummaryState,
+    colors: ModelSummaryColors,
+    wide: Boolean,
+    onRangeSelected: (String) -> Unit,
+) {
+    val pad = if (!wide && LocalDensity.current.fontScale > 1f) 6.dp else 9.dp
+    // Wrap actions, not their labels, at enlarged text sizes.
+    FlowRow(
+        Modifier.fillMaxWidth().testTag("portfolio-range-controls"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        state.ranges.forEach { label ->
+            val selected = label == state.selectedRange
+            val enabled = label in state.enabledRanges
+            Box(
+                Modifier
+                    .defaultMinSize(minWidth = 42.dp, minHeight = 44.dp)
+                    .clip(ValrootShape.selection)
+                    .background(if (selected) colors.capsule else Color.Transparent)
+                    .selectable(selected = selected, role = Role.Tab, enabled = enabled) { onRangeSelected(label) }
+                    .padding(horizontal = pad, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     label,
                     maxLines = 1,
                     softWrap = false,
-                    color = if (label in state.enabledRanges && label == state.selectedRange) colors.foreground else colors.muted,
+                    color = if (selected && enabled) colors.selected else colors.muted,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier =
-                        Modifier
-                            .clip(CircleShape)
-                            .background(
-                                if (label ==
-                                    state.selectedRange
-                                ) {
-                                    colors.capsule
-                                } else {
-                                    Color.Transparent
-                                },
-                            ).selectable(
-                                selected = label == state.selectedRange,
-                                role = Role.Tab,
-                                enabled = label in state.enabledRanges,
-                            ) { onRangeSelected(label) }
-                            .padding(horizontal = rangePadding, vertical = 9.dp),
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 )
             }
         }

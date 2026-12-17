@@ -1,9 +1,11 @@
 package io.valroot.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,6 +31,10 @@ import io.valroot.core.ownership.AccountKind
 import io.valroot.core.ownership.Owner
 import io.valroot.core.ownership.Portfolio
 import io.valroot.core.storage.BundledSqliteDatabase
+import io.valroot.ui.model.ModelCoinIdentity
+import io.valroot.ui.model.ModelHoldingRow
+import io.valroot.ui.model.ModelPortfolioHoldings
+import io.valroot.ui.model.ModelPortfolioHoldingsState
 import io.valroot.ui.model.ModelPortfolioSummary
 import io.valroot.ui.model.ModelPortfolioSummaryState
 import kotlin.test.Test
@@ -160,6 +166,81 @@ class ModelPortfolioSummaryTest {
                 assertEquals(listOf("1H", "1D", "1W", "1M", "YTD", "1Y", "ALL"), selections)
                 assertEquals("ALL", selected)
             }
+        }
+    }
+
+    @Test
+    fun pricedSubtotalAndPendingRangeRemainDistinct() {
+        runDesktopComposeUiTest(width = 360, height = 800) {
+            setContent {
+                ValrootTheme(AppearanceTheme.DARK) {
+                    ModelPortfolioSummary(
+                        ModelPortfolioSummaryState(
+                            balance = "$1,234.50",
+                            currency = "USD",
+                            change = "+$20.00",
+                            percentChange = "+1.2%",
+                            selectedRange = "1W",
+                            chartPoints = emptyList(),
+                            chartTopLabel = "—",
+                            chartBottomLabel = "—",
+                            balanceLabel = "Priced value",
+                            valuationNote = "From saved prices · 1 unpriced asset excluded",
+                            changeIncludesMovements = true,
+                            loading = true,
+                        ),
+                        wide = false,
+                        short = false,
+                        onRangeSelected = {},
+                    )
+                }
+            }
+            onNodeWithText("Priced value").assertIsDisplayed()
+            onNodeWithText("From saved prices · 1 unpriced asset excluded").assertIsDisplayed()
+            onNodeWithText("Previous history shown · loading 1W…").assertIsDisplayed()
+            onNodeWithText("Includes deposits and withdrawals · not an investment return").assertIsDisplayed()
+            onNodeWithTag("portfolio-chart").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun holdingsUseSeparateMaskedPositionAndPublicQuoteAtLargeText() {
+        val coin = ModelCoinIdentity("BTC", "Bitcoin", Color(0xFFE89A27), "B")
+        var opened: String? = null
+        runDesktopComposeUiTest(width = 320, height = 800) {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    ValrootTheme(AppearanceTheme.DARK) {
+                        Column {
+                            ModelPortfolioHoldings(
+                                ModelPortfolioHoldingsState(
+                                    listOf(
+                                        ModelHoldingRow(
+                                            coin,
+                                            "",
+                                            "••••",
+                                            "—",
+                                            "—",
+                                            quantityLabel = "•••• BTC",
+                                            unitQuote = "$93,250.00",
+                                            location = "Bitcoin mainnet",
+                                        ),
+                                    ),
+                                    "Value",
+                                ),
+                                onHolding = { opened = it.id },
+                                onSort = {},
+                                onView = {},
+                            )
+                        }
+                    }
+                }
+            }
+            onNodeWithText("•••• BTC", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithText("Bitcoin mainnet · Unit price $93,250.00", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithText("Gain unavailable", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("coin-BTC").performClick()
+            runOnIdle { assertEquals("BTC", opened) }
         }
     }
 }

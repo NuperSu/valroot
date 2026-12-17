@@ -1,31 +1,38 @@
 package io.valroot.ui.model
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import io.valroot.ui.ValrootColors
+import io.valroot.ui.ValrootShape
+import io.valroot.ui.ValrootSpacing
+import io.valroot.ui.tabular
 
 data class ModelHoldingRow(
     val coin: ModelCoinIdentity,
@@ -34,6 +41,10 @@ data class ModelHoldingRow(
     val change: String,
     val percentChange: String,
     val tone: ModelChangeTone = ModelChangeTone.NEUTRAL,
+    /** Already formatted and masked by the host, where a structured quantity is available. */
+    val quantityLabel: String? = null,
+    val unitQuote: String? = null,
+    val location: String? = null,
 )
 
 data class ModelPortfolioHoldingsState(
@@ -42,6 +53,7 @@ data class ModelPortfolioHoldingsState(
     val emptyMessage: String = "No holdings yet",
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColumnScope.ModelPortfolioHoldings(
     state: ModelPortfolioHoldingsState,
@@ -59,116 +71,161 @@ fun ColumnScope.ModelPortfolioHoldings(
     onUnpriced: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
-    Text("Holdings", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box {
-            OutlinedButton(
-                onClick = onView,
-                modifier = Modifier.semantics { contentDescription = "Change holdings view" },
-            ) { Text("View") }
-            viewMenuContent()
-        }
-        Box {
-            OutlinedButton(
-                onClick = onSort,
-                modifier = Modifier.semantics { contentDescription = "Sort holdings" },
-            ) {
-                Text("Sort by")
-                Text(state.sortLabel, modifier = Modifier.padding(start = 6.dp))
+    val type = MaterialTheme.typography
+    Column(Modifier.fillMaxWidth().testTag("portfolio-holdings"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                "Holdings",
+                style = type.titleLarge,
+                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp).semantics { heading() },
+            )
+            Box {
+                TextButton(
+                    onClick = onSort,
+                    modifier = Modifier.testTag("holdings-sort").semantics { contentDescription = "Sort holdings: ${state.sortLabel}" },
+                ) { Text("Sort: ${state.sortLabel}") }
+                sortMenuContent()
             }
-            sortMenuContent()
+            Box {
+                TextButton(
+                    onClick = onView,
+                    modifier = Modifier.testTag("holdings-view").semantics { contentDescription = "Change holdings view" },
+                ) { Text("View options") }
+                viewMenuContent()
+            }
         }
-    }
-    if (hiddenCount > 0) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.surface)
-                .clickable(role = Role.Button, onClick = onHidden)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .testTag("hidden-assets"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("$hiddenCount hidden tokens and NFTs", color = colors.onSurface, modifier = Modifier.weight(1f))
-            Text("Review", color = colors.primary, fontWeight = FontWeight.SemiBold)
-        }
-    }
-    if (state.holdings.isEmpty()) {
-        Text(state.emptyMessage, color = colors.onSurfaceVariant)
-    } else {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.surface)
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+
+        if (state.holdings.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Asset / quantity", color = colors.onSurfaceVariant, style = type.labelSmall, modifier = Modifier.weight(1f))
+                Text(
+                    "Position value / unrealized",
+                    color = colors.onSurfaceVariant,
+                    style = type.labelSmall,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(.85f),
+                )
+            }
+            HorizontalDivider(color = colors.outlineVariant)
             state.holdings.forEach { holding ->
-                val tint =
-                    when (holding.tone) {
-                        ModelChangeTone.POSITIVE -> colors.primary
-                        ModelChangeTone.NEGATIVE -> colors.error
-                        ModelChangeTone.NEUTRAL -> colors.onSurfaceVariant
-                    }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button) {
-                            onHolding(
-                                holding.coin,
-                            )
-                        }.testTag("coin-${holding.coin.ticker}")
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                ) {
-                    ModelCoinLogo(holding.coin)
-                    Column(Modifier.weight(1f)) {
-                        Text(holding.coin.ticker, fontWeight = FontWeight.Bold, color = colors.onSurface, fontSize = 17.sp)
-                        Text(
-                            holding.quantityAndPrice,
-                            fontSize = 12.sp,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(holding.value, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(holding.change, color = tint, fontSize = 13.sp)
-                            Text(
-                                holding.percentChange,
-                                color = tint,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier =
-                                    Modifier
-                                        .clip(
-                                            RoundedCornerShape(3.dp),
-                                        ).background(tint.copy(alpha = .17f))
-                                        .padding(horizontal = 3.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
+                key(holding.coin.id) {
+                    PortfolioHolding(holding, onHolding)
+                    HorizontalDivider(color = colors.outlineVariant)
                 }
             }
+        } else {
+            Text(
+                state.emptyMessage,
+                color = colors.onSurfaceVariant,
+                style = type.bodyMedium,
+                modifier = Modifier.padding(vertical = 14.dp),
+            )
+        }
+
+        if (unpricedCount > 0) {
+            TextButton(onClick = onUnpriced, modifier = Modifier.testTag("holdings-unpriced-toggle")) {
+                Text(
+                    if (unpricedShown) {
+                        "Hide holdings without a current price"
+                    } else {
+                        "Show $unpricedCount holding${if (unpricedCount == 1) "" else "s"} without a current price"
+                    },
+                )
+            }
+        }
+        if (hiddenCount > 0) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ValrootSpacing.control)
+                    .clip(ValrootShape.selection)
+                    .clickable(role = Role.Button, onClickLabel = "Review hidden assets", onClick = onHidden)
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                    .testTag("hidden-assets"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "$hiddenCount hidden tokens and NFTs",
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    style = type.bodySmall,
+                )
+                Text("Review", color = colors.primary, style = type.labelMedium)
+            }
         }
     }
-    if (unpricedCount > 0) {
-        androidx.compose.material3.TextButton(onClick = onUnpriced, modifier = Modifier.testTag("holdings-unpriced-toggle")) {
+}
+
+@Composable
+private fun PortfolioHolding(
+    holding: ModelHoldingRow,
+    open: (ModelCoinIdentity) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val tint =
+        when (holding.tone) {
+            ModelChangeTone.POSITIVE -> ValrootColors.current.positive
+            ModelChangeTone.NEGATIVE -> colors.error
+            ModelChangeTone.NEUTRAL -> colors.onSurfaceVariant
+        }
+    val amountStyle = type.bodySmall.tabular
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = ValrootSpacing.row)
+            .clip(ValrootShape.selection)
+            .clickable(role = Role.Button, onClickLabel = "Open ${holding.coin.ticker}") { open(holding.coin) }
+            .testTag("coin-${holding.coin.ticker}")
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ModelCoinLogo(holding.coin, size = 30)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                if (unpricedShown) {
-                    "Hide holdings without a current price"
-                } else {
-                    "Show $unpricedCount holding${if (unpricedCount == 1) "" else "s"} without a current price"
-                },
+                holding.coin.ticker,
+                color = colors.onSurface,
+                style = type.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
+            val detail = holding.quantityLabel ?: holding.quantityAndPrice
+            Text(
+                detail,
+                color = colors.onSurfaceVariant,
+                style = amountStyle,
+            )
+            val quote = holding.unitQuote?.let { if (it == "—") "Unit price unavailable" else "Unit price $it" }
+            listOfNotNull(holding.location, quote).takeIf { it.isNotEmpty() }?.let {
+                Text(it.joinToString(" · "), color = colors.onSurfaceVariant, style = amountStyle)
+            }
+        }
+        Column(Modifier.weight(.85f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (holding.value == "—") "Unpriced" else holding.value,
+                color = if (holding.value == "—") colors.onSurfaceVariant else colors.onSurface,
+                style = type.titleMedium.tabular,
+                textAlign = TextAlign.End,
+            )
+            if (holding.change != "—" || holding.percentChange != "—") {
+                Text(
+                    listOf(holding.change, holding.percentChange).filterNot { it == "—" }.joinToString(" · "),
+                    color = tint,
+                    style = amountStyle,
+                    textAlign = TextAlign.End,
+                )
+            } else {
+                Text("Gain unavailable", color = colors.onSurfaceVariant, style = amountStyle, textAlign = TextAlign.End)
+            }
         }
     }
 }
