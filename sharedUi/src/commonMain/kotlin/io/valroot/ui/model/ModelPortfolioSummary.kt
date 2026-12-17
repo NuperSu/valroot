@@ -134,7 +134,7 @@ fun ModelPortfolioSummary(
         }
     Column(
         Modifier.fillMaxWidth().testTag("portfolio-summary"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 5.dp),
     ) {
         // Controls sit above the large number instead of squeezing it horizontally.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

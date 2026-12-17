@@ -166,6 +166,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                 return
             }
             PortfolioDashboard(
+                compact = !wide,
                 value = {
                     val summary = remember(data.valuations) { pricingSummary(data.valuations) }
                     val valuationNote =
@@ -514,6 +515,7 @@ internal fun ColumnScope.ModelPortfolioPages(
 
 @Composable
 private fun PortfolioDashboard(
+    compact: Boolean,
     value: @Composable ColumnScope.() -> Unit,
     holdings: @Composable ColumnScope.() -> Unit,
     allocation: @Composable ColumnScope.() -> Unit,
@@ -530,7 +532,7 @@ private fun PortfolioDashboard(
                 Column(Modifier.weight(1f), verticalArrangement = gap, content = holdings)
             }
         } else {
-            Column(verticalArrangement = gap) {
+            Column(verticalArrangement = if (compact) Arrangement.spacedBy(12.dp) else gap) {
                 value()
                 holdings()
                 allocation()

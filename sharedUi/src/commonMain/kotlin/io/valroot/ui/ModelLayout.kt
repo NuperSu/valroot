@@ -133,7 +133,7 @@ internal fun ModelLayout(
                         Text("Load market data?", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "CoinGecko receives your display currency and IP address for market prices and logos. " +
-                                "It does not receive your wallet addresses. DefiLlama receives the EVM coins it prices and your IP address. " +
+                                "It does not receive wallet addresses. DefiLlama receives the EVM coins it prices and your IP address. " +
                                 "You can change this in Settings.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -162,7 +162,7 @@ internal fun ModelLayout(
                 shell.modelAdd = true
             },
             onAdvanced = openAdvanced@{ destination ->
-                if (destination == Page.ACTIVITY && shell.selectedAsset == null) {
+                if (destination == Page.ACTIVITY && shell.selectedAsset == null && shell.page != Page.SETTINGS) {
                     shell.page = Page.ACTIVITY
                     return@openAdvanced
                 }

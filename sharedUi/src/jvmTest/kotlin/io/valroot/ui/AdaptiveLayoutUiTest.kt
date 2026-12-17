@@ -64,7 +64,7 @@ class AdaptiveLayoutUiTest {
                     for (width in listOf(700, 1120, 360)) {
                         runOnIdle { viewportWidth = width }
                         onNodeWithTag("model-MAIN").assertIsDisplayed()
-                        if (width >= 700) {
+                        if (width >= 850) {
                             onNodeWithTag("model-SETTINGS").assertIsDisplayed()
                         } else {
                             onNodeWithTag("model-SETTINGS").assertDoesNotExist()
@@ -110,7 +110,7 @@ class AdaptiveLayoutUiTest {
                         onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty()
                     }
                     openAdvancedTools()
-                    for (destination in listOf("model-MAIN", "model-PORTFOLIO", "model-ACTIVITY", "model-MORE")) {
+                    for (destination in listOf("model-MAIN", "model-PORTFOLIO", "model-INSIGHTS")) {
                         val node = onNodeWithTag(destination)
                         node.assertIsDisplayed()
                         val bounds = node.fetchSemanticsNode().boundsInRoot

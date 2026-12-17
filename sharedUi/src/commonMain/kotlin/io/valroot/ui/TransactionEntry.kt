@@ -383,7 +383,8 @@ internal fun TransactionEntry(
                 }
             },
         ) {
-            TransactionChoice("Account", accounts.map { it.id.value to it.label } + ("" to "New local account…"), account) { account = it }
+            val accountOptions = accounts.map { it.id.value to it.label } + ("" to "New local account…")
+            TransactionChoice("Account", accountOptions, account) { account = it }
             if (account.isEmpty()) {
                 OutlinedTextField(
                     accountName,
