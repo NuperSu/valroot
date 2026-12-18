@@ -84,13 +84,14 @@ internal object DefaultTreatments {
 
     /**
      * Pairs one activity's departure and arrival of the same asset and amount in two accounts of one owner (a send
-     * between two tracked wallets in one transaction): a transfer, not a sale and a purchase. Fees and trade legs stay out.
+     * between two tracked wallets in one transaction): a transfer, not a sale and a purchase. A reward, fee or
+     * trade leg does not become a transfer just because another account has a matching quantity.
      */
     private fun internalTransfers(
         activity: Activity,
         sameOwner: (AccountId, AccountId) -> Boolean,
     ): List<Treatment.InternalTransfer> {
-        val candidates = activity.movements.filter { it.role != MovementRole.FEE && it.role != MovementRole.TRADE_LEG }
+        val candidates = activity.movements.filter { it.role == MovementRole.TRANSFER }
         val arrivals = candidates.filter { it.amount.atomicUnits.sign > 0 }.toMutableList()
         return candidates.filter { it.amount.atomicUnits.sign < 0 }.mapNotNull { out ->
             arrivals

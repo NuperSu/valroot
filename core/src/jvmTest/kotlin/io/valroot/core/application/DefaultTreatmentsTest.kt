@@ -92,6 +92,19 @@ class DefaultTreatmentsTest {
     }
 
     @Test
+    fun aMatchingWithdrawalDoesNotTurnARewardIntoAnInternalTransfer() {
+        val mixed =
+            activity(
+                movement("withdrawal", bnb, -4, MovementRole.TRANSFER),
+                movement("reward", bnb, 4, MovementRole.REWARD).copy(accountId = AccountId("staking")),
+            )
+        assertEquals(
+            listOf(Treatment.Dispose(EventId("withdrawal"), value("600")), Treatment.Acquire(EventId("reward"), value("600"))),
+            treat(mixed, mapOf(bnb to "600")),
+        )
+    }
+
+    @Test
     fun aSendBetweenTwoOwnAccountsInOneActivityIsATransfer() {
         val send =
             Activity(
