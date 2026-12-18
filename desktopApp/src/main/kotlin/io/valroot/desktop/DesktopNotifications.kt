@@ -25,6 +25,21 @@ internal object DesktopNotifications {
 
     /** Created on first use and touched only on the Swing thread. */
     private var trayIcon: TrayIcon? = null
+    private var applicationTrayIcon: TrayIcon? = null
+
+    /** Reuse the app's explicit tray indicator for balloons instead of showing a second Valroot icon. */
+    internal fun useApplicationTray(
+        tray: SystemTray,
+        icon: TrayIcon,
+    ) {
+        trayIcon?.let(tray::remove)
+        trayIcon = null
+        applicationTrayIcon = icon
+    }
+
+    internal fun releaseApplicationTray(icon: TrayIcon) {
+        if (applicationTrayIcon === icon) applicationTrayIcon = null
+    }
 
     fun show(
         title: String,
@@ -81,7 +96,7 @@ internal object DesktopNotifications {
         body: String,
     ) {
         val icon =
-            trayIcon ?: TrayIcon(trayImage()).also {
+            applicationTrayIcon ?: trayIcon ?: TrayIcon(trayImage()).also {
                 SystemTray.getSystemTray().add(it)
                 trayIcon = it
             }
@@ -89,7 +104,7 @@ internal object DesktopNotifications {
     }
 
     /** The app logo at tray size; the tray needs an image even though it is only a balloon source. */
-    private fun trayImage(): BufferedImage {
+    internal fun trayImage(): BufferedImage {
         val logo = DesktopNotifications::class.java.getResourceAsStream("/valroot.png")?.use { javax.imageio.ImageIO.read(it) }
         return BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB).also { image ->
             val graphics = image.createGraphics()

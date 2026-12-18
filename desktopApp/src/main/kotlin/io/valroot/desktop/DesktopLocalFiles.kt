@@ -38,13 +38,28 @@ internal fun visibleLocalFiles(
 ): DesktopLocalFiles? = if (locked) null else DesktopLocalFiles(directory, cache.takeUnless { demo })
 
 @Composable
-internal fun FrameWindowScope.DesktopLocalFilesHelp(
+internal fun FrameWindowScope.DesktopWindowMenu(
     files: DesktopLocalFiles?,
     themeKey: () -> String?,
+    tray: DesktopTray?,
+    onQuit: () -> Unit,
 ) {
     // A lock transition closes the dialog; unlocking doesn't bring it back.
     var show by remember(files) { mutableStateOf(false) }
     MenuBar {
+        Menu("Window", mnemonic = 'W') {
+            if (tray != null) {
+                CheckboxItem(
+                    if (tray.supported) "Keep running in tray after closing" else "System tray unavailable",
+                    checked = tray.enabled,
+                    enabled = tray.supported,
+                    onCheckedChange = tray::setCloseToTray,
+                )
+                if (tray.saveFailed) Item("Tray preference could not be saved", enabled = false, onClick = {})
+                Separator()
+            }
+            Item("Quit Valroot", mnemonic = 'Q', onClick = onQuit)
+        }
         Menu("Help", mnemonic = 'H') {
             Item("Local files…", enabled = files != null, mnemonic = 'L', onClick = { show = true })
         }

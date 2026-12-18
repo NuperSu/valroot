@@ -1,13 +1,20 @@
 package io.valroot.desktop
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
 import io.valroot.core.ApplicationInfo
 import io.valroot.core.storage.DeviceSecretKeyFile
 import io.valroot.ui.ValrootApp
@@ -53,35 +60,80 @@ fun main(args: Array<String>) {
             androidx.compose.ui.graphics.painter
                 .BitmapPainter(appIconImage())
         }.getOrNull()
+    val trayPreference = if (demo) null else DesktopTrayPreference(directory)
     application {
-        val showLegacy = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(legacy != null) }
+        // The host lives with the application, not its window's visibility.
+        val opened by produceState<Result<DesktopHost>?>(null) {
+            var active: DesktopHost? = null
+            try {
+                value =
+                    withContext(Dispatchers.IO) {
+                        runCatching { DesktopHost(directory, demo, logoCache = paths.cache) }
+                            .onSuccess { active = it }
+                            .onFailure { if (it !is DataFolderInUse) DesktopLog.failure("Opening local data", it) }
+                    }
+                awaitCancellation()
+            } finally {
+                active?.close()
+            }
+        }
+        val result = opened
+        val host = result?.getOrNull()
+        val currentHost by rememberUpdatedState(host)
+        val showLegacy = remember { mutableStateOf(legacy != null) }
+        val state = rememberWindowState(width = dimension("--width", 1100).dp, height = dimension("--height", 800).dp)
+        var visible by remember { mutableStateOf(true) }
+        var revealed by remember { mutableIntStateOf(0) }
+        val tray =
+            remember {
+                val show = {
+                    currentHost?.returned()
+                    visible = true
+                    state.isMinimized = false
+                    revealed += 1
+                }
+                DesktopTray(
+                    preference = trayPreference,
+                    show = show,
+                    hide = {
+                        // "Close" must not leave an unlocked portfolio waiting behind the tray icon.
+                        currentHost?.lock()
+                        currentHost?.left()
+                        visible = false
+                    },
+                    restoreIfHidden = { if (!visible) show() },
+                    quit = ::exitApplication,
+                )
+            }
+        DisposableEffect(tray, host != null) {
+            if (host != null) tray.start()
+            onDispose(tray::close)
+        }
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = tray::windowClosed,
             title = ApplicationInfo.NAME,
             icon = appIcon,
-            state = WindowState(width = dimension("--width", 1100).dp, height = dimension("--height", 800).dp),
+            state = state,
+            visible = visible,
         ) {
-            ValrootStartup {
-                val opened by produceState<Result<DesktopHost>?>(null) {
-                    var active: DesktopHost? = null
-                    try {
-                        value =
-                            withContext(Dispatchers.IO) {
-                                runCatching { DesktopHost(directory, demo, logoCache = paths.cache) }
-                                    .onSuccess { active = it }
-                                    .onFailure { if (it !is DataFolderInUse) DesktopLog.failure("Opening local data", it) }
-                            }
-                        awaitCancellation()
-                    } finally {
-                        active?.close()
-                    }
+            LaunchedEffect(revealed) {
+                if (revealed != 0) {
+                    window.toFront()
+                    window.requestFocus()
                 }
-                val result = opened
+            }
+            val locked = host?.locked?.value ?: true
+            DesktopWindowMenu(
+                files = if (host == null) null else visibleLocalFiles(directory, paths.cache, demo, locked),
+                themeKey = { host?.savedThemeKey },
+                tray = tray.takeUnless { demo },
+                onQuit = ::exitApplication,
+            )
+            ValrootStartup {
                 if (result == null) {
                     ValrootStartScreen()
                     return@ValrootStartup
                 }
-                val host = result.getOrNull()
                 if (showLegacy.value && legacy != null) {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { showLegacy.value = false },
@@ -102,7 +154,7 @@ fun main(args: Array<String>) {
                         },
                     )
                 } else {
-                    androidx.compose.runtime.DisposableEffect(window) {
+                    DisposableEffect(window, host) {
                         // Every Valroot window counts, so focus moving between the main window and a dialog is not leaving
                         // the app, while leaving from a dialog is.
                         val listener =
@@ -118,8 +170,6 @@ fun main(args: Array<String>) {
                         toolkit.addAWTEventListener(listener, java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK)
                         onDispose { toolkit.removeAWTEventListener(listener) }
                     }
-                    val locked = host.locked.value
-                    DesktopLocalFilesHelp(visibleLocalFiles(directory, paths.cache, demo, locked)) { host.savedThemeKey }
                     ValrootApp(host.app.value, host, locked)
                 }
             }
