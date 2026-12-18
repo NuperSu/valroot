@@ -283,15 +283,16 @@ private fun ModelHeader(
     // The title is centred on the whole bar when it fits, so it stays in place whether or not a page adds controls; a
     // long title on a narrow screen uses all the room between the controls actually present.
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val largeText = LocalDensity.current.fontScale >= 1.8f
     androidx.compose.ui.layout.Layout(
-        modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+        modifier = Modifier.fillMaxWidth().height(if (largeText) 92.dp else 64.dp).padding(horizontal = 12.dp),
         content = {
             ModelHeaderStart(back, onBack, menu, menuItems, expanded) { expanded = it }
             Text(
                 title,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = if (largeText) 2 else 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
@@ -331,6 +332,7 @@ private fun ModelHeaderStart(
     setExpanded: (Boolean) -> Unit,
 ) {
     Box {
+        if (!back && menuItems.isEmpty()) return@Box
         TouchTarget(
             target =
                 Modifier
@@ -456,11 +458,16 @@ private fun BottomNavigation(
     navigation: List<ModelPage>,
     select: (ModelPage) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            val selected = if (page == ModelPage.INSIGHTS && page !in navigation) ModelPage.MORE else page
-            navigation.forEach { item -> NavigationItem(item, selected, select, Modifier.weight(1f)) }
+    BoxWithConstraints(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+        val stacked = navigation.size == 4 && maxWidth <= 360.dp && LocalDensity.current.fontScale >= 1.8f
+        val selected = if (page == ModelPage.INSIGHTS && page !in navigation) ModelPage.MORE else page
+        Column(Modifier.fillMaxWidth()) {
+            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            navigation.chunked(if (stacked) 2 else navigation.size.coerceAtLeast(1)).forEach { destinations ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    destinations.forEach { item -> NavigationItem(item, selected, select, Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }

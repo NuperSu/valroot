@@ -5,8 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -64,7 +64,7 @@ class OnboardingHandoffUiTest {
                         assertEquals(setOf(choice.id), app.settings.onboarding()!!.sourceIds)
                         assertOfflineAndEmpty(app, host)
                         if (choice.workflow == SourceWorkflow.MANUAL_ACTIVITY) {
-                            onNodeWithContentDescription("Close").performClick()
+                            onNodeWithText("Back").performClick()
                         } else {
                             onNodeWithText(if (choice.workflow == SourceWorkflow.BITCOIN_PUBLIC_WALLET) "Cancel" else "Close")
                                 .performScrollTo()
@@ -103,7 +103,7 @@ class OnboardingHandoffUiTest {
                         onNodeWithTag("onboarding").performScrollToNode(hasText("Skip setup for now"))
                         onNodeWithText("Skip setup for now").performClick()
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty()
                         }
                         assertTrue(app.settings.onboarding()!!.skipped)
                         assertOfflineAndEmpty(app, host)
@@ -116,7 +116,7 @@ class OnboardingHandoffUiTest {
                     runDesktopComposeUiTest(width = 1000, height = 900) {
                         setContent { ValrootApp(app, host) }
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty()
                         }
                         openRedesignSettings()
                         openSettingsRow("settings-support")
@@ -136,7 +136,7 @@ class OnboardingHandoffUiTest {
                         onNodeWithTag("onboarding").performScrollToNode(hasTestTag("onboarding-finish"))
                         onNodeWithTag("onboarding-finish").performClick()
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty()
                         }
                         assertOfflineAndEmpty(app, host)
                     }
@@ -148,7 +148,7 @@ class OnboardingHandoffUiTest {
                     runDesktopComposeUiTest(width = 1000, height = 900) {
                         setContent { ValrootApp(app, host) }
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithTag("model-MAIN").fetchSemanticsNodes().isNotEmpty()
                         }
                         onNodeWithTag("onboarding").assertDoesNotExist()
                         onNodeWithText("Track a Bitcoin wallet").assertDoesNotExist()

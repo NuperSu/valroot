@@ -295,11 +295,13 @@ class MarketDiscoveryTest {
                     .single()
                     .identity.ticker,
             )
+            assertEquals(state.favorites.single().price, offline.favorites.single().price)
+            assertEquals("Saved quote", offline.favorites.single().priceStatus)
             assertTrue(
                 offline.favorites
                     .single()
-                    .price
-                    .endsWith(" · saved"),
+                    .change
+                    .isBlank(),
             )
             assertEquals("$0.000007500", state.trending.single().price)
             assertTrue(state.status!!.endsWith("Data by CoinGecko"))
@@ -343,10 +345,10 @@ class MarketDiscoveryTest {
                     onNodeWithText(MARKET_UNIVERSE).assertIsDisplayed()
                     onNodeWithTag("market-ranking-losers").performScrollTo().performClick().assertIsSelected()
                     onNodeWithText(MARKET_UNIVERSE).assertIsDisplayed()
-                    onNodeWithTag("market-ranking-top").performScrollTo().performClick().assertIsSelected()
-                    onNodeWithTag("model-content").performScrollToNode(hasTestTag("favorite-coingecko:pepe"))
-                    onNodeWithTag("favorite-coingecko:pepe").performClick()
+                    onNodeWithTag("market-ranking-trending").performScrollTo().performClick().assertIsSelected()
+                    onNodeWithTag("favorite-coingecko:pepe").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { AssetId("coingecko:pepe") in app.market.favorites() }
+                    onNodeWithTag("market-ranking-top").performScrollTo().performClick().assertIsSelected()
                     onNodeWithTag("model-content").performScrollToNode(hasTestTag("market-top-coingecko:ethereum"))
                     onNodeWithTag("market-top-coingecko:ethereum").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-market-source").fetchSemanticsNodes().isNotEmpty() }

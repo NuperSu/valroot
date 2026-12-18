@@ -33,19 +33,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -228,12 +228,17 @@ private fun InsightsDisclosure(
                 Text(title, color = c.onSurface, style = MaterialTheme.typography.titleSmall)
                 caption?.let { InsightNote(it) }
             }
-            Text(
-                "›",
-                color = c.primary,
-                fontSize = 24.sp,
-                modifier = Modifier.rotate(if (expanded) -90f else 90f).clearAndSetSemantics {},
-            )
+            Canvas(Modifier.size(24.dp)) {
+                val halfWidth = 4.dp.toPx()
+                val tip = (if (expanded) -2.dp else 2.dp).toPx()
+                val caret =
+                    Path().apply {
+                        moveTo(center.x - halfWidth, center.y - tip)
+                        lineTo(center.x, center.y + tip)
+                        lineTo(center.x + halfWidth, center.y - tip)
+                    }
+                drawPath(caret, c.primary, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
         }
         if (expanded) {
             Column(

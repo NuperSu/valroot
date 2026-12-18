@@ -205,6 +205,10 @@ internal fun ModelLayout(
             onAssetChanged = { message -> shell.execute(message) {} },
             onNewPortfolio = { shell.dialog = "portfolio" },
             onAccountTool = ::openAccountTool,
+            onAccountProviderAccess = {
+                shell.settingsSection.value = "keys"
+                shell.page = Page.SETTINGS
+            },
             onAutomatic = shell::onAutomaticSwitch,
             onWifi = { enabled ->
                 val updated = shell.preferences.copy(wifiOnly = enabled).also { shell.preferences = it }

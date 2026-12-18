@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -35,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -44,7 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.valroot.ui.TouchTarget
+import io.valroot.ui.MinimumTouchTarget
 
 data class ModelMarketCoin(
     val identity: ModelCoinIdentity,
@@ -306,28 +309,23 @@ private fun MarketFavorites(
 @Composable
 private fun FavoriteStar(
     coin: ModelMarketCoin,
-    enabled: Boolean,
     onAction: (ModelMainAction) -> Unit,
 ) {
     val name = coin.identity.name
-    val star =
-        Modifier.semantics {
-            contentDescription = "Favorite $name"
-            stateDescription = if (coin.favorite) "Favorite" else "Not favorite"
-        }
-    TouchTarget(
-        target =
-            if (enabled) {
-                star
-                    .clickable(role = Role.Button, onClickLabel = "Toggle favorite $name") {
-                        onAction(ModelMainAction.ToggleFavorite(coin.identity))
-                    }.testTag("favorite-${coin.identity.id}")
-            } else {
-                star
-            },
+    IconButton(
+        onClick = { onAction(ModelMainAction.ToggleFavorite(coin.identity)) },
+        modifier =
+            Modifier
+                .size(MinimumTouchTarget)
+                .testTag("favorite-${coin.identity.id}")
+                .semantics {
+                    contentDescription = "Favorite $name"
+                    stateDescription = if (coin.favorite) "Favorite" else "Not favorite"
+                },
     ) {
         Text(
             if (coin.favorite) "★" else "☆",
+            modifier = Modifier.clearAndSetSemantics {},
             fontSize = 24.sp,
             color = if (coin.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         )
@@ -427,7 +425,7 @@ private fun MarketCoinList(
         val priceWidth = 136.dp * fontScale
         val changeWidth = 90.dp * fontScale
         val trendWidth = 110.dp
-        val starWidth = 48.dp
+        val starWidth = MinimumTouchTarget
         val compactQuoteWidth = maxWidth * .46f
         Column {
             if (table) {
@@ -458,6 +456,7 @@ private fun MarketCoinList(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             coin.identity.ticker,
+                            modifier = Modifier.fillMaxWidth(),
                             fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
@@ -465,6 +464,7 @@ private fun MarketCoinList(
                         )
                         Text(
                             coin.chain?.let { "${coin.identity.name} · $it" } ?: coin.identity.name,
+                            modifier = Modifier.fillMaxWidth(),
                             style = MaterialTheme.typography.bodySmall,
                             color = c.onSurfaceVariant,
                             maxLines = if (stacked) 2 else 1,
@@ -492,7 +492,7 @@ private fun MarketCoinList(
                             smooth = coin.smoothChart,
                         )
                     }
-                    if (canToggleFavorites) FavoriteStar(coin, true, onAction)
+                    if (canToggleFavorites) FavoriteStar(coin, onAction)
                 }
                 if (index < coins.lastIndex) HorizontalDivider(color = c.outlineVariant, thickness = .5.dp)
             }
@@ -529,12 +529,19 @@ private fun MarketCoinQuote(
     ) {
         Text(
             coin.price,
+            modifier = if (start) Modifier.fillMaxWidth() else Modifier,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
             style = MaterialTheme.typography.bodyLarge,
             textAlign = if (start) TextAlign.Start else TextAlign.End,
         )
-        coin.priceStatus?.let { MarketColumnLabel(it, align = if (start) TextAlign.Start else TextAlign.End) }
+        coin.priceStatus?.let {
+            MarketColumnLabel(
+                it,
+                modifier = if (start) Modifier.fillMaxWidth() else Modifier,
+                align = if (start) TextAlign.Start else TextAlign.End,
+            )
+        }
         if (includeChange && coin.change.isNotBlank() && coin.change != "—") MarketChange(coin.change)
     }
 }

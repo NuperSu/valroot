@@ -137,6 +137,7 @@ internal fun ModelWorkspace(
     /** Reports a change to hidden or shown tokens; the message is shown to the user. */
     onAssetChanged: (String) -> Unit = {},
     onAccountTool: (AccountTool) -> Unit = {},
+    onAccountProviderAccess: (() -> Unit)? = null,
     onNewPortfolio: () -> Unit = {},
     onTransaction: (EffectiveActivity) -> Unit = {},
     statusContent: @Composable () -> Unit = {},
@@ -638,6 +639,7 @@ internal fun ModelWorkspace(
                     onWifi = onWifi,
                     onAccountChanged = onAccountChanged,
                     onAccountTool = onAccountTool,
+                    onAccountProviderAccess = onAccountProviderAccess,
                     onAdd = onAdd,
                     onNewPortfolio = onNewPortfolio,
                     onConnectBitcoin = onConnectBitcoin,

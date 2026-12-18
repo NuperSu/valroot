@@ -38,7 +38,7 @@ class LayoutUiTest {
                 runDesktopComposeUiTest(width = 1000, height = 900) {
                     setContent { ValrootApp(app, host) }
                     openAdvancedTools()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     val holdingsView = onNodeWithContentDescription("Change holdings view")
                     holdingsView.performScrollTo().performClick()
@@ -74,7 +74,7 @@ class LayoutUiTest {
                     setContent { ValrootApp(app, host) }
                     waitUntil(timeoutMillis = 10_000) {
                         onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty() &&
-                            onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty()
                     }
                     openAdvancedTools()
                     onNodeWithTag("model-MAIN").performClick()
@@ -84,8 +84,7 @@ class LayoutUiTest {
                     onNodeWithText("Search activity").assertIsDisplayed()
                     val searchBounds = onNodeWithText("Search activity").fetchSemanticsNode().boundsInRoot
                     assertTrue(searchBounds.left >= 0f && searchBounds.right <= 360f && searchBounds.bottom <= 800f)
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Advanced tools").onLast().performClick()
+                    openAdvancedTools()
                     onNodeWithTag("more-ACCOUNTS").performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasText("Watch-only accounts"))
                     onNodeWithText("Watch-only accounts").assertIsDisplayed()
@@ -156,7 +155,7 @@ class LayoutUiTest {
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 360, height = 800) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Markets").fetchSemanticsNodes().isNotEmpty() }
                     openAdvancedTools()
                     onNodeWithTag("model-MAIN").assertIsDisplayed()
                     onNodeWithTag("model-PORTFOLIO").performClick()
@@ -165,7 +164,7 @@ class LayoutUiTest {
                     onNodeWithTag("choose-wallet").performScrollTo().assertIsDisplayed()
                     onNodeWithTag("choose-exchange").performScrollTo().assertIsDisplayed()
                     onNodeWithTag("choose-manual").performScrollTo().assertIsDisplayed()
-                    onNodeWithContentDescription("Close").performClick()
+                    onNodeWithText("Back").performClick()
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     onNodeWithTag("portfolio-history").performScrollTo().assertIsDisplayed()
                     openAdvancedTools()

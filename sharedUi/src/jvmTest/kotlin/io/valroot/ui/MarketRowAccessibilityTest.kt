@@ -33,47 +33,53 @@ import kotlin.test.assertTrue
 class MarketRowAccessibilityTest {
     @Test fun savedQuoteReflowsBelowReadableIdentityAtLargeText() {
         val identity = ModelCoinIdentity("BTC", "Bitcoin", Color(0xFFF7931A), "₿")
-        val price = "$65,000.00 · fresh"
-        val received = mutableListOf<ModelMainAction>()
-        runDesktopComposeUiTest(width = 390, height = 844) {
-            setContent {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
-                    ValrootTheme(AppearanceTheme.DARK) {
-                        Box(Modifier.padding(horizontal = 16.dp)) {
-                            ModelMain(
-                                ModelMainState(
-                                    topCoins = listOf(ModelMarketCoin(identity, price, "—")),
-                                    topCoinsTitle = "Saved prices",
-                                    compactTopCoins = true,
-                                    showLiveSections = false,
-                                    canToggleFavorites = true,
-                                ),
-                                wide = false,
-                            ) { received.add(it) }
+        val price = "$65,000.00"
+        val status = "Fresh"
+        for (width in listOf(320, 390)) {
+            val received = mutableListOf<ModelMainAction>()
+            runDesktopComposeUiTest(width = width, height = 844) {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                        ValrootTheme(AppearanceTheme.DARK) {
+                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                ModelMain(
+                                    ModelMainState(
+                                        topCoins = listOf(ModelMarketCoin(identity, price, "—", priceStatus = status)),
+                                        topCoinsTitle = "Saved prices",
+                                        compactTopCoins = true,
+                                        showLiveSections = false,
+                                        canToggleFavorites = true,
+                                    ),
+                                    wide = false,
+                                ) { received.add(it) }
+                            }
                         }
                     }
                 }
-            }
-            for (text in listOf(identity.ticker, identity.name, price)) {
-                val layouts = mutableListOf<TextLayoutResult>()
-                onNodeWithText(text, useUnmergedTree = true)
-                    .assertIsDisplayed()
-                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                val layout = layouts.single()
-                assertTrue(!layout.hasVisualOverflow, "Clipped text: $text")
-                if (text == identity.ticker) assertEquals(1, layout.lineCount)
-            }
-            val nameBounds = onNodeWithText(identity.name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val priceBounds = onNodeWithText(price, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertTrue(priceBounds.top >= nameBounds.bottom, "Price should not compete for the name's width")
-            onNodeWithTag("market-top-BTC").performClick()
-            onNodeWithTag("favorite-BTC")
-                .assertContentDescriptionEquals("Favorite Bitcoin")
-                .assertWidthIsAtLeast(48.dp)
-                .assertHeightIsAtLeast(48.dp)
-                .performClick()
-            runOnIdle {
-                assertEquals(listOf(ModelMainAction.OpenCoin(identity), ModelMainAction.ToggleFavorite(identity)), received)
+                for (text in listOf(identity.ticker, identity.name, price, status)) {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    onNodeWithText(text, useUnmergedTree = true)
+                        .assertIsDisplayed()
+                        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                    val layout = layouts.single()
+                    assertTrue(
+                        !layout.hasVisualOverflow,
+                        "Clipped text: $text, layout ${layout.size}, paragraph ${layout.multiParagraph.width} × ${layout.multiParagraph.height}",
+                    )
+                    if (text == identity.ticker) assertEquals(1, layout.lineCount)
+                }
+                val nameBounds = onNodeWithText(identity.name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val priceBounds = onNodeWithText(price, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                assertTrue(priceBounds.top >= nameBounds.bottom, "Price should not compete for the name's width")
+                onNodeWithTag("market-top-BTC").performClick()
+                onNodeWithTag("favorite-BTC")
+                    .assertContentDescriptionEquals("Favorite Bitcoin")
+                    .assertWidthIsAtLeast(48.dp)
+                    .assertHeightIsAtLeast(48.dp)
+                    .performClick()
+                runOnIdle {
+                    assertEquals(listOf(ModelMainAction.OpenCoin(identity), ModelMainAction.ToggleFavorite(identity)), received)
+                }
             }
         }
     }

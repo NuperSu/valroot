@@ -113,16 +113,24 @@ internal fun AccountsWorkspace(
         // The connection being synced from its row, and each row's last result, shown under it.
         var syncingId by remember { mutableStateOf<String?>(null) }
         val results = remember { mutableStateMapOf<String, String>() }
-        ConnectionList(accounts, sync.phase == SyncPhase.SYNCING, syncingId, results, { selected = it }, onProviderAccess) { id ->
-            syncingId = id
-            results.remove(id)
-            host.refreshAccount(
-                io.valroot.core.model
-                    .AccountId(id),
-            ) { message ->
-                results[id] = message
-                if (syncingId == id) syncingId = null
-                onChanged()
+        error?.let { message ->
+            Text(message, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { retry++ }) { Text("Retry account details") }
+        }
+        if (accounts != null ||
+            error == null
+        ) {
+            ConnectionList(accounts, sync.phase == SyncPhase.SYNCING, syncingId, results, { selected = it }, onProviderAccess) { id ->
+                syncingId = id
+                results.remove(id)
+                host.refreshAccount(
+                    io.valroot.core.model
+                        .AccountId(id),
+                ) { message ->
+                    results[id] = message
+                    if (syncingId == id) syncingId = null
+                    onChanged()
+                }
             }
         }
     } else if (detail == null) {

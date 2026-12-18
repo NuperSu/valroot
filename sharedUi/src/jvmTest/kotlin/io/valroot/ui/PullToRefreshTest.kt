@@ -33,7 +33,7 @@ class PullToRefreshTest {
                             "Main, phone=$phone",
                         )
                         assertEquals(
-                            if (phone) 0 else 1,
+                            1,
                             onAllNodesWithTag("model-refresh").fetchSemanticsNodes().size,
                             "Main, phone=$phone",
                         )

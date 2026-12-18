@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.valroot.ui.ValrootMark
 
-internal fun desktopNavigationWidth(compact: Boolean) = if (compact) 64.dp else 184.dp
+internal fun desktopNavigationWidth(compact: Boolean) = if (compact) 68.dp else 184.dp
 
 /** Wide-window navigation uses labels; medium windows keep the same destinations in a compact rail. */
 @Composable
@@ -146,7 +146,7 @@ private fun DesktopNavigationItem(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 46.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(if (selected) colors.surfaceContainerHigh else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
@@ -261,7 +261,7 @@ private fun DesktopToolbarAction(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(tag)
             .semantics { if (compact) contentDescription = label }
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,

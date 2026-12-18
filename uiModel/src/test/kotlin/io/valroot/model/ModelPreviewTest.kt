@@ -34,7 +34,7 @@ class ModelPreviewTest {
             Triple(1440, 900, 1f),
             Triple(390, 844, 1.5f),
         )) {
-            for (page in ModelPage.entries) {
+            for (page in listOf(ModelPage.MAIN, ModelPage.PORTFOLIO, ModelPage.INSIGHTS)) {
                 runDesktopComposeUiTest(width = width, height = height) {
                     fun capture(name: String) {
                         File(

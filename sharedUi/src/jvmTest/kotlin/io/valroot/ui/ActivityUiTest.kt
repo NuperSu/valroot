@@ -5,13 +5,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -51,6 +51,12 @@ class ActivityUiTest {
         onNodeWithTag("model-PORTFOLIO").performClick()
         waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag("coin-BTC").performScrollTo().performClick()
+    }
+
+    private fun ComposeUiTest.openActivity(timeoutMillis: Long = 10_000) {
+        waitUntil(timeoutMillis = timeoutMillis) { onAllNodesWithTag("model-ACTIVITY").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("model-ACTIVITY").performClick()
+        waitUntil(timeoutMillis = timeoutMillis) { onAllNodesWithTag("activity-search").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
@@ -118,7 +124,7 @@ class ActivityUiTest {
                     setContent { ValrootApp(app, host) }
                     openDemoCoin()
                     val name = asset.metadata?.name ?: asset.asset.value
-                    onNodeWithText("Transactions").performScrollTo().performClick()
+                    onNodeWithTag("detail-Transactions").performScrollTo().performClick()
                     onNodeWithText("Open in History").performScrollTo().performClick()
                     waitUntil(
                         timeoutMillis = 10_000,
@@ -141,7 +147,7 @@ class ActivityUiTest {
                 runDesktopComposeUiTest(width = 360, height = 950) {
                     setContent { ValrootApp(app, host) }
                     openDemoCoin()
-                    onNodeWithText("Transactions").performScrollTo().performClick()
+                    onNodeWithTag("detail-Transactions").performScrollTo().performClick()
                     onNodeWithText("Open in History").performScrollTo().performClick()
                     onNodeWithText("Clear asset").assertIsDisplayed()
                     onNodeWithText("Search activity").performTextInput("impossible activity query")
@@ -214,22 +220,20 @@ class ActivityUiTest {
                 app.reload()
                 runDesktopComposeUiTest(width = 1000, height = 900) {
                     setContent { ValrootApp(app, host) }
-                    openAdvancedTools()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Advanced tools").onLast().performClick()
-                    onNodeWithTag("more-ACTIVITY").performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasTestTag("activity-network-filter"))
+                    openActivity()
+                    onNodeWithTag("activity-filters-toggle").performClick()
+                    onNodeWithTag("activity-page").performScrollToNode(hasTestTag("activity-network-filter"))
                     onNodeWithTag("activity-network-filter").performScrollTo().performClick()
                     onNodeWithTag("network-network-test").performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Search activity"))
+                    onNodeWithTag("activity-page").performScrollToNode(hasTestTag("activity-search"))
                     waitUntil(
                         timeoutMillis = 10_000,
-                    ) { onAllNodesWithText("1 activities", substring = true).fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Network: network-test ▾"))
+                    ) { onAllNodesWithText("1 activities · matching filters").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("activity-page").performScrollToNode(hasText("Network: network-test ▾"))
                     onNodeWithText("Network: network-test ▾").assertIsDisplayed()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("1970-01-01"))
-                    onNodeWithText("1970-01-01").performClick()
+                    val recordedActivity = hasText("Deposit") and hasClickAction()
+                    onNodeWithTag("activity-page").performScrollToNode(recordedActivity)
+                    onNode(recordedActivity).performClick()
                     onNodeWithTag("activity-technical").performScrollTo().performClick()
                     onNodeWithText("View saved observations").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) {
@@ -249,19 +253,16 @@ class ActivityUiTest {
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 1000, height = 900) {
                     setContent { ValrootApp(app, host) }
-                    openAdvancedTools()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Advanced tools").onLast().performClick()
-                    onNodeWithTag("more-ACTIVITY").performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasTestTag("activity-status-filter"))
+                    openActivity()
+                    onNodeWithTag("activity-filters-toggle").performClick()
+                    onNodeWithTag("activity-page").performScrollToNode(hasTestTag("activity-status-filter"))
                     onNodeWithTag("activity-status-filter").performScrollTo().performClick()
                     onNodeWithTag("status-PENDING").performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Search activity"))
+                    onNodeWithTag("activity-page").performScrollToNode(hasTestTag("activity-search"))
                     waitUntil(
                         timeoutMillis = 10_000,
-                    ) { onAllNodesWithText("1 activities", substring = true).fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Status: Pending ▾"))
+                    ) { onAllNodesWithText("1 activities · matching filters").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithTag("activity-page").performScrollToNode(hasText("Status: Pending ▾"))
                     onNodeWithText("Status: Pending ▾").assertIsDisplayed()
                 }
             }
@@ -280,11 +281,12 @@ class ActivityUiTest {
                     runDesktopComposeUiTest(width = 800, height = 900) {
                         setContent { ValrootApp(app, host) }
                         waitUntil(timeoutMillis = 10_000) {
-                            onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty() &&
-                                onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
+                            onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty()
                         }
                         onNodeWithTag("model-PORTFOLIO").performClick()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-history").fetchSemanticsNodes().isNotEmpty() }
                         onNodeWithTag("portfolio-history").performScrollTo().performClick()
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("activity-page").fetchSemanticsNodes().isNotEmpty() }
                         onNodeWithTag("history-add").performClick()
                         onNodeWithTag("choose-manual").performScrollTo().performClick()
                         onNode(hasText("Deposit") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
@@ -390,20 +392,15 @@ class ActivityUiTest {
                 }
                 runDesktopComposeUiTest(width = 1440, height = 1000) {
                     setContent { ValrootApp(app, host) }
+                    openActivity(timeoutMillis = 30_000)
                     waitUntil(
                         timeoutMillis = 30_000,
-                    ) { hasSettingsNavigation() }
-                    openAdvancedTools()
-                    waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("more-ACTIVITY").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("more-ACTIVITY").performClick()
-                    waitUntil(
-                        timeoutMillis = 30_000,
-                    ) { onAllNodesWithText("10004 activities", substring = true).fetchSemanticsNodes().isNotEmpty() }
-                    assertTrue(onAllNodesWithText("Deposit").fetchSemanticsNodes().size <= 51)
+                    ) { onAllNodesWithText("10004 activities · matching filters").fetchSemanticsNodes().isNotEmpty() }
+                    assertTrue(onAllNodesWithText("Deposit").fetchSemanticsNodes().size in 1..50)
                     onNodeWithText("Search activity").performTextInput("bulk-09999")
                     waitUntil(
                         timeoutMillis = 30_000,
-                    ) { onAllNodesWithText("1 activities", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                    ) { onAllNodesWithText("1 activities · matching filters").fetchSemanticsNodes().isNotEmpty() }
                     assertEquals(1, app.snapshot(ActivityFilter(search = "bulk-09999")).activityTotal)
                 }
                 println("10,000-activity seed, projection, paginated render and search: ${(System.nanoTime() - started) / 1_000_000} ms")
@@ -420,18 +417,11 @@ class ActivityUiTest {
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 1440, height = 1000) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty() &&
-                            onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty()
-                    }
-                    openAdvancedTools()
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Advanced tools").onLast().performClick()
-                    onNodeWithTag("more-ACTIVITY").performClick()
+                    openActivity()
                     onNodeWithText("Search activity").performTextInput("demo-deposit")
                     waitUntil(
                         timeoutMillis = 10_000,
-                    ) { onAllNodesWithText("1 activities", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                    ) { onAllNodesWithText("1 activities · matching filters").fetchSemanticsNodes().isNotEmpty() }
                     onNode(hasText("Deposit") and hasText("+1.25 BTC")).performClick()
                     onNodeWithTag("activity-correct").performScrollTo().performClick()
                     onNodeWithText("Label").performTextInput("Reviewed deposit")
@@ -441,9 +431,9 @@ class ActivityUiTest {
                     onNodeWithText("Search activity").performTextReplacement("Reviewed deposit")
                     waitUntil(
                         timeoutMillis = 10_000,
-                    ) { onAllNodesWithText("1 activities", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                    ) { onAllNodesWithText("1 activities · matching filters").fetchSemanticsNodes().isNotEmpty() }
                     openInsights()
-                    onNodeWithText("Cost basis records, classification and export").performScrollTo().performClick()
+                    onNodeWithTag("insights-accounting-action").performScrollTo().performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasText("↓  Export all active activity CSV"))
                     onNodeWithText("↓  Export all active activity CSV").performClick()
                     waitUntil(timeoutMillis = 10_000) { host.exported != null }

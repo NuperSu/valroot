@@ -99,6 +99,7 @@ internal fun ColumnScope.ModelPortfolioPages(
     onWifi: (Boolean) -> Unit,
     onAccountChanged: () -> Unit,
     onAccountTool: (AccountTool) -> Unit,
+    onAccountProviderAccess: (() -> Unit)? = null,
     onAdd: () -> Unit = {},
     onNewPortfolio: () -> Unit = {},
     onConnectBitcoin: () -> Unit,
@@ -488,6 +489,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                 onAdvanced,
                 onAccountChanged,
                 onAccountTool,
+                onProviderAccess = onAccountProviderAccess,
             )
         }
         Page.SETTINGS if settingsContent != null -> settingsContent(onAdvanced)

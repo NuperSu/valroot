@@ -60,7 +60,7 @@ class SyncUiTest {
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Sync needs attention").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("Connections →").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("ALL CONNECTIONS").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("settings-connections-help").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("Sync needs attention").assertDoesNotExist()
                 }
             }

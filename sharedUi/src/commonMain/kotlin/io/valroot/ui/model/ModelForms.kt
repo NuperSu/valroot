@@ -35,8 +35,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -352,13 +359,24 @@ fun ModelTransactionDialog(
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val wide = maxWidth >= 850.dp
                 Surface(
-                    if (wide) Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(.9f) else Modifier.fillMaxSize(),
+                    (if (wide) Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(.9f) else Modifier.fillMaxSize())
+                        .onPreviewKeyEvent {
+                            if (it.key != Key.Escape) {
+                                false
+                            } else {
+                                if (it.type == KeyEventType.KeyDown) actions.onClose()
+                                true
+                            }
+                        },
                     color = c.background,
                 ) {
                     Column(Modifier.padding(18.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                            TextButton(onClick = actions.onClose) { Text("Close") }
+                            TextButton(
+                                onClick = actions.onClose,
+                                modifier = Modifier.semantics { contentDescription = "Close" },
+                            ) { Text("Close") }
                         }
                         body(wide)
                     }

@@ -1,10 +1,12 @@
 package io.valroot.ui
 
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.ledger.Activity
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityRepository
@@ -27,7 +30,11 @@ import io.valroot.core.model.AtomicAmount
 import io.valroot.core.model.EventId
 import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.SourceRecordId
+import io.valroot.core.model.TrackingTargetId
 import io.valroot.core.onboarding.OnboardingAction
+import io.valroot.core.ownership.TargetIdentity
+import io.valroot.core.ownership.TargetRole
+import io.valroot.core.ownership.TrackingTarget
 import io.valroot.core.reconcile.ClassificationRule
 import io.valroot.core.reconcile.LinkState
 import io.valroot.core.storage.BundledSqliteDatabase
@@ -49,27 +56,13 @@ class AccountsUiTest {
                         .ownership.accounts
                         .single()
                         .id
-                app.accounts.saveTarget(
-                    io.valroot.core.ownership.TrackingTarget(
-                        io.valroot.core.model
-                            .TrackingTargetId("source-test"),
-                        account,
-                        io.valroot.core.ownership.TargetIdentity(
-                            io.valroot.core.model
-                                .NetworkId("bitcoin-mainnet"),
-                            "address",
-                            "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-                        ),
-                        io.valroot.core.ownership.TargetRole.LEAF,
-                        "Test source",
-                    ),
-                )
+                app.addWatchedFixture(account)
                 runDesktopComposeUiTest(width = 1000, height = 900) {
                     setContent { ValrootApp(app, host) }
-                    openAdvancedTools()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Main").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Accounts").onLast().performClick()
+                    openAccountsDestination()
+                    openListedAccount("account-${account.value}")
+                    onNodeWithText("More account tools").performScrollTo().performClick()
+                    onNodeWithText("Owners and address groups").performScrollTo().performClick()
                     onNodeWithTag("page-content").performScrollToNode(hasText("View scan details"))
                     onNodeWithText("View scan details").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("No saved fetch job").fetchSemanticsNodes().isNotEmpty() }
@@ -86,25 +79,34 @@ class AccountsUiTest {
             TestHost().use { host ->
                 val app = PortfolioApplication(db) { System.currentTimeMillis() }
                 app.demo.seed()
+                val account =
+                    app
+                        .snapshot()
+                        .ownership.accounts
+                        .single()
+                app.addWatchedFixture(account.id)
                 val original = app.snapshot()
-                val account = original.ownership.accounts.single()
+                assertTrue(
+                    original.ownership.targets
+                        .single()
+                        .enabled,
+                )
                 val originalRows = db.query("SELECT COUNT(*) FROM ledger_activities").single().single()
                 runDesktopComposeUiTest(width = 360, height = 800) {
                     setContent { ValrootApp(app, host) }
-                    waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty()
-                    }
-                    openAdvancedTools()
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Accounts").onLast().performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Watch-only accounts"))
-                    onNodeWithText("Watch-only accounts").assertIsDisplayed()
-                    val archiveTag = "archive-account-${account.id.value}"
-                    onNodeWithTag("page-content").performScrollToNode(hasTestTag(archiveTag))
-                    onNodeWithTag(archiveTag).performScrollTo().assertIsEnabled().performClick()
-                    onNodeWithText("Archive ${account.label}?").assertIsDisplayed()
-                    onNodeWithText("This does not delete the account or its history.", substring = true).assertIsDisplayed()
-                    onNodeWithText("Keep account").performClick()
+                    openAccountsDestination()
+                    onNodeWithText("Your accounts").performScrollTo().assertIsDisplayed()
+                    val accountTag = "account-${account.id.value}"
+                    openListedAccount(accountTag)
+                    val archiveAction = onNodeWithTag("account-archive-action")
+                    archiveAction
+                        .performScrollTo()
+                        .assertIsEnabled()
+                        .assertTextContains("Archive account")
+                        .performClick()
+                    onNodeWithText("Archive account?").assertIsDisplayed()
+                    onNodeWithText("Saved history and treatments are retained.", substring = true).assertIsDisplayed()
+                    onNodeWithText("Cancel").performClick()
                     assertTrue(
                         "valroot:archived" !in
                             app
@@ -113,47 +115,55 @@ class AccountsUiTest {
                                 .single()
                                 .tags,
                     )
-                    onNodeWithTag(archiveTag).performClick()
-                    onNodeWithTag("confirm-archive-account").performClick()
+                    archiveAction.performClick()
+                    onNodeWithTag("confirm-account-archive").performClick()
                     waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("Archived accounts").fetchSemanticsNodes().isNotEmpty()
-                    }
-                    assertTrue(
                         "valroot:archived" in
                             app
                                 .snapshot()
                                 .ownership.accounts
                                 .single()
-                                .tags,
-                    )
+                                .tags &&
+                            onAllNodesWithText("Archived · history retained", substring = true).fetchSemanticsNodes().isNotEmpty()
+                    }
                     assertTrue(
-                        app
+                        !app
                             .snapshot()
                             .ownership.targets
-                            .none { it.enabled },
+                            .single()
+                            .enabled,
                     )
                     assertEquals(originalRows, db.query("SELECT COUNT(*) FROM ledger_activities").single().single())
                     waitUntil(timeoutMillis = 10_000) {
-                        onAllNodesWithText("Account archived; saved history retained").fetchSemanticsNodes().isNotEmpty()
+                        onAllNodesWithText("Account updated; saved history retained").fetchSemanticsNodes().isNotEmpty()
                     }
-                    val restoreTag = "restore-account-${account.id.value}"
-                    onNodeWithTag("page-content").performScrollToNode(hasTestTag(restoreTag))
-                    onNodeWithTag(restoreTag).performScrollTo().assertIsDisplayed().assertIsEnabled()
-                    onNodeWithText("Account archived; saved history retained").assertIsDisplayed()
-                    val restoreBounds = onNodeWithTag(restoreTag).fetchSemanticsNode().boundsInRoot
+                    openListedAccount(accountTag)
+                    val restore =
+                        archiveAction.performScrollTo().assertIsEnabled().assertIsDisplayed().assertTextContains(
+                            "Restore account",
+                        )
+                    onNodeWithText("Account updated; saved history retained").assertIsDisplayed()
+                    val restoreBounds = restore.fetchSemanticsNode().boundsInRoot
                     val snackbarBounds = onNodeWithTag("status-message").fetchSemanticsNode().boundsInRoot
                     assertTrue(restoreBounds.bottom <= snackbarBounds.top, "Restore must remain above the active status message")
-                    onNodeWithTag(restoreTag).performClick()
+                    restore.performClick()
+                    onNodeWithText("Restore account?").assertIsDisplayed()
+                    onNodeWithTag("confirm-account-archive").performClick()
                     waitUntil(timeoutMillis = 10_000) {
                         check(
-                            onAllNodesWithText("Could not save. Check your input and available storage, then try again.")
-                                .fetchSemanticsNodes()
-                                .isEmpty(),
+                            onAllNodesWithText("Could not change the account. Saved history is retained.").fetchSemanticsNodes().isEmpty(),
                         ) { "Restore was rejected by the save operation" }
-                        onAllNodesWithText("Archived accounts").fetchSemanticsNodes().isEmpty()
+                        "valroot:archived" !in
+                            app
+                                .snapshot()
+                                .ownership.accounts
+                                .single()
+                                .tags &&
+                            onAllNodesWithTag(accountTag).fetchSemanticsNodes().isNotEmpty()
                     }
                     assertEquals(original.ownership, app.snapshot().ownership)
                     assertEquals(originalRows, db.query("SELECT COUNT(*) FROM ledger_activities").single().single())
+                    onNodeWithText("Account and sync tools").performScrollTo().performClick()
                     onNodeWithTag("workspace-menu").performClick()
                     onAllNodesWithText("Advanced tools").onLast().performClick()
                     onNodeWithTag("more-ACCOUNTS").assertIsDisplayed().performClick()
@@ -173,23 +183,70 @@ class AccountsUiTest {
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 360, height = 800) {
                     setContent { ValrootApp(app, host) }
-                    openAdvancedTools()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Opening your portfolio").fetchSemanticsNodes().isEmpty() }
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Advanced tools").onLast().performClick()
-                    onNodeWithTag("more-ACCOUNTS").performClick()
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Archive account"))
-                    onNodeWithText("Archive account").performScrollTo().performClick()
-                    onNodeWithTag("confirm-archive-account").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Archived accounts").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
+                    openConnections()
+                    val accountTag = "connection-${app.snapshot().ownership.accounts.single().id.value}"
+                    openListedAccount(accountTag)
+                    onNodeWithTag("account-archive-action").performScrollTo().assertTextContains("Archive account").performClick()
+                    onNodeWithTag("confirm-account-archive").performClick()
+                    waitUntil(timeoutMillis = 10_000) {
+                        "valroot:archived" in
+                            app
+                                .snapshot()
+                                .ownership.accounts
+                                .single()
+                                .tags &&
+                            onAllNodesWithText("Archived").fetchSemanticsNodes().isNotEmpty()
+                    }
                     assertEquals(0, app.snapshot().activityTotal)
-                    onNodeWithTag("page-content").performScrollToNode(hasText("Restore account"))
-                    onNodeWithText("Restore account").performScrollTo().assertIsEnabled().performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Account restored").fetchSemanticsNodes().isNotEmpty() }
+                    openListedAccount(accountTag)
+                    onNodeWithTag("account-archive-action")
+                        .performScrollTo()
+                        .assertIsEnabled()
+                        .assertTextContains("Restore account")
+                        .performClick()
+                    onNodeWithTag("confirm-account-archive").performClick()
+                    waitUntil(timeoutMillis = 10_000) {
+                        "valroot:archived" !in
+                            app
+                                .snapshot()
+                                .ownership.accounts
+                                .single()
+                                .tags &&
+                            onAllNodesWithTag(accountTag).fetchSemanticsNodes().isNotEmpty()
+                    }
                     assertEquals(4, app.snapshot().activityTotal)
                 }
             }
         }
+    }
+
+    private fun PortfolioApplication.addWatchedFixture(account: AccountId) {
+        accounts.saveTarget(
+            TrackingTarget(
+                TrackingTargetId("source-test"),
+                account,
+                TargetIdentity(BITCOIN_MAINNET, "address", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"),
+                TargetRole.LEAF,
+                "Test source",
+            ),
+        )
+    }
+
+    private fun ComposeUiTest.openAccountsDestination() {
+        waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
+        if (onAllNodesWithTag("model-ACCOUNTS").fetchSemanticsNodes().isNotEmpty()) {
+            onNodeWithTag("model-ACCOUNTS").assertIsDisplayed().performClick()
+        } else {
+            openSettings()
+            openSettingsRow("more-accounts")
+        }
+    }
+
+    private fun ComposeUiTest.openListedAccount(tag: String) {
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+        onNodeWithTag("account-detail-page").assertExists()
     }
 
     @Test

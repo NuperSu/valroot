@@ -109,7 +109,7 @@ class ModelProductionCaptureTest {
                         onNodeWithTag("transaction-details").performScrollTo().performClick()
                         onNodeWithText("Notes").performScrollTo()
                         capture("manual-bottom")
-                        onNodeWithContentDescription("Close").performClick()
+                        onNodeWithText("Back").performClick()
                         openInsights()
                         capture("insights")
                         for (heading in listOf(

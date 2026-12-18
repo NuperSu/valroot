@@ -20,7 +20,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -146,7 +145,7 @@ class ModelWorkspaceRestorationTest {
                     // The market price fills in; without it the sell is incomplete.
                     onNodeWithTag("transaction-price").performScrollTo().performTextReplacement("")
                     onNodeWithTag("preview-save-transaction").assertIsNotEnabled()
-                    onNodeWithContentDescription("Close").performClick()
+                    onNodeWithText("Back").performClick()
                     onNodeWithTag("add-transaction").performClick()
                     onNodeWithTag("choose-manual").performScrollTo().performClick()
                     onNodeWithText("1.25").performScrollTo().assertIsDisplayed()
@@ -254,8 +253,9 @@ class ModelWorkspaceRestorationTest {
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("portfolio-history").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("portfolio-history").performScrollTo().performClick()
-                    onNodeWithTag("model-back").assertIsDisplayed()
+                    onNodeWithTag("model-ACTIVITY").assertIsSelected()
                     onNodeWithText("Search activity").assertIsDisplayed()
+                    onNodeWithTag("activity-filters-toggle").performClick()
                     onNodeWithText("Account", useUnmergedTree = true).assertIsDisplayed()
                     onNodeWithText("Status", useUnmergedTree = true).assertIsDisplayed()
                     onNodeWithTag("model-PORTFOLIO").performClick()
@@ -401,26 +401,26 @@ class ModelWorkspaceRestorationTest {
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 1200, height = 900) {
                     setContent { ValrootApp(app, host) }
-                    onNodeWithTag("model-MAIN").performSemanticsAction(SemanticsActions.RequestFocus)
-                    onNodeWithTag("model-MAIN").assertIsFocused().performKeyInput {
+                    onNodeWithTag("model-PORTFOLIO").performSemanticsAction(SemanticsActions.RequestFocus)
+                    onNodeWithTag("model-PORTFOLIO").assertIsFocused().performKeyInput {
                         keyDown(Key.Tab)
                         keyUp(Key.Tab)
                     }
-                    onNodeWithTag("model-PORTFOLIO").assertIsFocused().performKeyInput {
+                    onNodeWithTag("model-MAIN").assertIsFocused().performKeyInput {
                         keyDown(Key.Enter)
                         keyUp(Key.Enter)
                     }
-                    onNodeWithTag("model-PORTFOLIO").assertIsSelected().performKeyInput {
+                    onNodeWithTag("model-MAIN").assertIsSelected().performKeyInput {
                         keyDown(Key.ShiftLeft)
                         keyDown(Key.Tab)
                         keyUp(Key.Tab)
                         keyUp(Key.ShiftLeft)
                     }
-                    onNodeWithTag("model-MAIN").assertIsFocused().performKeyInput {
+                    onNodeWithTag("model-PORTFOLIO").assertIsFocused().performKeyInput {
                         keyDown(Key.Enter)
                         keyUp(Key.Enter)
                     }
-                    onNodeWithTag("model-MAIN").assertIsSelected()
+                    onNodeWithTag("model-PORTFOLIO").assertIsSelected()
                 }
             }
         }

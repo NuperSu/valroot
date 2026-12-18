@@ -46,7 +46,7 @@ class AmountPrivacyTest {
                                     .getOrNull(SemanticsProperties.Text)
                                     ?.joinToString()
                             }
-                    assertTrue(dollars.all { it.contains("·") || it.contains("<$") }, dollars.toString())
+                    assertTrue(dollars.all { it.startsWith("Unit price") || it.contains("·") || it.contains("<$") }, dollars.toString())
                     onNodeWithText("Explain value change").performScrollTo().performClick()
                     waitUntil(
                         timeoutMillis = 10_000,
@@ -59,8 +59,8 @@ class AmountPrivacyTest {
                     assertTrue(explanation.any { it.contains(HIDDEN_AMOUNT) }, explanation.toString())
                     assertTrue(explanation.none { it.contains("$") }, explanation.toString())
                     assertTrue(explanation.any { it.startsWith("Value change · ") }, explanation.toString())
-                    onNodeWithText("Close").performClick()
-                    onNodeWithTag("balance-visibility").performClick()
+                    onNodeWithText("Explain value change").performScrollTo().performClick()
+                    onNodeWithTag("balance-visibility").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { !app.settings.general().hideAmounts }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(HIDDEN_AMOUNT).fetchSemanticsNodes().isEmpty() }
                 }

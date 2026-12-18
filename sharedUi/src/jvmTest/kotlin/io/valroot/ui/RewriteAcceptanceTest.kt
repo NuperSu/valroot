@@ -8,13 +8,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -91,7 +90,7 @@ class RewriteAcceptanceTest {
                         capture("manual-buy")
                         onNodeWithText("Sell").performScrollTo().performClick()
                         capture("manual-sell")
-                        onNodeWithContentDescription("Close").performClick()
+                        onNodeWithText("Back").performClick()
                         openInsights()
                         capture("insights")
                         onNodeWithTag("model-content").performScrollToNode(hasText("Cost basis and gains"))
@@ -122,7 +121,7 @@ class RewriteAcceptanceTest {
                     onNodeWithTag("portfolio-history").performScrollTo().performClick()
                     onNodeWithTag("history-add").performClick()
                     onNodeWithTag("choose-manual").performScrollTo().performClick()
-                    onNode(hasText("Deposit") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+                    onNode(hasText("Deposit") and hasAnyAncestor(hasTestTag("workflow-screen"))).performScrollTo().performClick()
                     onNodeWithText("Amount (Deposit)").performScrollTo().performTextInput("0.000000001")
                     onNodeWithTag("preview-save-transaction").assertIsNotEnabled()
                     assertEquals(before, app.snapshot().activityTotal)
@@ -214,6 +213,7 @@ class RewriteAcceptanceTest {
                     openSettings()
                     openSettingsRow("settings-data")
                     openSettingsRow("settings-history")
+                    onNodeWithTag("activity-filters-toggle").performScrollTo().performClick()
                     onNodeWithTag("activity-kind-filter").performScrollTo().performClick()
                     onNodeWithTag("kind-DEPOSIT").performClick()
                     onNodeWithTag("history-add").performClick()

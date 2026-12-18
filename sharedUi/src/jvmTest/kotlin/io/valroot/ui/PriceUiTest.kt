@@ -77,10 +77,12 @@ class PriceUiTest {
                 runDesktopComposeUiTest(width = 360, height = 800) {
                     setContent { ValrootApp(app, host) }
                     onNodeWithTag("model-PORTFOLIO").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("1 asset uses stale prices").fetchSemanticsNodes().isNotEmpty() }
-                    onNodeWithText("1 asset uses stale prices").performScrollTo().assertIsDisplayed()
+                    waitUntil(
+                        timeoutMillis = 10_000,
+                    ) { onAllNodesWithText("1 asset uses stale prices", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithText("1 asset uses stale prices", substring = true).performScrollTo().assertIsDisplayed()
                     onNodeWithTag("coin-BTC").performScrollTo().performClick()
-                    onNodeWithText("Valuation quote · saved override", substring = true).assertIsDisplayed()
+                    onNodeWithText("Valuation quote · saved override", substring = true).performScrollTo().assertIsDisplayed()
                 }
             }
         }
