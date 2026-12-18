@@ -6,10 +6,12 @@ import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.OwnerId
+import io.valroot.core.model.PortfolioId
 import io.valroot.core.model.Rational
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.AccountKind
 import io.valroot.core.ownership.Owner
+import io.valroot.core.ownership.Portfolio
 import io.valroot.core.reconcile.LinkState
 import io.valroot.core.storage.BundledSqliteDatabase
 import kotlin.test.Test
@@ -140,6 +142,38 @@ class TransferLinkAccountingTest {
             assertEquals(11 * day, lot.acquiredAt)
             assertTrue(report.disposals.none { it.asset == coin })
             assertEquals(Rational.fromDecimal(ExactDecimal.parse("40.25")), report.lots.single { it.asset == coin }.basis)
+
+            val walletOnly = PortfolioId("wallet-only")
+            val exchangeOnly = PortfolioId("exchange-only")
+            app.accounts.savePortfolio(Portfolio(walletOnly, "Wallet", "USD", accountIds = setOf(wallet)))
+            app.accounts.savePortfolio(Portfolio(exchangeOnly, "Exchange", "USD", accountIds = setOf(exchange)))
+            app.transactions.saveTransaction(draft("sold-on-chain", TransactionType.SELL, token, "60.25", 21, wallet, price = "2"))
+            val sale =
+                app.accounting
+                    .report(walletOnly)
+                    .report.disposals
+                    .single()
+            assertEquals(Rational.fromDecimal(ExactDecimal.parse("60.25")), sale.gain)
+            assertEquals(coin, sale.consumed.single().acquisitionAsset)
+            assertEquals(setOf(ActivityId("buy")), app.accounting.consumedAcquisitions(listOf(sale), walletOnly).keys)
+
+            // Invalid acquisition history on the exchange makes the wallet's lot and sale unavailable, not a new
+            // acquisition at receipt. The relevant acquisition remains diagnosable through a filtered portfolio.
+            val buy = ActivityId("buy")
+            val originalBuy = app.accounting.treatments(buy)
+            db.execute("UPDATE accounting_treatments SET quote_asset=NULL WHERE activity_id='buy' AND kind='ACQUIRE'")
+            val walletGap = app.accounting.report(walletOnly)
+            assertEquals(listOf(buy), walletGap.invalidTreatments)
+            assertTrue(walletGap.report.disposals.none { it.asset == token })
+            app.accounting.saveTreatments(buy, originalBuy)
+
+            // Conversely a broken destination inventory cannot make its earlier transfer leave a phantom open
+            // balance at the exchange. Unrelated USD remains eligible for accounting.
+            db.execute("UPDATE accounting_treatments SET kind='invalid' WHERE activity_id='odd'")
+            val exchangeGap = app.accounting.report(exchangeOnly)
+            assertEquals(listOf(ActivityId("odd")), exchangeGap.invalidTreatments)
+            assertTrue(exchangeGap.report.lots.none { it.asset == coin })
+            assertTrue(exchangeGap.report.disposals.any { it.asset == usd })
 
             // A link between different amounts is refused.
             app.transactions.setDecision(ActivityId("out"), ActivityId("odd"), LinkState.ACCEPTED)

@@ -98,6 +98,8 @@ data class Lot(
     val basis: Rational?,
     val opening: Boolean,
     val acquisitionActivityId: ActivityId? = null,
+    /** May differ from [asset] after an exchange-to-chain transfer of the same coin. */
+    val acquisitionAsset: AssetId? = null,
 )
 
 data class Consumption(
@@ -105,6 +107,7 @@ data class Consumption(
     val quantity: ExactInteger,
     val basis: Rational?,
     val acquisitionActivityId: ActivityId? = null,
+    val acquisitionAsset: AssetId? = null,
 )
 
 data class DisposalReport(
@@ -309,6 +312,7 @@ object FifoAccounting {
                             action.totalCost?.amount,
                             action.opening,
                             action.activityId,
+                            action.asset,
                         ),
                     )
                 }
@@ -317,7 +321,10 @@ object FifoAccounting {
                     require(owners.containsKey(action.account))
                     val averageBasis = averages[action.account to action.asset]?.basisFor(action.quantity)
                     val taken = take(action.account, action.asset, action.quantity)
-                    val consumed = taken.map { (lot, qty, basis) -> Consumption(lot?.id, qty, basis, lot?.acquisitionActivityId) }
+                    val consumed =
+                        taken.map { (lot, qty, basis) ->
+                            Consumption(lot?.id, qty, basis, lot?.acquisitionActivityId, lot?.acquisitionAsset)
+                        }
                     val basis =
                         when {
                             method == CostBasisMethod.AVERAGE -> averageBasis
@@ -379,6 +386,7 @@ object FifoAccounting {
                                 basis,
                                 lot?.opening ?: false,
                                 lot?.acquisitionActivityId,
+                                lot?.acquisitionAsset,
                             ),
                         )
                     }

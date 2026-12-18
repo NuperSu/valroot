@@ -79,7 +79,7 @@ class AccountingService internal constructor(
                     .flatMap { disposal ->
                         val owner = owners[disposal.account] ?: return@flatMap emptyList()
                         disposal.consumed.mapNotNull { part ->
-                            part.acquisitionActivityId?.let { it to (owner to disposal.asset) }
+                            part.acquisitionActivityId?.let { it to (owner to (part.acquisitionAsset ?: disposal.asset)) }
                         }
                     }.groupBy({ it.first }, { it.second })
             context.boundedLedger.withActivities { _, _, resolve ->
@@ -278,9 +278,6 @@ class AccountingService internal constructor(
                                 .map { it.amount.assetId }
                         }.toSet()
 
-                // Missing or invalid inventory in the owner/asset pool can block lots transferred into selected accounts.
-                fun affectsSelection(activity: Activity) = ownerAssets(activity).any { it in selectedAssets }
-
                 val incompleteAssets = mutableSetOf<AssetId>()
                 // An accepted transfer link between two of this owner's accounts moves lots instead of disposing and
                 // re-acquiring them, when the outgoing side is a disposal and the incoming side an acquisition.
@@ -311,6 +308,30 @@ class AccountingService internal constructor(
                     }
                 val linkedOut = linked.associateBy { it.outgoingActivity to it.outgoingEvent }
                 val linkedIn = linked.map { it.incomingActivity to it.incomingEvent }.toSet()
+                val continuity = mutableMapOf<AssetId, MutableSet<AssetId>>()
+                for (link in linked) {
+                    val from =
+                        byId
+                            .getValue(link.outgoingActivity)
+                            .activity.movements
+                            .first { it.id == link.outgoingEvent }
+                            .amount.assetId
+                    val to =
+                        byId
+                            .getValue(link.incomingActivity)
+                            .activity.movements
+                            .first { it.id == link.incomingEvent }
+                            .amount.assetId
+                    if (from != to) {
+                        continuity.getOrPut(from) { mutableSetOf() }.add(to)
+                        continuity.getOrPut(to) { mutableSetOf() }.add(from)
+                    }
+                }
+                val relevantAssets = connectedAssets(continuity, selectedAssets)
+
+                // Both representations participate in one inventory when lots move between them.
+                fun affectsSelection(activity: Activity) = ownerAssets(activity).any { it in relevantAssets }
+
                 confirmed.forEach { entry ->
                     val activity = entry.activity
                     try {
@@ -429,6 +450,7 @@ class AccountingService internal constructor(
                                 asset in priced,
                             )[priceAt]
                         }
+                val unavailable = connectedAssets(continuity, incompleteAssets)
                 val usableActions =
                     actions.filter { action ->
                         val asset =
@@ -437,7 +459,7 @@ class AccountingService internal constructor(
                                 is AccountingAction.Disposal -> action.asset
                                 is AccountingAction.Transfer -> action.asset
                             }
-                        asset !in incompleteAssets
+                        asset !in unavailable
                     }
                 // Provisional order still produces figures; orderingUncertain records the affected activities.
                 orderingUncertain.addAll(ownerOrderingUncertain)
@@ -532,6 +554,22 @@ class AccountingService internal constructor(
         }
 
     private companion object {
+        /** An unusable leg must not leave active lots behind on the other side of an equivalent-asset move. */
+        fun connectedAssets(
+            neighbors: Map<AssetId, Set<AssetId>>,
+            seeds: Set<AssetId>,
+        ): Set<AssetId> {
+            if (neighbors.isEmpty() || seeds.isEmpty()) return seeds
+            val visited = seeds.toMutableSet()
+            val pending = ArrayDeque(seeds)
+            while (pending.isNotEmpty()) {
+                neighbors[pending.removeFirst()].orEmpty().forEach { next ->
+                    if (visited.add(next)) pending.addLast(next)
+                }
+            }
+            return visited
+        }
+
         /** Roles whose default value comes from the record itself (trade legs, fees, rewards), not an estimate. */
         val RECORDED_VALUE_ROLES =
             setOf(

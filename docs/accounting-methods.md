@@ -18,7 +18,9 @@ chain order nor a known cross-source order is available, the report flags affect
 - An internal transfer moves the original lot age and allocated cost without realizing a sale. Previously separated
   records need a confirmed same-owner match. When an exchange and chain representation of the same coin use
   different decimals, all arriving atomic units reconcile; basis from a sent fraction too small to represent in the
-  destination is assigned to the next arriving slice.
+  destination is assigned to the next arriving slice. A subsequent sale still refers to the acquisition of the
+  original representation. Invalid inventory on either side leaves the connected basis unavailable, not a phantom
+  open balance in the source account.
 - A two-sided swap has one value for the outgoing proceeds and incoming cost. Valroot uses the known currency leg,
   otherwise the recorded historical price of the asset given, then the asset received. Missing prices remain unknown.
 - Saved values recorded in another currency use a fresh saved rate at the event date. The report tries a direct
