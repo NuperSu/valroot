@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -192,6 +193,7 @@ fun ModelInteractiveChart(
     tint: Color = MaterialTheme.colorScheme.primary,
     falling: Color = MaterialTheme.colorScheme.error,
     smooth: Boolean = false,
+    onCursorTime: ((Long) -> Unit)? = null,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val known = remember(data.values) { data.known }
@@ -209,6 +211,20 @@ fun ModelInteractiveChart(
     var keyboardSelection by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val slots = if (candleMode) candles.size else data.values.size
+    val cursorCallback by rememberUpdatedState(onCursorTime)
+
+    fun reportCursor(index: Int) {
+        data.times.getOrNull(index)?.let { cursorCallback?.invoke(it) }
+    }
+
+    fun selectCursor(
+        index: Int,
+        notify: Boolean = true,
+    ) {
+        if (selected == index) return
+        selected = index
+        if (notify) reportCursor(index)
+    }
 
     fun y(
         value: Double,
@@ -285,7 +301,7 @@ fun ModelInteractiveChart(
                             false
                         } else {
                             keyboardSelection = true
-                            selected = next
+                            selectCursor(next)
                             true
                         }
                     }
@@ -305,16 +321,18 @@ fun ModelInteractiveChart(
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull() ?: continue
 
-                                fun select() {
+                                fun select(notify: Boolean = true) {
                                     if (slots < 2 || size.width < 1) return
                                     keyboardSelection = false
                                     val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                                    selected =
+                                    selectCursor(
                                         if (candleMode) {
                                             (fraction * slots).toInt().coerceIn(0, slots - 1)
                                         } else {
                                             (fraction * (slots - 1)).roundToInt()
-                                        }
+                                        },
+                                        notify,
+                                    )
                                 }
                                 if (change.type != PointerType.Touch) {
                                     when (event.type) {
@@ -329,7 +347,7 @@ fun ModelInteractiveChart(
                                         origin = change.position
                                         scrubbing = false
                                         scrolling = false
-                                        select()
+                                        select(notify = false)
                                     }
                                     PointerEventType.Move ->
                                         if (change.pressed && !scrolling) {
@@ -348,6 +366,7 @@ fun ModelInteractiveChart(
                                             }
                                         }
                                     PointerEventType.Release -> {
+                                        if (origin != null && !scrolling) selected?.let(::reportCursor)
                                         selected = null
                                         origin = null
                                     }

@@ -48,6 +48,7 @@ class PortfolioApplication(
     val bitcoinWallets: BitcoinWalletService = BitcoinWalletService(ctx)
     val sources: SourceService = SourceService(ctx)
     val analytics: AnalyticsService = AnalyticsService(ctx)
+    val timeMachine: TimeMachineService = TimeMachineService(ctx)
     val accounting: AccountingService = AccountingService(ctx)
     val prices: PriceService = PriceService(ctx)
     val settings: SettingsService = SettingsService(ctx)

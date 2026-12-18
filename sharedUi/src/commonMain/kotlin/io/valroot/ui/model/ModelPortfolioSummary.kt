@@ -117,6 +117,7 @@ fun ModelPortfolioSummary(
             negative = ValrootColors.current.negative,
             selected = MaterialTheme.colorScheme.primary,
         ),
+    onChartCursorTime: ((Long) -> Unit)? = null,
 ) {
     val changeColor =
         when (state.changeTone) {
@@ -241,6 +242,7 @@ fun ModelPortfolioSummary(
                 tint = colors.positive,
                 falling = colors.negative,
                 smooth = state.smoothChart,
+                onCursorTime = onChartCursorTime,
             )
         } else if (state.showChart && state.chartPoints.count { it != null } >= 2) {
             Box(
