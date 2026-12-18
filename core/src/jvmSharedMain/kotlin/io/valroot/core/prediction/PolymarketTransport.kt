@@ -19,7 +19,7 @@ internal actual fun polymarketGet(path: String): String {
             200 -> return readCappedUtf8(connection.inputStream, 1_048_576, onChunk = {
                 if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
             }) { error("Polymarket response exceeded the page size limit.") }
-            429 -> error("Polymarket is rate-limiting requests. Try again later.")
+            429 -> throw PredictionRateLimited()
             else -> error("Polymarket could not open this page. Check the public wallet address and retry from page one.")
         }
     } catch (_: IOException) {

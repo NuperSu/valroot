@@ -17,6 +17,12 @@ Analysis includes an optional read-only lookup for a public Polymarket funding o
 
 Displayed marks and realized/unrealized figures are the provider's indicative USDC observations, not guaranteed proceeds or independent Valroot accounting. History, collateral, resolution, illiquidity, and protocol-specific combinations are not reconstructed locally. Positions and collateral are deliberately **never** added to the general ledger or net worth, preventing a duplicate against Polygon. This is not order placement, betting, an exchange account, or a tax export.
 
+## Device privacy and synchronization
+
+On Android 13 or later, Settings → Security can block screenshots and screen sharing for the activity. Recent Apps previews remain disabled regardless. Android 8–12 retain the secure window fallback because they do not separate Recents from screenshots. This is a per-device preference and is not database encryption. Never assume a compromised or privileged device honors window privacy.
+
+WebDAV still transfers encrypted snapshots. Unchanged remote versions can avoid a download; compatible independent fields merge and a recognized older remote snapshot requires review. New and previously unseen rollbacks cannot be proven with an ETag alone. Keep independent encrypted backup copies.
+
 ## Upgrade and rollback
 
 Test with an expendable copy and make an encrypted backup first. This expansion keeps the existing ledger formats. LIFO and HIFO add persisted accounting-method values, not new activity records or lots stored in the database. Older builds do not understand those two settings; switch back to FIFO or weighted average before running an older build. The public repo and its releases are unaffected.

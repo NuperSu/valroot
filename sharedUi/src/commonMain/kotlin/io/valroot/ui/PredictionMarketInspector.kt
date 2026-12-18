@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.prediction.PolymarketReader
 import io.valroot.core.prediction.PredictionPage
+import io.valroot.core.prediction.PredictionRateLimited
 import io.valroot.core.prediction.PredictionView
 import io.valroot.core.prediction.predictionTransportAvailable
 import kotlinx.coroutines.CancellationException
@@ -64,6 +65,8 @@ private fun PredictionMarketView(
                 page = withContext(host.dispatcher) { PolymarketReader().load(wallet, selected, cursor) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: PredictionRateLimited) {
+                error = "Polymarket is rate-limiting requests. Try again later."
             } catch (_: Exception) {
                 error = "Could not read this page. Retry the lookup, or verify the public funding address."
             } finally {

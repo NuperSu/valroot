@@ -12,6 +12,8 @@ import kotlinx.serialization.json.booleanOrNull
 
 enum class PredictionView { OPEN, CLOSED, ACTIVITY }
 
+class PredictionRateLimited : IllegalStateException("Polymarket is rate-limiting requests. Try again later.")
+
 data class PredictionPosition(
     val tokenId: String,
     val wallet: String,
@@ -72,7 +74,7 @@ class PolymarketReader(
         // These filters are not encoded in the service cursor and must remain on every page.
         val filter =
             when (view) {
-                PredictionView.ACTIVITY -> ""
+                PredictionView.ACTIVITY -> "&exclude_deposits_withdrawals=false"
                 PredictionView.OPEN -> "&status=OPEN&filter_amount=0&include_archived=true"
                 PredictionView.CLOSED -> "&status=CLOSED"
             }
