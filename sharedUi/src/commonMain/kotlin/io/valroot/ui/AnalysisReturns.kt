@@ -94,18 +94,23 @@ internal fun AnalysisReturns(
     AnalysisMetrics(
         "Investment performance",
         buildList {
-            add(ModelMetric(if (returns.complete) "Profit / loss after flows" else "Measured profit / loss", amount(returns.gain, true)))
-            add(
-                ModelMetric(
-                    if (returns.complete) "Money-weighted return" else "Measured money-weighted return",
-                    percent(returns.periodReturn),
-                ),
-            )
+            if (returns.gain != null) {
+                add(
+                    ModelMetric(
+                        if (returns.complete) "Profit / loss after flows" else "Measured profit / loss",
+                        amount(returns.gain, true),
+                    ),
+                )
+            }
+            if (returns.periodReturn != null) {
+                val label = if (returns.complete) "Money-weighted return" else "Measured money-weighted return"
+                add(ModelMetric(label, percent(returns.periodReturn)))
+            }
             if (returns.annualReturn != null) add(ModelMetric("Annualized XIRR", percent(returns.annualReturn)))
-            add(ModelMetric("Starting value", amount(returns.startValue)))
-            add(ModelMetric("Ending value", amount(returns.endValue)))
-            add(ModelMetric("Contributions", amount(returns.contributions)))
-            add(ModelMetric("Withdrawals", amount(returns.withdrawals)))
+            if (returns.startValue != null) add(ModelMetric("Starting value", amount(returns.startValue)))
+            if (returns.endValue != null) add(ModelMetric("Ending value", amount(returns.endValue)))
+            if (returns.contributions != null) add(ModelMetric("Contributions", amount(returns.contributions)))
+            if (returns.withdrawals != null) add(ModelMetric("Withdrawals", amount(returns.withdrawals)))
         },
         coverage,
         "analysis-investment-performance",
@@ -115,13 +120,13 @@ internal fun AnalysisReturns(
     val btc = result.bitcoin
     AnalysisMetrics(
         "Bitcoin benchmark",
-        listOf(
-            ModelMetric("BTC price change", percent(btc.marketPriceReturn)),
-            ModelMetric("Portfolio ending value", amount(btc.actualEndValue)),
-            ModelMetric("If invested in Bitcoin", amount(btc.matchedEndValue)),
-            ModelMetric("Portfolio minus benchmark", amount(btc.difference, true)),
-            ModelMetric("Difference vs benchmark", percent(btc.differenceRatio)),
-        ),
+        buildList {
+            if (btc.marketPriceReturn != null) add(ModelMetric("BTC price change", percent(btc.marketPriceReturn)))
+            if (btc.actualEndValue != null) add(ModelMetric("Portfolio ending value", amount(btc.actualEndValue)))
+            if (btc.matchedEndValue != null) add(ModelMetric("If invested in Bitcoin", amount(btc.matchedEndValue)))
+            if (btc.difference != null) add(ModelMetric("Portfolio minus benchmark", amount(btc.difference, true)))
+            if (btc.differenceRatio != null) add(ModelMetric("Difference vs benchmark", percent(btc.differenceRatio)))
+        },
         listOfNotNull(
             benchmarkStatusText(btc.marketStatus, true),
             benchmarkStatusText(btc.matchedStatus, false),

@@ -20,6 +20,20 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.NavigationDestination
 import io.valroot.core.application.NavigationPreferences
 import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.ledger.Activity
+import io.valroot.core.ledger.ActivityKind
+import io.valroot.core.ledger.ActivityStatus
+import io.valroot.core.ledger.Movement
+import io.valroot.core.ledger.MovementRole
+import io.valroot.core.market.PriceObservation
+import io.valroot.core.model.AccountId
+import io.valroot.core.model.ActivityId
+import io.valroot.core.model.AssetId
+import io.valroot.core.model.AtomicAmount
+import io.valroot.core.model.EventId
+import io.valroot.core.model.ExactDecimal
+import io.valroot.core.model.ExactInteger
+import io.valroot.core.model.Price
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.storage.BundledSqliteDatabase
 import java.io.File
@@ -65,6 +79,7 @@ class AnalysisExpansionUiTest {
                     val app = PortfolioApplication(db) { 1_800_000_000_000L }
                     app.settings.updateOnboarding(OnboardingAction.Skip)
                     app.demo.seed()
+                    addCapturePrices(app)
                     val captures = File("build/expansion-previews").apply { mkdirs() }
                     runDesktopComposeUiTest(width = w, height = h) {
                         fun capture(name: String) {
@@ -100,5 +115,40 @@ class AnalysisExpansionUiTest {
                 }
             }
         }
+    }
+
+    /** More complete synthetic history than the ordinary launch demo, so captures show verified figures as well as warnings. */
+    private fun addCapturePrices(app: PortfolioApplication) {
+        val now = app.clockMillis()
+        val day = 86_400_000L
+        val usd = AssetId("USD")
+        val btc = AssetId("bitcoin:btc")
+        for (days in 0..70) {
+            val at = now - day * days
+            val price = 64_000 - days * 185 + (days * 271 % 2_000)
+            app.prices.recordManual(
+                PriceObservation("fixture-btc-$days", Price(btc, usd, ExactDecimal.parse("$price")), null, at, at, true),
+            )
+        }
+        val entry =
+            Movement(
+                EventId("demo-cash-deposit-movement"),
+                AccountId("demo-wallet"),
+                AtomicAmount(usd, ExactInteger.parse("1000000")),
+                MovementRole.TRANSFER,
+            )
+        app.transactions.saveManualActivity(
+            Activity(
+                ActivityId("demo-cash-deposit"),
+                now - day * 65,
+                "demo-cash-deposit",
+                ActivityKind.DEPOSIT,
+                ActivityStatus.CONFIRMED,
+                listOf(entry),
+                emptySet(),
+                null,
+                manual = true,
+            ),
+        )
     }
 }
