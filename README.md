@@ -4,7 +4,7 @@ Valroot is a watch-only cryptocurrency portfolio tracker for Android, Linux, Win
 
 Track [Bitcoin addresses, public descriptors and xpub wallets](docs/bitcoin-wallets.md) through Esplora, [EVM addresses](docs/evm.md) through Alchemy, and [Solana SOL, fungible tokens and native staking](docs/solana.md) through Helius. Address discovery for descriptors and xpubs has a scan limit. [Connect Bybit, Binance or MEXC](docs/exchanges.md) with read-only API keys, or track Hyperliquid spot by public address. Valroot does not sign transactions or accept private keys.
 
-Valroot stores exact amounts in SQLite and keeps a versioned ledger with source records, ownership scopes, user corrections and reconciliation. It calculates historical holdings, values assets with saved prices, tracks FIFO lots and exports encrypted portable backups. See the [release limits and recovery instructions](docs/release.md), [Gate D audit](docs/gate-d-audit.md) and [roadmap status](docs/roadmap-status.md).
+Valroot stores exact amounts in SQLite and keeps a versioned ledger with source records, ownership scopes, user corrections and reconciliation. It calculates historical holdings, values assets with saved prices, tracks [cost basis](docs/accounting-methods.md) and exports encrypted portable backups. See the [release limits and recovery instructions](docs/release.md), [Gate D audit](docs/gate-d-audit.md) and [roadmap status](docs/roadmap-status.md).
 
 [Sync Android and desktop using your WebDAV server](docs/device-sync.md).
 

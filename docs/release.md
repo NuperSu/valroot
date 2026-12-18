@@ -44,9 +44,9 @@ New source families use the connector registry (`SourceConnector`).
 
 ## Accounting
 
-- FIFO or average cost (Settings › Portfolio) per owner, account and asset, in the portfolio currency. Average cost gives every lot in an account's pool the pool's average unit cost whenever coins leave, and an unknown cost in the pool makes the average unknown. Transfers between your own accounts, through reviewed links or links found from a shared on-chain transaction, keep each lot's cost and age; other arrivals and departures count at their market value at the time.
+- [FIFO, LIFO, HIFO or weighted average cost](accounting-methods.md) (Settings › Portfolio) per owner, account and asset, in the portfolio currency. Average cost gives every lot in an account's pool the pool's average unit cost whenever coins leave, and an unknown cost in the pool makes the average unknown. Transfers between your own accounts, through reviewed links or links found from a shared on-chain transaction, keep each lot's cost and age; other arrivals and departures count at their market value at the time.
 - Cost basis and gains stay unknown for unclassified transactions or transactions priced in another currency. You can choose to count rewards with zero cost.
-- Insights reports [cost basis and gains](insights.md) by FIFO or average cost. It does not apply tax-jurisdiction rules or prepare filings.
+- Insights reports [cost basis and gains](insights.md) using the selected method. It does not apply tax-jurisdiction rules or prepare filings.
 
 ## Notifications
 
@@ -71,7 +71,7 @@ Valroot checks alerts against CoinGecko's top-250 list every five minutes while 
 
 ## Known limits
 
-- The synthetic 100,000-transaction wallet completes Bitcoin refreshes, portfolio snapshots and chart samples under a 64 MiB JVM heap. Portfolio gains, FIFO accounting and detailed analytics can require more memory because they still replay the full history. See [large-wallet validation](validation.md#large-wallet-snapshot-and-history--2026-12-03).
+- The synthetic 100,000-transaction wallet completes Bitcoin refreshes, portfolio snapshots and chart samples under a 64 MiB JVM heap. Cost-basis reports and detailed analytics can require more memory because they still replay the full history. See [large-wallet validation](validation.md#large-wallet-snapshot-and-history--2026-12-03).
 - Duplicate decisions are honoured by holdings, accounting and export, but there is no screen to review duplicate suggestions; transfer links are reviewed in the transfer review.
 - Screen-reader labels, roles and 48 dp touch targets are tested on desktop, and every interactive element of the main Android screens has a spoken label; a full TalkBack walk-through on a phone has not been done. Charts give a spoken summary of their range, change, low and high (percentages only while amounts are hidden).
 - The Advanced-mode coin dialog keeps its unavailable Alerts and Order book tabs; the main coin page has working ones.
