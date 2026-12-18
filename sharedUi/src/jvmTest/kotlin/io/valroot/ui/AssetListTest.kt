@@ -10,8 +10,31 @@ import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class AssetListTest {
+    @Test
+    fun equalMissingCountsAreNotEqualCoverage() {
+        fun row(
+            id: String,
+            priced: Boolean,
+            units: String = "1",
+        ) = AssetValuation(
+            AssetId(id),
+            AtomicAmount(AssetId(id), ExactInteger.parse(units)),
+            null,
+            if (priced) PriceStatus.FRESH else PriceStatus.MISSING,
+            ExactDecimal.parse("10").takeIf { priced },
+            null,
+        )
+        val first = listOf(row("asset-a", true), row("asset-b", false))
+        val different = listOf(row("asset-a", false), row("asset-b", true))
+        assertFalse(comparableQuoteCoverage(first, different))
+        assertFalse(comparableQuoteCoverage(first, listOf(row("asset-a", true, "2"), row("asset-b", false))))
+        assertTrue(comparableQuoteCoverage(first, first.reversed() + row("zero", false, "0")))
+    }
+
     @Test
     fun priceSummaryExcludesZeroQuantitiesFromWarningsAndPartialTotals() {
         fun asset(

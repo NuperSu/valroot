@@ -12,6 +12,9 @@ See [Find a settings section, reset History filters, and filter Favorites](docs/
 
 See [the workspace guide](docs/redesign.md) for the updated navigation, themes and build commands.
 
+
+[Analysis, Time Machine, and the product expansion](docs/product-expansion.md)
+
 ## Build and run
 
 Run these commands from the project root, including after extracting a source ZIP. The Gradle build does not require Git history. On Linux or macOS, run `chmod +x gradlew` if your extractor does not preserve executable permissions. On Windows, use `gradlew.bat` instead.

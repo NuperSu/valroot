@@ -90,6 +90,7 @@ internal fun ColumnScope.ModelPortfolioPages(
     onPeriod: (Int) -> Unit,
     onCurrency: (AssetId) -> Unit,
     onAsset: (AssetValuation?) -> Unit,
+    onTimeMachine: (Long?) -> Unit,
     onAssetPreference: (io.valroot.core.application.AssetListPreference) -> Unit,
     onPortfolio: (PortfolioId?) -> Unit,
     onAdvanced: (Page) -> Unit,
@@ -166,9 +167,13 @@ internal fun ColumnScope.ModelPortfolioPages(
                 EmptyPortfolio(onAdd)
                 return
             }
+            TextButton(onClick = { onTimeMachine(null) }, modifier = Modifier.testTag("portfolio-open-time-machine")) {
+                Text("Time Machine")
+            }
             PortfolioDashboard(
                 compact = !wide,
                 value = {
+                    var cursorTime by remember(chart) { mutableStateOf<Long?>(null) }
                     val summary = remember(data.valuations) { pricingSummary(data.valuations) }
                     val valuationNote =
                         remember(data.valuations, summary) {
@@ -188,7 +193,11 @@ internal fun ColumnScope.ModelPortfolioPages(
                     val secondary =
                         data.secondaryCurrency?.let { code ->
                             val other = remember(data.secondaryValuations) { pricingSummary(data.secondaryValuations) }
-                            if (other.total != null && other.missing == summary.missing) {
+                            val comparable =
+                                remember(data.valuations, data.secondaryValuations) {
+                                    comparableQuoteCoverage(data.valuations, data.secondaryValuations)
+                                }
+                            if (other.total != null && comparable) {
                                 money(other.total, code).hiddenIf(amountsHidden)
                             } else {
                                 "${code.value} price not available yet"
@@ -260,7 +269,22 @@ internal fun ColumnScope.ModelPortfolioPages(
                                 }
                             }
                         },
+                        onChartCursorTime = { cursorTime = it },
                     )
+                    val inspectedTime = cursorTime
+                    if (inspectedTime != null && showPortfolioChart && !chartLoading && !chartError) {
+                        TextButton(
+                            onClick = { onTimeMachine(inspectedTime) },
+                            modifier = Modifier.testTag("portfolio-inspect-historical-point"),
+                        ) {
+                            Text("View portfolio at this time")
+                        }
+                        Text(
+                            historicalTimestamp(inspectedTime) + " UTC",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     historicalPerpPnlNote(chart)?.let { note ->
                         Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
@@ -402,6 +426,14 @@ internal fun ColumnScope.ModelPortfolioPages(
             )
         }
         Page.REPORTS -> {
+            PortfolioSelector(data, selectedPortfolio, onNewPortfolio, onPortfolio)
+            AnalysisRangeControls(period, onPeriod) { onTimeMachine(null) }
+            AnalysisReturns(app, host, selectedPortfolio, data.currency, dataRevision, chart, chartLoading, chartError, amountsHidden)
+            if (!chartLoading && !chartError) {
+                AnalysisValueRecords(chart, data.currency, amountsHidden, onTimeMachine)
+            }
+            AnalysisCalendar(app, host, selectedPortfolio, data.currency, dataRevision, amountsHidden, onTimeMachine)
+            PredictionMarketInspector(host, amountsHidden)
             val hideSmall = assetPreference.hideSmall
             var gainRows by remember(data, accounting, amountsHidden, coinLinks, hideSmall) {
                 mutableStateOf<List<io.valroot.ui.model.ModelGainRow>?>(null)

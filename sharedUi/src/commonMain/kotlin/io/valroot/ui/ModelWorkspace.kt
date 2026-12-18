@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -72,6 +73,7 @@ private suspend fun <T> PlatformActions.loadInto(
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun ModelWorkspace(
     app: PortfolioApplication,
@@ -423,13 +425,20 @@ internal fun ModelWorkspace(
             }
         }
     }
+    var historicalOpen by rememberSaveable(page.name, selectedPortfolio?.value) { mutableStateOf(false) }
+    var historicalAt by rememberSaveable(page.name, selectedPortfolio?.value) { mutableStateOf<Long?>(null) }
+    BackHandler(enabled = historicalOpen) { historicalOpen = false }
     val auxiliary = page == Page.SETTINGS || page == Page.ACCOUNTS
-    val refreshable = !auxiliary && page != Page.ACTIVITY && page != Page.ALERTS
+    val refreshable = !historicalOpen && !auxiliary && page != Page.ACTIVITY && page != Page.ALERTS
     val modelPage = page.shellPage()
     val dark = appearance.shellDark()
     val title =
-        selectedAsset?.let { it.metadata?.symbol ?: it.asset.value }
-            ?: settingsTitle.takeIf { page == Page.SETTINGS } ?: page.label
+        if (historicalOpen) {
+            "Historical portfolio"
+        } else {
+            selectedAsset?.let { it.metadata?.symbol ?: it.asset.value }
+                ?: settingsTitle.takeIf { page == Page.SETTINGS } ?: page.label
+        }
     val logoLoader = remember(host) { CoinLogoLoader(logoStore(host.logoCacheDirectory)) }
     // Logos load only from feeds fetched with market data consent; each coin's page and rows share one image, and linked
     // EVM assets use their coin's logo.
@@ -459,7 +468,7 @@ internal fun ModelWorkspace(
             ModelShellState(
                 modelPage,
                 title,
-                showBack = selectedAsset != null || auxiliary || openedFromMore,
+                showBack = historicalOpen || selectedAsset != null || auxiliary || openedFromMore,
                 refreshing = refreshing,
                 refreshQueued = refreshQueued,
                 menuItems = emptyList(),
@@ -472,8 +481,17 @@ internal fun ModelWorkspace(
                 scrollContent = page != Page.ACTIVITY,
                 navigation = navigation,
             ),
-            onPage = { onPage(it.primaryPage()) },
-            onBack = { if (selectedAsset != null) onAsset(null) else onBackAux() },
+            onPage = {
+                historicalOpen = false
+                onPage(it.primaryPage())
+            },
+            onBack = {
+                when {
+                    historicalOpen -> historicalOpen = false
+                    selectedAsset != null -> onAsset(null)
+                    else -> onBackAux()
+                }
+            },
             onMenu = {
                 when (it) {
                     "Settings" -> onPage(Page.SETTINGS)
@@ -481,7 +499,7 @@ internal fun ModelWorkspace(
                 }
             },
             onRefresh = onRefresh,
-            onAdd = if (page == Page.OVERVIEW && selectedAsset == null) onAdd else null,
+            onAdd = if (!historicalOpen && page == Page.OVERVIEW && selectedAsset == null) onAdd else null,
             statusContent = statusContent,
             onSearch = if (page == Page.HOME && selectedAsset == null) ::focusMarketSearch else null,
         ) { wide, short ->
@@ -494,11 +512,13 @@ internal fun ModelWorkspace(
                 )
             }
             // One place: the Portfolio list, whose holdings the sync fills.
-            if (page == Page.OVERVIEW && selectedAsset == null && shouldShowSyncBanner(syncStatus, data?.sourceStatus)) {
+            if (!historicalOpen && page == Page.OVERVIEW && selectedAsset == null && shouldShowSyncBanner(syncStatus, data?.sourceStatus)) {
                 SyncBanner(syncStatus, data?.sourceStatus, "Connections →", onSyncAttention)
             }
             if (data == null) {
                 Text("Opening your portfolio")
+            } else if (historicalOpen) {
+                TimeMachineWorkspace(app, host, selectedPortfolio, dataRevision, historicalAt, amountsHidden) { historicalOpen = false }
             } else if (page == Page.ACTIVITY) {
                 activityContent(data, wide)
             } else if (selectedAsset != null) {
@@ -610,6 +630,10 @@ internal fun ModelWorkspace(
                     onPeriod = onPeriod,
                     onCurrency = onCurrency,
                     onAsset = onAsset,
+                    onTimeMachine = { at ->
+                        historicalAt = at
+                        historicalOpen = true
+                    },
                     onAssetPreference = onAssetPreference,
                     onPortfolio = onPortfolio,
                     onAdvanced = onAdvanced,

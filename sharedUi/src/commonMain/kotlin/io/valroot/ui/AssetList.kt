@@ -28,6 +28,16 @@ internal fun pricingSummary(valuations: List<AssetValuation>): PricingSummary {
     return PricingSummary(total, holdings.count { it.value == null }, priced.count { it.priceStatus == PriceStatus.STALE })
 }
 
+/** Both displayed totals must cover the same nonzero quantities and the same subset with a saved quote. */
+internal fun comparableQuoteCoverage(
+    first: List<AssetValuation>,
+    second: List<AssetValuation>,
+): Boolean {
+    fun coverage(rows: List<AssetValuation>) =
+        rows.filter { it.amount.atomicUnits.sign != 0 }.associate { it.asset to (it.amount.atomicUnits to (it.value != null)) }
+    return coverage(first) == coverage(second)
+}
+
 /** Display filtering never alters the underlying balance projection. */
 internal fun displayedAssets(
     valuations: List<AssetValuation>,
