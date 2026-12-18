@@ -26,7 +26,9 @@ internal class AndroidState(
     val main = Handler(Looper.getMainLooper())
 
     /** Lock-verifier work, kept off [executor] so unlocking never waits behind database work. */
-    val secretExecutor: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
+    val secretExecutor: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors
+            .newSingleThreadExecutor()
 
     /** Shared workflows' threads: database work on [executor], verifier work on [secretExecutor], results on [main]. */
     val threads =
@@ -41,7 +43,7 @@ internal class AndroidState(
             }
         }
     val file = activity.getDatabasePath("portfolio.sqlite").toPath()
-    val preferences = activity.getSharedPreferences("privacy", 0)
+    val preferences = activity.getSharedPreferences(CAPTURE_PREFS, 0)
     val dataRevision = RefreshWorker.dataRevision
     val syncStatus = RefreshWorker.syncStatus
     val priceRefreshStatus = AutomaticPriceWorker.status

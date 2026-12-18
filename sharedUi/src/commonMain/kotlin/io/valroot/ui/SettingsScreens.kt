@@ -69,6 +69,7 @@ internal class SettingsActions(
     val onRemoveExample: () -> Unit = {},
     val onGeneral: (GeneralPreferences) -> Unit = {},
     val onBiometric: (Boolean) -> Unit = {},
+    val onScreenCaptureBlocked: (Boolean) -> Unit = {},
     /** Null removes the key. */
     val onCoingeckoKey: (String?) -> Unit = {},
     /** Null removes the key. Returns the rejection message, or null when the key was saved or removed. */
@@ -96,6 +97,7 @@ internal data class SettingsDevice(
     val deviceSyncSupported: Boolean = false,
     val priceRefreshPhase: PriceRefreshPhase = PriceRefreshPhase.IDLE,
     val priceRefreshDetails: String? = null,
+    val screenCaptureBlocked: Boolean? = null,
 )
 
 private fun lockDelayLabel(millis: Long) =
@@ -431,6 +433,14 @@ internal fun ColumnScope.ProductSettings(
                         },
                     tag = "settings-biometric",
                 ) { actions.onBiometric(it) }
+            }
+            device.screenCaptureBlocked?.let { blocked ->
+                SettingsSwitchRow(
+                    "Block screenshots and screen sharing",
+                    blocked,
+                    description = "Applies on this device. The Valroot preview in Recent Apps stays hidden either way.",
+                    tag = "settings-screen-capture",
+                ) { actions.onScreenCaptureBlocked(it) }
             }
         }
         "data" -> {

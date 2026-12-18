@@ -292,6 +292,7 @@ internal fun ModelLayout(
                         onEtherscanKey = { key ->
                             saveProviderKey("Etherscan", key, { shell.hasEtherscanKey = it }) { saveEtherscanKey(app, it) }
                         },
+                        onScreenCaptureBlocked = host::setScreenCaptureBlocked,
                         onBiometric = { enabled ->
                             host.setBiometricUnlock(enabled) { result ->
                                 shell.biometric = host.biometricUnlock()
@@ -316,6 +317,7 @@ internal fun ModelLayout(
                             deviceSyncSupported = host.deviceSyncSupported,
                             priceRefreshPhase = shell.pricePhase,
                             priceRefreshDetails = shell.refreshDetails,
+                            screenCaptureBlocked = host.screenCaptureBlocked,
                         ),
                     notifications = { NotificationSettingsSection(app, host) },
                     csvImports = { CsvImportHistorySection(app, host, onChanged = { shell.revision++ }) },

@@ -1,7 +1,9 @@
 package io.valroot.android
 
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.edit
 import androidx.core.graphics.drawable.toDrawable
 import io.valroot.core.application.PortfolioApplication
@@ -35,6 +37,18 @@ internal class AndroidHost(
     override val dataRevision = state.dataRevision
     override val syncStatus = state.syncStatus
     override val priceRefreshStatus = state.priceRefreshStatus
+    private val captureBlocked = mutableStateOf(state.preferences.getBoolean(BLOCK_CAPTURE, false))
+
+    override val screenCaptureBlocked: Boolean?
+        get() = captureBlocked.value.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU }
+
+    override fun setScreenCaptureBlocked(blocked: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        activity.applyCapturePrivacy(blocked)
+        state.preferences.edit { putBoolean(BLOCK_CAPTURE, blocked) }
+        captureBlocked.value = blocked
+    }
+
     override val hasLock: Boolean get() = privacyLock.hasLock
     override val lockDelayMillis: Long get() = privacyLock.delayMillis
     override val wifiOnlyRefreshSupported: Boolean = true
