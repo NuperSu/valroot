@@ -19,7 +19,7 @@ Displayed marks and realized/unrealized figures are the provider's indicative US
 
 ## Device privacy and synchronization
 
-On Android 13 or later, Settings → Security can block screenshots and screen sharing for the activity. Recent Apps previews remain disabled regardless. Android 8–12 retain the secure window fallback because they do not separate Recents from screenshots. This is a per-device preference and is not database encryption. Never assume a compromised or privileged device honors window privacy.
+On Android 13 or later, Settings → Privacy & security can block screenshots and screen sharing for the activity. Recent Apps previews remain disabled regardless. Android 8–12 retain the secure window fallback because they do not separate Recents from screenshots. This is a per-device preference and is not database encryption. Never assume a compromised or privileged device honors window privacy.
 
 WebDAV still transfers encrypted snapshots. Unchanged remote versions can avoid a download; compatible independent fields merge and a recognized older remote snapshot requires review. New and previously unseen rollbacks cannot be proven with an ETag alone. Keep independent encrypted backup copies.
 
