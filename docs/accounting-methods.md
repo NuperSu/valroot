@@ -21,11 +21,15 @@ chain order nor a known cross-source order is available, the report flags affect
   destination is assigned to the next arriving slice. A subsequent sale still refers to the acquisition of the
   original representation. Invalid inventory on either side leaves the connected basis unavailable, not a phantom
   open balance in the source account.
+- In Time Machine, a confirmed internal transfer whose records straddle the chosen time is not a sale or a
+  purchase. Sent lots move out of the source into unshown transit until the receipt; an earlier posted receipt
+  can already use the source lots. The report flags the timing gap because recorded balances and accounting lots
+  can differ until both sides have posted.
 - A two-sided swap has one value for the outgoing proceeds and incoming cost. Valroot uses the known currency leg,
   otherwise the recorded historical price of the asset given, then the asset received. Missing prices remain unknown.
-- Saved values recorded in another currency use a fresh saved rate at the event date. The report tries a direct
-  rate, an inverse rate, then (when neither currency is USD) both legs through USD. No fresh rate leaves the
-  cost or proceeds unknown; known zero stays zero. Recorded values and currencies are not changed.
+- Saved values recorded in another currency use a fresh saved rate at the event date: direct prices, inverse rates,
+  or both fresh legs of a supported cross-rate. No fresh rate leaves the cost or proceeds unknown; known zero stays
+  zero. Recorded values and currencies are not changed.
 - A fee is a separate expense disposal (zero sale proceeds), including a fee in a third asset. Its realized loss
   in this report is its **acquisition basis**, which can be unknown. That is not the same as the fee's market value
   at payment. Don't subtract either again from net portfolio performance if the fee already reduced holdings.

@@ -119,6 +119,8 @@ data class AccountingView(
     val estimatedBasis: List<ActivityId> = emptyList(),
     /** Exchange activities without a saved classification, counted with the defaults for their recorded roles. */
     val automaticTreatments: List<ActivityId> = emptyList(),
+    /** Visible legs of confirmed owned transfers whose other recorded timestamp is after the historical cutoff. */
+    val transfersCrossingCutoff: List<ActivityId> = emptyList(),
 ) {
     /** Assets with an open lot or a disposal whose basis includes an [estimatedBasis] opening. */
     val estimatedAssets: Set<AssetId>

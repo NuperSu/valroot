@@ -11,6 +11,8 @@ import io.valroot.core.accounting.Treatment
 import io.valroot.core.exchange.hyperliquid.HyperliquidDecoder
 import io.valroot.core.ledger.Activity
 import io.valroot.core.ledger.ActivityStatus
+import io.valroot.core.ledger.Movement
+import io.valroot.core.model.AccountId
 import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
@@ -27,6 +29,37 @@ import kotlin.time.Instant
 class AccountingService internal constructor(
     private val context: AppContext,
 ) : AppService(context) {
+    private data class OwnedTransfer(
+        val withdrawal: Activity,
+        val receipt: Activity,
+        val outgoing: Movement,
+        val incoming: Movement,
+    ) {
+        fun crosses(cutoff: Long): Boolean = (withdrawal.occurredAtEpochMillis <= cutoff) != (receipt.occurredAtEpochMillis <= cutoff)
+
+        fun accountingMove(
+            action: AccountingAction,
+            cutoff: Long,
+            transit: AccountId,
+        ): AccountingAction.Transfer {
+            val sentAt = withdrawal.occurredAtEpochMillis
+            val receivedAt = receipt.occurredAtEpochMillis
+            val notReceived = receivedAt > cutoff
+            val receivedFirst = receivedAt < sentAt
+            return AccountingAction.Transfer(
+                action.activityId,
+                minOf(sentAt, receivedAt),
+                if (receivedFirst && action.activityId != receipt.id) receipt.orderingKey + ":transfer" else action.order,
+                outgoing.accountId,
+                if (notReceived) transit else incoming.accountId,
+                if (notReceived) outgoing.amount.assetId else incoming.amount.assetId,
+                if (notReceived) -outgoing.amount.atomicUnits else incoming.amount.atomicUnits,
+                outgoing.amount.assetId,
+                -outgoing.amount.atomicUnits,
+            )
+        }
+    }
+
     fun saveTreatments(
         activityId: ActivityId,
         values: List<Treatment>,
@@ -143,6 +176,7 @@ class AccountingService internal constructor(
         val invalid = mutableListOf<ActivityId>()
         val orderingUncertain = mutableListOf<ActivityId>()
         val currencyMismatch = mutableListOf<ActivityId>()
+        val transfersCrossingCutoff = mutableListOf<ActivityId>()
         val quote = app.assets.portfolioCurrency(portfolio)
         val general = app.settings.general()
         val zeroBasisRewards = general.zeroBasisRewards
@@ -162,13 +196,43 @@ class AccountingService internal constructor(
                 .filter { it.ownerId in selectedOwners }
                 .map { it.id }
                 .toSet()
+        val journal = ledger()
         val confirmedLedger =
-            ledger().activities.filter {
-                it.activity.status == io.valroot.core.ledger.ActivityStatus.CONFIRMED &&
+            journal.activities.filter {
+                it.activity.status == ActivityStatus.CONFIRMED &&
                     it.activity.occurredAtEpochMillis <= priceAt &&
                     it.activity.movements.any { movement -> movement.accountId in replayAccounts }
             }
-        val savedTreatments = treatments.loadAll(confirmedLedger.map { it.activity.id }.toSet())
+        val confirmedIds = confirmedLedger.map { it.activity.id }.toSet()
+        // Corrected historical reporting can use a currently confirmed link, not prices or economic events dated later.
+        val peerIds =
+            if (historicalAt != null) {
+                journal.transferLinks
+                    .mapNotNull { link ->
+                        when {
+                            link.outgoingActivity in confirmedIds && link.incomingActivity !in confirmedIds -> link.incomingActivity
+                            link.incomingActivity in confirmedIds && link.outgoingActivity !in confirmedIds -> link.outgoingActivity
+                            else -> null
+                        }
+                    }.toSet()
+            } else {
+                emptySet()
+            }
+        val peers =
+            if (peerIds.isEmpty()) {
+                emptyList()
+            } else {
+                journal.activities.filter {
+                    it.activity.id in peerIds &&
+                        it.activity.status == ActivityStatus.CONFIRMED &&
+                        it.activity.occurredAtEpochMillis > priceAt &&
+                        it.activity.occurredAtEpochMillis <= knownAt &&
+                        it.activity.movements.any { movement -> movement.accountId in replayAccounts }
+                }
+            }
+        val savedTreatments = treatments.loadAll(confirmedIds + peers.map { it.activity.id })
+        var transitId = AccountId("valroot:accounting-transit")
+        while (transitId in owners) transitId = AccountId(transitId.value + "-")
         val treatmentRates by lazy {
             val resolver = HistoricalQuoteRates(market, knownAt, app.prices.policy(current = false))
             confirmedLedger
@@ -222,6 +286,22 @@ class AccountingService internal constructor(
                 }
         }
 
+        fun defaults(
+            activity: Activity,
+            worth: (Movement) -> QuoteValue?,
+        ): List<Treatment> =
+            DefaultTreatments.forActivity(
+                activity,
+                quote,
+                {
+                    it == quote ||
+                        io.valroot.core.exchange.ExchangeAssets
+                            .currencyOf(it) != null
+                },
+                { first, second -> owners[first] != null && owners[first] == owners[second] },
+                worth,
+            )
+
         // Saved treatments, or the defaults for an unclassified activity (wallet or exchange).
         fun classified(activity: Activity): List<Treatment> =
             classifications.getOrPut(activity.id) {
@@ -229,16 +309,7 @@ class AccountingService internal constructor(
                     automatic.add(activity.id)
                     // Arrivals and departures without a recorded amount take their market value at the time.
                     if (activity.movements.any { it.role !in RECORDED_VALUE_ROLES }) estimated.add(activity.id)
-                    DefaultTreatments.forActivity(
-                        activity,
-                        quote,
-                        {
-                            it == quote ||
-                                io.valroot.core.exchange.ExchangeAssets
-                                    .currencyOf(it) != null
-                        },
-                        { first, second -> owners[first] != null && owners[first] == owners[second] },
-                    ) { movement ->
+                    defaults(activity) { movement ->
                         val asset = movement.amount.assetId
                         val at = activity.occurredAtEpochMillis
                         val resolved = historicalPrices[asset]
@@ -279,55 +350,69 @@ class AccountingService internal constructor(
                         }.toSet()
 
                 val incompleteAssets = mutableSetOf<AssetId>()
-                // An accepted transfer link between two of this owner's accounts moves lots instead of disposing and
-                // re-acquiring them, when the outgoing side is a disposal and the incoming side an acquisition.
-                val byId = confirmed.associateBy { it.activity.id }
+                val byId = (confirmed + peers).associateBy { it.activity.id }
+                val ownedTransfers =
+                    journal.transferLinks.mapNotNull { link ->
+                        val withdrawal = byId[link.outgoingActivity]?.activity ?: return@mapNotNull null
+                        val receipt = byId[link.incomingActivity]?.activity ?: return@mapNotNull null
+                        if (withdrawal.id !in confirmedIds && receipt.id !in confirmedIds) return@mapNotNull null
+                        val out = withdrawal.movements.firstOrNull { it.id == link.outgoingEvent } ?: return@mapNotNull null
+                        val into = receipt.movements.firstOrNull { it.id == link.incomingEvent } ?: return@mapNotNull null
+                        if (out.accountId in ownerAccounts && into.accountId in ownerAccounts && out.accountId != into.accountId) {
+                            OwnedTransfer(withdrawal, receipt, out, into)
+                        } else {
+                            null
+                        }
+                    }
 
-                // An activity whose saved treatments cannot be read joins no link; the loop below marks it for review.
+                // Match a later peer's treatment shape only. Do not price it or include it in historical diagnostics.
+                val readableTreatments = mutableMapOf<ActivityId, List<Treatment>>()
+
                 fun readable(activity: Activity): List<Treatment> =
-                    try {
-                        classified(activity)
-                    } catch (_: IllegalArgumentException) {
-                        emptyList()
+                    readableTreatments.getOrPut(activity.id) {
+                        try {
+                            val values =
+                                if (activity.id in confirmedIds) {
+                                    classified(activity)
+                                } else {
+                                    savedTreatments[activity.id]?.getOrThrow().orEmpty().ifEmpty { defaults(activity) { null } }
+                                }
+                            LedgerAccounting.actions(activity, values)
+                            values
+                        } catch (_: IllegalArgumentException) {
+                            emptyList()
+                        }
                     }
+
                 val linked =
-                    ledger().transferLinks.filter { link ->
-                        val out = byId[link.outgoingActivity]?.activity?.movements?.firstOrNull { it.id == link.outgoingEvent }
-                        val into = byId[link.incomingActivity]?.activity?.movements?.firstOrNull { it.id == link.incomingEvent }
-                        out != null &&
-                            into != null &&
-                            out.accountId in ownerAccounts &&
-                            into.accountId in ownerAccounts &&
-                            out.accountId != into.accountId &&
-                            readable(byId.getValue(link.outgoingActivity).activity).any {
-                                it is Treatment.Dispose && it.movement == link.outgoingEvent
-                            } &&
-                            readable(byId.getValue(link.incomingActivity).activity).any {
-                                it is Treatment.Acquire && it.movement == link.incomingEvent
-                            }
+                    ownedTransfers.filter { move ->
+                        readable(move.withdrawal).any { it is Treatment.Dispose && it.movement == move.outgoing.id } &&
+                            readable(move.receipt).any { it is Treatment.Acquire && it.movement == move.incoming.id }
                     }
-                val linkedOut = linked.associateBy { it.outgoingActivity to it.outgoingEvent }
-                val linkedIn = linked.map { it.incomingActivity to it.incomingEvent }.toSet()
+                val linkedOut = linked.associateBy { it.withdrawal.id to it.outgoing.id }
+                val linkedIn = linked.associateBy { it.receipt.id to it.incoming.id }
+                val crossing = ownedTransfers.filter { it.crosses(priceAt) }
+                val unresolvedCrossing = crossing.toSet() - linked.toSet()
                 val continuity = mutableMapOf<AssetId, MutableSet<AssetId>>()
-                for (link in linked) {
-                    val from =
-                        byId
-                            .getValue(link.outgoingActivity)
-                            .activity.movements
-                            .first { it.id == link.outgoingEvent }
-                            .amount.assetId
-                    val to =
-                        byId
-                            .getValue(link.incomingActivity)
-                            .activity.movements
-                            .first { it.id == link.incomingEvent }
-                            .amount.assetId
+                for (move in linked + unresolvedCrossing) {
+                    val from = move.outgoing.amount.assetId
+                    val to = move.incoming.amount.assetId
                     if (from != to) {
                         continuity.getOrPut(from) { mutableSetOf() }.add(to)
                         continuity.getOrPut(to) { mutableSetOf() }.add(from)
                     }
+                    if (move in unresolvedCrossing) {
+                        // A contradictory or unreadable peer cannot convert the visible leg into a purchase or sale.
+                        incompleteAssets.add(from)
+                        incompleteAssets.add(to)
+                    }
                 }
                 val relevantAssets = connectedAssets(continuity, selectedAssets)
+                crossing
+                    .filter { it.outgoing.accountId in selected || it.incoming.accountId in selected }
+                    .mapTo(transfersCrossingCutoff) {
+                        if (it.withdrawal.occurredAtEpochMillis <= priceAt) it.withdrawal.id else it.receipt.id
+                    }
 
                 // Both representations participate in one inventory when lots move between them.
                 fun affectsSelection(activity: Activity) = ownerAssets(activity).any { it in relevantAssets }
@@ -347,32 +432,21 @@ class AccountingService internal constructor(
                                     .actions(activity, saved)
                                     .flatMapIndexed { index, action ->
                                         val treatment = saved[index]
-                                        val link = (treatment as? Treatment.Dispose)?.let { linkedOut[activity.id to it.movement] }
-                                        when {
-                                            link != null -> {
-                                                val out = activity.movements.first { it.id == link.outgoingEvent }
-                                                val receipt = byId.getValue(link.incomingActivity).activity
-                                                val into = receipt.movements.first { it.id == link.incomingEvent }
-                                                // The lots move at the earlier side, so a receipt recorded before its
-                                                // withdrawal (an exchange's completion time is after the block) holds
-                                                // them before anything spends them in the receiving account.
-                                                val receiptFirst = receipt.occurredAtEpochMillis < activity.occurredAtEpochMillis
-                                                listOf(
-                                                    io.valroot.core.accounting.AccountingAction.Transfer(
-                                                        activity.id,
-                                                        minOf(activity.occurredAtEpochMillis, receipt.occurredAtEpochMillis),
-                                                        if (receiptFirst) receipt.orderingKey + ":transfer" else action.order,
-                                                        out.accountId,
-                                                        into.accountId,
-                                                        into.amount.assetId,
-                                                        into.amount.atomicUnits,
-                                                        out.amount.assetId,
-                                                        -out.amount.atomicUnits,
-                                                    ),
-                                                )
+                                        when (treatment) {
+                                            is Treatment.Dispose -> {
+                                                val link = linkedOut[activity.id to treatment.movement]
+                                                listOf(link?.accountingMove(action, priceAt, transitId) ?: action)
                                             }
-                                            treatment is Treatment.Acquire && (activity.id to treatment.movement) in linkedIn -> emptyList()
-                                            else -> listOf(action)
+                                            is Treatment.Acquire -> {
+                                                val link = linkedIn[activity.id to treatment.movement]
+                                                when {
+                                                    link == null -> listOf(action)
+                                                    link.withdrawal.occurredAtEpochMillis <= priceAt -> emptyList()
+                                                    // The recipient received its own coins before the withdrawal posted.
+                                                    else -> listOf(link.accountingMove(action, priceAt, transitId))
+                                                }
+                                            }
+                                            is Treatment.InternalTransfer -> listOf(action)
                                         }
                                     }.filter { action ->
                                         when (action) {
@@ -386,7 +460,9 @@ class AccountingService internal constructor(
                                 computed.all { action ->
                                     when (action) {
                                         is io.valroot.core.accounting.AccountingAction.Transfer ->
-                                            action.from in ownerAccounts && action.to in ownerAccounts && action.from != action.to
+                                            action.from in ownerAccounts &&
+                                                (action.to in ownerAccounts || action.to == transitId) &&
+                                                action.from != action.to
                                         else -> true
                                     }
                                 },
@@ -463,10 +539,12 @@ class AccountingService internal constructor(
                     }
                 // Provisional order still produces figures; orderingUncertain records the affected activities.
                 orderingUncertain.addAll(ownerOrderingUncertain)
+                val replayOwners =
+                    if (crossing.any { it.receipt.occurredAtEpochMillis > priceAt }) owners + (transitId to owner) else owners
                 val calculate: (() -> Unit) -> AccountingReport = { checkCancelled ->
                     FifoAccounting.calculate(
                         usableActions,
-                        owners,
+                        replayOwners,
                         quote,
                         unitPrices = unitPrices,
                         replayOrder = replayOrder,
@@ -492,6 +570,7 @@ class AccountingService internal constructor(
                 currencyMismatch.distinct(),
                 estimated.distinct(),
                 automatic.distinct(),
+                transfersCrossingCutoff.distinct(),
             )
         }
     }

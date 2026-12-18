@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 
 class AccountingQuoteConversionTest {
     private val day = 86_400_000L
-    private val now = 7 * day
+    private val now = 14 * day
     private val usd = AssetId("USD")
     private val eur = AssetId("EUR")
     private val gbp = AssetId("GBP")
@@ -98,11 +98,11 @@ class AccountingQuoteConversionTest {
             app.accounts.saveAccount(Account(account, owner, "Wallet", AccountKind.WALLET))
             val recordedBasis = QuoteValue(eur, Rational.of("1001") / Rational.of("3"))
             app.entry("purchase", day, "3", recordedBasis)
-            app.entry("sale", 3 * day, "-1", QuoteValue(eur, Rational.of("200")))
-            app.entry("fee", 4 * day, "-1", QuoteValue(gbp, Rational.ZERO), fee = true)
+            app.entry("sale", 7 * day, "-1", QuoteValue(eur, Rational.of("200")))
+            app.entry("fee", 8 * day, "-1", QuoteValue(gbp, Rational.ZERO), fee = true)
             // A quote from after the sale cannot value it. The first rate will also be too old for the sale.
             app.price(eur, usd, day, "1.125")
-            app.price(eur, usd, 5 * day, "2")
+            app.price(eur, usd, 9 * day, "2")
             val incomplete = app.accounting.report()
             assertEquals(listOf(ActivityId("sale")), incomplete.currencyMismatch)
             assertNull(
@@ -117,7 +117,7 @@ class AccountingQuoteConversionTest {
                     .proceeds,
             )
             // Inverse quote at the sale gives one euro = $1.25. A late import still has the historical valid date.
-            app.price(usd, eur, 3 * day, "0.8")
+            app.price(usd, eur, 7 * day, "0.8")
             val view = app.accounting.report()
             val (sale, fee) = view.report.disposals
             val perUnit = Rational.of("1001") / Rational.of("8") // (€1001/3) × ($9/8 per €) / 3 units.

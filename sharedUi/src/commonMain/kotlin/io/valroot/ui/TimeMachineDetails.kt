@@ -96,8 +96,12 @@ internal fun HistoricalHoldings(
             onClick = if (asset == null) ({ onAsset(row.asset) }) else null,
         )
         if (asset != null && quote != null) {
+            val unitPrice =
+                historicalMoney(quote.price.value, snapshot.currency).hiddenIf(
+                    hidden && (quote.manual || quote.providerId == null),
+                )
             HistoricalNote(
-                "Unit price: ${historicalMoney(quote.price.value, snapshot.currency)} · " +
+                "Unit price: $unitPrice · " +
                     "${quote.providerId?.value ?: "saved override"}, ${historicalTimestamp(quote.validAtMillis)} UTC",
             )
         }
@@ -236,6 +240,12 @@ internal fun HistoricalCostBasis(
                 .map { it.unrealizedGain }
         }
     HistoricalNote("${report.report.method.name} · corrected confirmed ledger through this instant")
+    if (report.transfersCrossingCutoff.isNotEmpty()) {
+        HistoricalNote(
+            "This date falls between the two recorded sides of an owned transfer. It does not create a purchase or sale. " +
+                "Recorded balances may not match the lot report until both sides post.",
+        )
+    }
     HistoricalAccountMetric("Remaining basis", lots.map { it.basis }, snapshot.currency, hidden)
     HistoricalAccountMetric("Realized gain", realized, snapshot.currency, hidden)
     HistoricalAccountMetric("Unrealized gain", unrealized, snapshot.currency, hidden)
