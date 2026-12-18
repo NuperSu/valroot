@@ -152,4 +152,28 @@ class FifoTransferTest {
             )
         }
     }
+
+    @Test
+    fun aPowerOfTenCannotCreateUnitsOfTheSameAsset() {
+        assertFailsWith<IllegalArgumentException> {
+            FifoAccounting.calculate(
+                listOf(
+                    buy("lot", 1, "1", "20"),
+                    AccountingAction.Transfer(
+                        ActivityId("move"),
+                        2,
+                        "0",
+                        exchange,
+                        wallet,
+                        coin,
+                        units("10"),
+                        coin,
+                        units("1"),
+                    ),
+                ),
+                owners,
+                usd,
+            )
+        }
+    }
 }

@@ -355,6 +355,9 @@ object FifoAccounting {
                     require(action.quantity.sign > 0 && action.from != action.to)
                     val owner = requireNotNull(owners[action.from])
                     require(owners[action.to] == owner) { "Transfer requires same owner" }
+                    require(action.fromAsset != action.asset || action.fromQuantity == action.quantity) {
+                        "A transfer of one asset requires equal atomic quantities"
+                    }
                     val shift = requireNotNull(decimalShift(action.fromQuantity, action.quantity)) { "Transfer amounts differ" }
                     // Floor the cumulative conversion, not each part. A sub-atomic part passes its basis to the next
                     // part, and the final positive source part must reach the exact incoming amount.
