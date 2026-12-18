@@ -12,6 +12,10 @@ import io.valroot.core.market.KrakenPrices
 import io.valroot.core.market.KrakenRateLimitedException
 import io.valroot.core.market.PriceObservation
 import io.valroot.core.market.PricePolicy
+import io.valroot.core.market.PriceResult
+import io.valroot.core.market.REPORTING_FIAT
+import io.valroot.core.market.SavedReportingQuotes
+import io.valroot.core.market.reportingUnit
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ProviderId
 import kotlin.time.Instant
@@ -91,17 +95,40 @@ class PriceService internal constructor(
             putSetting("automatic_price_scope", if (accepted) "all" else "default")
         }
 
-    /** Default, secondary and saved portfolio currencies supported by the automatic Bitcoin provider. */
-    fun automaticCurrencies(): List<AssetId> =
-        (
-            listOf(app.assets.currency()) + listOfNotNull(app.settings.general().secondaryCurrency) +
-                if (automaticPortfolioConsent()) {
-                    db.query("SELECT DISTINCT currency FROM portfolios").map { displayCurrency(it.single()) }
-                } else {
-                    emptyList()
-                }
-        ).filter { it.value in DISPLAY_CURRENCIES }
-            .distinct()
+    /** Consented automatic downloads stay in the same canonical currency, regardless of reporting preferences. */
+    fun automaticCurrencies(): List<AssetId> = listOf(MARKET_QUOTE_CURRENCY)
+
+    internal fun lookup(
+        base: AssetId,
+        quote: AssetId,
+        at: Long,
+        knownAt: Long,
+        policy: PricePolicy,
+    ): PriceResult = lookupSeries(base, quote, listOf(at), knownAt) { policy }.single()
+
+    internal fun lookupSeries(
+        base: AssetId,
+        quote: AssetId,
+        times: List<Long>,
+        knownAt: Long,
+        policyAt: (Long) -> PricePolicy,
+    ): List<PriceResult> = SavedReportingQuotes(market, knownAt, policyAt).lookup(base, quote, times)
+
+    /** Conservative batch prefilter: include possible USD legs and the few known denomination identities. */
+    internal fun basesWithPrices(
+        bases: Collection<AssetId>,
+        quote: AssetId,
+    ): Set<AssetId> {
+        val direct = market.basesWithPrices(bases, quote)
+        val fiatOrAliases = bases.filter { it != quote && (it in REPORTING_FIAT || reportingUnit(it) != it) }
+        val converted =
+            if (quote != USD && bases.any { it != quote && it !in direct && it !in fiatOrAliases }) {
+                market.basesWithPrices(bases.filter { it !in direct && it != quote && it !in fiatOrAliases }, USD)
+            } else {
+                emptySet()
+            }
+        return if (fiatOrAliases.isEmpty() && converted.isEmpty()) direct else direct + fiatOrAliases + converted
+    }
 
     fun refreshAutomaticSet(
         transport: (String) -> String,
@@ -146,7 +173,7 @@ class PriceService internal constructor(
 
     fun refreshAutomatic(
         transport: (String) -> String,
-        quote: AssetId = app.assets.currency(),
+        quote: AssetId = MARKET_QUOTE_CURRENCY,
         authorize: () -> Unit = {},
     ): Int {
         require(automaticConsent()) { "Price provider consent required" }
@@ -172,7 +199,7 @@ class PriceService internal constructor(
     /** Fetch daily history at most once per UTC day, independently of hourly refreshes. */
     fun refreshAutomaticDailyIfDue(
         transport: (String) -> String,
-        quote: AssetId = app.assets.currency(),
+        quote: AssetId = MARKET_QUOTE_CURRENCY,
         authorize: () -> Unit = {},
     ): Int {
         require(automaticConsent()) { "Price provider consent required" }
@@ -319,6 +346,14 @@ class PriceService internal constructor(
             preferLatest = true,
             preferSource = true,
         )
+
+    /** Explicitly selected offline ECB file. Parse every row before a single transaction stores any rates. */
+    fun importEcbReferenceRates(csv: String): Int {
+        val rates = EcbReferenceRates.parse(csv, now())
+        app.assets.ensureDefaults()
+        market.recordChangedProviderPrices(rates)
+        return rates.size
+    }
 
     fun recordManual(value: PriceObservation) {
         app.assets.ensureDefaults()

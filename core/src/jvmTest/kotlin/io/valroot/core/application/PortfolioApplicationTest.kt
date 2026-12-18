@@ -81,20 +81,19 @@ class PortfolioApplicationTest {
             val app = PortfolioApplication(db) { 1000L }
             assertEquals(GeneralPreferences(), app.settings.general())
             app.settings.setLandingPage(LandingPage.INSIGHTS)
-            app.settings.setSecondaryCurrency(AssetId("USD"))
+            app.settings.setSecondaryCurrency(AssetId("EUR"))
             app.settings.setShowPortfolioChart(false)
             app.settings.setZeroBasisRewards(true)
             app.settings.setDeviceName("  My Pixel  ")
             app.settings.setHideAmounts(true)
             app.settings.setCostBasisMethod(CostBasisMethod.AVERAGE)
             assertFails { app.settings.setSecondaryCurrency(AssetId("JPY")) }
-            assertFails { app.settings.setSecondaryCurrency(AssetId("EUR")) }
             assertFails { app.settings.setDeviceName("two\nlines") }
             assertFails { app.settings.setDeviceName("x".repeat(41)) }
             val expected =
                 GeneralPreferences(
                     LandingPage.INSIGHTS,
-                    AssetId("USD"),
+                    AssetId("EUR"),
                     false,
                     true,
                     "My Pixel",
@@ -116,12 +115,21 @@ class PortfolioApplicationTest {
     @Test
     fun aSecondaryCurrencyWaitsForPricesInOtherCurrencies() {
         BundledSqliteDatabase(":memory:").use { db ->
-            val app = PortfolioApplication(db) { 1000L }
+            val app = PortfolioApplication(db) { 15552000000L }
             app.assets.setCurrency(AssetId("USD"))
-            // Prices are in US dollars only, so no other currency can be shown next to them yet.
-            assertFails { app.settings.setSecondaryCurrency(AssetId("EUR")) }
-            db.execute("INSERT OR REPLACE INTO application_settings VALUES ('secondary_currency', 'EUR')")
-            assertEquals(null, app.settings.general().secondaryCurrency)
+            app.demo.seed()
+            val generation = app.prices.automaticGeneration()
+            app.settings.setSecondaryCurrency(AssetId("EUR"))
+            assertEquals(AssetId("EUR"), app.snapshot().secondaryCurrency)
+            assertEquals(
+                null,
+                app
+                    .snapshot()
+                    .secondaryValuations
+                    .single()
+                    .value,
+            )
+            assertEquals(generation, app.prices.automaticGeneration())
             assertEquals(listOf("USD"), app.prices.automaticCurrencies().map { it.value })
             app.settings.setSecondaryCurrency(AssetId("USD"))
             assertEquals(null, app.snapshot().secondaryCurrency)

@@ -59,16 +59,11 @@ class LinkedCoinService internal constructor(
         }
     }
 
-    /** The display and secondary currencies, which CoinGecko quotes first; DefiLlama's US dollar prices are the fallback. */
-    private fun linkedCurrencies(): List<AssetId> =
-        listOfNotNull(app.assets.currency(), app.settings.general().secondaryCurrency).distinct()
-
-    /** True when USD is the display or secondary currency, which DefiLlama prices. */
-    private fun usdWanted(): Boolean = app.assets.currency() == USD || app.settings.general().secondaryCurrency == USD
+    /** Canonical downloadable price series. Reporting conversions are local and do not change this request scope. */
+    private fun linkedCurrencies(): List<AssetId> = listOf(USD)
 
     /**
-     * Current CoinGecko prices for held coins linked to EVM assets and exchange coins, in the display and secondary
-     * currencies, from one request per 50 coins. They are the first choice; [refreshUsdPrices] adds DefiLlama's US dollar
+     * Current USD CoinGecko prices for held coins linked to EVM assets and exchange coins, one request per 50 coins. They are the first choice; [refreshUsdPrices] adds DefiLlama's US dollar
      * prices as the fallback. Each price is saved for every asset linked to that coin, so ETH on Base and on Ethereum get
      * the same observation. Needs market data consent. Returns how many prices were saved.
      */
@@ -127,8 +122,8 @@ class LinkedCoinService internal constructor(
     }
 
     /**
-     * Current DefiLlama USD prices for held coins linked to EVM assets, one keyless request per 50 coins, when USD is the
-     * display or secondary currency: the fallback for coins CoinGecko does not price. Each price is saved for every asset
+     * Current DefiLlama USD prices for held coins linked to EVM assets, one keyless request per 50 coins:
+     * the fallback for coins CoinGecko does not price. Each price is saved for every asset
      * linked to the coin. Needs market data consent. Returns how many prices were saved.
      */
     fun refreshUsdPrices(
@@ -137,7 +132,7 @@ class LinkedCoinService internal constructor(
     ): Int {
         require(app.market.consent()) { "Market data consent required" }
         val links = shownLinks()
-        if (links.isEmpty() || !usdWanted()) return 0
+        if (links.isEmpty()) return 0
         val observed = now()
         val prices =
             links.values.distinct().sorted().chunked(DefiLlamaPrices.CURRENT_BATCH).flatMap { batch ->
@@ -203,7 +198,7 @@ class LinkedCoinService internal constructor(
         pause: (Long) -> Unit = {},
     ): Int {
         require(app.market.consent()) { "Market data consent required" }
-        if (!usdWanted()) return 0
+
         val firstMoved = mutableMapOf<AssetId, Long>()
         ledger().activities.forEach { entry ->
             entry.activity.movements.forEach { movement ->

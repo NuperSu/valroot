@@ -274,7 +274,7 @@ class AccountingService internal constructor(
         val ledgerAssets =
             confirmedLedger.flatMap { entry -> entry.activity.movements.map { it.amount.assetId } }.toSet()
         val metadata by lazy { market.metadataHistories(ledgerAssets) }
-        val priced by lazy { market.basesWithPrices(ledgerAssets, quote) }
+        val priced by lazy { app.prices.basesWithPrices(ledgerAssets, quote) }
         val historicalPrices by lazy {
             confirmedLedger
                 .map { it.activity }

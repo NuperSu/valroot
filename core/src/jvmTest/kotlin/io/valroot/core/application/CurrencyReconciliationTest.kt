@@ -45,9 +45,8 @@ class CurrencyReconciliationTest {
                 app.demo.seed()
                 at++
                 val market = MarketRepository(db)
-                // Prices are in US dollars only for now; euros and pounds stay registered for transactions.
-                assertFailsWith<IllegalArgumentException> { app.assets.setCurrency(AssetId("EUR")) }
-                for ((code, name) in listOf("USD" to "US Dollar")) {
+                assertFailsWith<IllegalArgumentException> { app.assets.setCurrency(AssetId("JPY")) }
+                for ((code, name) in listOf("USD" to "US Dollar", "EUR" to "Euro", "GBP" to "Pound Sterling")) {
                     val currency = AssetId(code)
                     app.assets.setCurrency(currency)
                     assertEquals(currency, app.snapshot().currency)
@@ -83,10 +82,22 @@ class CurrencyReconciliationTest {
                             .toString(),
                     )
                 }
+                app.assets.setCurrency(BITCOIN_ASSET)
+                assertEquals(BITCOIN_ASSET, app.snapshot().currency)
+                assertEquals(
+                    "1.50000000",
+                    app
+                        .snapshot()
+                        .valuations
+                        .single()
+                        .value
+                        .toString(),
+                )
+                app.assets.setCurrency(AssetId("EUR"))
             }
             BundledSqliteDatabase(file.toString()).use { db ->
                 val app = PortfolioApplication(db) { 15552000001L }
-                assertEquals(AssetId("USD"), app.snapshot().currency)
+                assertEquals(AssetId("EUR"), app.snapshot().currency)
                 assertEquals(
                     "150.00000000",
                     app
@@ -96,8 +107,7 @@ class CurrencyReconciliationTest {
                         .value
                         .toString(),
                 )
-                // A currency saved before prices were limited to US dollars reads as US dollars.
-                db.execute("INSERT OR REPLACE INTO application_settings VALUES ('currency', 'EUR')")
+                db.execute("INSERT OR REPLACE INTO application_settings VALUES ('currency', 'unknown')")
                 assertEquals(AssetId("USD"), app.snapshot().currency)
             }
         } finally {

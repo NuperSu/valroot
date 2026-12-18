@@ -2,6 +2,7 @@ package io.valroot.core.market
 
 import io.valroot.core.application.AppContext
 import io.valroot.core.application.AppService
+import io.valroot.core.application.MARKET_QUOTE_CURRENCY
 import io.valroot.core.application.MarketOverview
 import io.valroot.core.application.MarketRefreshResult
 import io.valroot.core.application.ORDER_BOOK_DEPTH
@@ -26,9 +27,9 @@ class MarketService internal constructor(
         putSetting("market_favorites", assets.map { it.value }.sorted().joinToString("\n"))
     }
 
-    /** Cached CoinGecko feeds for the display currency, with the request state Main needs to explain gaps. */
+    /** Cached CoinGecko feeds in USD, with the request state Main needs to explain gaps. */
     fun overview(): MarketOverview {
-        val currency = app.assets.currency()
+        val currency = MARKET_QUOTE_CURRENCY
         val code = currency.value.lowercase()
         val markets = marketFeeds.markets(code)
         val trending = marketFeeds.trending(code)
@@ -74,10 +75,7 @@ class MarketService internal constructor(
         val ranks =
             marketFeeds
                 .markets(
-                    app.assets
-                        .currency()
-                        .value
-                        .lowercase(),
+                    MARKET_QUOTE_CURRENCY.value.lowercase(),
                 )?.items
                 .orEmpty()
                 .associate { it.coinId to (it.rank ?: Int.MAX_VALUE) }
@@ -160,11 +158,7 @@ class MarketService internal constructor(
         marketFeeds.deviceSetting("coingecko_retry_after")?.toLongOrNull()?.takeIf { it > started }?.let {
             return MarketRefreshResult(0, CoingeckoProviderFailure.RATE_LIMITED, it)
         }
-        val code =
-            app.assets
-                .currency()
-                .value
-                .lowercase()
+        val code = MARKET_QUOTE_CURRENCY.value.lowercase()
         val key = coingeckoApiKey()
         var updated = 0
 
@@ -221,11 +215,7 @@ class MarketService internal constructor(
         if ((marketFeeds.deviceSetting("coingecko_retry_after")?.toLongOrNull() ?: 0L) > now()) {
             throw CoingeckoProviderException(CoingeckoProviderFailure.RATE_LIMITED)
         }
-        val code =
-            app.assets
-                .currency()
-                .value
-                .lowercase()
+        val code = MARKET_QUOTE_CURRENCY.value.lowercase()
         val payload =
             try {
                 transport(CoingeckoMarkets.coinUrl(baseUrl, code, coinId), coingeckoApiKey())
@@ -260,16 +250,16 @@ class MarketService internal constructor(
     fun setOrderBookConsent(accepted: Boolean) = putSetting("order_book_consent", accepted.toString())
 
     /**
-     * The Kraken market for [coinId] in the display currency. Bitcoin is Kraken's XBT; other coins use the Kraken markets
+     * The Kraken market for [coinId] in USD. Bitcoin is Kraken's XBT; other coins use the Kraken markets
      * CoinGecko lists for that coin ID, cached on this device for a week, so a coin is never matched by ticker alone.
-     * Null when Kraken has no market in the display currency.
+     * Null when Kraken has no USD market.
      */
     fun krakenPair(
         coinId: String,
         coingecko: (url: String, apiKey: String?) -> String,
         baseUrl: String = "https://api.coingecko.com/api/v3",
     ): KrakenPair? {
-        val currency = app.assets.currency().value
+        val currency = MARKET_QUOTE_CURRENCY.value
         if (coinId == "bitcoin") return KrakenPair("XBT", currency)
         val key = "kraken_pairs:$coinId"
         val cached =
@@ -327,7 +317,7 @@ class MarketService internal constructor(
     }
 
     /**
-     * Candles of [coinId] in the display currency for [range], as traded: CoinGecko's first; Kraken's when CoinGecko
+     * Candles of [coinId] in USD for [range], as traded: CoinGecko's first; Kraken's when CoinGecko
      * cannot give them (no market data consent, or a failed request with nothing saved for the range) and Kraken
      * requests are allowed (the order book consent). Candles are saved on this device and each request asks only for
      * what is missing ([CoingeckoCandleHistory], [KrakenCandleHistory]). Null when neither has candles; a failure is
@@ -340,7 +330,7 @@ class MarketService internal constructor(
         kraken: (url: String) -> String,
         baseUrl: String = "https://api.coingecko.com/api/v3",
     ): CandleSeries? {
-        val currency = app.assets.currency().value
+        val currency = MARKET_QUOTE_CURRENCY.value
         val at = now()
         val from = range.startMillis(at)
         var failure: Exception? = null

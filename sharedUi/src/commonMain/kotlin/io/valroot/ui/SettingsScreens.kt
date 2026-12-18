@@ -38,6 +38,7 @@ import io.valroot.core.application.GeneralPreferences
 import io.valroot.core.application.NavigationDestination
 import io.valroot.core.application.NavigationPreferences
 import io.valroot.core.application.PortfolioSnapshot
+import io.valroot.core.application.displayCurrencyLabel
 import io.valroot.core.model.AssetId
 import io.valroot.ui.model.LocalDesktopRail
 import io.valroot.ui.model.SettingsActionRow
@@ -95,6 +96,7 @@ internal data class SettingsDevice(
     val hasOneInchKey: Boolean = false,
     val hasEtherscanKey: Boolean = false,
     val deviceSyncSupported: Boolean = false,
+    val defaultDisplayCurrency: AssetId? = null,
     val priceRefreshPhase: PriceRefreshPhase = PriceRefreshPhase.IDLE,
     val priceRefreshDetails: String? = null,
     val screenCaptureBlocked: Boolean? = null,
@@ -109,7 +111,10 @@ private fun lockDelayLabel(millis: Long) =
 
 private val currencies = listOf("USD" to "US dollar (USD)", "EUR" to "Euro (EUR)", "GBP" to "British pound (GBP)")
 
-private fun currencyLabel(code: String?) = currencies.firstOrNull { it.first == code }?.second ?: code.orEmpty()
+private fun currencyLabel(code: String?): String {
+    val symbol = code?.let { displayCurrencyLabel(AssetId(it)) }.orEmpty()
+    return if (symbol == "BTC") "Bitcoin (BTC)" else currencies.firstOrNull { it.first == symbol }?.second ?: symbol
+}
 
 /** Title shown by the shell for an open Settings section. */
 internal fun settingsSectionTitle(section: String): String? =
@@ -160,9 +165,10 @@ internal fun ColumnScope.ProductSettings(
         }
         "general" -> {
             if (sectionBack) SettingsSubHeader(SettingsDestination.GENERAL.title, back)
+            val defaultCurrency = device.defaultDisplayCurrency ?: data?.currency
             var currencyMenu by remember { mutableStateOf(false) }
             Box {
-                SettingsValueRow("Local Fiat Currency", currencyLabel(data?.currency?.value), tag = "settings-currency") {
+                SettingsValueRow("Display currency", currencyLabel(defaultCurrency?.value), tag = "settings-currency") {
                     currencyMenu = true
                 }
                 DropdownMenu(currencyMenu, { currencyMenu = false }) {
@@ -175,7 +181,7 @@ internal fun ColumnScope.ProductSettings(
             var secondaryMenu by remember { mutableStateOf(false) }
             Box {
                 SettingsValueRow(
-                    "Secondary Fiat Currency",
+                    "Secondary display currency",
                     general.secondaryCurrency?.let { currencyLabel(it.value) } ?: "None",
                     tag = "settings-secondary-currency",
                 ) { secondaryMenu = true }
@@ -188,12 +194,13 @@ internal fun ColumnScope.ProductSettings(
                         },
                         modifier = Modifier.testTag("settings-secondary-none"),
                     )
-                    CurrencyMenuItems(exclude = data?.currency?.value, label = ::currencyLabel) { code ->
+                    CurrencyMenuItems(exclude = defaultCurrency?.value, label = ::currencyLabel) { code ->
                         secondaryMenu = false
                         actions.onGeneral(general.copy(secondaryCurrency = AssetId(code)))
                     }
                 }
             }
+            SettingsNote("Applies to portfolio and analysis values. Valroot uses saved historical rates; Markets and candles stay in USD.")
             SettingsSectionLabel("Prices")
             SettingsActionRow("Prices and price sources", tag = "settings-prices") { actions.onDialog("price") }
             SettingSearchAnchor(jumpTarget, "settings-price-status") {

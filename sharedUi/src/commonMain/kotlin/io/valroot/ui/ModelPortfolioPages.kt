@@ -48,6 +48,7 @@ import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.HistoryPoint
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
+import io.valroot.core.application.displayCurrencyLabel
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
 import io.valroot.ui.model.ModelAllocationBar
@@ -200,7 +201,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                             if (other.total != null && comparable) {
                                 money(other.total, code).hiddenIf(amountsHidden)
                             } else {
-                                "${code.value} price not available yet"
+                                "${displayCurrencyLabel(code)} price not available yet"
                             }
                         }
                     val labels = HISTORY_RANGE_LABELS
@@ -209,7 +210,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                     ModelPortfolioSummary(
                         ModelPortfolioSummaryState(
                             balance = (summary.total?.let { money(it, data.currency) } ?: "—").hiddenIf(amountsHidden),
-                            currency = data.currency.value,
+                            currency = displayCurrencyLabel(data.currency),
                             change =
                                 (
                                     delta?.let {
@@ -226,6 +227,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                                         io.valroot.core.model.Rational
                                             .fromDecimal(it)
                                     },
+                                    data.currency,
                                 ),
                             changeLabel = "Value change · ${labels[period] ?: "Selected period"}",
                             changeNote = reportedChangeNote(chart, data.currency, amountsHidden),
@@ -468,14 +470,14 @@ internal fun ColumnScope.ModelPortfolioPages(
                             (value?.let { signedMoney(it, data.currency) } ?: "—").hiddenIf(amountsHidden)
                         ModelCostBasisSummary(
                             listOf(
-                                ModelStat("Total gains", amount(performance.total), tone = tone(performance.total)),
+                                ModelStat("Total gains", amount(performance.total), tone = tone(performance.total, data.currency)),
                                 ModelStat(
                                     "Unrealized",
                                     amount(performance.unrealized),
                                     performance.unrealizedPercent.takeIf { it != "—" },
-                                    tone(performance.unrealized),
+                                    tone(performance.unrealized, data.currency),
                                 ),
-                                ModelStat("Realized", amount(performance.realized), tone = tone(performance.realized)),
+                                ModelStat("Realized", amount(performance.realized), tone = tone(performance.realized, data.currency)),
                                 ModelStat(
                                     "Cost basis",
                                     (performance.basis?.asMoney(data.currency) ?: "—").hiddenIf(amountsHidden),

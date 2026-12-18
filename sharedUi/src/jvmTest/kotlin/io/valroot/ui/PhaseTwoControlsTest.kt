@@ -2,7 +2,6 @@ package io.valroot.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,7 +11,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.AssetSort
 import io.valroot.core.application.PortfolioApplication
-import io.valroot.core.model.AssetId
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.storage.BundledSqliteDatabase
 import kotlin.test.Test
@@ -84,11 +82,21 @@ class PhaseTwoControlsTest {
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Hide empty holdings").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("Hide empty holdings").performClick()
                     waitUntil(timeoutMillis = 10_000) { !app.settings.assetList().hideEmpty }
-                    // Other currencies are listed as planned and cannot be chosen while prices are in US dollars only.
                     onNodeWithText("USD").performScrollTo().performClick()
-                    onNodeWithTag("currency-EUR").assertIsNotEnabled()
-                    onNodeWithTag("currency-USD").performClick()
-                    assertEquals(AssetId("USD"), app.snapshot().currency)
+                    onNodeWithTag("currency-EUR").assertExists()
+                    onNodeWithTag("currency-BTC").performClick()
+                    waitUntil(timeoutMillis = 10_000) { app.snapshot().currency == io.valroot.core.bitcoin.BITCOIN_ASSET }
+                    assertEquals(
+                        "1.50000000",
+                        app
+                            .snapshot()
+                            .valuations
+                            .single()
+                            .value
+                            .toString(),
+                    )
+                    assertEquals(0, host.priceRequests)
+                    assertEquals(PriceRefreshPhase.IDLE, host.priceRefreshStatus.value)
                     assertTrue(!PortfolioApplication(db) { 1_800_000_000_000L }.settings.assetList().hideEmpty)
                 }
             }

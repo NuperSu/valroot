@@ -6,6 +6,7 @@ import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.NetworkId
 import io.valroot.core.model.Price
 import io.valroot.core.model.ProviderId
+import io.valroot.core.model.Rational
 
 /** Identity components must already use the canonical representation defined by their source. */
 enum class AssetKind { NATIVE, TOKEN, NFT, CUSTOM, FIAT }
@@ -54,6 +55,8 @@ data class PriceObservation(
     val validAtMillis: Long,
     val observedAtMillis: Long,
     val manual: Boolean = false,
+    /** An in-memory conversion composed from stored observations, not a persisted override. */
+    val derived: Boolean = false,
 ) {
     init {
         require(id.isNotBlank())
@@ -87,14 +90,30 @@ enum class PriceStatus { FRESH, STALE, MISSING }
 data class PriceResult(
     val status: PriceStatus,
     val observation: PriceObservation?,
+    /** Exact combined rate of a conversion, if this is not a persisted direct observation. */
+    val exactRate: Rational? = null,
 ) {
     init {
         require((status == PriceStatus.MISSING) == (observation == null))
     }
 
+    /** Exact whole-unit rate: no conversion rounding before accounting multiplies a recorded quantity. */
+    fun wholeUnitRate(): Rational? = exactRate ?: observation?.let { Rational.fromDecimal(it.price.value) }
+
     /** Unknown price returns null; a stale quote remains explicitly marked by status. */
     fun value(
         amount: AtomicAmount,
         decimals: Int,
-    ): ExactDecimal? = observation?.price?.valueOf(amount, decimals)
+    ): ExactDecimal? {
+        val observed = observation ?: return null
+        if (exactRate == null) return observed.price.valueOf(amount, decimals)
+        require(amount.assetId == observed.price.baseAssetId)
+        return (Rational.fromDecimal(amount.decimal(decimals)) * exactRate).reportingDecimal()
+    }
+}
+
+/** Charts/rendered totals use decimals; preserve at least 24 decimal places and never round a nonzero price to zero. */
+internal fun Rational.reportingDecimal(): ExactDecimal {
+    val places = maxOf(24, denominator.canonical.length - numerator.canonical.removePrefix("-").length + 18)
+    return truncatedDecimal(places)
 }

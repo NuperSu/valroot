@@ -2,6 +2,7 @@ package io.valroot.core.application
 
 import io.valroot.core.accounting.AccountingReport
 import io.valroot.core.accounting.CostBasisMethod
+import io.valroot.core.bitcoin.BITCOIN_ASSET
 import io.valroot.core.holdings.BalanceCoverage
 import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.holdings.BalanceView
@@ -289,14 +290,18 @@ internal val USD = AssetId("USD")
 /** Delivered notifications kept in the history. */
 const val NOTIFICATION_HISTORY_SIZE = 500
 
-/**
- * Currencies values are shown in. Prices are fetched in US dollars only for now; other currencies are planned as US
- * dollar prices converted with an exchange rate (docs/market-data.md, Currencies).
- */
-val DISPLAY_CURRENCIES = listOf("USD")
+/** Canonical saved asset IDs of the currencies used for reporting. Changing this does not fetch prices. */
+val DISPLAY_CURRENCIES = listOf("USD", "EUR", "GBP", BITCOIN_ASSET.value)
 
-/** Display currencies planned once prices can be converted from US dollars; settings show them dimmed. */
-val PLANNED_CURRENCIES = listOf("EUR", "GBP")
+/** Read a reporting preference, including the public BTC label, without persisting a second Bitcoin asset. */
+fun displayCurrency(code: String?): AssetId =
+    when (code) {
+        "BTC" -> BITCOIN_ASSET
+        in DISPLAY_CURRENCIES -> AssetId(requireNotNull(code))
+        else -> USD
+    }
 
-/** [code] as a display currency; a saved currency that is not available yet reads as US dollars. */
-fun displayCurrency(code: String?): AssetId = AssetId(code?.takeIf { it in DISPLAY_CURRENCIES } ?: "USD")
+fun displayCurrencyLabel(currency: AssetId): String = if (currency == BITCOIN_ASSET) "BTC" else currency.value
+
+/** Market rankings, venue candles and canonical asset-price downloads remain in USD. */
+val MARKET_QUOTE_CURRENCY: AssetId get() = USD

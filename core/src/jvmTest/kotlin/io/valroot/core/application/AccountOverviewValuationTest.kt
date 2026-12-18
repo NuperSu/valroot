@@ -113,8 +113,8 @@ class AccountOverviewValuationTest {
             }
             assertEquals(listOf("metadata", "presence", "manual:shared-coin:USD"), db.reads)
 
-            // EUR is currently planned, so the saved portfolio selection still values in USD. A new saved
-            // USD price must take effect for every account; nothing is cached across overview reads.
+            // A later USD quote does not replace a directly saved EUR quote. A USD cash balance has no EUR
+            // value until an actual historical FX quote is saved, and account batches still share reads.
             val newer = ExactDecimal.parse("124.000000000000000019")
             app.prices.recordManual(PriceObservation("token-usd-new", Price(token, usd, newer), null, 950, 950, true))
             db.reads.clear()
@@ -124,14 +124,31 @@ class AccountOverviewValuationTest {
             selected.dropLast(1).forEachIndexed { i, row ->
                 val (dollars, valued, unpriced) = row.holdings
                 assertEquals(listOf(usd, token, missing), row.holdings.map { it.asset })
-                assertEquals(ExactDecimal.parse("1.50"), dollars.value)
-                assertEquals(ExactDecimal(units + ExactInteger.parse(i.toString()), 8) * newer, valued.value)
-                assertEquals(usd, valued.price?.price?.quoteAssetId)
-                assertEquals("token-usd-new", valued.price?.id)
+                assertNull(dollars.value)
+                assertEquals(PriceStatus.MISSING, dollars.priceStatus)
+                assertEquals(ExactDecimal(units + ExactInteger.parse(i.toString()), 8) * eurPrice, valued.value)
+                assertEquals(eur, valued.price?.price?.quoteAssetId)
+                assertEquals("token-eur", valued.price?.id)
                 assertEquals(if (i == 0) listOf("EUR portfolio") else emptyList(), row.portfolios)
                 assertNull(unpriced.value)
             }
-            assertEquals(listOf("metadata", "presence", "manual:shared-coin:USD"), db.reads)
+            assertEquals(1, db.reads.count { it == "metadata" })
+            assertTrue(db.reads.count { it == "presence" } in 1..2)
+            assertEquals(1, db.reads.count { it == "manual:shared-coin:EUR" })
+            assertTrue(db.reads.none { it == "manual:shared-coin:USD" })
+            assertTrue(db.reads.count { it == "manual:USD:EUR" } <= 1, db.reads.toString())
+            assertTrue(db.reads.count { it == "manual:EUR:USD" } <= 1, db.reads.toString())
+            app.prices.recordManual(
+                PriceObservation("dollars-per-euro-reference", Price(eur, usd, ExactDecimal.parse("1.25")), null, 950, 950, true),
+            )
+            db.reads.clear()
+            val afterFx = app.analytics.accountOverview(eurPortfolio)
+            afterFx.dropLast(1).forEach { row ->
+                val valuation = row.holdings.first { it.asset == usd }
+                assertEquals(0, valuation.value?.compareTo(ExactDecimal.parse("1.20")))
+                assertEquals(PriceStatus.FRESH, valuation.priceStatus)
+            }
+            assertEquals(1, db.reads.count { it == "manual:EUR:USD" }, db.reads.toString())
         }
     }
 

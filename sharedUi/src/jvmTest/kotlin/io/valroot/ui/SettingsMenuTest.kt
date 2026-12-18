@@ -127,11 +127,9 @@ class SettingsMenuTest {
             onNodeWithTag("settings-general").performClick()
             onNodeWithText("Language").assertDoesNotExist()
             onNodeWithTag("settings-secondary-currency").performClick()
-            // Other currencies are planned: shown, but not selectable while prices are in US dollars only.
-            onNodeWithTag("currency-EUR").assertIsNotEnabled()
-            onNodeWithText("Euro (EUR) · planned").assertExists()
-            onNodeWithTag("currency-USD").performClick()
-            onNodeWithText("US dollar (USD)").assertExists()
+            onNodeWithTag("currency-BTC").assertExists()
+            onNodeWithTag("currency-EUR").performClick()
+            onNodeWithText("Euro (EUR)").assertExists()
             onNodeWithTag("settings-back").performClick()
             onNodeWithTag("settings-navigation").performClick()
             onNodeWithTag("settings-landing").performClick()
@@ -179,7 +177,7 @@ class SettingsMenuTest {
             assertEquals(
                 GeneralPreferences(
                     LandingPage.PORTFOLIO,
-                    AssetId("USD"),
+                    AssetId("EUR"),
                     false,
                     true,
                     "Work phone",

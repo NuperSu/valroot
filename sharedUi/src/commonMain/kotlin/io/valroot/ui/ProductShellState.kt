@@ -209,10 +209,6 @@ internal class ProductShellState(
             if (updated.hideAmounts != previous.hideAmounts) app.settings.setHideAmounts(updated.hideAmounts)
             if (updated.candleCharts != previous.candleCharts) app.settings.setCandleCharts(updated.candleCharts)
         }
-        // A new secondary currency needs its own Bitcoin price; fetch it now when automatic prices are allowed.
-        if (updated.secondaryCurrency != null && updated.secondaryCurrency != previous.secondaryCurrency && preferences.automaticRefresh) {
-            refreshPrices()
-        }
     }
 
     suspend fun reloadGeneralPreferences() {

@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.valroot.core.application.MARKET_QUOTE_CURRENCY
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.bitcoin.BITCOIN_ASSET
@@ -136,7 +137,7 @@ internal fun ColumnScope.PriceWorkflow(
     Text("Price history", fontWeight = FontWeight.SemiBold)
     Text(
         "To fetch past prices now, allow CoinGecko to receive the coin, currency, date range and your IP address. " +
-            "Saved prices stay available offline and value your holdings.",
+            "Downloads save USD prices. Valroot converts reporting values locally using saved rates.",
         fontSize = 13.sp,
     )
     Row(
@@ -166,7 +167,7 @@ internal fun ColumnScope.PriceWorkflow(
                     notify("Could not load the CoinGecko settings.")
                     return@launch
                 }
-                host.fetchPriceHistory(selectedCoin, data.currency, days, apiKey) { message ->
+                host.fetchPriceHistory(selectedCoin, MARKET_QUOTE_CURRENCY, days, apiKey) { message ->
                     fetchingPrice = false
                     priceMessage = message
                     notify(message)
@@ -177,6 +178,8 @@ internal fun ColumnScope.PriceWorkflow(
         modifier = Modifier.fillMaxWidth().testTag("fetch-historical-price"),
     ) { Text(if (fetchingPrice) "Fetching price history…" else "Fetch price history") }
     priceMessage?.let { Text(it, fontSize = 13.sp) }
+    HorizontalDivider()
+    EcbRateImport(app, host) { execute("Reference rates saved", {}) }
 }
 
 /** Changes Kraken consent and reconciles the schedule using the existing Auto-sync preference. */

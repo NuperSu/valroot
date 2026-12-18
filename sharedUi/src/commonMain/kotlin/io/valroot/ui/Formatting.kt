@@ -2,6 +2,8 @@ package io.valroot.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.valroot.core.application.displayCurrencyLabel
+import io.valroot.core.bitcoin.BITCOIN_ASSET
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
@@ -56,25 +58,28 @@ internal fun compactMoney(
             "GBP" -> "£"
             else -> ""
         }
-    return if (prefix.isEmpty()) "$text$suffix ${currency.value}" else "$prefix$text$suffix"
+    return if (prefix.isEmpty()) "$text$suffix ${displayCurrencyLabel(currency)}" else "$prefix$text$suffix"
 }
 
 internal fun money(
     value: ExactDecimal,
     currency: AssetId,
 ): String {
-    if (currency.value == "USD" && value.coefficient.sign != 0) {
-        val magnitude = if (value.coefficient.sign < 0) ExactDecimal(-value.coefficient, value.scale) else value
-        if (magnitude < ExactDecimal.parse("0.01")) return (if (value.coefficient.sign < 0) "-" else "") + "<$0.01"
-    }
+    val base = displayCurrencyLabel(currency)
+    val btc = currency == BITCOIN_ASSET
+    val places = if (btc) 8 else 2
     val prefix =
-        when (currency.value) {
+        when (base) {
             "USD" -> "$"
             "EUR" -> "€"
             "GBP" -> "£"
-            else -> "${currency.value} "
+            "BTC" -> "₿"
+            else -> "$base "
         }
-    val rounded = value.rescale(2, Rounding.HALF_EVEN).toString()
+    if (value.coefficient.sign != 0 && value.abs() < ExactDecimal.parse(if (btc) "0.00000001" else "0.01")) {
+        return (if (value.coefficient.sign < 0) "-" else "") + "<" + prefix + if (btc) "0.00000001" else "0.01"
+    }
+    val rounded = value.rescale(places, Rounding.HALF_EVEN).toString()
     val parts = rounded.removePrefix("-").split('.')
     val grouped =
         parts

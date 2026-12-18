@@ -29,6 +29,7 @@ import io.valroot.core.application.AccountingView
 import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.HistoryPoint
+import io.valroot.core.application.MARKET_QUOTE_CURRENCY
 import io.valroot.core.application.MarketOverview
 import io.valroot.core.application.MarketPricePoint
 import io.valroot.core.application.PortfolioApplication
@@ -149,13 +150,14 @@ internal fun ColumnScope.ModelCoinBranch(
             point
                 .takeIf { it.priceStatus == PriceStatus.FRESH }
                 ?.price
+                ?.takeUnless { amountsHidden && it.manual }
                 ?.price
                 ?.value
         }
     val observationCount =
         prices
             .filter { it.priceStatus == PriceStatus.FRESH }
-            .mapNotNull { it.price?.id }
+            .mapNotNull { it.price?.takeUnless { quote -> amountsHidden && quote.manual }?.id }
             .distinct()
             .size
     val observedNumbers = observed.map { it?.toString()?.toDoubleOrNull()?.takeIf(Double::isFinite) }
@@ -177,6 +179,7 @@ internal fun ColumnScope.ModelCoinBranch(
         }
 
     val asset = selectedAsset
+    val marketQuote = MARKET_QUOTE_CURRENCY
     val symbol = asset.metadata?.symbol ?: asset.asset.value
     val coinHoldings = coinHoldings(data.valuations, asset.asset, coinAssets)
     val tracked = coinHoldings.isNotEmpty()
@@ -191,18 +194,18 @@ internal fun ColumnScope.ModelCoinBranch(
 
     // Without two saved observations, the CoinGecko 7-day sparkline draws the chart.
     val useListing =
-        listing != null && marketOverview?.currency == data.currency && observationCount < 2 && listing.sparkline.size >= 2
+        listing != null && marketOverview?.currency == marketQuote && observationCount < 2 && listing.sparkline.size >= 2
     val listingPoints = if (useListing) sparklinePoints(listing.sparkline, 61) else emptyList()
     // Prices are public, so hidden amounts never mask this chart.
     val coinChart =
-        remember(useListing, listing, prices, data.currency, marketOverview?.markets?.observedAtMillis) {
+        remember(useListing, listing, prices, marketQuote, marketOverview?.markets?.observedAtMillis) {
             if (useListing) {
                 val observedAt = marketOverview?.markets?.observedAtMillis ?: 0L
                 val count = listing.sparkline.size
                 ChartData(
                     listing.sparkline,
                     List(count) { observedAt - (count - 1 - it) * 3_600_000L },
-                    { sparklinePrice(it, data.currency) },
+                    { sparklinePrice(it, marketQuote) },
                     { chartTime(it, 7 * 86_400_000L) },
                 )
             } else if (observationCount >= 2) {
@@ -210,7 +213,7 @@ internal fun ColumnScope.ModelCoinBranch(
                 ChartData(
                     observedNumbers,
                     prices.map { it.atMillis },
-                    { sparklinePrice(it, data.currency) },
+                    { sparklinePrice(it, marketQuote) },
                     { chartTime(it, span) },
                 )
             } else {
@@ -223,7 +226,7 @@ internal fun ColumnScope.ModelCoinBranch(
     val listedCoin =
         coinId
             ?.let { id -> marketOverview?.markets?.items?.find { it.coinId == id } }
-            ?.takeIf { marketOverview?.currency == data.currency }
+            ?.takeIf { marketOverview?.currency == marketQuote }
     // Candles are the market's own, loaded for the chosen range; without them the chart keeps its line.
     // Short ranges draw their line from candles too: saved prices are hourly at best.
     val candleLineWanted = chartStyle != ChartStyle.CANDLES && coinRange in CANDLE_LINE_RANGES
@@ -233,7 +236,7 @@ internal fun ColumnScope.ModelCoinBranch(
             coinId,
             io.valroot.core.market.CandleRange
                 .of(coinRange),
-            data.currency,
+            marketQuote,
             active = (chartStyle == ChartStyle.CANDLES || candleLineWanted) && ModelCoinTab.valueOf(tab) == ModelCoinTab.GENERAL,
         )
     val balanceDiffers = data.balances.reportedBalanceDifferences.any { key -> coinHoldings.any { it.asset == key.asset } }
@@ -246,11 +249,11 @@ internal fun ColumnScope.ModelCoinBranch(
         }
     }
     val currentCandles = candleState.series?.takeIf { candleState.range?.label == coinRange && it.candles.isNotEmpty() }
-    val candleChart = remember(currentCandles, data.currency) { currentCandles?.let { candleChartData(it, data.currency) } }
+    val candleChart = remember(currentCandles, marketQuote) { currentCandles?.let { candleChartData(it, marketQuote) } }
     val candleMode = chartStyle == ChartStyle.CANDLES && coinId != null
     val lineSeries =
         candleState.series?.takeIf { candleLineWanted && candleState.range?.label == coinRange && it.candles.isNotEmpty() }
-    val candleLine = remember(lineSeries, data.currency) { lineSeries?.let { candleLineData(it, data.currency) } }
+    val candleLine = remember(lineSeries, marketQuote) { lineSeries?.let { candleLineData(it, marketQuote) } }
     val savedChange = if (observationCount >= 2) unitPriceChange(observed.firstOrNull(), observed.lastOrNull(), coinRange) else null
     val chartChoice =
         coinChartChoice(
@@ -318,12 +321,12 @@ internal fun ColumnScope.ModelCoinBranch(
                 },
             marketMetrics =
                 listing
-                    ?.takeIf { marketOverview?.currency == data.currency }
+                    ?.takeIf { marketOverview?.currency == marketQuote }
                     ?.let {
                         listOf(
                             ModelMetric("24h Change", percentChange(it.change24h)),
                             ModelMetric("7d Change", percentChange(it.change7d)),
-                            ModelMetric("Market Cap", it.marketCap?.let { cap -> compactMoney(cap, data.currency) } ?: "—"),
+                            ModelMetric("Market Cap", it.marketCap?.let { cap -> compactMoney(cap, marketQuote) } ?: "—"),
                             ModelMetric("Market Cap Rank", it.rank?.let { rank -> "#$rank" } ?: "—"),
                         )
                     }.orEmpty(),
@@ -364,15 +367,15 @@ internal fun ColumnScope.ModelCoinBranch(
             chartPoints = if (showListingFallback) listingPoints else priceCoordinates,
             chartTopLabel =
                 if (showListingFallback) {
-                    listing?.sparkline?.maxOrNull()?.let { sparklinePrice(it, data.currency) } ?: "—"
+                    listing?.sparkline?.maxOrNull()?.let { sparklinePrice(it, marketQuote) } ?: "—"
                 } else {
-                    observed.filterNotNull().maxOrNull()?.let { quotePrice(it, data.currency) } ?: "—"
+                    observed.filterNotNull().maxOrNull()?.let { quotePrice(it, marketQuote) } ?: "—"
                 },
             chartBottomLabel =
                 if (showListingFallback) {
-                    listing?.sparkline?.minOrNull()?.let { sparklinePrice(it, data.currency) } ?: "—"
+                    listing?.sparkline?.minOrNull()?.let { sparklinePrice(it, marketQuote) } ?: "—"
                 } else {
-                    observed.filterNotNull().minOrNull()?.let { quotePrice(it, data.currency) } ?: "—"
+                    observed.filterNotNull().minOrNull()?.let { quotePrice(it, marketQuote) } ?: "—"
                 },
             transactionMetrics =
                 (
@@ -462,8 +465,8 @@ internal fun ColumnScope.ModelCoinBranch(
                 alertEditor =
                     ModelAlertEditorState(
                         alertId = null,
-                        currency = data.currency.value,
-                        currentPrice = listedCoin?.let { marketPrice(it.price, data.currency) },
+                        currency = marketQuote.value,
+                        currentPrice = listedCoin?.let { marketPrice(it.price, marketQuote) },
                         observedAt = marketOverview?.markets?.observedAtMillis?.let(::dateTime),
                         condition = AlertCondition.ABOVE,
                         threshold = "",
@@ -474,8 +477,8 @@ internal fun ColumnScope.ModelCoinBranch(
                     alertEditor =
                         ModelAlertEditorState(
                             alertId = alert.id,
-                            currency = data.currency.value,
-                            currentPrice = listedCoin?.let { marketPrice(it.price, data.currency) },
+                            currency = marketQuote.value,
+                            currentPrice = listedCoin?.let { marketPrice(it.price, marketQuote) },
                             observedAt = marketOverview?.markets?.observedAtMillis?.let(::dateTime),
                             condition = alert.condition,
                             threshold = alert.threshold.toString(),
@@ -657,8 +660,11 @@ internal fun ColumnScope.ModelCoinBranch(
         ) { Text(if (priceDetails) "Hide saved price sources" else "Saved price sources") }
         if (priceDetails) {
             val observations =
-                remember(prices) {
-                    prices.mapNotNull { it.price }.distinctBy { it.id }.sortedByDescending { it.validAtMillis }
+                remember(prices, amountsHidden) {
+                    prices
+                        .mapNotNull { it.price?.takeUnless { quote -> amountsHidden && quote.manual } }
+                        .distinctBy { it.id }
+                        .sortedByDescending { it.validAtMillis }
                 }
             var showAll by remember(asset.asset, coinRange) { mutableStateOf(false) }
             Column(
@@ -675,7 +681,12 @@ internal fun ColumnScope.ModelCoinBranch(
                         "${quotePrice(observation.price.value, observation.price.quoteAssetId)} per unit",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    val source = if (observation.manual) "Saved override" else observation.providerId?.value?.let(::providerName)
+                    val source =
+                        when {
+                            observation.derived -> "Saved cross-rate"
+                            observation.manual -> "Saved override"
+                            else -> observation.providerId?.value?.let(::providerName)
+                        }
                     Text(
                         "${source ?: "Source unavailable"} · ${dateTime(observation.validAtMillis)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -694,7 +705,7 @@ internal fun ColumnScope.ModelCoinBranch(
                 }
             }
         }
-        if (asset.price?.manual == true) {
+        if (asset.price?.let { it.manual && !it.derived } == true) {
             TextButton(
                 onClick = { replaceOverride = true },
                 modifier = Modifier.testTag("use-provider-prices"),

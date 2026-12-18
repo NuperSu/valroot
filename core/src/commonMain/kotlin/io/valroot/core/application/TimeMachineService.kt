@@ -123,9 +123,9 @@ class TimeMachineService internal constructor(
                 .toMap()
         val policy = app.prices.policy(current = false)
         val savedPrices =
-            market
+            app.prices
                 .basesWithPrices(visible - quote, quote)
-                .associateWith { asset -> market.lookup(asset, quote, at, knownAt, policy) }
+                .associateWith { asset -> app.prices.lookup(asset, quote, at, knownAt, policy) }
         val solanaGaps = solanaCoverage.read().filterKeys { it in selected }
 
         fun valuations(quantities: Map<BalanceKey, ExactInteger>): List<AssetValuation> =

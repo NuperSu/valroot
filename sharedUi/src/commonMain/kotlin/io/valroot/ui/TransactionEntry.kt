@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.valroot.core.application.MARKET_QUOTE_CURRENCY
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.application.TransactionDraft
@@ -116,7 +117,7 @@ internal fun TransactionEntry(
     var fee by rememberSaveable { mutableStateOf(initialDraft?.feeQuantity?.toString().orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(initialDraft?.notes.orEmpty()) }
     var label by rememberSaveable { mutableStateOf(initialDraft?.label.orEmpty()) }
-    var quote by rememberSaveable { mutableStateOf(initialDraft?.quote?.value ?: data.currency.value) }
+    var quote by rememberSaveable { mutableStateOf(initialDraft?.quote?.value ?: MARKET_QUOTE_CURRENCY.value) }
     // Accounts a source tracks are filled by that source, so a manual entry goes to a local account by default; with none
     // yet, the form offers to create one.
     val tracked =

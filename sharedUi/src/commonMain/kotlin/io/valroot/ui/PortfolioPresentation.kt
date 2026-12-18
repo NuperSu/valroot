@@ -3,6 +3,7 @@ package io.valroot.ui
 import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.application.AccountingView
 import io.valroot.core.application.HistoryPoint
+import io.valroot.core.bitcoin.BITCOIN_ASSET
 import io.valroot.core.holdings.BalanceKey
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
@@ -22,11 +23,15 @@ internal val CostBasisMethod.label: String
             CostBasisMethod.AVERAGE -> "Average cost"
         }
 
-/** Chart tooltips work with floating-point values; amounts are rounded to cents only for display. */
-internal fun Double.asMoney(currency: AssetId): String =
-    money(ExactDecimal(ExactInteger.parse((this * 100).roundToLong().toString()), 2), currency)
+/** Chart tooltips work with floating-point values; round only for display. */
+internal fun Double.asMoney(currency: AssetId): String {
+    val btc = currency == BITCOIN_ASSET
+    val factor = if (btc) 100_000_000 else 100
+    return money(ExactDecimal(ExactInteger.parse((this * factor).roundToLong().toString()), if (btc) 8 else 2), currency)
+}
 
-internal fun Rational.asMoney(currency: AssetId): String = money(ExactDecimal.parse(displayAmount()), currency)
+internal fun Rational.asMoney(currency: AssetId): String =
+    money(if (currency == BITCOIN_ASSET) truncatedDecimal(12) else ExactDecimal.parse(displayAmount()), currency)
 
 internal data class PortfolioHistoryCoverage(
     val available: Int,
@@ -100,17 +105,23 @@ internal fun portfolioChartData(
 internal fun signedMoney(
     value: Rational,
     currency: AssetId,
-): String = (if (value > Rational.ZERO && !roundsToZero(value)) "+" else "") + value.asMoney(currency)
+): String = (if (value > Rational.ZERO && !roundsToZero(value, currency)) "+" else "") + value.asMoney(currency)
 
-/** An amount shown as $0.00: under half a cent either way, so it reads as neither a gain nor a loss. */
-private fun roundsToZero(value: Rational): Boolean {
-    val halfCent = Rational.of("1") / Rational.of("200")
-    return value < halfCent && value > Rational.ZERO - halfCent
+/** Suppress financial direction below half of the label’s smallest decimal place. */
+private fun roundsToZero(
+    value: Rational,
+    currency: AssetId?,
+): Boolean {
+    val halfUnit = Rational.of("1") / Rational.of(if (currency == BITCOIN_ASSET) "200000000" else "200")
+    return value < halfUnit && value > Rational.ZERO - halfUnit
 }
 
-internal fun tone(value: Rational?): ModelChangeTone =
+internal fun tone(
+    value: Rational?,
+    currency: AssetId? = null,
+): ModelChangeTone =
     when {
-        value == null || roundsToZero(value) -> ModelChangeTone.NEUTRAL
+        value == null || roundsToZero(value, currency) -> ModelChangeTone.NEUTRAL
         value > Rational.ZERO -> ModelChangeTone.POSITIVE
         else -> ModelChangeTone.NEGATIVE
     }

@@ -124,8 +124,8 @@ class PortfolioApplication(
             } else {
                 emptyList()
             },
-            ctx.market.savedPricedAssets(currency, at, at).mapNotNull { asset ->
-                val result = ctx.market.lookup(asset, currency, at, at, prices.policy(current = true))
+            ctx.market.savedPricedAssets(MARKET_QUOTE_CURRENCY, at, at).mapNotNull { asset ->
+                val result = ctx.market.lookup(asset, MARKET_QUOTE_CURRENCY, at, at, prices.policy(current = true))
                 result.observation?.let { MarketCoin(asset, ctx.market.metadataAt(asset, at), result.status, it) }
             },
             secondary,

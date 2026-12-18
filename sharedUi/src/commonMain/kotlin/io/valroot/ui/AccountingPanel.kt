@@ -43,6 +43,7 @@ import io.valroot.core.accounting.Treatment
 import io.valroot.core.application.AccountingView
 import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.application.displayCurrencyLabel
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.ActivityId
@@ -412,7 +413,9 @@ private fun TreatmentDialog(
             ) {
                 Text(item.label ?: activityName(item.activity) ?: "Activity", fontWeight = FontWeight.Medium)
                 Text(
-                    "Enter total ${quote.value} cost or proceeds. Leave blank if unknown. Fractions such as 1/3 are supported.",
+                    "Enter total ${displayCurrencyLabel(
+                        quote,
+                    )} cost or proceeds. Leave blank if unknown. Fractions such as 1/3 are supported.",
                     fontSize = 12.sp,
                 )
                 movements.forEach { movement ->
@@ -487,7 +490,7 @@ private fun TreatmentDialog(
                                 },
                                 label = {
                                     Text(
-                                        "Total cost (${quote.value}), optional",
+                                        "Total cost (${displayCurrencyLabel(quote)}), optional",
                                     )
                                 },
                                 singleLine = true,
@@ -560,7 +563,7 @@ private fun TreatmentDialog(
                                     },
                                     label = {
                                         Text(
-                                            "Total proceeds (${quote.value}), optional",
+                                            "Total proceeds (${displayCurrencyLabel(quote)}), optional",
                                         )
                                     },
                                     singleLine = true,

@@ -1,5 +1,6 @@
 package io.valroot.ui
 
+import io.valroot.core.application.displayCurrencyLabel
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 
@@ -7,4 +8,4 @@ import io.valroot.core.model.ExactDecimal
 internal fun quotePrice(
     value: ExactDecimal,
     quote: AssetId,
-): String = if (quote.value == "USD") money(value, quote) else "$value ${quote.value}"
+): String = if (quote.value == "USD") money(value, quote) else "$value ${displayCurrencyLabel(quote)}"

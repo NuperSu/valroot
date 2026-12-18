@@ -76,7 +76,7 @@ class AnalyticsService internal constructor(
         times: List<Long>,
     ): List<MarketPricePoint> {
         val knownAt = now()
-        val results = market.lookupSeries(asset, quote, times, knownAt, { at -> app.prices.policy(current = isCurrent(at, knownAt)) })
+        val results = app.prices.lookupSeries(asset, quote, times, knownAt, { at -> app.prices.policy(current = isCurrent(at, knownAt)) })
         return times.zip(results) { at, result -> MarketPricePoint(at, result.status, result.observation) }
     }
 
@@ -113,12 +113,12 @@ class AnalyticsService internal constructor(
         val assets = balances.flatMap { (balance, _) -> balance.quantities.keys.map { it.asset } }.toSet()
         val hidden = app.assets.hiddenAmong(assets)
         val solanaGaps = if (assets.any { it.value.startsWith("solana:mainnet/") }) solanaCoverage.read() else emptyMap()
-        val priced = market.basesWithPrices(assets - hidden - quote, quote)
+        val priced = app.prices.basesWithPrices(assets - hidden - quote, quote)
         val prices =
             priced.associateWith { asset ->
                 instants
                     .zip(
-                        market.lookupSeries(asset, quote, instants, knownAt, { at ->
+                        app.prices.lookupSeries(asset, quote, instants, knownAt, { at ->
                             app.prices.policy(current = isCurrent(at, knownAt))
                         }),
                     ).toMap()
@@ -266,13 +266,12 @@ class AnalyticsService internal constructor(
     ): ExactDecimal? {
         val decimals = market.metadataAt(amount.assetId, atMillis)?.decimals ?: return null
         // A currency held on an exchange is worth one of the same currency, as in holdings.
-        if (amount.assetId == quote ||
-            io.valroot.core.exchange.ExchangeAssets
-                .currencyOf(amount.assetId) == quote
+        if (io.valroot.core.market
+                .sameReportingUnit(amount.assetId, quote)
         ) {
             return amount.decimal(decimals)
         }
-        val result = market.lookup(amount.assetId, quote, atMillis, knownAt, app.prices.policy(current = isCurrent(atMillis, knownAt)))
+        val result = app.prices.lookup(amount.assetId, quote, atMillis, knownAt, app.prices.policy(current = isCurrent(atMillis, knownAt)))
         return if (result.status == PriceStatus.FRESH) result.value(amount, decimals) else null
     }
 
@@ -310,7 +309,7 @@ class AnalyticsService internal constructor(
                     times.associateWith { ExactDecimal.parse("1") }
                 } else {
                     val observations =
-                        market.lookupSeries(
+                        app.prices.lookupSeries(
                             BITCOIN_ASSET,
                             quote,
                             times,
@@ -676,7 +675,7 @@ class AnalyticsService internal constructor(
             market.metadataHistories(visible).mapValues { (_, history) ->
                 history.firstOrNull { it.effectiveAtMillis <= balance.atMillis }
             }
-        val priced = market.basesWithPrices(visible, quote)
+        val priced = app.prices.basesWithPrices(visible, quote)
         val policy = app.prices.policy(current = isCurrent(balance.atMillis, knownAt))
         val prices = mutableMapOf<AssetId, PriceResult>()
         val gaps = if (assets.any { it.value.startsWith("solana:mainnet/") }) solanaCoverage.read() else emptyMap()
@@ -689,7 +688,7 @@ class AnalyticsService internal constructor(
                 priceAt = { asset ->
                     prices.getOrPut(asset) {
                         if (asset in priced) {
-                            market.lookup(asset, quote, balance.atMillis, knownAt, policy)
+                            app.prices.lookup(asset, quote, balance.atMillis, knownAt, policy)
                         } else {
                             PriceResult(PriceStatus.MISSING, null)
                         }

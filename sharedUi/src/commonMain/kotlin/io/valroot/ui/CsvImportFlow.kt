@@ -41,6 +41,7 @@ import io.valroot.core.application.CsvMapping
 import io.valroot.core.application.CsvPreview
 import io.valroot.core.application.CsvRowStatus
 import io.valroot.core.application.LocalStamp
+import io.valroot.core.application.MARKET_QUOTE_CURRENCY
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.market.AssetMetadata
 import io.valroot.core.model.AccountId
@@ -213,7 +214,7 @@ internal fun CsvImportFlow(
                             .ownership.accounts
                             .filter { it.kind != AccountKind.GROUP && "valroot:archived" !in it.tags },
                         app.assets.all(),
-                        app.assets.currency(),
+                        MARKET_QUOTE_CURRENCY,
                     )
                 }
             catalog = loaded

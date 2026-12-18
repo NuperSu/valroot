@@ -12,6 +12,7 @@ import io.valroot.core.market.CoingeckoPrices
 import io.valroot.core.market.PricePolicy
 import io.valroot.core.market.PriceResult
 import io.valroot.core.market.PriceStatus
+import io.valroot.core.market.sameReportingUnit
 import io.valroot.core.model.AccountId
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.AtomicAmount
@@ -178,15 +179,11 @@ class AssetService internal constructor(
     ): QuoteValue? {
         val decimals = market.metadataAt(asset, atMillis)?.decimals ?: return null
         val wholeUnitPrice =
-            if (asset == quote ||
-                io.valroot.core.exchange.ExchangeAssets
-                    .currencyOf(asset) == quote
-            ) {
+            if (sameReportingUnit(asset, quote)) {
                 Rational.units(ExactInteger.parse("1"))
             } else {
-                val result = market.lookup(asset, quote, atMillis, maxOf(atMillis, knownAtMillis), app.prices.policy(current = current))
-                val observation = result.observation?.takeIf { result.status == PriceStatus.FRESH } ?: return null
-                Rational.fromDecimal(observation.price.value)
+                val result = app.prices.lookup(asset, quote, atMillis, maxOf(atMillis, knownAtMillis), app.prices.policy(current = current))
+                result.wholeUnitRate()?.takeIf { result.status == PriceStatus.FRESH } ?: return null
             }
         return QuoteValue(quote, wholeUnitPrice / Rational.units(ExactInteger.parse("1").timesPowerOfTen(decimals)))
     }
@@ -210,17 +207,14 @@ class AssetService internal constructor(
         // Newest first, so the first version in effect at an instant is the one [MarketRepository.metadataAt] returns.
         val history = metadataHistory ?: market.metadataHistory(asset)
         val decimals = instants.associateWith { at -> history.firstOrNull { it.effectiveAtMillis <= at }?.decimals }
-        val own =
-            asset == quote ||
-                io.valroot.core.exchange.ExchangeAssets
-                    .currencyOf(asset) == quote
+        val own = sameReportingUnit(asset, quote)
         val priced = instants.filter { decimals[it] != null }
         val policy = app.prices.policy(current = current)
         val results =
             when {
                 own || priced.isEmpty() -> emptyMap()
                 !hasPrices -> priced.associateWith { PriceResult(PriceStatus.MISSING, null) }
-                else -> priced.zip(market.lookupSeries(asset, quote, priced, knownAtMillis, { policy })).toMap()
+                else -> priced.zip(app.prices.lookupSeries(asset, quote, priced, knownAtMillis, { policy })).toMap()
             }
         return instants.associateWith { at ->
             val places = decimals[at] ?: return@associateWith null
@@ -229,8 +223,7 @@ class AssetService internal constructor(
                     Rational.units(ExactInteger.parse("1"))
                 } else {
                     val result = results.getValue(at)
-                    val observation = result.observation?.takeIf { result.status == PriceStatus.FRESH } ?: return@associateWith null
-                    Rational.fromDecimal(observation.price.value)
+                    result.wholeUnitRate()?.takeIf { result.status == PriceStatus.FRESH } ?: return@associateWith null
                 }
             QuoteValue(quote, wholeUnitPrice / Rational.units(ExactInteger.parse("1").timesPowerOfTen(places)))
         }
@@ -263,7 +256,7 @@ class AssetService internal constructor(
                 .groupBy { it.key.asset }
         // Without bulk inputs, metadata is read at once and assets with no saved price skip their price queries.
         val metadataHistories = if (metadataAt == null) market.metadataHistories(shown.keys) else null
-        val priced = if (priceAt == null) market.basesWithPrices(shown.keys, currency) else null
+        val priced = if (priceAt == null) app.prices.basesWithPrices(shown.keys, currency) else null
         val gaps =
             solanaGaps ?: if (balance.quantities.keys.any { it.asset.value.startsWith("solana:mainnet/") }) {
                 solanaCoverage.read()
@@ -282,10 +275,7 @@ class AssetService internal constructor(
                         metadataHistories?.get(asset)?.firstOrNull { it.effectiveAtMillis <= balance.atMillis }
                     }
                 // A currency held on an exchange is worth one of the same currency.
-                val own =
-                    asset == currency ||
-                        io.valroot.core.exchange.ExchangeAssets
-                            .currencyOf(asset) == currency
+                val own = sameReportingUnit(asset, currency)
                 val result =
                     if (own || verified.isEmpty()) {
                         null
@@ -294,7 +284,7 @@ class AssetService internal constructor(
                             ?: if (priced != null && asset !in priced) {
                                 PriceResult(PriceStatus.MISSING, null)
                             } else {
-                                market.lookup(asset, currency, balance.atMillis, knownAt, policy)
+                                app.prices.lookup(asset, currency, balance.atMillis, knownAt, policy)
                             }
                     }
                 val value =

@@ -86,7 +86,7 @@ class SettingsService internal constructor(
     fun setNavigation(preference: NavigationPreferences) =
         putSetting("primary_navigation", preference.primary.joinToString(",") { it.name })
 
-    /** Null removes the secondary currency. Automatic price refresh also fetches the chosen currency. */
+    /** Null removes the secondary currency. A reporting preference never starts or changes a provider download. */
     fun setSecondaryCurrency(currency: AssetId?) =
         db.transaction {
             if (currency == null) {
@@ -95,7 +95,6 @@ class SettingsService internal constructor(
                 require(currency.value in DISPLAY_CURRENCIES) { "Unsupported currency" }
                 putSetting("secondary_currency", currency.value)
             }
-            putSetting("automatic_price_generation", app.prices.requestNonce())
         }
 
     fun setShowPortfolioChart(show: Boolean) = putSetting("show_portfolio_chart", show.toString())

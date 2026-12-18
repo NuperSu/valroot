@@ -26,6 +26,7 @@ import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.AssetValuation
 import io.valroot.core.application.HistoryPoint
+import io.valroot.core.application.MARKET_QUOTE_CURRENCY
 import io.valroot.core.application.MarketOverview
 import io.valroot.core.application.MarketPricePoint
 import io.valroot.core.application.PortfolioApplication
@@ -409,14 +410,14 @@ internal fun ModelWorkspace(
             dataRevision,
         )
     val pricesState =
-        remember(app, selectedAsset?.asset, snapshot?.currency, coinRange) {
+        remember(app, selectedAsset?.asset, coinRange) {
             mutableStateOf<List<MarketPricePoint>>(emptyList())
         }
-    LaunchedEffect(app, selectedAsset?.asset, snapshot?.currency, coinRange, dataRevision, priceRetryState.value) {
+    LaunchedEffect(app, selectedAsset?.asset, coinRange, dataRevision, priceRetryState.value) {
         val asset = selectedAsset?.asset
-        val quote = snapshot?.currency
+        val quote = MARKET_QUOTE_CURRENCY
         // Market-only coins have no saved prices; their page uses the CoinGecko listing instead.
-        if (asset != null && quote != null && !asset.value.startsWith("coingecko:")) {
+        if (asset != null && !asset.value.startsWith("coingecko:")) {
             val end = app.analytics.evaluationTimeMillis()
             val start = (CandleRange.of(coinRange) ?: CandleRange.DAY).startMillis(end)
             val span = end - start
