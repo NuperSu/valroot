@@ -134,12 +134,18 @@ class LayoutUiTest {
                 app.settings.updateOnboarding(OnboardingAction.Skip)
                 runDesktopComposeUiTest(width = 800, height = 360) {
                     setContent { ValrootApp(app, host) }
-                    openAdvancedTools()
-                    onNodeWithTag("workspace-menu").performClick()
-                    onAllNodesWithText("Settings").onLast().performClick()
+                    waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
+                    // Short desktop windows use a scrollable icon rail; Settings is below the fold.
+                    for (page in listOf("PORTFOLIO", "MAIN", "INSIGHTS", "ACTIVITY", "ACCOUNTS", "FAVORITES", "ALERTS", "SETTINGS")) {
+                        onNodeWithTag("model-$page").performScrollTo().assertIsDisplayed()
+                    }
+                    onNodeWithTag("model-SETTINGS").performClick().assertIsSelected()
                     onNodeWithTag("model-content").performScrollToNode(hasTestTag("appearance-light"))
                     onNodeWithTag("appearance-light").assertIsDisplayed()
-                    onNodeWithTag("model-PORTFOLIO").performClick()
+                    onNodeWithTag("model-PORTFOLIO")
+                        .performScrollTo()
+                        .performClick()
+                        .assertIsSelected()
                     onNodeWithTag("portfolio-empty").performScrollTo().assertIsDisplayed()
                 }
             }
