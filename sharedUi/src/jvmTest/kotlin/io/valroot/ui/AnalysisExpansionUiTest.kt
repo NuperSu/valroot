@@ -4,16 +4,18 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.NavigationDestination
 import io.valroot.core.application.NavigationPreferences
@@ -43,7 +45,9 @@ class AnalysisExpansionUiTest {
                     openSettingsRow("more-analysis")
                     onNodeWithTag("analysis-open-time-machine").performScrollTo().performClick()
                     onNodeWithTag("time-machine-date").performScrollTo().performClick()
-                    onNodeWithTag("time-machine-date-input").performScrollTo().performClick().performKeyInput { pressKey(Key.Escape) }
+                    onNodeWithTag("time-machine-date-input").performScrollTo().performClick().assertIsFocused().performKeyInput {
+                        pressKey(Key.Escape)
+                    }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("analysis-range").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("time-machine").assertDoesNotExist()
                     onNodeWithTag("model-back").performClick()
@@ -89,7 +93,7 @@ class AnalysisExpansionUiTest {
                         onNodeWithTag("time-machine-present").performScrollTo().performClick()
                         onNodeWithTag("analysis-range").assertExists()
                         onNodeWithTag("analysis-calendar").performScrollTo().performClick()
-                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("analysis-calendar-body").fetchSemanticsNodes().isNotEmpty() }
+                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("View in Time Machine").fetchSemanticsNodes().isNotEmpty() }
                         onNodeWithTag("analysis-calendar-body").performScrollTo()
                         capture("calendar")
                     }
