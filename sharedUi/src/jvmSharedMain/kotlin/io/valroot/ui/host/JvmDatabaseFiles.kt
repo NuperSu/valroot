@@ -45,7 +45,9 @@ class JvmDatabaseFiles(
 
     companion object {
         private val scratch =
-            Regex("""(?:restore-[0-9]+\.sqlite(?:-(?:wal|shm|journal))?|\.valroot-device-(?:sync|input|output|base)-[0-9]+\.tmp)""")
+            Regex(
+                """(?:restore-[0-9]+\.sqlite(?:-(?:wal|shm|journal))?|\.valroot-(?:device-(?:sync|input|output|base)|download)-[0-9]+\.tmp)""",
+            )
 
         /** Run once with exclusive ownership, before any restore or device sync can start. */
         fun clearAbandonedStaging(directory: Path) {

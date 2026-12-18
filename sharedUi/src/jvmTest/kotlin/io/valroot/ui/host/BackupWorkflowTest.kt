@@ -1,8 +1,13 @@
 package io.valroot.ui.host
 
 import io.valroot.core.accounting.CostBasisMethod
+import io.valroot.core.application.LandingPage
+import io.valroot.core.application.NavigationDestination
+import io.valroot.core.application.NavigationPreferences
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.backup.ByteArraySource
+import io.valroot.core.model.ActivityId
+import io.valroot.core.model.EventId
 import io.valroot.core.storage.BundledSqliteDatabase
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.nio.file.Files
@@ -166,7 +171,7 @@ class BackupWorkflowTest {
             java.nio.file.Path
                 .of(JvmDatabaseFiles(file).createStaging())
         val owned =
-            listOf(staging, directory.resolve(".valroot-device-input-123.tmp")) +
+            listOf(staging, directory.resolve(".valroot-device-input-123.tmp"), directory.resolve(".valroot-download-456.tmp")) +
                 listOf("-shm", "-wal", "-journal").map { directory.resolve(staging.fileName.toString() + it) }
         val keep = listOf("restore-personal.sqlite", ".valroot-sync-base-example.valroot", "restore-123.sqlite.bak").map(directory::resolve)
         (owned.drop(1) + keep).forEach { Files.createFile(it) }
@@ -304,21 +309,39 @@ class BackupWorkflowTest {
 
     private class Remote : DeviceSyncRemote {
         var version = 0
+        var beforeUpload: (() -> Unit)? = null
+        var bodyDownloads = 0
+            private set
+        private val etag: String get() = "\"version-$version\""
         private var archive: ByteArray? = null
 
-        override fun download(destination: Path): String? {
-            val current = archive ?: return null
+        fun copyArchive(): ByteArray = requireNotNull(archive).copyOf()
+
+        fun restoreEarlierArchive(bytes: ByteArray) {
+            archive = bytes.copyOf()
+            version++
+        }
+
+        override fun download(
+            destination: Path,
+            knownEtag: String?,
+        ): DeviceSyncDownload {
+            val current = archive ?: return DeviceSyncDownload.Missing
+            if (knownEtag == etag) return DeviceSyncDownload.Unchanged
             Files.write(destination, current)
-            return version.toString()
+            bodyDownloads++
+            return DeviceSyncDownload.Received(etag)
         }
 
         override fun upload(
             source: Path,
             previousEtag: String?,
-        ) {
-            assertEquals(version.takeIf { archive != null }?.toString(), previousEtag)
+        ): String {
+            beforeUpload.also { beforeUpload = null }?.invoke()
+            require(previousEtag == etag.takeIf { archive != null }) { "The remote WebDAV file changed" }
             archive = Files.readAllBytes(source)
             version++
+            return etag
         }
     }
 
@@ -341,6 +364,12 @@ class BackupWorkflowTest {
             host.app.sources.setConsent(true)
             host.app.backup.saveDeviceSyncState("first-device-key", "first")
             other.app.backup.saveDeviceSyncState("second-device-key", "second")
+            val firstNav = NavigationPreferences(listOf(NavigationDestination.PORTFOLIO, NavigationDestination.ACTIVITY))
+            val secondNav = NavigationPreferences(listOf(NavigationDestination.FAVORITES, NavigationDestination.ALERTS))
+            host.app.settings.setNavigation(firstNav)
+            host.app.settings.setLandingPage(LandingPage.INSIGHTS)
+            other.app.settings.setNavigation(secondNav)
+            other.app.settings.setLandingPage(LandingPage.FAVORITES)
 
             assertTrue(first.exchange(endpoint, remote, password).contains("published"))
             assertFailsWith<IllegalArgumentException> { second.exchange(endpoint, remote, "incorrect passphrase") }
@@ -360,6 +389,13 @@ class BackupWorkflowTest {
                     .hideAmounts,
             )
             assertFalse(other.app.sources.consent())
+            assertEquals(secondNav, other.app.settings.navigation())
+            assertEquals(
+                LandingPage.FAVORITES,
+                other.app.settings
+                    .general()
+                    .landing,
+            )
             assertEquals("Device sync complete. No changes to transfer.", second.exchange(endpoint, remote, password))
             assertEquals(1, remote.version)
 
@@ -394,6 +430,13 @@ class BackupWorkflowTest {
             )
             assertTrue(host.app.sources.consent())
             assertEquals("first", host.app.backup.deviceSyncState("first-device-key"))
+            assertEquals(firstNav, host.app.settings.navigation())
+            assertEquals(
+                LandingPage.INSIGHTS,
+                host.app.settings
+                    .general()
+                    .landing,
+            )
 
             val btc =
                 io.valroot.core.model
@@ -404,16 +447,136 @@ class BackupWorkflowTest {
             host.app.market.setFavorites(setOf(btc))
             other.app.market.setFavorites(setOf(eth))
             assertTrue(second.exchange(endpoint, remote, password).contains("published"))
-            val review = assertFailsWith<IllegalArgumentException> { first.exchange(endpoint, remote, password) }
-            val conflicts = (review as DeviceSyncWorkflow.ReviewRequired).conflicts
-            assertEquals(1, conflicts.size)
-            assertEquals(setOf(btc), host.app.market.favorites())
-            assertEquals(3, remote.version)
-            assertTrue(first.exchange(endpoint, remote, password, mapOf(conflicts.single().id to true)).contains("Reconciled"))
-            assertEquals(setOf(eth), host.app.market.favorites())
+            assertTrue(first.exchange(endpoint, remote, password).contains("Reconciled"))
+            assertEquals(setOf(btc, eth), host.app.market.favorites())
+            assertEquals(4, remote.version)
+            assertTrue(second.exchange(endpoint, remote, password).contains("Applied"))
+            assertEquals(setOf(btc, eth), other.app.market.favorites())
+            assertEquals("Device sync complete. No changes to transfer.", first.exchange(endpoint, remote, password))
+            assertEquals(4, remote.version)
         } finally {
             other.db.close()
         }
+    }
+
+    @Test fun aCachedValidatorStillChecksThePassphraseAndRecoversADamagedAncestor() {
+        val remote = Remote()
+        val device = deviceSync(host)
+        val endpoint = "https://sync.example/portfolio.valroot"
+        val password = "shared backup password"
+        val same = "Device sync complete. No changes to transfer."
+        host.app.demo.seed()
+        assertTrue(device.exchange(endpoint, remote, password).contains("published"))
+        assertEquals(same, device.exchange(endpoint, remote, password))
+        assertEquals(0, remote.bodyDownloads)
+        assertEquals(1, remote.version)
+
+        // The server will return 304, but a wrong secret must not authorize replacing the remote archive.
+        host.app.settings.setCostBasisMethod(CostBasisMethod.AVERAGE)
+        assertFailsWith<IllegalArgumentException> { device.exchange(endpoint, remote, "incorrect passphrase") }
+        assertEquals(1, remote.bodyDownloads)
+        assertEquals(1, remote.version)
+        assertTrue(device.exchange(endpoint, remote, password).contains("published"))
+        assertEquals(1, remote.bodyDownloads)
+        assertEquals(2, remote.version)
+
+        val ancestor =
+            Files.walk(directory).use { paths ->
+                paths.filter { it.fileName.toString().startsWith(".valroot-sync-base-") }.toList().single()
+            }
+        Files.write(ancestor, "interrupted archive".encodeToByteArray())
+        assertEquals(same, device.exchange(endpoint, remote, password))
+        assertEquals(2, remote.bodyDownloads)
+        assertEquals(same, device.exchange(endpoint, remote, password))
+        assertEquals(2, remote.bodyDownloads)
+        assertEquals(2, remote.version)
+    }
+
+    @Test fun aConcurrentUploadIsNotOverwrittenAndRetryConverges() {
+        val remote = Remote()
+        val first = deviceSync(host)
+        val other = Host(directory.resolve("other.sqlite"))
+        try {
+            val second = deviceSync(other)
+            val endpoint = "https://sync.example/portfolio.valroot"
+            val password = "shared backup password"
+            val btc =
+                io.valroot.core.model
+                    .AssetId("bitcoin:btc")
+            val eth =
+                io.valroot.core.model
+                    .AssetId("coingecko:ethereum")
+            host.app.demo.seed()
+            assertTrue(first.exchange(endpoint, remote, password).contains("published"))
+            assertTrue(second.exchange(endpoint, remote, password).contains("Applied"))
+            host.app.market.setFavorites(setOf(btc))
+            other.app.market.setFavorites(setOf(eth))
+            remote.beforeUpload = { assertTrue(second.exchange(endpoint, remote, password).contains("published")) }
+
+            val stale = assertFailsWith<IllegalArgumentException> { first.exchange(endpoint, remote, password) }
+            assertTrue(stale.message.orEmpty().contains("changed"))
+            assertEquals(2, remote.version)
+            assertEquals(setOf(btc), host.app.market.favorites())
+            assertEquals(setOf(eth), other.app.market.favorites())
+
+            assertTrue(first.exchange(endpoint, remote, password).contains("Reconciled"))
+            assertTrue(second.exchange(endpoint, remote, password).contains("Applied"))
+            assertEquals(3, remote.version)
+            assertEquals(setOf(btc, eth), host.app.market.favorites())
+            assertEquals(setOf(btc, eth), other.app.market.favorites())
+        } finally {
+            other.db.close()
+        }
+    }
+
+    @Test fun aKnownOlderServerArchiveCannotSilentlyEraseANewTransaction() {
+        val remote = Remote()
+        val device = deviceSync(host)
+        val endpoint = "https://sync.example/portfolio.valroot"
+        val password = "shared backup password"
+        host.app.demo.seed()
+        assertTrue(device.exchange(endpoint, remote, password).contains("published"))
+        val earlier = remote.copyArchive()
+
+        val original =
+            host.app
+                .snapshot()
+                .activities
+                .first { it.activity.id.value == "demo-deposit" }
+                .activity
+        val newId = ActivityId("rollback-proof")
+        host.app.transactions.saveManualActivity(
+            original.copy(
+                id = newId,
+                orderingKey = newId.value,
+                movements = original.movements.mapIndexed { index, movement -> movement.copy(id = EventId("rollback-proof-$index")) },
+            ),
+        )
+        assertTrue(device.exchange(endpoint, remote, password).contains("published"))
+        assertEquals(2, remote.version)
+
+        fun retained() = host.db.query("SELECT 1 FROM ledger_activities WHERE id=?", listOf(newId.value)).isNotEmpty()
+        assertTrue(retained())
+
+        remote.restoreEarlierArchive(earlier)
+        val blocked = assertFailsWith<DeviceSyncWorkflow.ReviewRequired> { device.exchange(endpoint, remote, password) }
+        val conflict = blocked.conflicts.single()
+        assertTrue(conflict.description.contains("previously synced"))
+        assertEquals(3, remote.version)
+        assertTrue(retained())
+
+        val preserved = device.exchange(endpoint, remote, password, mapOf(conflict.id to false))
+        assertTrue(preserved.contains("published"))
+        assertEquals(4, remote.version)
+        assertTrue(retained())
+
+        // A deliberate rollback remains possible, but only after review of the actual older copy.
+        remote.restoreEarlierArchive(earlier)
+        val repeat = assertFailsWith<DeviceSyncWorkflow.ReviewRequired> { device.exchange(endpoint, remote, password) }
+        assertTrue(retained())
+        val accepted = device.exchange(endpoint, remote, password, mapOf(repeat.conflicts.single().id to true))
+        assertTrue(accepted.contains("Applied"))
+        assertFalse(retained())
     }
 
     @Test fun deviceSyncMergesAnUnlinkedPortfolioAndDoesNotRecreateAMissingRemoteFile() {

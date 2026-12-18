@@ -43,7 +43,7 @@ internal fun deviceSyncRowPreview(
             label to
                 when {
                     value == null -> "None"
-                    column == "account_id" || column == "account" -> syncLabel(db, schema, "accounts", value)
+                    column in setOf("account_id", "account", "parent_id") -> syncLabel(db, schema, "accounts", value)
                     column == "owner_id" -> syncLabel(db, schema, "owners", value)
                     column == "portfolio_id" -> syncLabel(db, schema, "portfolios", value)
                     column in setOf("asset_id", "from_asset", "to_asset", "match_asset") -> syncAsset(db, schema, value).first
@@ -162,6 +162,7 @@ private val previewLabels =
         "network" to "Network",
         "note" to "Note",
         "owner_id" to "Owner",
+        "parent_id" to "Parent account",
         "portfolio_id" to "Portfolio",
         "priority" to "Priority",
         "result" to "Classification",

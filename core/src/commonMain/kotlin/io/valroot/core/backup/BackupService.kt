@@ -69,11 +69,16 @@ class BackupService internal constructor(
         value: String,
     ) = marketFeeds.putDeviceSetting(key, value)
 
+    /** Records the baseline and all its metadata together. */
+    fun saveDeviceSyncStates(values: Map<String, String>) =
+        db.transaction {
+            values.forEach { (key, value) -> marketFeeds.putDeviceSetting(key, value) }
+        }
+
     /** Carries device-only settings, including encrypted provider credentials, across a local snapshot replacement. */
     fun carryDeviceSettings(
         staging: SqliteDatabase,
-        key: String,
-        value: String,
+        syncStates: Map<String, String>,
     ) = staging.transaction {
         db.query("SELECT key, value FROM device_settings").forEach { row ->
             staging.execute("INSERT OR REPLACE INTO device_settings VALUES (?, ?)", row)
@@ -83,7 +88,7 @@ class BackupService internal constructor(
         db.query("SELECT key, value FROM application_settings WHERE $localSettings").forEach { row ->
             staging.execute("INSERT INTO application_settings VALUES (?, ?)", row)
         }
-        staging.execute("INSERT OR REPLACE INTO device_settings VALUES (?, ?)", listOf(key, value))
+        syncStates.forEach { (key, value) -> staging.execute("INSERT OR REPLACE INTO device_settings VALUES (?, ?)", listOf(key, value)) }
     }
 
     /** Decrypts [input] and restores it into the empty [staging] database; the live database is untouched. */

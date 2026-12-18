@@ -12,13 +12,27 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.Base64
 
-internal interface DeviceSyncRemote {
-    fun download(destination: Path): String?
+internal sealed interface DeviceSyncDownload {
+    data object Missing : DeviceSyncDownload
 
+    data object Unchanged : DeviceSyncDownload
+
+    data class Received(
+        val etag: String,
+    ) : DeviceSyncDownload
+}
+
+internal interface DeviceSyncRemote {
+    fun download(
+        destination: Path,
+        knownEtag: String? = null,
+    ): DeviceSyncDownload
+
+    /** Returns a validator for the bytes just uploaded if the server supplied one. */
     fun upload(
         source: Path,
         previousEtag: String?,
-    )
+    ): String?
 }
 
 /** Conditional, bounded transfer of a single device-sync file over HTTPS. */
@@ -58,31 +72,44 @@ internal class DeviceSyncWebDav(
             }
     }
 
-    /** Downloads the remote file to [destination], returning its strong ETag, or null when it is absent. */
-    override fun download(destination: Path): String? = download(destination, weakEtagRetries = 1)
+    /** Writes to [destination] only after a complete response with a strong validator. */
+    override fun download(
+        destination: Path,
+        knownEtag: String?,
+    ): DeviceSyncDownload = download(destination, knownEtag, weakEtagRetries = 1)
 
     private fun download(
         destination: Path,
+        knownEtag: String?,
         weakEtagRetries: Int,
-    ): String? {
+    ): DeviceSyncDownload {
+        val condition = knownEtag?.let(::strongEtag)
         val connection = connection("GET")
-        val staging = Files.createTempFile(destination.toAbsolutePath().parent, ".valroot-download-", ".tmp")
+        condition?.let { connection.setRequestProperty("If-None-Match", it) }
+        var staging: Path? = null
         try {
             val status = connection.responseCode
-            if (status == HttpURLConnection.HTTP_NOT_FOUND) return null
+            val responseEtag = connection.getHeaderField("ETag")
+            if (status == HttpURLConnection.HTTP_NOT_FOUND) return DeviceSyncDownload.Missing
+            if (status == HttpURLConnection.HTTP_NOT_MODIFIED && condition != null) {
+                // If-None-Match also permits weak matches. Only an exact strong match validates our cached bytes.
+                if (responseEtag == condition) return DeviceSyncDownload.Unchanged
+                connection.disconnect()
+                return download(destination, null, weakEtagRetries)
+            }
             require(status != HttpURLConnection.HTTP_UNAUTHORIZED && status != HttpURLConnection.HTTP_FORBIDDEN) {
                 "WebDAV authentication failed; check the username and password"
             }
             require(status == HttpURLConnection.HTTP_OK) { "WebDAV download failed (HTTP $status)" }
-            val responseEtag = connection.getHeaderField("ETag")
             if (responseEtag?.startsWith("W/") == true && weakEtagRetries > 0) {
                 connection.disconnect()
                 Thread.sleep(1_100)
-                return download(destination, weakEtagRetries - 1)
+                return download(destination, knownEtag, weakEtagRetries - 1)
             }
             val etag = strongEtag(responseEtag)
+            val downloaded = Files.createTempFile(destination.toAbsolutePath().parent, ".valroot-download-", ".tmp").also { staging = it }
             connection.inputStream.use { input ->
-                Files.newOutputStream(staging, StandardOpenOption.TRUNCATE_EXISTING).use { output ->
+                Files.newOutputStream(downloaded, StandardOpenOption.TRUNCATE_EXISTING).use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)
                     var total = 0L
                     while (true) {
@@ -94,11 +121,11 @@ internal class DeviceSyncWebDav(
                     }
                 }
             }
-            Files.move(staging, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            return etag
+            Files.move(downloaded, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            return DeviceSyncDownload.Received(etag)
         } finally {
             connection.disconnect()
-            Files.deleteIfExists(staging)
+            staging?.let { Files.deleteIfExists(it) }
         }
     }
 
@@ -106,7 +133,7 @@ internal class DeviceSyncWebDav(
     override fun upload(
         source: Path,
         previousEtag: String?,
-    ) {
+    ): String? {
         val size = Files.size(source)
         require(size <= MAX_FILE_BYTES) { "The WebDAV file exceeds the supported size limit" }
         val condition = if (previousEtag == null) null else strongEtag(previousEtag)
@@ -141,7 +168,8 @@ internal class DeviceSyncWebDav(
                 }
             }
             when (val status = connection.responseCode) {
-                HttpURLConnection.HTTP_CREATED, HttpURLConnection.HTTP_NO_CONTENT, HttpURLConnection.HTTP_OK -> Unit
+                HttpURLConnection.HTTP_CREATED, HttpURLConnection.HTTP_NO_CONTENT, HttpURLConnection.HTTP_OK ->
+                    return connection.getHeaderField("ETag")?.takeIf(::isStrongWebDavEtag)
                 HttpURLConnection.HTTP_PRECON_FAILED -> throw IllegalArgumentException(
                     "The remote WebDAV file changed; download the latest copy before uploading",
                 )
@@ -239,14 +267,7 @@ internal class DeviceSyncWebDav(
         }
 
     private fun strongEtag(value: String?): String {
-        require(
-            value != null &&
-                !value.startsWith("W/") &&
-                value.length >= 2 &&
-                value.first() == '"' &&
-                value.last() == '"' &&
-                value.drop(1).dropLast(1).none { it == '"' || it == '\r' || it == '\n' },
-        ) {
+        require(value != null && isStrongWebDavEtag(value)) {
             "The WebDAV server must provide a strong ETag for safe synchronization"
         }
         return value
@@ -274,3 +295,9 @@ internal class DeviceSyncWebDav(
             ).encodeToByteArray()
     }
 }
+
+internal fun isStrongWebDavEtag(value: String): Boolean =
+    value.length >= 2 &&
+        value.first() == '"' &&
+        value.last() == '"' &&
+        value.substring(1, value.lastIndex).none { it == '"' || it.isISOControl() || it == ' ' }

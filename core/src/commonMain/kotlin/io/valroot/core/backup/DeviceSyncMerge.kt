@@ -2,6 +2,8 @@ package io.valroot.core.backup
 
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.market.mergeDeviceSyncPrices
+import io.valroot.core.ownership.OwnershipCatalog
+import io.valroot.core.storage.OwnershipRepository
 import io.valroot.core.storage.SqliteDatabase
 import io.valroot.core.storage.StorageCheck
 import kotlin.time.Clock
@@ -25,6 +27,9 @@ fun mergeDeviceSnapshots(
                 val pending = mergeDeviceSyncLedger(db, choices)
                 mergeDeviceSyncPrices(db, choices)
                 if (choices.conflicts.isNotEmpty()) throw UnresolvedDeviceSync()
+                // Individually valid moves can form a cycle when different accounts are moved on different devices.
+                val ownership = OwnershipRepository(db).loadInTransaction()
+                OwnershipCatalog(ownership.owners, ownership.accounts, ownership.targets, ownership.portfolios)
                 if (pending.isNotEmpty() || tables.affectedExchangeSources.isNotEmpty()) {
                     val application = PortfolioApplication(db, { Clock.System.now().toEpochMilliseconds() }, StorageCheck.NONE)
                     val replayed =

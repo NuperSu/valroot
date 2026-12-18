@@ -5,6 +5,9 @@ import okhttp3.Protocol
 import okhttp3.Response
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.file.Files
@@ -31,6 +34,7 @@ class DeviceSyncWebDavTest {
         private val etag: String? = null,
         private val dav: String? = null,
         private val lockToken: String? = null,
+        private val interrupted: Boolean = false,
     ) : HttpURLConnection(URI("https://sync.example/file").toURL()) {
         val requestHeaders = mutableMapOf<String, String>()
         val uploaded = ByteArrayOutputStream()
@@ -51,7 +55,21 @@ class DeviceSyncWebDavTest {
                 else -> null
             }
 
-        override fun getInputStream() = ByteArrayInputStream(payload)
+        override fun getInputStream(): InputStream {
+            val source = ByteArrayInputStream(payload)
+            if (!interrupted) return source
+            return object : FilterInputStream(source) {
+                override fun read(
+                    bytes: ByteArray,
+                    offset: Int,
+                    length: Int,
+                ): Int {
+                    val read = super.read(bytes, offset, length)
+                    if (read < 0) throw IOException("WebDAV stream disconnected")
+                    return read
+                }
+            }
+        }
 
         override fun getOutputStream() = uploaded
 
@@ -70,14 +88,33 @@ class DeviceSyncWebDavTest {
         val response = Reply(200, "new backup".toByteArray(), "\"v2\"")
         val client = DeviceSyncWebDav("https://sync.example/file", "user", "pass") { response }
 
-        assertEquals("\"v2\"", client.download(destination))
+        assertEquals(DeviceSyncDownload.Received("\"v2\""), client.download(destination))
         assertContentEquals("new backup".toByteArray(), Files.readAllBytes(destination))
 
         val absent = Reply(404)
         val missing = DeviceSyncWebDav("https://sync.example/file", "", "") { absent }
-        assertNull(missing.download(destination))
+        assertEquals(DeviceSyncDownload.Missing, missing.download(destination))
         assertNull(absent.requestHeaders["Authorization"])
         assertContentEquals("new backup".toByteArray(), Files.readAllBytes(destination))
+    }
+
+    @Test
+    fun onlyExactStrongNotModifiedSkipsTheDownload() {
+        val destination = directory.resolve("backup")
+        Files.write(destination, "existing".toByteArray())
+        val unchanged = Reply(304, etag = "\"old\"")
+        val same = DeviceSyncWebDav("https://sync.example/file", "", "") { unchanged }
+        assertEquals(DeviceSyncDownload.Unchanged, same.download(destination, "\"old\""))
+        assertEquals("\"old\"", unchanged.requestHeaders["If-None-Match"])
+        assertContentEquals("existing".toByteArray(), Files.readAllBytes(destination))
+
+        val weak = Reply(304, etag = "W/\"old\"")
+        val verified = Reply(200, "replacement".toByteArray(), "\"new\"")
+        val replies = ArrayDeque(listOf(weak, verified))
+        val fallback = DeviceSyncWebDav("https://sync.example/file", "", "") { replies.removeFirst() }
+        assertEquals(DeviceSyncDownload.Received("\"new\""), fallback.download(destination, "\"old\""))
+        assertNull(verified.requestHeaders["If-None-Match"])
+        assertContentEquals("replacement".toByteArray(), Files.readAllBytes(destination))
     }
 
     @Test
@@ -92,6 +129,18 @@ class DeviceSyncWebDavTest {
     }
 
     @Test
+    fun interruptedDownloadKeepsThePreviousFileAndDeletesTheTemporaryFile() {
+        val destination = directory.resolve("backup")
+        val original = "previous backup".encodeToByteArray()
+        Files.write(destination, original)
+        val response = Reply(200, "truncated response".encodeToByteArray(), etag = "\"v2\"", interrupted = true)
+        val client = DeviceSyncWebDav("https://sync.example/file", "", "") { response }
+        assertFailsWith<IOException> { client.download(destination) }
+        assertContentEquals(original, Files.readAllBytes(destination))
+        assertEquals(listOf(destination), Files.list(directory).use { it.toList() })
+    }
+
+    @Test
     fun uploadUsesCreateOrCompareAndSwapPreconditions() {
         val source = Files.createTempFile(directory, "webdav-source", ".bin")
         Files.write(source, "backup data".toByteArray())
@@ -100,8 +149,9 @@ class DeviceSyncWebDavTest {
         assertEquals("*", create.requestHeaders["If-None-Match"])
         assertContentEquals("backup data".toByteArray(), create.uploaded.toByteArray())
 
-        val update = Reply(204)
-        DeviceSyncWebDav("https://sync.example/file", "user", "pass") { update }.upload(source, "\"v2\"")
+        val update = Reply(204, etag = "\"v3\"")
+        val validator = DeviceSyncWebDav("https://sync.example/file", "user", "pass") { update }.upload(source, "\"v2\"")
+        assertEquals("\"v3\"", validator)
         assertEquals("\"v2\"", update.requestHeaders["If-Match"])
         assertEquals(null, update.requestHeaders["If-None-Match"])
     }

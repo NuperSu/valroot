@@ -85,22 +85,26 @@ internal class DeviceSyncTables(
             val localValue = relevant(local)
             val remoteValue = relevant(remote)
             val priorValue = relevant(before)
-            val usePeer =
+            val merged =
                 when {
-                    localValue == remoteValue -> false
-                    hasAncestor && remoteValue == priorValue -> false
-                    hasAncestor && localValue == priorValue -> true
-                    !hasAncestor && local == null -> true
-                    !hasAncestor && remote == null -> false
-                    else ->
-                        choices.preferPeer(
-                            "$table:$key",
-                            rowDescription(description, spec, local ?: remote.orEmpty()),
-                            localValue.orEmpty(),
-                            remoteValue.orEmpty(),
-                            deviceSyncRowPreview(db, "main", table, spec.all, local),
-                            deviceSyncRowPreview(db, "peer", table, spec.all, remote),
-                        )
+                    localValue == remoteValue -> local
+                    hasAncestor && remoteValue == priorValue -> local
+                    hasAncestor && localValue == priorValue -> remote
+                    !hasAncestor && local == null -> remote
+                    !hasAncestor && remote == null -> local
+                    hasAncestor && table == "application_settings" && key.single() == "market_favorites" ->
+                        mergeFavorites(spec, key.single()!!, local, remote, before)
+                    table in labeledRecords && local != null && remote != null && before != null ->
+                        mergeLabeledRecord(table, key, description, spec, local, remote, before)
+                    choices.preferPeer(
+                        "$table:$key",
+                        rowDescription(description, spec, local ?: remote.orEmpty()),
+                        localValue.orEmpty(),
+                        remoteValue.orEmpty(),
+                        deviceSyncRowPreview(db, "main", table, spec.all, local),
+                        deviceSyncRowPreview(db, "peer", table, spec.all, remote),
+                    ) -> remote
+                    else -> local
                 }
             if (table == "exchange_rows" && local != remote) {
                 val sources = affectedExchangeSources.getOrPut(key.first()!!) { mutableSetOf() }
@@ -108,10 +112,76 @@ internal class DeviceSyncTables(
                 local?.get(sourceIndex)?.let(sources::add)
                 remote?.get(sourceIndex)?.let(sources::add)
             }
-            if (usePeer && remote == null) db.execute("DELETE FROM main.$table WHERE $where", key)
-            if (usePeer && remote != null) db.execute(upsert, remote)
+            if (merged == null && local != null) db.execute("DELETE FROM main.$table WHERE $where", key)
+            if (merged != null && merged != local) db.execute(upsert, merged)
         }
         if (table == "price_alerts") mergeAlertRuntime(spec, names)
+    }
+
+    /** A display name is independent; assertions about account hierarchy or target identity stay together. */
+    private fun mergeLabeledRecord(
+        table: String,
+        key: List<String?>,
+        description: String,
+        spec: Columns,
+        local: List<String?>,
+        remote: List<String?>,
+        before: List<String?>,
+    ): List<String?> {
+        val label = spec.all.indexOf("label")
+        val other = spec.all.indices.filter { it != label && spec.all[it] !in spec.key }
+        return local.toMutableList().also { result ->
+            listOf("Name" to listOf(label), labeledRecords.getValue(table) to other).forEach { (section, indexes) ->
+                val here = indexes.map(local::get)
+                val there = indexes.map(remote::get)
+                val prior = indexes.map(before::get)
+                val usePeer =
+                    when {
+                        here == there || there == prior -> false
+                        here == prior -> true
+                        else -> {
+                            val fields = indexes.map(spec.all::get)
+                            choices.preferPeer(
+                                "$table:$key:$section",
+                                "${rowDescription(description, spec, local)} · $section",
+                                here,
+                                there,
+                                deviceSyncRowPreview(db, "main", table, fields, here),
+                                deviceSyncRowPreview(db, "peer", table, fields, there),
+                            )
+                        }
+                    }
+                if (usePeer) indexes.forEach { result[it] = remote[it] }
+            }
+        }
+    }
+
+    /** A missing favorite setting is the empty set; reconcile each asset's membership against the ancestor. */
+    private fun mergeFavorites(
+        spec: Columns,
+        key: String,
+        local: List<String?>?,
+        remote: List<String?>?,
+        before: List<String?>?,
+    ): List<String?>? {
+        val valueIndex = spec.all.indexOf("value")
+
+        fun assets(row: List<String?>?) =
+            row
+                ?.get(valueIndex)
+                ?.lineSequence()
+                ?.filter(String::isNotBlank)
+                ?.toSet()
+                .orEmpty()
+
+        val previous = assets(before)
+        val here = assets(local)
+        val there = assets(remote)
+        val combined = (previous intersect here intersect there) + (here - previous) + (there - previous)
+        return combined.takeIf { it.isNotEmpty() }?.let {
+            val value = combined.sorted().joinToString("\n")
+            spec.all.map { column -> if (column == "key") key else value }
+        }
     }
 
     /** A revision and its dependent fields are one reviewable record. */
@@ -213,8 +283,10 @@ internal class DeviceSyncTables(
                 "ledger_live_transactions" to "Imported Ledger Live transaction",
             )
         val alertFields = setOf("id", "coin_id", "symbol", "currency", "condition", "threshold", "enabled", "created_at")
+        val labeledRecords = mapOf("accounts" to "Ownership", "portfolios" to "Currency", "targets" to "Connection")
         val settingsFilter =
-            "p.key IN ('currency','secondary_currency','market_favorites','cost_basis_method','zero_basis_rewards','sample_data')"
+            "p.key IN ('currency','secondary_currency','market_favorites','cost_basis_method','zero_basis_rewards','sample_data') " +
+                "OR p.key GLOB 'archive_root:*' OR p.key GLOB 'archived_target:*'"
         val newest =
             linkedMapOf(
                 "market_metadata" to "length(excluded.name)>length(market_metadata.name) AND excluded.decimals=market_metadata.decimals",
