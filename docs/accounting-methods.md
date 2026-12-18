@@ -21,6 +21,9 @@ chain order nor a known cross-source order is available, the report flags affect
   destination is assigned to the next arriving slice.
 - A two-sided swap has one value for the outgoing proceeds and incoming cost. Valroot uses the known currency leg,
   otherwise the recorded historical price of the asset given, then the asset received. Missing prices remain unknown.
+- Saved values recorded in another currency use a fresh saved rate at the event date. The report tries a direct
+  rate, an inverse rate, then (when neither currency is USD) both legs through USD. No fresh rate leaves the
+  cost or proceeds unknown; known zero stays zero. Recorded values and currencies are not changed.
 - A fee is a separate expense disposal (zero sale proceeds), including a fee in a third asset. Its realized loss
   in this report is its **acquisition basis**, which can be unknown. That is not the same as the fee's market value
   at payment. Don't subtract either again from net portfolio performance if the fee already reduced holdings.

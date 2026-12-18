@@ -4,6 +4,7 @@ import io.valroot.core.accounting.AccountingAction
 import io.valroot.core.accounting.AccountingReport
 import io.valroot.core.accounting.DisposalReport
 import io.valroot.core.accounting.FifoAccounting
+import io.valroot.core.accounting.HistoricalQuoteRates
 import io.valroot.core.accounting.LedgerAccounting
 import io.valroot.core.accounting.QuoteValue
 import io.valroot.core.accounting.Treatment
@@ -168,6 +169,41 @@ class AccountingService internal constructor(
                     it.activity.movements.any { movement -> movement.accountId in replayAccounts }
             }
         val savedTreatments = treatments.loadAll(confirmedLedger.map { it.activity.id }.toSet())
+        val treatmentRates by lazy {
+            val resolver = HistoricalQuoteRates(market, knownAt, app.prices.policy(current = false))
+            confirmedLedger
+                .flatMap { entry ->
+                    savedTreatments[entry.activity.id]
+                        ?.getOrNull()
+                        .orEmpty()
+                        .mapNotNull { treatment ->
+                            when (treatment) {
+                                is Treatment.Acquire -> treatment.cost
+                                is Treatment.Dispose -> treatment.proceeds
+                                is Treatment.InternalTransfer -> null
+                            }?.takeIf { value -> value.asset != quote && value.amount > Rational.ZERO }
+                                ?.let { value -> value.asset to entry.activity.occurredAtEpochMillis }
+                        }
+                }.groupBy({ it.first }, { it.second })
+                .mapValues { (asset, times) -> resolver.resolve(asset, quote, times) }
+        }
+
+        fun inReportCurrency(
+            action: AccountingAction,
+            value: QuoteValue?,
+        ): QuoteValue? {
+            if (value == null) return null
+            require(value.amount >= Rational.ZERO) { "Accounting values cannot be negative" }
+            if (value.asset == quote) return value
+            if (value.amount == Rational.ZERO) return QuoteValue(quote, Rational.ZERO)
+            val rate = treatmentRates[value.asset]?.get(action.at)
+            if (rate == null) {
+                currencyMismatch.add(action.activityId)
+                return null
+            }
+            return QuoteValue(quote, value.amount * rate)
+        }
+
         // Unclassified activities take their movements' market values at the time; each asset's instants resolve at once.
         // Keep every movement of a replayed activity so classification can value cross-owner legs.
         // Metadata and saved-price availability are read in batches for this replay scope.
@@ -334,40 +370,19 @@ class AccountingService internal constructor(
                                     }
                                 },
                             ) { "Internal transfer requires distinct accounts with the same owner" }
-                            // A treatment recorded in another quote currency keeps its lot and quantity, but its cost or
-                            // proceeds are unknown in this report's currency. Its basis and gain therefore stay unknown.
-                            val normalized =
+                            // Revalue recorded foreign totals at their event dates; gaps never invalidate quantities.
+                            actions.addAll(
                                 computed.map { action ->
                                     when (action) {
-                                        is io.valroot.core.accounting.AccountingAction.Acquisition ->
-                                            if (action.totalCost != null && action.totalCost.asset != quote) {
-                                                currencyMismatch.add(action.activityId)
-                                                action.copy(totalCost = null)
-                                            } else {
-                                                action
-                                            }
-                                        is io.valroot.core.accounting.AccountingAction.Disposal ->
-                                            if (action.proceeds != null && action.proceeds.asset != quote) {
-                                                currencyMismatch.add(action.activityId)
-                                                action.copy(proceeds = null)
-                                            } else {
-                                                action
-                                            }
-                                        is io.valroot.core.accounting.AccountingAction.Transfer -> action
+                                        is AccountingAction.Acquisition ->
+                                            action.copy(
+                                                totalCost = inReportCurrency(action, action.totalCost),
+                                            )
+                                        is AccountingAction.Disposal -> action.copy(proceeds = inReportCurrency(action, action.proceeds))
+                                        is AccountingAction.Transfer -> action
                                     }
-                                }
-                            require(
-                                normalized.all { action ->
-                                    val value =
-                                        when (action) {
-                                            is io.valroot.core.accounting.AccountingAction.Acquisition -> action.totalCost
-                                            is io.valroot.core.accounting.AccountingAction.Disposal -> action.proceeds
-                                            is io.valroot.core.accounting.AccountingAction.Transfer -> null
-                                        }
-                                    value == null || value.amount >= Rational.ZERO
                                 },
                             )
-                            actions.addAll(normalized)
                         }
                     } catch (_: IllegalArgumentException) {
                         if (affectsSelection(activity)) invalid.add(activity.id)
