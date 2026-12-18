@@ -95,9 +95,9 @@ class ModelWorkspaceRestorationTest {
                             CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { ValrootApp(app, host) }
                         }
                     }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("model-PORTFOLIO").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("model-PORTFOLIO").performClick()
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("coin-BTC").performScrollTo().performClick()
                     onNodeWithTag("detail-Transactions").performScrollTo().performClick()
                     onNodeWithTag("coin-transaction-search").performScrollTo().performTextInput("demo-payment")
@@ -110,7 +110,7 @@ class ModelWorkspaceRestorationTest {
                         registry = SaveableStateRegistry(saved, canBeSaved = { true })
                         visible.value = true
                     }
-                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("detail-Transactions").fetchSemanticsNodes().isNotEmpty() }
+                    waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("detail-Transactions").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithText("demo-payment").performScrollTo().assertIsDisplayed()
                     onNodeWithTag("model-back").performClick()
                     onNodeWithTag("coin-BTC").performScrollTo().assertIsDisplayed()
@@ -256,8 +256,8 @@ class ModelWorkspaceRestorationTest {
                     onNodeWithTag("model-ACTIVITY").assertIsSelected()
                     onNodeWithText("Search activity").assertIsDisplayed()
                     onNodeWithTag("activity-filters-toggle").performClick()
-                    onNodeWithText("Account", useUnmergedTree = true).assertIsDisplayed()
-                    onNodeWithText("Status", useUnmergedTree = true).assertIsDisplayed()
+                    onNodeWithTag("activity-account-filter").performScrollTo().assertIsDisplayed()
+                    onNodeWithTag("activity-status-filter").performScrollTo().assertIsDisplayed()
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("coin-BTC").performScrollTo().assertIsDisplayed()

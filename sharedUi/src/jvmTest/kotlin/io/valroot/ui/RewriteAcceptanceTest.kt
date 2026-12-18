@@ -213,7 +213,6 @@ class RewriteAcceptanceTest {
                     openSettings()
                     openSettingsRow("settings-data")
                     openSettingsRow("settings-history")
-                    onNodeWithTag("activity-filters-toggle").performScrollTo().performClick()
                     onNodeWithTag("activity-kind-filter").performScrollTo().performClick()
                     onNodeWithTag("kind-DEPOSIT").performClick()
                     onNodeWithTag("history-add").performClick()

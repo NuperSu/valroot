@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -448,7 +449,14 @@ private fun NavigationItem(
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
         ModelIcon(if (item == ModelPage.MAIN) "markets" else item.name.lowercase(), Modifier.size(21.dp), tint)
-        Text(item.label, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text(
+            item.label,
+            modifier = Modifier.fillMaxWidth(),
+            color = tint,
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
     }
 }
 
