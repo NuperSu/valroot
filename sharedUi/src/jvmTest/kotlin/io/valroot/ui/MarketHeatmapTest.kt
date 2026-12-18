@@ -32,6 +32,13 @@ class MarketHeatmapTest {
         assertEquals(3.0, HeatmapWindow.DAY.change(coins.single().listing))
     }
 
+    @Test
+    fun chainAliasUsesLinkedCoinIdentityForHoldingsAndFavorites() {
+        val chainAsset = AssetId("eip155:1/erc20:token")
+        assertEquals(AssetId("big"), heatmapKey(chainAsset, mapOf(chainAsset to "big"), keys))
+        assertEquals(chainAsset, heatmapKey(chainAsset, mapOf(chainAsset to "not-in-feed"), keys))
+    }
+
     private fun listing(
         id: String,
         cap: String,

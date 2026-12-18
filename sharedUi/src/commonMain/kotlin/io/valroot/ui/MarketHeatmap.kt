@@ -73,6 +73,13 @@ internal data class HeatmapBox(
     val height: Double,
 )
 
+/** Match known provider coin IDs, never tickers (which can coincide across unrelated tokens). */
+internal fun heatmapKey(
+    asset: AssetId,
+    links: Map<AssetId, String>,
+    keys: Map<String, AssetId>,
+): AssetId = links[asset]?.let(keys::get) ?: asset
+
 internal fun heatmapCoins(
     listings: List<MarketListing>,
     keys: Map<String, AssetId>,

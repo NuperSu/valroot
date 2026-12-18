@@ -3,6 +3,7 @@ package io.valroot.ui
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,17 +78,27 @@ internal fun MarketWorkspace(
         favoritesOnly = favoritesOnly,
         extraDiscover = {
             val feed = overview?.markets?.takeIf { overview.consent }
-            if (feed != null && overview != null) {
+            if (feed != null) {
                 TextButton(onClick = { heatmapOpen = !heatmapOpen }, modifier = Modifier.testTag("market-toggle-heatmap")) {
                     Text(if (heatmapOpen) "Hide heatmap" else "Market heatmap")
                 }
                 if (heatmapOpen) {
+                    var links by remember(app, overview.assetKeys) { mutableStateOf<Map<AssetId, String>>(emptyMap()) }
+                    LaunchedEffect(app, host, data.valuations) {
+                        host.loadOrNull { app.market.coinLinks() }?.let { links = it }
+                    }
                     val holdings =
-                        remember(data.valuations) {
-                            data.valuations.filter { it.amount.atomicUnits.sign != 0 }.mapTo(mutableSetOf()) { it.asset }
+                        remember(data.valuations, links, overview.assetKeys) {
+                            data.valuations
+                                .filter { it.amount.atomicUnits.sign != 0 }
+                                .associateBy { heatmapKey(it.asset, links, overview.assetKeys) }
                         }
-                    MarketHeatmap(feed.items, overview.assetKeys, favorites, holdings) { coin ->
-                        val held = data.valuations.find { it.asset == coin.key }
+                    val favoriteKeys =
+                        remember(favorites, links, overview.assetKeys) {
+                            favorites.mapTo(mutableSetOf()) { heatmapKey(it, links, overview.assetKeys) }
+                        }
+                    MarketHeatmap(feed.items, overview.assetKeys, favoriteKeys, holdings.keys) { coin ->
+                        val held = holdings[coin.key] ?: data.valuations.find { it.asset == coin.key }
                         onOpen(held ?: coin.listing.detailValuation(coin.key, overview.currency, feed.observedAtMillis, now))
                     }
                 }
