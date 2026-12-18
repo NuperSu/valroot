@@ -121,7 +121,20 @@ class AccountingService internal constructor(
     /** Captures one consistent ledger and price snapshot. The returned calculation does not access the database. */
     fun prepareReport(portfolio: PortfolioId? = null): (() -> Unit) -> AccountingView = consistentRead { prepareReportInRead(portfolio) }
 
-    private fun prepareReportInRead(portfolio: PortfolioId?): (() -> Unit) -> AccountingView {
+    internal fun prepareHistoricalReport(
+        atMillis: Long,
+        portfolio: PortfolioId?,
+        knownAt: Long,
+    ): (() -> Unit) -> AccountingView {
+        app.assets.ensureDefaults()
+        return db.readTransaction { prepareReportInRead(portfolio, atMillis, knownAt) }
+    }
+
+    private fun prepareReportInRead(
+        portfolio: PortfolioId?,
+        historicalAt: Long? = null,
+        knownAt: Long = now(),
+    ): (() -> Unit) -> AccountingView {
         app.assets.ensureDefaults()
         val catalog = ownership.load()
         val selected = app.assets.scopedAccounts(catalog, portfolio)
@@ -137,7 +150,7 @@ class AccountingService internal constructor(
         val automatic = mutableListOf<ActivityId>()
         val classifications = mutableMapOf<ActivityId, List<Treatment>>()
         // Prices saved up to now count, including historical prices downloaded after the activity.
-        val priceAt = now()
+        val priceAt = historicalAt ?: knownAt
         val selectedOwners =
             catalog.accounts
                 .filter { it.id in selected }
@@ -169,7 +182,7 @@ class AccountingService internal constructor(
                 .flatMap { activity -> activity.movements.map { it.amount.assetId to activity.occurredAtEpochMillis } }
                 .groupBy({ it.first }, { it.second })
                 .mapValues { (asset, times) ->
-                    app.assets.unitPrices(asset, quote, times, false, priceAt, metadata[asset].orEmpty(), asset in priced)
+                    app.assets.unitPrices(asset, quote, times, false, knownAt, metadata[asset].orEmpty(), asset in priced)
                 }
         }
 
@@ -197,7 +210,7 @@ class AccountingService internal constructor(
                             if (resolved != null && at in resolved) {
                                 resolved[at]
                             } else {
-                                app.assets.unitPrice(asset, quote, at, current = false, knownAtMillis = priceAt)
+                                app.assets.unitPrice(asset, quote, at, current = false, knownAtMillis = knownAt)
                             }
                         unit?.let {
                             QuoteValue(
@@ -395,8 +408,8 @@ class AccountingService internal constructor(
                                 asset,
                                 quote,
                                 listOf(priceAt),
-                                true,
-                                priceAt,
+                                historicalAt == null,
+                                knownAt,
                                 metadata[asset].orEmpty(),
                                 asset in priced,
                             )[priceAt]
