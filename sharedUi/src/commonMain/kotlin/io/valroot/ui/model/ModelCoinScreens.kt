@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -36,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -767,131 +765,3 @@ private fun OrderBookCell(
 internal val COIN_RANGES =
     io.valroot.core.market.CandleRange.entries
         .map { it.label }
-
-/** One coin chart range chip. */
-@Composable
-private fun CoinRangeChip(
-    range: String,
-    state: ModelCoinDetailState,
-    actions: ModelCoinDetailActions,
-    modifier: Modifier,
-    labelPadding: androidx.compose.ui.unit.Dp,
-) {
-    val c = MaterialTheme.colorScheme
-    Text(
-        range,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        color =
-            if (range in state.enabledRanges && range == state.selectedRange) {
-                c.onSurface
-            } else {
-                c.onSurfaceVariant
-            },
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier =
-            modifier
-                .clip(CircleShape)
-                .background(
-                    if (range ==
-                        state.selectedRange
-                    ) {
-                        c.surfaceVariant
-                    } else {
-                        Color.Transparent
-                    },
-                ).selectable(
-                    selected = range == state.selectedRange,
-                    enabled =
-                        range in state.enabledRanges,
-                    role = Role.RadioButton,
-                ) { actions.onRange(range) }
-                .padding(horizontal = labelPadding, vertical = 9.dp),
-    )
-}
-
-/** From this width transactions are listed as rows, not cards. */
-private val COMPACT_TRANSACTIONS_WIDTH = 720.dp
-
-/** One row per transaction: kind, date and source, account, amount and its worth now; a click opens its details. */
-@Composable
-private fun TransactionRows(
-    transactions: List<ModelTransactionCard>,
-    onOpen: (String) -> Unit,
-) {
-    val c = MaterialTheme.colorScheme
-    val amountLabel = "Amount"
-    val worthLabel = "Worth now"
-    val columnSpacing = Arrangement.spacedBy(12.dp)
-    val kindWidth = 110.dp
-    val dateWeight = 1.2f
-    val accountsWeight = 1f
-    val amountWeight = 1f
-    val worthWeight = 0.6f
-    Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp))) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = columnSpacing,
-        ) {
-            Text("Type", color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.width(kindWidth))
-            Text("Date / source", color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(dateWeight))
-            Text("Account", color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(accountsWeight))
-            Text(amountLabel, color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(amountWeight))
-            Text(worthLabel, color = c.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(worthWeight))
-        }
-        transactions.forEach { transaction ->
-            androidx.compose.material3.HorizontalDivider(color = c.surfaceVariant)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) { onOpen(transaction.id) }
-                    .testTag("transaction-card-${transaction.id}")
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = columnSpacing,
-            ) {
-                Text(
-                    transaction.kind,
-                    color = c.onSurface,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    modifier =
-                        Modifier
-                            .width(kindWidth)
-                            .border(1.dp, c.tertiary, CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-                Text(transaction.dateAndSource, color = c.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(dateWeight))
-                Text(
-                    transaction.account,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(accountsWeight),
-                )
-                Column(Modifier.weight(amountWeight)) {
-                    Text(
-                        transaction.amount,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier =
-                            Modifier.clearAndSetSemantics {
-                                contentDescription = "$amountLabel ${transaction.amount}"
-                            },
-                    )
-                    transaction.consideration?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp) }
-                }
-                Text(
-                    transaction.worthNow,
-                    fontSize = 13.sp,
-                    color = c.onSurfaceVariant,
-                    modifier =
-                        Modifier.weight(worthWeight).clearAndSetSemantics {
-                            contentDescription = "$worthLabel ${transaction.worthNow}"
-                        },
-                )
-            }
-        }
-    }
-}
