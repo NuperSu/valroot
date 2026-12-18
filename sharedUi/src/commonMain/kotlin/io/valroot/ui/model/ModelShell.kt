@@ -291,7 +291,7 @@ private fun ModelHeader(
             ModelHeaderStart(back, onBack, menu, menuItems, expanded) { expanded = it }
             Text(
                 title,
-                fontSize = 21.sp,
+                fontSize = if (largeText) 18.sp else 21.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = if (largeText) 2 else 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

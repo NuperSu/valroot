@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,12 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.valroot.ui.TouchTarget
@@ -182,19 +184,7 @@ fun ModelPortfolioSummary(
             }
         }
 
-        BasicText(
-            state.balance,
-            modifier = Modifier.fillMaxWidth().testTag("portfolio-balance"),
-            style =
-                TextStyle(
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.foreground,
-                    letterSpacing = (-0.9).sp,
-                    fontFeatureSettings = "tnum",
-                ),
-            maxLines = 2,
-            autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = if (wide) 56.sp else 46.sp),
-        )
+        PortfolioBalance(state.balance, colors.foreground, wide)
         state.secondaryBalance?.let {
             Text(
                 it,
@@ -396,6 +386,45 @@ private fun PortfolioRangeControls(
                 )
             }
         }
+    }
+}
+
+/** Fit an ordinary exact amount on one line; exceptionally long amounts wrap without losing digits. */
+@Composable
+private fun PortfolioBalance(
+    value: String,
+    color: Color,
+    wide: Boolean,
+) {
+    val base = TextStyle(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp, fontFeatureSettings = "tnum")
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = with(LocalDensity.current) { maxWidth.roundToPx() }
+        val maxSize = if (wide) 56 else 46
+        val minSize = 11
+        val size =
+            remember(value, width, measurer, maxSize) {
+                fun fits(n: Int): Boolean =
+                    measurer.measure(value, style = base.copy(fontSize = n.sp), softWrap = false, maxLines = 1).size.width <= width
+                if (!fits(minSize)) {
+                    null
+                } else {
+                    var low = minSize
+                    var high = maxSize
+                    while (low < high) {
+                        val mid = (low + high + 1) / 2
+                        if (fits(mid)) low = mid else high = mid - 1
+                    }
+                    low
+                }
+            }
+        BasicText(
+            value,
+            modifier = Modifier.fillMaxWidth().testTag("portfolio-balance"),
+            style = base.copy(color = color, fontSize = (size ?: minSize).sp),
+            softWrap = size == null,
+            maxLines = if (size == null) Int.MAX_VALUE else 1,
+        )
     }
 }
 
