@@ -80,7 +80,12 @@ class BinanceConnector(
         val balances = balances(budget, spot)
 
         fun save(rows: List<ExchangeRow>) = app.exchanges.saveRows(ExchangeKind.BINANCE, account, uid, rows, BinanceDecoder.VERSION)
-        var unfinished = false
+        val converts = BinanceConvertHistory(app, account, now, budget, ::save)
+        options.onProgress("Binance · ${BinanceDecoder.CONVERTS}")
+        // Re-read available Convert history with the new pagination; raw records and activity IDs do not change.
+        app.exchanges.forgetStream(account, BinanceDecoder.CONVERTS)
+        val convertDone = readStream(app, account, converts.windows(), converts.target, { !budget.spent }, converts::read)
+        var unfinished = !convertDone || converts.target < now
         // A stream read under a new position leaves its old one behind; it must not keep the history looking incomplete.
         STREAMS.filter { it.position != it.name }.forEach { app.exchanges.forgetStream(account, it.name) }
         STREAMS.forEach { stream ->
@@ -272,18 +277,6 @@ class BinanceConnector(
                     null,
                 ) { send, from, to, gaps ->
                     dividends(send, from, to, gaps)
-                },
-                BinanceStream(BinanceDecoder.CONVERTS, Binance.MONTH_WINDOW_MILLIS, { Binance.LAUNCH_MILLIS }, 12) { send, from, to, gaps ->
-                    val rows = mutableListOf<ExchangeRow>()
-                    var start = from
-                    while (true) {
-                        val (converts, more) = BinanceParsers.parseConverts(send(Binance.converts(start, to)))
-                        rows += converts.map { ExchangeRow(BinanceDecoder.CONVERTS, it.id, it.atMillis, it.raw, "") }
-                        val last = converts.maxOfOrNull { it.atMillis } ?: break
-                        if (!more || last + 1 >= to) break
-                        start = last + 1
-                    }
-                    rows
                 },
                 rewards(BinanceDecoder.FLEXIBLE_REWARDS, locked = false),
                 rewards(BinanceDecoder.LOCKED_REWARDS, locked = true),

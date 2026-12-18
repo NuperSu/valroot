@@ -58,6 +58,8 @@ data class StreamWindows(
     val limitMillis: Long,
     /** Stop reading back after this many windows in a row without a record; null reads back to [limitMillis]. */
     val stopAfterEmpty: Int? = null,
+    /** Re-read this much covered time, except when resuming an already-started forward pass. */
+    val forwardOverlapMillis: Long = ExchangeConnector.DAY_MILLIS,
 )
 
 /**
@@ -160,7 +162,7 @@ abstract class ExchangeConnector(
         var state =
             app.exchanges.streams(account)[stream.name]
                 ?: ExchangeStreamState(stream.name, now, now, false, 0).also { app.exchanges.saveStream(account, it) }
-        var from = maxOf(state.fromMillis, state.toMillis - DAY_MILLIS)
+        var from = maxOf(state.fromMillis, state.toMillis - stream.forwardOverlapMillis)
         while (from < now) {
             val to = minOf(from + stream.windowMillis, now)
             read(from, to) ?: return false

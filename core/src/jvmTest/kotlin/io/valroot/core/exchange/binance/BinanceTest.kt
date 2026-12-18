@@ -47,6 +47,14 @@ class BinanceTest {
     }
 
     @Test
+    fun malformedConvertPagesCannotCountAsCompleteHistory() {
+        assertFailsWith<IllegalArgumentException> { BinanceParsers.parseConverts("""{"list":[]}""") }
+        assertFailsWith<IllegalArgumentException> { BinanceParsers.parseConverts("""{"moreData":false}""") }
+        assertFailsWith<IllegalArgumentException> { BinanceParsers.parseConverts("""{"list":[],"moreData":true}""") }
+        assertEquals(emptyList<BinanceConvert>() to false, BinanceParsers.parseConverts("""{"list":[],"moreData":false}"""))
+    }
+
+    @Test
     fun errorsCarryTheirKind() {
         assertTrue(assertFailsWith<BinanceException> { Binance.body("""{"code":-1021,"msg":"Timestamp outside recvWindow."}""") }.clockSkew)
         assertTrue(

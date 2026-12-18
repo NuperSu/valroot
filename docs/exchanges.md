@@ -2,6 +2,17 @@
 
 Code: `core/…/exchange/bybit/` (`Bybit.kt` client and parsers, `BybitConnector.kt` with `BybitProvider`, `BybitDecoder.kt`); shared in `core/…/exchange/`: `ExchangeProvider.kt` (providers, `ExchangeHistory`, `ExchangeSnapshot`), `ExchangeConnector.kt` (refresh loop, windowed stream reader, `RequestBudget`, `TradeSymbols`), `ExchangeCoins.kt`, `ExchangeSyncRepository.kt`, `Hmac.kt` (`HmacQuery`); and `ExchangeService` (`app.exchanges`): `targets`, `setKey`, `saveRows`, `applyHistory`, `assets`, `chooseCoin`. Transfer matching across assets: `core/…/reconcile/TransferResolution.kt` (`AmountScale`) and the transfer branch of `core/…/accounting/Fifo.kt`. Transport: `core/src/jvmSharedMain/kotlin/io/valroot/core/exchange/bybit/BybitTransport.kt`, bound in `JvmExchanges`. UI: `sharedUi/…/ExchangeAccountFlows.kt`. Tests: `BybitTest`, `BybitConnectorTest`, `ExchangeCoinsTest`, `FifoTransferTest`, `TransferLinkAccountingTest`, `BybitTransportTest`, `BybitUiTest`.
 
+## Coverage at a glance
+
+| Venue | Read-only API | Historical and account limits | Additional exports |
+|---|---|---|---|
+| Bybit | Unified and Funding balances and balance-change logs, reported balances of other products, deposits/withdrawals, conversions, and supported futures records | Unified log and selected derivatives history are limited to two years; no full history inside Earn or other products | Bybit ZIP/CSV |
+| Binance | Wallet balances, per-symbol spot fills, Convert, supported funding and distribution history | Trade discoverability and endpoint-specific retention vary; order history on unlisted pairs and futures or margin history are not read by API | Binance ZIP/CSV, including supported futures wallet rows |
+| MEXC | Spot balances, per-symbol fills, deposits/withdrawals, conversions and supported transfers | Trade history is about one month; many funding records are limited to about 90 days. No futures account API | MEXC XLSX, including supported futures statements |
+| Hyperliquid | Public-address HyperCore spot balances, fills and ledger, plus first-perp-DEX positions/history and funding | Most recent 10,000 fills; later perp DEXes are not read. Connect a subaccount's own address separately | Not implemented |
+
+The current Binance Convert pagination change is verified by documented response fixtures and a controlled connector refresh into SQLite, not a new live account test. Prior venue-specific observations below do not imply all account types, regional deployments, or years of history are available. OKX, KuCoin, Gate.io, Bitget, Kraken, Coinbase, HTX, Bitfinex, and BingX are not implemented as authenticated exchange account connectors.
+
 ## Tracking an account
 
 A Bybit account is added from Add or Connect with an API key and its secret. Before anything is saved, Bybit's `GET /v5/user/query-api` is asked what the key may do. Only a key with `readOnly = 1` is accepted. The key's user ID becomes the account's identity (target `bybit` / `uid`), so one Bybit account cannot be tracked twice, and a replacement key must belong to the same account.
@@ -122,7 +133,7 @@ Signed requests carry the query, then `timestamp` and `recvWindow=10000`, then `
 | `/sapi/v1/capital/deposit/hisrec` | 89 days, back to Binance's launch (2017-07-14) | 0.15 s |
 | `/sapi/v1/capital/withdraw/history` | 89 days, back to launch | 6.5 s (weight 18,000 of 180,000 a minute) |
 | `/sapi/v1/asset/assetDividend` | 180 days, back to launch; a window holding more than one answer (500) is halved down to an hour; an hour still holding more keeps what was returned as a lasting gap | 0.15 s |
-| `/sapi/v1/convert/tradeFlow` | 30 days, until a year without records | 1.1 s |
+| `/sapi/v1/convert/tradeFlow` | 30 days, until a year without records; up to 1,000 per answer, split when Binance reports more | 1.1 s |
 | `/sapi/v1/simple-earn/{flexible,locked}/history/rewardsRecord` | 30 days, until a year without records | 0.8 s |
 | `/sapi/v1/pay/transactions` | 89 days, 18 months; a full answer (100) is halved until each part holds fewer; a full answer within one millisecond keeps what was returned as a lasting gap | 1.1 s |
 | `/sapi/v1/fiat/payments` (card buys and sales) | 89 days, until three years without records | 0.15 s |
@@ -137,6 +148,8 @@ HTTP 429 or 418 stops requests for Binance's `Retry-After` (one minute to an hou
 Binance lists trades only per symbol, and no endpoint names the symbols an account traded. rotki (`rotkehlchen/exchanges/binance.py`) asks the user to pick market pairs and reads each with `fromId`, keeping the last trade ID. Valroot picks them: every listed symbol that pairs two coins the account holds or moved, or such a coin with a common quote coin (USDT, USDC, FDUSD, BUSD, TUSD, BTC, ETH, BNB, EUR, TRY, BRL, JPY, DAI, XRP). The user can add pairs on the account. Each symbol keeps its next trade ID and last full read (`exchange_cursors`); it is read again when one of its coins' balance changed since the last refresh, or after a day.
 
 Trades in symbols Binance no longer lists (old BUSD pairs, delisted coins) cannot be read; their effect shows as a gap or balance adjustment.
+
+[Binance Convert history](https://developers.binance.com/en/docs/catalog/core-trading-convert/api/rest-api/trade#get-convert-trade-history-user_data) has a `moreData` flag but no cursor. Valroot splits truncated windows instead of assuming a row order. A capped 1 ms window is a coverage gap, not a complete result. After upgrading, Convert history starts a new pass over the normal lookback, with the same order IDs and stored records.
 
 ## From records to activities
 

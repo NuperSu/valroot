@@ -112,7 +112,12 @@ object BinanceParsers {
     /** Converts in the window, and whether Binance has more. */
     fun parseConverts(payload: String): Pair<List<BinanceConvert>, Boolean> {
         val o = Binance.body(payload) as JsonObject
-        return o.array("list").map { convert(it.jsonObject) } to (o.text("moreData") == "true")
+        val rows = requireNotNull(o["list"] as? JsonArray) { "Binance returned no Convert history list" }
+        val more = requireNotNull(o.text("moreData").toBooleanStrictOrNull()) { "Binance returned no Convert pagination status" }
+        require(!more || rows.isNotEmpty()) { "Binance returned an empty but truncated Convert history page" }
+        return rows.map {
+            convert(it.jsonObject).also { trade -> require(trade.id.isNotBlank()) { "Binance returned a Convert trade without an ID" } }
+        } to more
     }
 
     fun parseDust(payload: String): List<BinanceDust> =

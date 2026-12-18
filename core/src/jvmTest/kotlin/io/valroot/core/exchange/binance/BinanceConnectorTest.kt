@@ -5,7 +5,10 @@ import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.SourceRefreshOptions
 import io.valroot.core.exchange.ExchangeAssets
 import io.valroot.core.exchange.ExchangeKind
+import io.valroot.core.exchange.ExchangeStreamState
 import io.valroot.core.exchange.ExchangeTransfer
+import io.valroot.core.exchange.HistoryCoverage
+import io.valroot.core.exchange.StreamEndReason
 import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.MovementRole
 import io.valroot.core.model.AccountId
@@ -28,7 +31,7 @@ import kotlin.test.assertTrue
 
 /** A Binance account replayed by a fake API that filters every record by the request's window. */
 class BinanceConnectorTest {
-    private val now = 1_800_000_000_000L
+    private var now = 1_800_000_000_000L
     private val hour = 3_600_000L
     private val start = now - 3 * Binance.DAY_MILLIS
     private val account = AccountId("binance")
@@ -41,6 +44,8 @@ class BinanceConnectorTest {
 
         /** When set, more Pay transactions than Binance returns at once share this millisecond. */
         var crowdedPayAt: Long? = null
+        var convertPage = 1_000
+        val converts = mutableListOf<String>()
         val requests = mutableListOf<BinanceRequest>()
         val spot = mutableMapOf("BTC" to "0.4994", "USDT" to "100", "BNB" to "0.01")
         val earn = mutableMapOf("USDT" to "50")
@@ -96,6 +101,14 @@ class BinanceConnectorTest {
                 """"network":"ETH","transferType":0}"""
         }
 
+        fun convert(
+            id: Long,
+            time: Long,
+            status: String = "SUCCESS",
+        ) = """{"quoteId":"fixture-$id","orderId":$id,"orderStatus":"$status","fromAsset":"USDT","fromAmount":"20.001",
+            |"toAsset":"BNB","toAmount":"0.000123456789012345","ratio":"0.00000617","inverseRatio":"162008","createTime":$time}
+            """.trimMargin()
+
         private fun inside(
             time: Long,
             q: Map<String, String>,
@@ -143,7 +156,16 @@ class BinanceConnectorTest {
                         "]"
                 "/sapi/v1/asset/assetDividend" ->
                     dividends.filter { inside(time(it, "divTime"), q) }.let { """{"rows":[${it.joinToString(",")}],"total":${it.size}}""" }
-                "/sapi/v1/convert/tradeFlow" -> """{"list":[],"moreData":false}"""
+                "/sapi/v1/convert/tradeFlow" -> {
+                    assertTrue(request.signed)
+                    assertEquals(setOf("startTime", "endTime", "limit"), q.keys)
+                    assertEquals("1000", q["limit"])
+                    val rows =
+                        converts
+                            .filter { inside(time(it, "createTime"), q) }
+                            .sortedByDescending { time(it, "createTime") }
+                    """{"list":[${rows.take(convertPage).joinToString(",")}],"moreData":${rows.size > convertPage}}"""
+                }
                 "/sapi/v1/asset/dribblet" -> """{"total":0,"userAssetDribblets":[]}"""
                 "/sapi/v1/simple-earn/flexible/history/rewardsRecord",
                 "/sapi/v1/simple-earn/locked/history/rewardsRecord",
@@ -322,6 +344,100 @@ class BinanceConnectorTest {
             assertTrue(BinanceDecoder.PAY !in app.exchanges.streams(account))
             assertTrue(app.exchanges.streamEnds(account).isEmpty(), app.exchanges.streamEnds(account).toString())
             assertEquals(io.valroot.core.exchange.HistoryCoverage.COMPLETE, app.exchanges.coverage(account).coverage)
+        }
+    }
+
+    @Test
+    fun newestFirstConvertPagesRecoverOlderAndCoincidentTradesWithoutDuplicatingLedger() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val largeId = 940708407462087201L
+            val binance =
+                FakeBinance().apply {
+                    convertPage = 2
+                    converts +=
+                        listOf(
+                            convert(largeId, at(1)),
+                            convert(largeId + 1, at(12)),
+                            convert(largeId + 2, at(12)),
+                            convert(largeId + 3, at(60), "FAIL"),
+                        )
+                }
+            // Before the fix the oldest records could be missed even though this stream claimed it was complete.
+            app.exchanges.saveStream(account, ExchangeStreamState(BinanceDecoder.CONVERTS, start, now, true, 12))
+            val connector = BinanceConnector { _, request -> binance.get(request) }
+            repeat(2) {
+                assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs)
+                assertEquals((largeId..largeId + 3).map(Long::toString).toSet(), app.exchanges.rowKeys(account, BinanceDecoder.CONVERTS))
+                val conversions = activities(app).filterKeys { it.startsWith("binance:$uid:convert:") }
+                assertEquals((largeId..largeId + 2).map { "binance:$uid:convert:$it" }.toSet(), conversions.keys)
+                assertTrue(
+                    conversions.values.all { event ->
+                        event.activity.movements
+                            .map { it.amount.atomicUnits }
+                            .toSet() ==
+                            setOf(-units("20.001"), units("0.000123456789012345"))
+                    },
+                )
+                assertEquals(HistoryCoverage.COMPLETE, app.exchanges.coverage(account).coverage)
+                assertTrue(BinanceDecoder.CONVERTS !in app.exchanges.streams(account))
+            }
+        }
+    }
+
+    @Test
+    fun truncatedConvertWindowResumesUnderBudgetWhenTheClockMoves() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val binance =
+                FakeBinance().apply {
+                    convertPage = 1
+                    converts += listOf(convert(1, now - 4 * hour), convert(2, now - 2 * hour))
+                }
+            val through = now - hour
+            // Stepping past the saved upper edge would vary the window if the target were not pinned.
+            app.exchanges.saveStream(account, ExchangeStreamState(BinanceConvertHistory.POSITION, start, through, true, 12))
+            val narrowBudget = BinanceConnector(6) { _, request -> binance.get(request) }
+            val first = narrowBudget.refresh(app, SourceRefreshOptions())
+            assertEquals(listOf(JobState.COMPLETED), first.jobs)
+            assertEquals(6, binance.requests.size)
+            val oldWindow = binance.requests.last()
+            assertEquals("/sapi/v1/convert/tradeFlow", oldWindow.path)
+            assertEquals(HistoryCoverage.READING, app.exchanges.coverage(account).coverage)
+            assertTrue(BinanceConvertHistory.PENDING in app.exchanges.cursors(account))
+            binance.requests.clear()
+            now += hour
+            val connector = BinanceConnector { _, request -> binance.get(request) }
+            repeat(2) { assertEquals(listOf(JobState.COMPLETED), connector.refresh(app, SourceRefreshOptions()).jobs) }
+            assertTrue(oldWindow !in binance.requests)
+            assertEquals(setOf("1", "2"), app.exchanges.rowKeys(account, BinanceDecoder.CONVERTS))
+            assertNull(app.exchanges.cursors(account)[BinanceConvertHistory.PENDING])
+            assertEquals(HistoryCoverage.COMPLETE, app.exchanges.coverage(account).coverage)
+        }
+    }
+
+    @Test
+    fun stillTruncatedAtOneMillisecondKeepsReturnedRowsAndMarksHistoryIncomplete() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            val binance =
+                FakeBinance().apply {
+                    convertPage = 2
+                    converts += listOf(convert(1, at(0)), convert(2, at(12)), convert(3, at(12)), convert(4, at(12)))
+                }
+            val result = BinanceConnector { _, request -> binance.get(request) }.refresh(app, SourceRefreshOptions())
+            assertEquals(listOf(JobState.COMPLETED), result.jobs)
+            assertTrue(result.notes.any { "no longer provides" in it })
+            assertEquals(HistoryCoverage.INCOMPLETE, app.exchanges.coverage(account).coverage)
+            assertEquals(setOf("1", "2", "3"), app.exchanges.rowKeys(account, BinanceDecoder.CONVERTS))
+            val gaps =
+                app.exchanges
+                    .streamEnds(account)
+                    .values
+                    .filter { it.reason == StreamEndReason.GAP }
+            assertTrue(gaps.isNotEmpty())
+            assertTrue(gaps.all { it.stream.startsWith("converts:") && at(12) in it.fromMillis until it.toMillis })
+            assertTrue(binance.requests.count { it.path == "/sapi/v1/convert/tradeFlow" } < 150)
         }
     }
 
