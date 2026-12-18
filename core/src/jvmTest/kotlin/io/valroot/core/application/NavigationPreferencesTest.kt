@@ -95,7 +95,7 @@ class NavigationPreferencesTest {
                     val device = PortfolioApplication(live, now)
                     device.settings.setNavigation(local)
                     device.settings.setLandingPage(LandingPage.INSIGHTS)
-                    device.backup.carryDeviceSettings(staging, "navigation-test-baseline", "record")
+                    device.backup.carryDeviceSettings(staging, mapOf("navigation-test-baseline" to "record"))
                 }
                 assertEquals(local, imported.settings.navigation())
                 assertEquals(LandingPage.INSIGHTS, imported.settings.general().landing)
