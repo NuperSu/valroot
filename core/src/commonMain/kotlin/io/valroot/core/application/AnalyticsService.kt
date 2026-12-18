@@ -1,7 +1,9 @@
 package io.valroot.core.application
 
+import io.valroot.core.bitcoin.BITCOIN_ASSET
 import io.valroot.core.bitcoin.BITCOIN_MAINNET
 import io.valroot.core.bitcoin.bitcoinMainnetAddress
+import io.valroot.core.exchange.ExchangeKind
 import io.valroot.core.exchange.hyperliquid.HyperliquidFundingHistory
 import io.valroot.core.exchange.hyperliquid.HyperliquidHistoricalValuation
 import io.valroot.core.holdings.BalanceCoverage
@@ -20,7 +22,6 @@ import io.valroot.core.model.ExactInteger
 import io.valroot.core.model.PortfolioId
 import io.valroot.core.ownership.TargetRole
 import io.valroot.core.storage.sha256
-import kotlin.math.pow
 
 /** Portfolio values over time: history series, analytics, money-weighted return, insights and account overviews. */
 class AnalyticsService internal constructor(
@@ -256,28 +257,6 @@ class AnalyticsService internal constructor(
                     it.movements.any { movement -> movement.accountId in accounts }
             }.sortedBy { it.occurredAtEpochMillis }
 
-    /** Both sides of each accepted transfer link whose two movements are in [activities] and in [accounts]. */
-    private fun internalTransferSides(
-        activities: List<Activity>,
-        accounts: Set<AccountId>,
-        measured: (io.valroot.core.ledger.Movement) -> Boolean,
-    ): Set<Pair<io.valroot.core.model.ActivityId, io.valroot.core.model.EventId>> {
-        val byId = activities.associateBy { it.id }
-
-        fun movement(
-            activity: io.valroot.core.model.ActivityId,
-            event: io.valroot.core.model.EventId,
-        ) = byId[activity]?.movements?.firstOrNull { it.id == event }
-        return ledger()
-            .transferLinks
-            .filter { link ->
-                val out = movement(link.outgoingActivity, link.outgoingEvent)
-                val into = movement(link.incomingActivity, link.incomingEvent)
-                out != null && into != null && out.accountId in accounts && into.accountId in accounts && measured(out) && measured(into)
-            }.flatMap { listOf(it.outgoingActivity to it.outgoingEvent, it.incomingActivity to it.incomingEvent) }
-            .toSet()
-    }
-
     /** The value of [amount] in [quote] at [atMillis] from a fresh saved price, or null without one. */
     private fun valueAt(
         amount: AtomicAmount,
@@ -297,33 +276,6 @@ class AnalyticsService internal constructor(
         return if (result.status == PriceStatus.FRESH) result.value(amount, decimals) else null
     }
 
-    private fun reportedReturnGaps(
-        accounts: Set<AccountId>,
-        startMillis: Long,
-        endMillis: Long,
-        knownAt: Long,
-    ): Set<BalanceKey> {
-        val observed =
-            REPORTED_BALANCE_PROVIDERS
-                .flatMap { provider ->
-                    holdings.latestReported(provider, startMillis).values + holdings.reportedBetween(provider, startMillis, endMillis)
-                }.filter { it.account in accounts }
-        if (observed.isEmpty()) return emptySet()
-        // Also check the amount shown at the current end point, in case the latest observation is behind the ledger.
-        val current =
-            if (isCurrent(endMillis, knownAt)) {
-                observed
-                    .groupBy { BalanceKey(it.account, it.asset) }
-                    .values
-                    .map { group -> group.maxBy { it.atMillis }.copy(atMillis = endMillis) }
-            } else {
-                emptyList()
-            }
-        val differences = holdings.reportedDifferences(ledger().activities.map { it.activity }, observed + current)
-        val hidden = app.assets.hiddenAmong(differences.map { it.asset }.toSet())
-        return differences.filterNot { it.asset in hidden }.toSet()
-    }
-
     /**
      * Money-weighted return of [portfolio] from [startMillis] to [endMillis]. See [MoneyWeightedReturn] for what counts as
      * a contribution. An asset without a fresh price at any point the return needs (its holding at the start or end, or
@@ -334,19 +286,99 @@ class AnalyticsService internal constructor(
         portfolio: PortfolioId?,
         startMillis: Long,
         endMillis: Long,
-    ): MoneyWeightedReturn = consistentRead { moneyWeightedReturnInRead(portfolio, startMillis, endMillis) }
+    ): MoneyWeightedReturn = consistentRead { recordedPerformance(portfolio, startMillis, endMillis).returnSummary() }
 
-    private fun moneyWeightedReturnInRead(
+    /**
+     * Two views of Bitcoin over the same recorded-ledger range and display currency. Additional [sampleTimes] must
+     * lie inside that range. This reads saved prices only, and does not replace recorded history with reported holdings.
+     */
+    fun performanceComparison(
         portfolio: PortfolioId?,
         startMillis: Long,
         endMillis: Long,
-    ): MoneyWeightedReturn {
-        require(endMillis > startMillis)
+        sampleTimes: List<Long> = emptyList(),
+    ): PortfolioPerformance =
+        consistentRead {
+            val knownAt = now()
+            val recorded = recordedPerformance(portfolio, startMillis, endMillis, sampleTimes, knownAt)
+            val measured = PerformanceProjection(recorded.returnSummary(), recorded.flows, recorded.values)
+            val quote = measured.returns.currency
+            val btcDisplay = quote == BITCOIN_ASSET || quote.value == "BTC"
+            val times = (measured.values.keys + measured.flows.map { it.atMillis }).sorted()
+            val prices =
+                if (btcDisplay) {
+                    times.associateWith { ExactDecimal.parse("1") }
+                } else {
+                    val observations =
+                        market.lookupSeries(
+                            BITCOIN_ASSET,
+                            quote,
+                            times,
+                            knownAt,
+                            policyAt = { at -> app.prices.policy(current = isCurrent(at, knownAt)) },
+                        )
+                    times
+                        .zip(observations) { at, result ->
+                            at to
+                                result.observation
+                                    ?.price
+                                    ?.value
+                                    ?.takeIf { result.status == PriceStatus.FRESH && it.coefficient.sign > 0 }
+                        }.toMap()
+                }
+            PortfolioPerformance(
+                measured.returns,
+                bitcoinBenchmark(measured, prices, btcDisplay),
+                measured.flows.takeIf { measured.returns.complete },
+            )
+        }
+
+    /** Calendar buckets use exact recorded equity and signed external flows, without solving XIRR or quoting BTC. */
+    fun dailyPerformance(
+        portfolio: PortfolioId?,
+        boundaries: List<Long>,
+    ): DailyPerformance =
+        consistentRead {
+            require(boundaries.size >= 2 && boundaries.zipWithNext().all { (earlier, later) -> earlier < later })
+            val recorded = recordedPerformance(portfolio, boundaries.first(), boundaries.last(), boundaries)
+            recorded.dailyBuckets(boundaries)
+        }
+
+    private fun recordedPerformance(
+        portfolio: PortfolioId?,
+        startMillis: Long,
+        endMillis: Long,
+        sampleTimes: List<Long> = emptyList(),
+        knownAt: Long = now(),
+    ): RecordedPerformance {
+        require(endMillis > startMillis && endMillis <= knownAt)
+        require(sampleTimes.all { it in startMillis..endMillis })
+        val instants = (sampleTimes + startMillis + endMillis).distinct().sorted()
         app.assets.ensureDefaults()
         val quote = app.assets.portfolioCurrency(portfolio)
-        val selected = app.assets.scopedAccounts(ownership.load(), portfolio)
-        val knownAt = now()
-        val zero = ExactDecimal.parse("0")
+        val catalog = ownership.load()
+        val selected = app.assets.scopedAccounts(catalog, portfolio)
+        val zero = ExactDecimal.ZERO
+        val currentEnd = isCurrent(endMillis, knownAt)
+        val quality = RecordedReturnCoverage(context)
+        val exchangeNetworks = ExchangeKind.entries.mapTo(mutableSetOf()) { it.network }
+        val exchangeAccounts = catalog.targets.filter { it.identity.networkId in exchangeNetworks && it.accountId in selected }
+        val hyperliquidAccounts = exchangeAccounts.filter { it.identity.networkId == ExchangeKind.HYPERLIQUID.network }
+        val exchangeGaps =
+            quality.incompleteExchangeAccounts(
+                exchangeAccounts.map { it.accountId }.toSet(),
+                startMillis,
+                endMillis,
+                currentEnd,
+            )
+        val futuresGaps =
+            quality.unmeasuredFuturesAccounts(
+                selected,
+                hyperliquidAccounts.map { it.accountId }.toSet(),
+                startMillis,
+                endMillis,
+            )
+        val excludedAccounts = exchangeGaps + futuresGaps
 
         /** Each held asset's value at the point, null when it has no fresh price. */
         fun holdings(point: HistoryPoint): Map<AssetId, ExactDecimal?> =
@@ -361,26 +393,31 @@ class AnalyticsService internal constructor(
                     }
                 }
         val coverage = solanaCoverage.read()
-        val reportedGaps = reportedReturnGaps(selected, startMillis, endMillis, knownAt)
-        val incomplete = reportedGaps.map { it.asset }.toMutableSet()
+        val reportedGaps = quality.reportedReturnGaps(selected, startMillis, endMillis, currentEnd)
+        val linkedTransfers = quality.scopedReturnTransfers(selected)
+        val transitAssets =
+            linkedTransfers
+                .filter { it.inTransitAt(startMillis) || it.inTransitAt(endMillis) }
+                .flatMap { listOf(it.sent.amount.assetId, it.received.amount.assetId) }
+                .toSet()
+        val inTransit = transitAssets - app.assets.hiddenAmong(transitAssets)
+        val incomplete = (reportedGaps.map { it.asset } + inTransit).toMutableSet()
 
         fun measured(key: BalanceKey): Boolean {
-            val verified = key !in reportedGaps && coverage[key.account].orEmpty().none { it.excludes(key.asset, endMillis) }
+            val verified =
+                key.account !in excludedAccounts &&
+                    key !in reportedGaps &&
+                    key.asset !in inTransit &&
+                    coverage[key.account].orEmpty().none { it.excludes(key.asset, endMillis) }
             if (!verified) incomplete += key.asset
             return verified
         }
 
         fun measuredMovement(movement: io.valroot.core.ledger.Movement): Boolean =
             measured(BalanceKey(movement.accountId, movement.amount.assetId))
-        val (startPoint, endPoint) =
-            historySeries(
-                listOf(startMillis, endMillis),
-                portfolio,
-                displayReported = false,
-                included = ::measured,
-            )
-        val start = holdings(startPoint)
-        val end = holdings(endPoint)
+        val points = historySeries(instants, portfolio, displayReported = false, included = ::measured)
+        val start = holdings(points.first())
+        val end = holdings(points.last())
 
         // Transfer movements that leave or enter the scope are flows; transfers between scoped accounts cancel out,
         // within one activity or across the two sides of a transfer link inside the period. Trades are not flows,
@@ -392,7 +429,12 @@ class AnalyticsService internal constructor(
             val incoming: Boolean,
         )
         val period = activitiesBetween(selected, startMillis, endMillis)
-        val internal = internalTransferSides(period, selected, ::measuredMovement)
+        val internal =
+            linkedTransfers
+                .filter {
+                    it.firstMillis > startMillis && it.lastMillis <= endMillis && measuredMovement(it.sent) && measuredMovement(it.received)
+                }.flatMap { listOf(it.outgoing.id to it.sent.id, it.incoming.id to it.received.id) }
+                .toSet()
 
         fun tradeLeg(
             activity: io.valroot.core.ledger.Activity,
@@ -462,62 +504,33 @@ class AnalyticsService internal constructor(
         val counted = flows.filter { it.asset !in leftOut } + boundary
         val startValue = start.filterKeys { it !in leftOut }.values.fold(zero) { sum, value -> sum + value!! }
         val endValue = end.filterKeys { it !in leftOut }.values.fold(zero) { sum, value -> sum + value!! }
-        val contributions = counted.filter { it.incoming }.fold(zero) { sum, flow -> sum + flow.value!! }
-        val withdrawals = counted.filter { !it.incoming }.fold(zero) { sum, flow -> sum + flow.value!! }
-        // Measurable when at least one asset has every price it needs, or when there is nothing at all (no investment).
+        // At least one fully priced visible asset or a genuinely empty portfolio is needed for measured values.
         val assets =
             start.keys + end.keys + flows.map { it.asset } +
                 trades.flatMap { (_, legs) -> legs.filter(::measuredMovement).map { it.amount.assetId } } - hidden
         val priced = assets.isEmpty() || assets.any { it !in leftOut }
-        val measuredValues = priced && (assets.isNotEmpty() || incomplete.isEmpty())
-        val gain = if (measuredValues) endValue - startValue - contributions + withdrawals else null
-        val year = 365.25 * 86_400_000.0
-        val span = (endMillis - startMillis) / year
-        val annualized = span >= 365.0 / 365.25
-        // A short range without transfers has a directly measurable change, including a complete loss.
-        val directPeriodRate =
-            if (!annualized && counted.isEmpty() && startValue > zero && endValue >= zero) {
-                gain?.let { (it.toString().toDouble() / startValue.toString().toDouble()).takeIf(Double::isFinite) }
-            } else {
-                null
+        val measuredValues = priced && (assets.isNotEmpty() || (incomplete.isEmpty() && excludedAccounts.isEmpty()))
+        val signed = counted.map { ValuedCashFlow(it.at, if (it.incoming) it.value!! else -it.value!!) }
+        val values =
+            points.associate { point ->
+                val amounts = holdings(point).filterKeys { it !in leftOut }.values
+                val missing = amounts.any { it == null } || linkedTransfers.any { it.inTransitAt(point.atMillis) }
+                point.atMillis to if (missing) null else amounts.fold(zero) { sum, amount -> sum + amount!! }
             }
-        val unit = if (annualized) year else (endMillis - startMillis).toDouble()
-        val (rate, status) =
-            if (!priced) {
-                null to ReturnStatus.MISSING_PRICES
-            } else if (directPeriodRate != null) {
-                null to ReturnStatus.OK
-            } else {
-                // Investor view: money put in is negative, money taken out and the final value are positive. Flows at
-                // the same instant are summed exactly first, so money in and out at once cancels.
-                val net = linkedMapOf<Long, ExactDecimal>()
-                net[startMillis] = zero - startValue
-                counted.forEach { flow ->
-                    net[flow.at] = (net[flow.at] ?: zero) + (if (flow.incoming) zero - flow.value!! else flow.value!!)
-                }
-                net[endMillis] = (net[endMillis] ?: zero) + endValue
-                InternalRate.solve(
-                    net
-                        .map { (at, amount) ->
-                            DatedFlow((at - startMillis) / unit, amount.toString().toDouble())
-                        }.filter { it.amount != 0.0 },
-                )
-            }
-        return MoneyWeightedReturn(
+        return RecordedPerformance(
             startMillis,
             endMillis,
             quote,
             startValue.takeIf { measuredValues },
             endValue.takeIf { measuredValues },
-            contributions.takeIf { measuredValues },
-            withdrawals.takeIf { measuredValues },
-            gain,
-            directPeriodRate ?: if (annualized) rate?.let { (1 + it).pow(span) - 1 } else rate,
-            rate?.takeIf { annualized },
-            status,
+            signed,
+            values,
+            !priced,
             (leftOut - hidden).size,
-            counted.size,
-            incomplete.size,
+            (incomplete - hidden).size,
+            boundary.size,
+            exchangeGaps.size,
+            futuresGaps.size,
         )
     }
 

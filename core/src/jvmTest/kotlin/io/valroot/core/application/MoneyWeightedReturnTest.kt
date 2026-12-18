@@ -64,7 +64,7 @@ class MoneyWeightedReturnTest {
                 val result = app.analytics.moneyWeightedReturn(null, start, now)
                 assertEquals(ReturnStatus.OK, result.status)
                 assertEquals(-1.0, result.periodReturn)
-                assertEquals(-1.0, result.annualReturn)
+                assertNull(result.annualReturn, "A complete loss is not a finite annualized XIRR")
             }
         }
     }
@@ -209,7 +209,7 @@ class MoneyWeightedReturnTest {
             assertEquals(0, result.endValue!!.compareTo(ExactDecimal.parse("3560")))
             assertEquals(0, result.gain!!.compareTo(ExactDecimal.parse("2860")))
             // Independent check: the investor flows discount to zero at the reported annual rate.
-            val year = 365.25 * day
+            val year = 365.0 * day
             val span = (now - 5 * day) / year
             val rate = (1 + result.periodReturn!!).pow(1 / span) - 1
             val npv =
@@ -239,6 +239,7 @@ class MoneyWeightedReturnTest {
             // of the portfolio is still measured.
             val partial = app.analytics.moneyWeightedReturn(null, 5 * day, now)
             assertEquals(1, partial.leftOutAssets)
+            assertTrue(!partial.complete)
             assertTrue(partial.status != ReturnStatus.MISSING_PRICES)
             assertTrue(partial.startValue != null && partial.endValue != null && partial.gain != null)
             val month = app.analytics.moneyWeightedReturn(null, now - 30 * day, now)
@@ -345,6 +346,23 @@ class MoneyWeightedReturnTest {
             assertEquals(0, linked.leftOutAssets)
             assertEquals(0, linked.contributions!!.compareTo(ExactDecimal.parse("1000")))
             assertEquals(0, linked.withdrawals!!.compareTo(ExactDecimal.parse("0")))
+        }
+    }
+
+    @Test fun anInternalTransferInTransitAtTheBoundaryCannotBeCalledAContribution() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = setUp(db)
+            app.transactions.saveTransaction(draft("capital", TransactionType.DEPOSIT, btc, "0.1", 10))
+            app.transactions.saveTransaction(draft("sending", TransactionType.WITHDRAWAL, btc, "0.05", 100))
+            app.transactions.saveTransaction(draft("arrival", TransactionType.TRANSFER, btc, "0.05", 150, account = b, incoming = true))
+            app.transactions.setDecision(ActivityId("sending"), ActivityId("arrival"), LinkState.ACCEPTED)
+
+            val comparison = app.analytics.performanceComparison(null, 120 * day, now)
+            assertEquals(1, comparison.returns.incompleteHistoryAssets)
+            assertEquals(ReturnStatus.INCOMPLETE_HISTORY, comparison.returns.status)
+            assertNull(comparison.returns.periodReturn)
+            assertNull(comparison.externalFlows)
+            assertEquals(BitcoinBenchmarkStatus.INCOMPLETE_PORTFOLIO, comparison.bitcoin.matchedStatus)
         }
     }
 

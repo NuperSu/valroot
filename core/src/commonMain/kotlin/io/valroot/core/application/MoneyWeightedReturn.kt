@@ -20,6 +20,12 @@ enum class ReturnStatus {
     /** No asset has a price at every point the return needs, so nothing can be measured. */
     MISSING_PRICES,
 
+    /** A required recorded balance or activity boundary cannot be reconstructed. */
+    INCOMPLETE_HISTORY,
+
+    /** Opening or ending net equity was negative; an investor return is not reported for it. */
+    NEGATIVE_EQUITY,
+
     /** The cash flows allow more than one rate. */
     NO_UNIQUE_RATE,
 
@@ -33,8 +39,10 @@ enum class ReturnStatus {
 /**
  * The money-weighted return (internal rate of return) of a portfolio over a period. Contributions and withdrawals are
  * transfers into or out of the portfolio's accounts, valued at their time; trades, fees and rewards are part of the
- * return. [periodReturn] is the rate compounded over the period; [annualReturn] is shown only for periods of a year or
- * more, because annualising a shorter period exaggerates it.
+ * return. The range includes transactions after its opening instant through its closing instant. [periodReturn] is
+ * compounded over the range. [annualReturn] uses UTC calendar days/365 and is shown only for at least 365 UTC days.
+ * Intraday periods use actual elapsed time and do not annualize. A complete loss has a period return of -100%, but
+ * no finite XIRR. [complete] distinguishes a measured subset from the full visible portfolio.
  */
 data class MoneyWeightedReturn(
     val startMillis: Long,
@@ -54,7 +62,21 @@ data class MoneyWeightedReturn(
     val flowCount: Int = 0,
     /** Assets dropped from one or more accounts because the chain history is incomplete. */
     val incompleteHistoryAssets: Int = 0,
-)
+    /** Transfers across the boundary of the measured subset (including trades of intentionally hidden holdings). */
+    val boundaryFlowCount: Int = 0,
+    /** Exchange accounts with incomplete saved history for the requested scope. */
+    val incompleteExchangeAccounts: Int = 0,
+    /** Accounts with derivative activity whose full equity is not represented by the recorded spot ledger. */
+    val unmeasuredFuturesAccounts: Int = 0,
+) {
+    val complete: Boolean
+        get() =
+            leftOutAssets == 0 &&
+                incompleteHistoryAssets == 0 &&
+                boundaryFlowCount == 0 &&
+                startValue != null &&
+                endValue != null
+}
 
 /** Fees paid in one asset over a period, in that asset's atomic units, with their value when it is known. */
 data class FeeTotal(
@@ -80,6 +102,82 @@ data class ActivityInsights(
     val accounts: List<AccountUse>,
 )
 
+private const val MILLIS_PER_DAY = 86_400_000L
+private const val DAYS_PER_YEAR = 365.0
+
+internal data class PeriodRates(
+    val period: Double?,
+    val annual: Double?,
+    val status: ReturnStatus,
+)
+
+/** Investor cash flows are netted exactly at each UTC date, or instant for an intraday-only report. */
+internal fun periodRates(
+    startMillis: Long,
+    endMillis: Long,
+    opening: ExactDecimal,
+    closing: ExactDecimal,
+    external: List<ValuedCashFlow>,
+): PeriodRates {
+    val zero = ExactDecimal.ZERO
+    if (opening < zero || closing < zero) return PeriodRates(null, null, ReturnStatus.NEGATIVE_EQUITY)
+
+    fun day(at: Long) = at.floorDiv(MILLIS_PER_DAY)
+
+    fun elapsedMillis(at: Long): Double =
+        (day(at) - day(startMillis)).toDouble() * MILLIS_PER_DAY +
+            (at.mod(MILLIS_PER_DAY) - startMillis.mod(MILLIS_PER_DAY))
+
+    val days = day(endMillis) - day(startMillis)
+    val duration = elapsedMillis(endMillis)
+    val intraday = duration < MILLIS_PER_DAY
+    val annualized = !intraday && days >= DAYS_PER_YEAR
+    val years = days / DAYS_PER_YEAR
+
+    if (external.isEmpty() && opening > zero) {
+        val period =
+            (closing - opening).ratioTo(opening)
+                ?: return PeriodRates(null, null, ReturnStatus.NO_CONVERGENCE)
+        val annual = if (annualized && period > -1.0) expm1(ln1p(period) / years).takeIf(Double::isFinite) else null
+        return PeriodRates(period, annual, ReturnStatus.OK)
+    }
+
+    fun coordinate(at: Long) = if (intraday) at else day(at)
+    val flows = mutableMapOf<Long, ExactDecimal>()
+
+    fun add(
+        at: Long,
+        amount: ExactDecimal,
+    ) {
+        val coordinate = coordinate(at)
+        flows[coordinate] = (flows[coordinate] ?: zero) + amount
+    }
+    add(startMillis, -opening)
+    external.forEach { add(it.atMillis, -it.amount) }
+    add(endMillis, closing)
+    val nonzero = flows.filterValues { it.coefficient.sign != 0 }
+    if (nonzero.isEmpty()) return PeriodRates(null, null, ReturnStatus.NO_INVESTMENT)
+    // Scale exactly before converting. Never silently discard a non-zero cash flow that underflows.
+    val scale = nonzero.values.maxOf { it.abs() }
+    val dated =
+        nonzero.map { (at, amount) ->
+            val normalized =
+                amount.ratioTo(scale)?.takeIf { it != 0.0 }
+                    ?: return PeriodRates(null, null, ReturnStatus.NO_CONVERGENCE)
+            val time =
+                when {
+                    intraday -> elapsedMillis(at) / duration
+                    annualized -> (at - day(startMillis)) / DAYS_PER_YEAR
+                    else -> (at - day(startMillis)) / days.toDouble()
+                }
+            DatedFlow(time, normalized)
+        }
+    val (rate, status) = InternalRate.solve(dated)
+    val period = if (annualized && rate != null && rate > -1.0) expm1(ln1p(rate) * years) else rate
+    if (period != null && !period.isFinite()) return PeriodRates(null, null, ReturnStatus.NO_CONVERGENCE)
+    return PeriodRates(period, rate?.takeIf { annualized && it > -1.0 }, status)
+}
+
 /** A dated investor cash flow: negative when money goes into the portfolio, positive when it comes out. */
 data class DatedFlow(
     val years: Double,
@@ -88,8 +186,8 @@ data class DatedFlow(
 
 /** Solves for the rate r with Σ amount × (1 + r)^-years = 0, rejecting inputs without one reliable answer. */
 object InternalRate {
-    private const val LOW = -0.9999
-    private const val HIGH = 1_000_000.0
+    private const val LOW = -0.999999999999
+    private const val HIGH = 1e15
 
     fun npv(
         flows: List<DatedFlow>,
@@ -115,7 +213,17 @@ object InternalRate {
         val roots = isolateRoots(flows) ?: return null to ReturnStatus.UNVERIFIED_RATE
         return when (roots.size) {
             0 -> null to ReturnStatus.NO_CONVERGENCE
-            1 -> expm1(-roots.single()) to ReturnStatus.OK
+            1 -> {
+                // More than one sign change means roots outside the finite search must also be ruled out.
+                val terms = normalized(flows) ?: return null to ReturnStatus.UNVERIFIED_RATE
+                if (signChanges(terms) > 1 && (!dominatesTail(terms, -ln1p(HIGH)) || !dominatesTail(terms, -ln1p(LOW)))) {
+                    null to ReturnStatus.UNVERIFIED_RATE
+                } else if (abs(evaluate(terms, roots.single())) > 1e-9) {
+                    null to ReturnStatus.NO_CONVERGENCE
+                } else {
+                    expm1(-roots.single()) to ReturnStatus.OK
+                }
+            }
             else -> null to ReturnStatus.NO_UNIQUE_RATE
         }
     }
@@ -180,6 +288,22 @@ object InternalRate {
         val scale = flows.maxOf { abs(it.amount) }
         val scaled = flows.map { it.copy(amount = it.amount / scale) }
         return scaled.takeIf { terms -> terms.all { it.amount.isFinite() && it.amount != 0.0 } }
+    }
+
+    /** If the anchor dominates all other terms at this bound, it does so further out as they shrink. */
+    private fun dominatesTail(
+        flows: List<DatedFlow>,
+        logDiscount: Double,
+    ): Boolean {
+        val index = if (logDiscount < 0) 0 else flows.lastIndex
+        val anchor = flows[index]
+        var other = 0.0
+        for (i in flows.indices) {
+            if (i == index) continue
+            val flow = flows[i]
+            other += abs(flow.amount) * exp(logDiscount * (flow.years - anchor.years))
+        }
+        return abs(anchor.amount) > other * (1 + ZERO_TOLERANCE)
     }
 
     // Shift the exponent so every weight is at most one. Divide by the sum of absolute terms to measure cancellation.
