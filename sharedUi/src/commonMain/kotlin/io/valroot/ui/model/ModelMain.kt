@@ -124,21 +124,25 @@ fun ModelMain(
     searching: Boolean = false,
     search: @Composable () -> Unit = {},
     onFindCoin: () -> Unit = {},
+    extraDiscover: (@Composable () -> Unit)? = null,
+    favoritesOnly: Boolean = false,
     onAction: (ModelMainAction) -> Unit,
 ) {
     var view by marketViewState
     var ranking by marketRankingState
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        FlowRow(
-            Modifier.fillMaxWidth().selectableGroup().testTag("market-views"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            ModelMarketView.entries.forEach { choice ->
-                MarketChoice(choice.label, choice == view, "market-view-${choice.name.lowercase()}") { view = choice }
+        if (!favoritesOnly) {
+            FlowRow(
+                Modifier.fillMaxWidth().selectableGroup().testTag("market-views"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ModelMarketView.entries.forEach { choice ->
+                    MarketChoice(choice.label, choice == view, "market-view-${choice.name.lowercase()}") { view = choice }
+                }
             }
         }
-        if (view == ModelMarketView.FAVORITES) {
+        if (favoritesOnly || view == ModelMarketView.FAVORITES) {
             if (state.favorites.isEmpty()) {
                 MarketCard(gap = 8) {
                     Text("No favorites yet", style = MaterialTheme.typography.titleMedium)
@@ -157,6 +161,7 @@ fun ModelMain(
         } else {
             search()
             if (!searching) {
+                extraDiscover?.invoke()
                 state.status?.let {
                     Text(
                         it,
