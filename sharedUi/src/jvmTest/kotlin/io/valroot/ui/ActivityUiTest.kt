@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -289,7 +288,7 @@ class ActivityUiTest {
                         waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("activity-page").fetchSemanticsNodes().isNotEmpty() }
                         onNodeWithTag("history-add").performClick()
                         onNodeWithTag("choose-manual").performScrollTo().performClick()
-                        onNode(hasText("Deposit") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+                        onNode(hasText("Deposit") and hasAnyAncestor(hasTestTag("workflow-screen"))).performScrollTo().performClick()
                         onNodeWithText("Amount (Deposit)").performScrollTo().performTextInput("0.125")
                         onNodeWithTag("transaction-details").performScrollTo().performClick()
                         onNodeWithText("Label (optional)").performScrollTo().performTextInput("Contribution")
