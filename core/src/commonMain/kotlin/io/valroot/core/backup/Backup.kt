@@ -92,7 +92,8 @@ class PortableBackup(
         // Each installation projects these tables from the ledger at its own clock time.
         private val deviceSyncDerivedTables = setOf("holdings_balances", "holdings_deltas", "holdings_events")
         internal val deviceSyncLocalSettings =
-            "key IN ('device_name', 'hide_amounts', 'source_consent', 'refresh_automatic', 'refresh_wifi_only', " +
+            "key IN ('device_name', 'hide_amounts', 'landing_page', 'primary_navigation', " +
+                "'source_consent', 'refresh_automatic', 'refresh_wifi_only', " +
                 "'price_source_consent', 'price_source_generation', 'market_data_consent', 'order_book_consent', 'kraken_retry_after') " +
                 "OR key GLOB 'automatic_price_*'"
         private val excludedTables =

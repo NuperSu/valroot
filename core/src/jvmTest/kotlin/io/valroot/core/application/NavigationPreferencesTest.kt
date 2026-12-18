@@ -7,9 +7,11 @@ import io.valroot.core.application.NavigationDestination.ANALYSIS
 import io.valroot.core.application.NavigationDestination.FAVORITES
 import io.valroot.core.application.NavigationDestination.MARKETS
 import io.valroot.core.application.NavigationDestination.PORTFOLIO
+import io.valroot.core.backup.ByteArraySink
 import io.valroot.core.storage.BundledSqliteDatabase
 import java.nio.file.Files
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
@@ -61,6 +63,50 @@ class NavigationPreferencesTest {
             }
         } finally {
             directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun encryptedBackupsRetainShortcutsButDeviceSyncKeepsTheInstallationChoices() {
+        val password = "navigation backup password".toCharArray()
+        val incoming = NavigationPreferences(listOf(ACTIVITY, FAVORITES))
+        val local = NavigationPreferences(listOf(ANALYSIS, PORTFOLIO, ALERTS))
+        val now = { 1_800_000_000_000L }
+        BundledSqliteDatabase(":memory:").use { sourceDb ->
+            val source = PortfolioApplication(sourceDb, now)
+            val before = ByteArraySink().also { source.backup.deviceSnapshot(it) }
+            source.settings.setNavigation(incoming)
+            source.settings.setLandingPage(LandingPage.FAVORITES)
+            val after = ByteArraySink()
+            val syncArchive = ByteArraySink()
+            source.backup.deviceSnapshot(after, password, syncArchive)
+            // Local presentation edits don't cause a new WebDAV snapshot.
+            assertContentEquals(before.toByteArray(), after.toByteArray())
+
+            BundledSqliteDatabase(":memory:").use { staging ->
+                source.backup.restoreToStaging(staging, syncArchive.toByteArray(), password)
+                val imported = PortfolioApplication(staging, now)
+                assertEquals(NavigationPreferences(), imported.settings.navigation())
+                assertEquals(LandingPage.MAIN, imported.settings.general().landing)
+                // A peer running an older version might have included these keys in its transfer.
+                imported.settings.setNavigation(incoming)
+                imported.settings.setLandingPage(LandingPage.FAVORITES)
+                BundledSqliteDatabase(":memory:").use { live ->
+                    val device = PortfolioApplication(live, now)
+                    device.settings.setNavigation(local)
+                    device.settings.setLandingPage(LandingPage.INSIGHTS)
+                    device.backup.carryDeviceSettings(staging, "navigation-test-baseline", "record")
+                }
+                assertEquals(local, imported.settings.navigation())
+                assertEquals(LandingPage.INSIGHTS, imported.settings.general().landing)
+            }
+
+            BundledSqliteDatabase(":memory:").use { staging ->
+                source.backup.restoreToStaging(staging, source.backup.export(password), password)
+                val restored = PortfolioApplication(staging, now)
+                assertEquals(incoming, restored.settings.navigation())
+                assertEquals(LandingPage.FAVORITES, restored.settings.general().landing)
+            }
         }
     }
 }

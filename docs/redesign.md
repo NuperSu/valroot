@@ -11,11 +11,18 @@ a Compose presentation update, not a change to ledger or price calculations.
 | --- | --- | --- |
 | Check value, holdings and pricing coverage | Portfolio | Portfolio |
 | Find a coin or watchlist entry | Markets → Discover or Favorites | Markets → Discover or Favorites |
-| Find a transaction | Activity → Search or Filters | Activity → Search or Filters |
-| See allocation and reported performance | More → Insights | Insights |
+| Find a transaction | More → Activity → Search or Filters | Activity → Search or Filters |
+| See allocation and reported performance | Analysis | Analysis |
 | Manage accounts | More → Accounts | Accounts |
 | Set preferences, providers and privacy | More → Settings sections | Settings |
+| Change navigation shortcuts or the opening screen | More → Navigation | Settings → Navigation |
 | Check what happened during price refresh | Settings → Display & preferences → Price refresh status | Same |
+
+Mobile defaults to Portfolio, Markets, Analysis and More. Add Activity, Accounts,
+Favorites or Alerts, reorder shortcuts, or reset them under Navigation. More always
+stays accessible. The desktop sidebar keeps direct access to the remaining
+destinations. Shortcut order and the chosen opening screen are local to each
+installation when using WebDAV device sync, and are included in manual encrypted backups.
 
 Portfolio value, its display currency and the amounts visibility control are above the chart.
 The disclosure under the portfolio chart describes *change in value*, not investment return.
