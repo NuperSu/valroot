@@ -345,8 +345,13 @@ internal class ProductShellState(
     }
 
     var accountDetailsBack: (() -> Unit)? = null
+    var historicalBack by mutableStateOf<(() -> Unit)?>(null)
 
     fun goBack() {
+        historicalBack?.let { close ->
+            close()
+            return
+        }
         accountDetailsBack?.let { close ->
             close()
             return

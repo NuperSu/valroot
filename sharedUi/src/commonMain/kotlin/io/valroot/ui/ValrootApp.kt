@@ -248,7 +248,8 @@ internal fun Product(
         if (shell.page != Page.SETTINGS && !shell.advancedMode) shell.settingsSection.value = ""
     }
     val canGoBack =
-        shell.advancedMode ||
+        shell.historicalBack != null ||
+            shell.advancedMode ||
             shell.selectedAsset != null ||
             shell.openedFromMore ||
             shell.page == Page.ACCOUNTS ||

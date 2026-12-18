@@ -164,7 +164,7 @@ private fun CalendarGrid(
             if (week) {
                 days
                     .first()
-                    .close
+                    .endMillis
                     .floorDiv(DAY)
                     .plus(3)
                     .mod(7L)

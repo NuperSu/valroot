@@ -14,6 +14,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -229,6 +231,9 @@ internal fun ModelLayout(
             onTransaction = { shell.selectedActivity = it },
             statusContent = { SnackbarHost(shell.snackbar, Modifier.testTag("status-message")) },
             settingsContent = { openAdvanced ->
+                val defaultCurrency by produceState<AssetId?>(null, app, host, shell.revision, shell.hostRevision) {
+                    value = host.loadOrNull { app.assets.currency() }
+                }
                 ProductSettings(
                     snapshot,
                     shell.preferences,
@@ -315,6 +320,7 @@ internal fun ModelLayout(
                             hasOneInchKey = shell.hasOneInchKey,
                             hasEtherscanKey = shell.hasEtherscanKey,
                             deviceSyncSupported = host.deviceSyncSupported,
+                            defaultDisplayCurrency = defaultCurrency,
                             priceRefreshPhase = shell.pricePhase,
                             priceRefreshDetails = shell.refreshDetails,
                             screenCaptureBlocked = host.screenCaptureBlocked,
@@ -365,6 +371,7 @@ internal fun ModelLayout(
             },
             navigation = shell.generalPreferences.navigation.modelPages,
             openedFromMore = shell.openedFromMore,
+            registerHistoricalBack = remember(shell) { { shell.historicalBack = it } },
         )
     }
 }

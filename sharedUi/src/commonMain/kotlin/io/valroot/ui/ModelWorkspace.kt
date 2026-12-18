@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -18,7 +19,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -73,7 +73,6 @@ private suspend fun <T> PlatformActions.loadInto(
     }
 }
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun ModelWorkspace(
     app: PortfolioApplication,
@@ -134,6 +133,7 @@ internal fun ModelWorkspace(
     activityContent: @Composable (PortfolioSnapshot, Boolean) -> Unit = { _, _ -> },
     navigation: List<ModelPage>,
     openedFromMore: Boolean,
+    registerHistoricalBack: ((() -> Unit)?) -> Unit = {},
 ) {
     val transactionScope = rememberCoroutineScope()
     val amountsHidden = LocalAmountsHidden.current
@@ -427,7 +427,12 @@ internal fun ModelWorkspace(
     }
     var historicalOpen by rememberSaveable(page.name, selectedPortfolio?.value) { mutableStateOf(false) }
     var historicalAt by rememberSaveable(page.name, selectedPortfolio?.value) { mutableStateOf<Long?>(null) }
-    BackHandler(enabled = historicalOpen) { historicalOpen = false }
+    if (historicalOpen) {
+        DisposableEffect(registerHistoricalBack) {
+            registerHistoricalBack { historicalOpen = false }
+            onDispose { registerHistoricalBack(null) }
+        }
+    }
     val auxiliary = page == Page.SETTINGS || page == Page.ACCOUNTS
     val refreshable = !historicalOpen && !auxiliary && page != Page.ACTIVITY && page != Page.ALERTS
     val modelPage = page.shellPage()

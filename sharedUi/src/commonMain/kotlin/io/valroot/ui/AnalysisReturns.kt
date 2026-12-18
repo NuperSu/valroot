@@ -159,7 +159,11 @@ internal fun benchmarkStatusText(
         BitcoinBenchmarkStatus.NO_INVESTMENT -> "No invested capital for a cash-flow-matched comparison."
         BitcoinBenchmarkStatus.INCOMPLETE_PORTFOLIO -> "Cash-flow-matched comparison needs complete portfolio inputs."
         BitcoinBenchmarkStatus.MISSING_BTC_PRICE ->
-            if (marketPrice) "BTC price change needs saved prices at both endpoints." else "Benchmark needs saved BTC prices at the endpoints and cash-flow dates."
+            if (marketPrice) {
+                "BTC price change needs saved prices at both endpoints."
+            } else {
+                "Benchmark needs saved BTC prices at the endpoints and cash-flow dates."
+            }
         BitcoinBenchmarkStatus.WITHDRAWAL_EXCEEDS_VALUE -> "A withdrawal exceeded the simulated Bitcoin position; no borrowing is assumed."
         BitcoinBenchmarkStatus.BTC_DISPLAY_CURRENCY -> "BTC price change is not meaningful when measured in BTC."
         BitcoinBenchmarkStatus.NEGATIVE_EQUITY -> "Cash-flow-matched comparison does not assume borrowing to cover negative equity."
