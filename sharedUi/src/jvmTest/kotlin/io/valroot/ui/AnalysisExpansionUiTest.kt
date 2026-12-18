@@ -108,8 +108,10 @@ class AnalysisExpansionUiTest {
                         onNodeWithTag("time-machine-present").performScrollTo().performClick()
                         onNodeWithTag("analysis-range").assertExists()
                         onNodeWithTag("analysis-calendar").performScrollTo().performClick()
-                        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("View in Time Machine").fetchSemanticsNodes().isNotEmpty() }
-                        onNodeWithTag("analysis-calendar-body").performScrollTo()
+                        waitUntil(timeoutMillis = 10_000) {
+                            onAllNodesWithTag("analysis-calendar-grid", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                        }
+                        onNodeWithTag("analysis-calendar-grid", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
                         capture("calendar")
                     }
                 }

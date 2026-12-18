@@ -158,7 +158,7 @@ private fun CalendarGrid(
     val nullLegend = if (hidden) "Amounts hidden" else "Grey days lack sufficient saved data."
     Text(nullLegend, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
     val c = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("analysis-calendar-grid")) {
         val week = maxWidth >= 320.dp && LocalDensity.current.fontScale < 1.65f
         val before =
             if (week) {
