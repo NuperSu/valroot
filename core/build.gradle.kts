@@ -60,3 +60,13 @@ kotlin {
         implementation(kotlin("test"))
     }
 }
+
+tasks.register<JavaExec>("historyIndexBenchmark") {
+    group = "verification"
+    description = "Measures exact history index checkpoints against a generated ledger scan."
+    dependsOn("jvmTestClasses")
+    classpath = tasks.named<Test>("jvmTest").get().classpath
+    mainClass.set("io.valroot.core.application.HistoryIndexBenchmark")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    maxHeapSize = "768m"
+}
