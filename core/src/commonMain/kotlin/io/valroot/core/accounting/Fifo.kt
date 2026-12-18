@@ -134,16 +134,24 @@ data class AccountingReport(
 )
 
 /** How a disposal or transfer picks the cost of the coins that leave. */
-enum class CostBasisMethod {
+enum class CostBasisMethod(
+    internal val settingKey: String,
+) {
     /** The oldest lots go first, each with its own cost. */
-    FIFO,
+    FIFO("fifo"),
+
+    /** The most recently acquired lots go first. Transfers retain their original acquisition order. */
+    LIFO("lifo"),
+
+    /** The highest exact unit cost goes first, oldest on ties. Unknown basis is consumed before known lots. */
+    HIFO("hifo"),
 
     /**
      * Every coin of one asset in one account costs the same: coins leaving carry the pool's average unit cost,
      * so a lot of unknown cost makes the whole pool's cost unknown until it empties. Lots still leave
      * oldest first, which keeps their dates and acquisitions for display; the report's open lots carry the average too.
      */
-    AVERAGE,
+    AVERAGE("average"),
 }
 
 /**
@@ -151,6 +159,12 @@ enum class CostBasisMethod {
  * preserves original lot age and basis.
  */
 object FifoAccounting {
+    private data class TakenLot(
+        val lot: Lot?,
+        val quantity: ExactInteger,
+        val basis: Rational?,
+    )
+
     /** Replay order by time, then the action's ordering key. */
     val timeOrder: Comparator<AccountingAction> = compareBy({ it.at }, { it.order }, { it.activityId.value })
 
@@ -206,14 +220,20 @@ object FifoAccounting {
         val lotRanks = mutableMapOf<String, Int>()
         val lotOrder = compareBy<Lot>({ lotRanks.getValue(it.id) }, { it.id })
 
-        // Open lots by account and asset, each pool in FIFO order, so a disposal or transfer reads only its own pool.
-        val pools = mutableMapOf<Pair<AccountId, AssetId>, ArrayDeque<Lot>>()
+        // Every disposal or transfer reads only its own account and asset pool.
+        val pools = mutableMapOf<Pair<AccountId, AssetId>, LotPool>()
         val averages = mutableMapOf<Pair<AccountId, AssetId>, AverageCostPool>()
 
         fun open(lot: Lot) {
-            val pool = pools.getOrPut(lot.account to lot.asset) { ArrayDeque() }
-            val position = pool.binarySearch(lot, lotOrder)
-            pool.add(if (position < 0) -position - 1 else position, lot)
+            val pool =
+                pools.getOrPut(lot.account to lot.asset) {
+                    if (method == CostBasisMethod.HIFO) {
+                        HighestCostLotPool(lotOrder)
+                    } else {
+                        ChronologicalLotPool(lotOrder, newestFirst = method == CostBasisMethod.LIFO)
+                    }
+                }
+            pool.add(lot)
             if (method == CostBasisMethod.AVERAGE) {
                 averages.getOrPut(lot.account to lot.asset) { AverageCostPool() }.add(lot.quantity, lot.basis)
             }
@@ -223,15 +243,16 @@ object FifoAccounting {
             account: AccountId,
             asset: AssetId,
             amount: ExactInteger,
-        ): List<Pair<Lot?, Pair<ExactInteger, Rational?>>> {
+        ): List<TakenLot> {
             var remaining = amount
-            val chunks = mutableListOf<Pair<Lot?, Pair<ExactInteger, Rational?>>>()
+            val chunks = mutableListOf<TakenLot>()
             val pool = pools[account to asset]
             val total = averages[account to asset]
             val unitCost = total?.unitCost()
 
-            while (pool != null && pool.isNotEmpty() && remaining.sign != 0) {
-                val lot = pool.first()
+            while (pool != null && remaining.sign > 0) {
+                val lot = pool.firstOrNull() ?: break
+                if (chunks.size % 128 == 127) checkCancelled()
                 val qty = if (lot.quantity <= remaining) lot.quantity else remaining
                 val basis =
                     if (method == CostBasisMethod.AVERAGE) {
@@ -240,9 +261,9 @@ object FifoAccounting {
                         lot.basis?.times(Rational.units(qty) / Rational.units(lot.quantity))
                     }
                 val left = lot.quantity - qty
-                // A partly used lot keeps its ID and rank, so it stays first in its pool.
-                if (left.sign > 0) {
-                    pool[0] =
+                // A partly used lot keeps its ID, rank and proportional unit cost, so it stays first in its pool.
+                pool.consumeFirst(
+                    if (left.sign > 0) {
                         lot.copy(
                             quantity = left,
                             basis =
@@ -254,14 +275,15 @@ object FifoAccounting {
                                     null
                                 },
                         )
-                } else {
-                    pool.removeFirst()
-                }
-                chunks += lot to (qty to basis)
+                    } else {
+                        null
+                    },
+                )
+                chunks += TakenLot(lot, qty, basis)
                 remaining -= qty
             }
             total?.remove(amount - remaining)
-            if (remaining.sign > 0) chunks += null to (remaining to null)
+            if (remaining.sign > 0) chunks += TakenLot(null, remaining, null)
             return chunks
         }
         checkCancelled()
@@ -295,7 +317,7 @@ object FifoAccounting {
                     require(owners.containsKey(action.account))
                     val averageBasis = averages[action.account to action.asset]?.basisFor(action.quantity)
                     val taken = take(action.account, action.asset, action.quantity)
-                    val consumed = taken.map { (lot, part) -> Consumption(lot?.id, part.first, part.second, lot?.acquisitionActivityId) }
+                    val consumed = taken.map { (lot, qty, basis) -> Consumption(lot?.id, qty, basis, lot?.acquisitionActivityId) }
                     val basis =
                         when {
                             method == CostBasisMethod.AVERAGE -> averageBasis
@@ -327,54 +349,47 @@ object FifoAccounting {
                     val owner = requireNotNull(owners[action.from])
                     require(owners[action.to] == owner) { "Transfer requires same owner" }
                     val shift = requireNotNull(decimalShift(action.fromQuantity, action.quantity)) { "Transfer amounts differ" }
-                    // Lots keep their basis and dates; each part's units follow the incoming asset's decimals, and
-                    // the last part takes what rounding left, so the parts add up to the incoming quantity exactly.
-                    // A part that rounds to no incoming units passes its basis to the next part (or back to the last one),
-                    // so the transfer keeps its whole basis; an unknown basis in it leaves the receiving part unknown.
+                    // Floor the cumulative conversion, not each part. A sub-atomic part passes its basis to the next
+                    // part, and the final positive source part must reach the exact incoming amount.
                     var taken = ExactInteger.ZERO
                     var given = ExactInteger.ZERO
                     var carried: Rational? = Rational.ZERO
-                    var lastPart: Lot? = null
-                    take(action.from, action.fromAsset, action.fromQuantity).forEachIndexed { index, (lot, sent) ->
-                        taken += sent.first
+                    take(action.from, action.fromAsset, action.fromQuantity).forEachIndexed { index, (lot, qty, sentBasis) ->
+                        if (index % 128 == 127) checkCancelled()
+                        taken += qty
                         val received = shiftUnits(taken, shift) - given
                         given += received
-                        val basis = carried?.let { c -> sent.second?.let { it + c } }
+                        val basis = carried?.let { c -> sentBasis?.let { it + c } }
                         if (received.sign == 0) {
                             carried = basis
                             return@forEachIndexed
                         }
                         carried = Rational.ZERO
-                        val part = received to basis
-                        lotRanks["$key:$index"] = lot?.let { lotRanks.getValue(it.id) } ?: rank
-                        val partLot =
+                        val partId = "$key:$index"
+                        lotRanks[partId] = lot?.let { lotRanks.getValue(it.id) } ?: rank
+                        open(
                             Lot(
-                                "$key:$index",
+                                partId,
                                 owner,
                                 action.to,
                                 action.asset,
                                 lot?.acquiredAt ?: action.at,
                                 lot?.order ?: action.order,
-                                part.first,
-                                part.second,
+                                received,
+                                basis,
                                 lot?.opening ?: false,
                                 lot?.acquisitionActivityId,
-                            )
-                        open(partLot)
-                        lastPart = partLot
+                            ),
+                        )
                     }
-                    val last = lastPart
-                    if (carried != Rational.ZERO && last != null) {
-                        val pool = pools.getValue(last.account to last.asset)
-                        pool[pool.binarySearch(last, lotOrder)] = last.copy(basis = carried?.let { c -> last.basis?.let { it + c } })
-                        averages[last.account to last.asset]?.add(ExactInteger.ZERO, carried)
-                    }
+                    check(given == action.quantity && carried == Rational.ZERO) { "Transfer allocation is incomplete" }
                 }
             }
         }
         val ordered =
             pools
-                .flatMap { (key, pool) ->
+                .flatMap { (key, inventory) ->
+                    val pool = inventory.lots
                     if (method == CostBasisMethod.AVERAGE && pool.isNotEmpty()) {
                         val unitCost = averages.getValue(key).unitCost()
                         pool.map { it.copy(basis = unitCost?.times(Rational.units(it.quantity))) }

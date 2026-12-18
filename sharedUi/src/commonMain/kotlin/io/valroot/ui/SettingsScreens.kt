@@ -250,9 +250,8 @@ internal fun ColumnScope.ProductSettings(
                 }
             }
             SettingsNote(
-                "FIFO sells your oldest coins first, each at its own cost. Average cost gives every coin of an asset in " +
-                    "one account the same cost. Both give the same total gain; they split it differently between " +
-                    "realized and unrealized.",
+                "FIFO uses the oldest lots, LIFO the newest, and HIFO the highest unit cost first. Average cost " +
+                    "weights all units of the same asset in an account. This changes gain reports, not your holdings.",
             )
             SettingsActionRow("Classification rules", tag = "settings-rules") { actions.onDialog("rule") }
         }

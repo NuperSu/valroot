@@ -69,7 +69,10 @@ class SettingsService internal constructor(
             secondaryCurrency = setting("secondary_currency")?.takeIf { it in DISPLAY_CURRENCIES }?.let(::AssetId),
             showPortfolioChart = setting("show_portfolio_chart") != "false",
             zeroBasisRewards = setting("zero_basis_rewards") == "true",
-            costBasisMethod = if (setting("cost_basis_method") == "average") CostBasisMethod.AVERAGE else CostBasisMethod.FIFO,
+            costBasisMethod =
+                setting("cost_basis_method")?.let { key ->
+                    CostBasisMethod.entries.firstOrNull { it.settingKey == key }
+                } ?: CostBasisMethod.FIFO,
             deviceName = setting("device_name"),
             hideAmounts = setting("hide_amounts") == "true",
             candleCharts = setting("chart_style") == "candles",
@@ -103,7 +106,7 @@ class SettingsService internal constructor(
 
     /** How gains pick the cost of coins that leave; reports replay the whole history with the current choice. */
     fun setCostBasisMethod(method: CostBasisMethod) =
-        putSetting("cost_basis_method", if (method == CostBasisMethod.AVERAGE) "average" else "fifo")
+        putSetting("cost_basis_method", method.settingKey)
 
     /** Null or blank restores the host's default device name. */
     fun setDeviceName(name: String?) {

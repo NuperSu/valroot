@@ -50,8 +50,15 @@ class AverageCostReplayTest {
             val report = FifoAccounting.calculate(actions, owners, quote, method = method)
             println("Accounting 4000 acquisitions + 4000 disposals $method: ${(System.nanoTime() - start) / 1_000_000} ms")
             assertEquals(2_000, report.lots.size)
-            assertEquals(Rational.of("8000"), report.disposals.fold(Rational.ZERO) { sum, disposal -> sum + disposal.basis!! })
-            assertEquals(Rational.of("8000"), report.lots.fold(Rational.ZERO) { sum, lot -> sum + lot.basis!! })
+            val highestFirst = method == CostBasisMethod.HIFO
+            assertEquals(
+                Rational.of(if (highestFirst) "12000" else "8000"),
+                report.disposals.fold(Rational.ZERO) { sum, disposal -> sum + disposal.basis!! },
+            )
+            assertEquals(
+                Rational.of(if (highestFirst) "4000" else "8000"),
+                report.lots.fold(Rational.ZERO) { sum, lot -> sum + lot.basis!! },
+            )
             if (method == CostBasisMethod.AVERAGE) {
                 assertEquals(setOf(Rational.of("2")), report.disposals.map { it.basis }.toSet())
                 assertEquals(setOf(Rational.of("4")), report.lots.map { it.basis }.toSet())

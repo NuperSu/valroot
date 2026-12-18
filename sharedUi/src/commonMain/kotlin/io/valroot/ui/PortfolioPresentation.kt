@@ -17,6 +17,8 @@ internal val CostBasisMethod.label: String
     get() =
         when (this) {
             CostBasisMethod.FIFO -> "FIFO"
+            CostBasisMethod.LIFO -> "LIFO"
+            CostBasisMethod.HIFO -> "HIFO"
             CostBasisMethod.AVERAGE -> "Average cost"
         }
 

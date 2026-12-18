@@ -37,9 +37,8 @@ internal fun LazyListScope.classicReportsItems(
         Panel {
             Text("Understand your cost basis", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             Text(
-                "FIFO follows the oldest available lots; average cost gives each coin in an account the same cost. " +
-                    "An incoming transfer does not " +
-                    "establish a purchase price. Unknown purchase costs remain unknown, and pending activity is excluded from confirmed reports.",
+                "Settings chooses FIFO, LIFO, HIFO, or weighted average cost. Transfers between your tracked accounts " +
+                    "carry the cost; an external arrival does not prove a purchase price. Pending activity is excluded.",
                 color = Muted,
                 lineHeight = 22.sp,
             )
