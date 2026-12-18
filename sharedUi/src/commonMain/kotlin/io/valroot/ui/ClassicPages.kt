@@ -18,8 +18,8 @@ internal fun LazyListScope.classicReportsItems(
     // Value, chart, return and allocation are on Insights; these tools hold the records behind them.
     item {
         Text(
-            "Records behind Insights: how each transaction counts for cost basis, the CSV export and reconciliation. " +
-                "Value, returns and allocation are on Insights.",
+            "Records behind Analysis: how each transaction counts for cost basis, the CSV export and reconciliation. " +
+                "Find value, returns and allocation in Analysis.",
             color = Muted,
         )
     }
