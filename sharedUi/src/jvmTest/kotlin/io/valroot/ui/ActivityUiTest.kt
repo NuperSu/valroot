@@ -53,8 +53,13 @@ class ActivityUiTest {
     }
 
     private fun ComposeUiTest.openActivity(timeoutMillis: Long = 10_000) {
-        waitUntil(timeoutMillis = timeoutMillis) { onAllNodesWithTag("model-ACTIVITY").fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithTag("model-ACTIVITY").performClick()
+        waitUntil(timeoutMillis = timeoutMillis) { hasSettingsNavigation() }
+        if (onAllNodesWithTag("model-ACTIVITY").fetchSemanticsNodes().isNotEmpty()) {
+            onNodeWithTag("model-ACTIVITY").performClick()
+        } else {
+            openSettings()
+            openSettingsRow("more-activity")
+        }
         waitUntil(timeoutMillis = timeoutMillis) { onAllNodesWithTag("activity-search").fetchSemanticsNodes().isNotEmpty() }
     }
 

@@ -49,24 +49,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun Page.shellPage(): ModelPage =
-    when (this) {
-        Page.HOME -> ModelPage.MAIN
-        Page.REPORTS -> ModelPage.INSIGHTS
-        Page.ACTIVITY -> ModelPage.ACTIVITY
-        Page.SETTINGS, Page.ACCOUNTS -> ModelPage.MORE
-        else -> ModelPage.PORTFOLIO
-    }
-
-internal fun ModelPage.primaryPage(): Page =
-    when (this) {
-        ModelPage.MAIN -> Page.HOME
-        ModelPage.PORTFOLIO -> Page.OVERVIEW
-        ModelPage.INSIGHTS -> Page.REPORTS
-        ModelPage.ACTIVITY -> Page.ACTIVITY
-        ModelPage.MORE -> Page.SETTINGS
-    }
-
 @Composable
 internal fun AppearanceTheme.shellDark(): Boolean =
     this == AppearanceTheme.DARK || (this == AppearanceTheme.SYSTEM && isSystemInDarkTheme())
@@ -148,6 +130,8 @@ internal fun ModelWorkspace(
     onChartStyle: (ChartStyle) -> Unit = {},
     settingsContent: (@Composable ColumnScope.(onAdvanced: (Page) -> Unit) -> Unit)? = null,
     activityContent: @Composable (PortfolioSnapshot, Boolean) -> Unit = { _, _ -> },
+    navigation: List<ModelPage>,
+    openedFromMore: Boolean,
 ) {
     val transactionScope = rememberCoroutineScope()
     val amountsHidden = LocalAmountsHidden.current
@@ -439,8 +423,8 @@ internal fun ModelWorkspace(
             }
         }
     }
-    // Settings and Accounts keep the tab of the page they were opened from.
     val auxiliary = page == Page.SETTINGS || page == Page.ACCOUNTS
+    val refreshable = !auxiliary && page != Page.ACTIVITY && page != Page.ALERTS
     val modelPage = page.shellPage()
     val dark = appearance.shellDark()
     val title =
@@ -475,39 +459,28 @@ internal fun ModelWorkspace(
             ModelShellState(
                 modelPage,
                 title,
-                showBack = selectedAsset != null || auxiliary,
+                showBack = selectedAsset != null || auxiliary || openedFromMore,
                 refreshing = refreshing,
                 refreshQueued = refreshQueued,
                 menuItems = emptyList(),
                 dark = dark,
-                showRefresh = !auxiliary && page != Page.ACTIVITY,
-                pullToRefresh = host.pullToRefresh && !auxiliary && page != Page.ACTIVITY,
+                showRefresh = refreshable,
+                pullToRefresh = host.pullToRefresh && refreshable,
                 settingsOpen = page == Page.SETTINGS,
                 desktopChrome = !host.pullToRefresh,
                 pinSettings = true,
                 scrollContent = page != Page.ACTIVITY,
-                navigation = listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.ACTIVITY, ModelPage.MORE),
+                navigation = navigation,
             ),
-            onPage = {
-                onAsset(null)
-                onPage(it.primaryPage())
-            },
+            onPage = { onPage(it.primaryPage()) },
             onBack = { if (selectedAsset != null) onAsset(null) else onBackAux() },
             onMenu = {
                 when (it) {
-                    "Settings" -> {
-                        onAsset(null)
-                        onPage(Page.SETTINGS)
-                    }
+                    "Settings" -> onPage(Page.SETTINGS)
                     else -> onRefreshDetails()
                 }
             },
             onRefresh = onRefresh,
-            desktopAccounts = {
-                onAsset(null)
-                onPage(Page.ACCOUNTS)
-            },
-            desktopAccountsSelected = page == Page.ACCOUNTS,
             onAdd = if (page == Page.OVERVIEW && selectedAsset == null) onAdd else null,
             statusContent = statusContent,
             onSearch = if (page == Page.HOME && selectedAsset == null) ::focusMarketSearch else null,
@@ -585,8 +558,11 @@ internal fun ModelWorkspace(
                     accountingState = accountingController.report,
                     pricesState = pricesState,
                 )
-            } else if (page == Page.HOME) {
-                marketConsent()
+            } else if (page == Page.ALERTS) {
+                NotificationSettingsSection(app, host)
+            } else if (page == Page.HOME || page == Page.FAVORITES) {
+                val favoritesOnly = page == Page.FAVORITES
+                if (!favoritesOnly) marketConsent()
                 MarketWorkspace(
                     app = app,
                     host = host,
@@ -601,10 +577,14 @@ internal fun ModelWorkspace(
                     onQuery = { marketSearchQuery = it },
                     focusRequested = marketSearchFocus,
                     onFocusHandled = { marketSearchFocus = false },
-                    onFindCoin = ::focusMarketSearch,
+                    onFindCoin = {
+                        if (favoritesOnly) onPage(Page.HOME)
+                        focusMarketSearch()
+                    },
                     onFavorite = onFavorite,
                     onOpen = onAsset,
                     onLoadMarkets = { onMarketRefresh(60_000L) },
+                    favoritesOnly = favoritesOnly,
                 )
             } else {
                 ModelPortfolioPages(

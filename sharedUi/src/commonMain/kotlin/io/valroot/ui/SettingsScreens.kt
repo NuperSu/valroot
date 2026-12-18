@@ -35,7 +35,8 @@ import androidx.compose.ui.unit.sp
 import io.valroot.core.accounting.CostBasisMethod
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.GeneralPreferences
-import io.valroot.core.application.LandingPage
+import io.valroot.core.application.NavigationDestination
+import io.valroot.core.application.NavigationPreferences
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.model.AssetId
 import io.valroot.ui.model.LocalDesktopRail
@@ -77,8 +78,8 @@ internal class SettingsActions(
     val onOneInchKey: suspend (String?) -> String? = { null },
     val onEtherscanKey: suspend (String?) -> String? = { null },
     val onLockDelay: (Long) -> Unit = {},
-    val onAccounts: (() -> Unit)? = null,
-    val onInsights: (() -> Unit)? = null,
+    val onDestination: ((NavigationDestination) -> Unit)? = null,
+    val onNavigation: ((NavigationPreferences) -> NavigationPreferences) -> Unit = {},
     val onLoadPriceStatus: suspend () -> String? = { null },
 )
 
@@ -118,13 +119,6 @@ internal fun settingsSectionTitle(section: String): String? =
 
 internal fun settingsParentSection(section: String): String = if (section == "csv") "data" else ""
 
-private val LandingPage.label get() =
-    when (this) {
-        LandingPage.MAIN -> "Markets"
-        LandingPage.PORTFOLIO -> "Portfolio"
-        LandingPage.INSIGHTS -> "Insights"
-    }
-
 /** More groups app destinations and settings. Internal route keys remain stable for other entry points. */
 @Composable
 internal fun ColumnScope.ProductSettings(
@@ -153,6 +147,15 @@ internal fun ColumnScope.ProductSettings(
             jumpTarget = null
         }.takeIf { sectionBack }
     when (section) {
+        "navigation" -> {
+            if (sectionBack) SettingsSubHeader(SettingsDestination.NAVIGATION.title, back)
+            NavigationSettings(
+                general.navigation,
+                general.landing,
+                actions.onNavigation,
+                onLanding = { actions.onGeneral(general.copy(landing = it)) },
+            )
+        }
         "general" -> {
             if (sectionBack) SettingsSubHeader(SettingsDestination.GENERAL.title, back)
             var currencyMenu by remember { mutableStateOf(false) }
@@ -186,22 +189,6 @@ internal fun ColumnScope.ProductSettings(
                     CurrencyMenuItems(exclude = data?.currency?.value, label = ::currencyLabel) { code ->
                         secondaryMenu = false
                         actions.onGeneral(general.copy(secondaryCurrency = AssetId(code)))
-                    }
-                }
-            }
-            var landingMenu by remember { mutableStateOf(false) }
-            Box {
-                SettingsValueRow("Default Landing", general.landing.label, tag = "settings-landing") { landingMenu = true }
-                DropdownMenu(landingMenu, { landingMenu = false }) {
-                    LandingPage.entries.forEach { landing ->
-                        DropdownMenuItem(
-                            text = { Text(landing.label) },
-                            onClick = {
-                                landingMenu = false
-                                actions.onGeneral(general.copy(landing = landing))
-                            },
-                            modifier = Modifier.testTag("settings-landing-${landing.name.lowercase()}"),
-                        )
                     }
                 }
             }
@@ -543,13 +530,29 @@ internal fun ColumnScope.ProductSettings(
             SettingsHelp()
         }
         else -> {
-            if (!LocalDesktopRail.current && (actions.onAccounts != null || actions.onInsights != null)) {
-                SettingsSectionLabel("Workspace")
-                actions.onAccounts?.let { open ->
-                    SettingsMenuRow(SettingsIcon.CONNECTIONS, "Accounts", "more-accounts", "Balances and connected sources", open)
-                }
-                actions.onInsights?.let { open ->
-                    SettingsMenuRow(SettingsIcon.PORTFOLIO, "Insights", "more-insights", "Allocation and performance", open)
+            if (!LocalDesktopRail.current) {
+                actions.onDestination?.let { open ->
+                    SettingsSectionLabel("Workspace")
+                    NavigationDestination.entries
+                        .filter { it !in general.navigation.primary && it != NavigationDestination.ALERTS }
+                        .forEach { destination ->
+                            val (icon, summary) =
+                                when (destination) {
+                                    NavigationDestination.PORTFOLIO -> SettingsIcon.PORTFOLIO to "Value, holdings and changes"
+                                    NavigationDestination.MARKETS -> SettingsIcon.GENERAL to "Market prices and discovery"
+                                    NavigationDestination.ANALYSIS -> SettingsIcon.PORTFOLIO to "Allocation and performance"
+                                    NavigationDestination.ACTIVITY -> SettingsIcon.DATA to "Search and filter transactions"
+                                    NavigationDestination.ACCOUNTS -> SettingsIcon.CONNECTIONS to "Balances and connected sources"
+                                    NavigationDestination.FAVORITES -> SettingsIcon.PORTFOLIO to "Coins you starred"
+                                    NavigationDestination.ALERTS -> SettingsIcon.NOTIFICATIONS to "Price alerts and updates"
+                                }
+                            SettingsMenuRow(
+                                icon,
+                                destination.modelPage.label,
+                                "more-${destination.name.lowercase()}",
+                                summary,
+                            ) { open(destination) }
+                        }
                 }
             }
 

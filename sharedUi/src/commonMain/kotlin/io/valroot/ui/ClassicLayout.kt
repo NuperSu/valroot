@@ -64,6 +64,7 @@ internal fun ClassicLayout(
             shell.advancedOrigin = emptyList()
         }
         shell.advancedMode = false
+        shell.openedFromMore = false
         shell.selectedAsset = null
         shell.page = destination
     }
@@ -84,6 +85,7 @@ internal fun ClassicLayout(
                 dark = appearance.shellDark(),
                 pullToRefresh = false,
                 scrollContent = false,
+                navigation = shell.generalPreferences.navigation.modelPages,
             ),
         onPage = { onPrimaryPage(it.primaryPage()) },
         onBack = shell::returnFromAdvanced,

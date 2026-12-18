@@ -76,9 +76,15 @@ class SettingsService internal constructor(
             deviceName = setting("device_name"),
             hideAmounts = setting("hide_amounts") == "true",
             candleCharts = setting("chart_style") == "candles",
+            navigation = navigation(),
         )
 
     fun setLandingPage(page: LandingPage) = putSetting("landing_page", page.name)
+
+    fun navigation(): NavigationPreferences = NavigationPreferences.decode(setting("primary_navigation"))
+
+    fun setNavigation(preference: NavigationPreferences) =
+        putSetting("primary_navigation", preference.primary.joinToString(",") { it.name })
 
     /** Null removes the secondary currency. Automatic price refresh also fetches the chosen currency. */
     fun setSecondaryCurrency(currency: AssetId?) =
@@ -105,8 +111,7 @@ class SettingsService internal constructor(
     fun setZeroBasisRewards(enabled: Boolean) = putSetting("zero_basis_rewards", enabled.toString())
 
     /** How gains pick the cost of coins that leave; reports replay the whole history with the current choice. */
-    fun setCostBasisMethod(method: CostBasisMethod) =
-        putSetting("cost_basis_method", method.settingKey)
+    fun setCostBasisMethod(method: CostBasisMethod) = putSetting("cost_basis_method", method.settingKey)
 
     /** Null or blank restores the host's default device name. */
     fun setDeviceName(name: String?) {

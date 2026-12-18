@@ -242,7 +242,8 @@ data class MarketRefreshResult(
     val retryAfterMillis: Long?,
 )
 
-enum class LandingPage { MAIN, PORTFOLIO, INSIGHTS }
+/** INSIGHTS is the saved name of Analysis in existing installations and backups. */
+enum class LandingPage { MAIN, PORTFOLIO, INSIGHTS, ACTIVITY, ACCOUNTS, FAVORITES, ALERTS }
 
 data class GeneralPreferences(
     val landing: LandingPage = LandingPage.MAIN,
@@ -256,6 +257,7 @@ data class GeneralPreferences(
     /** Charts draw candles instead of a line. */
     val candleCharts: Boolean = false,
     val costBasisMethod: CostBasisMethod = CostBasisMethod.FIFO,
+    val navigation: NavigationPreferences = NavigationPreferences(),
 )
 
 /** The default public Esplora endpoint. */

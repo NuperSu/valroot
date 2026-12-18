@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import io.valroot.core.application.LandingPage
 import io.valroot.core.application.PortfolioApplication
 import kotlinx.coroutines.withContext
 
@@ -39,13 +38,7 @@ internal fun ApplyLandingPage(
             val landing = withContext(host.dispatcher) { app.settings.general().landing }
             landingApplied = true
             if (currentPage == Page.HOME) {
-                setPage(
-                    when (landing) {
-                        LandingPage.MAIN -> Page.HOME
-                        LandingPage.PORTFOLIO -> Page.OVERVIEW
-                        LandingPage.INSIGHTS -> Page.REPORTS
-                    },
-                )
+                setPage(landing.destination)
             }
         }
     }

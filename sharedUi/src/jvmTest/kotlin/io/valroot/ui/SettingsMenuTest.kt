@@ -132,6 +132,8 @@ class SettingsMenuTest {
             onNodeWithText("Euro (EUR) · planned").assertExists()
             onNodeWithTag("currency-USD").performClick()
             onNodeWithText("US dollar (USD)").assertExists()
+            onNodeWithTag("settings-back").performClick()
+            onNodeWithTag("settings-navigation").performClick()
             onNodeWithTag("settings-landing").performClick()
             onNodeWithTag("settings-landing-portfolio").performClick()
             onNodeWithTag("settings-back").performClick()

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -74,10 +75,18 @@ enum class ModelPage(
 ) {
     MAIN("Markets"),
     PORTFOLIO("Portfolio"),
-    INSIGHTS("Insights"),
+    INSIGHTS("Analysis"),
     ACTIVITY("Activity"),
+    ACCOUNTS("Accounts"),
+    FAVORITES("Favorites"),
+    ALERTS("Alerts"),
     MORE("More"),
 }
+
+internal val ModelPage.navigationIcon: String get() = if (this == ModelPage.MAIN) "markets" else name.lowercase()
+
+private fun ModelPage.visibleSelection(navigation: List<ModelPage>): ModelPage =
+    if (this !in navigation && ModelPage.MORE in navigation) ModelPage.MORE else this
 
 data class ModelShellState(
     val page: ModelPage,
@@ -92,13 +101,13 @@ data class ModelShellState(
     val showRefresh: Boolean = true,
     /** Pulling the page down refreshes prices: on a phone, on the market and portfolio pages; never in Settings or Accounts. */
     val pullToRefresh: Boolean = true,
-    /** Settings is open: the sidebar marks its own Settings entry instead of the page it was opened from. */
+    /** Settings is open: the desktop sidebar marks its Settings entry. */
     val settingsOpen: Boolean = false,
     /** Lazy tool pages own their scrolling. */
     val scrollContent: Boolean = true,
     val desktopChrome: Boolean = false,
     val pinSettings: Boolean = false,
-    val navigation: List<ModelPage> = listOf(ModelPage.MAIN, ModelPage.PORTFOLIO, ModelPage.INSIGHTS),
+    val navigation: List<ModelPage> = listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.INSIGHTS, ModelPage.MORE),
 )
 
 /** True in a window too short for more than a few lines, such as a phone in landscape: pages keep their notices brief. */
@@ -124,8 +133,6 @@ fun ModelShell(
     /** Opens coin search; null where the page has none. */
     onSearch: (() -> Unit)? = null,
     toolActions: @Composable () -> Unit = {},
-    desktopAccounts: (() -> Unit)? = null,
-    desktopAccountsSelected: Boolean = false,
     content: @Composable ColumnScope.(wide: Boolean, short: Boolean) -> Unit,
 ) {
     ModelTheme(state.dark) {
@@ -156,7 +163,7 @@ fun ModelShell(
                 val shortWindow = maxHeight < 480.dp
                 Row(Modifier.fillMaxSize()) {
                     if (desktop) {
-                        ModelDesktopNavigation(state, compactDesktop, onPage, onMenu, desktopAccounts, desktopAccountsSelected)
+                        ModelDesktopNavigation(state, compactDesktop, onPage, onMenu)
                     } else if (wide) {
                         SideNavigation(
                             state.page,
@@ -190,7 +197,7 @@ fun ModelShell(
                                     .padding(horizontal = if (wide) 20.dp else 0.dp),
                             ) {
                                 ModelHeader(
-                                    state.title,
+                                    if (state.settingsOpen && state.title == "Settings") ModelPage.MORE.label else state.title,
                                     state.showBack,
                                     onBack,
                                     onMenu,
@@ -448,7 +455,7 @@ private fun NavigationItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
-        ModelIcon(if (item == ModelPage.MAIN) "markets" else item.name.lowercase(), Modifier.size(21.dp), tint)
+        ModelIcon(item.navigationIcon, Modifier.size(21.dp), tint)
         Text(
             item.label,
             modifier = Modifier.fillMaxWidth(),
@@ -467,11 +474,17 @@ private fun BottomNavigation(
     select: (ModelPage) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-        val stacked = navigation.size == 4 && maxWidth <= 360.dp && LocalDensity.current.fontScale >= 1.8f
-        val selected = if (page == ModelPage.INSIGHTS && page !in navigation) ModelPage.MORE else page
-        Column(Modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale
+        val perRow =
+            when {
+                navigation.size >= 4 && maxWidth <= 360.dp && fontScale >= 1.8f -> (navigation.size + 1) / 2
+                navigation.size == 5 && maxWidth <= 400.dp && fontScale >= 1.35f -> 3
+                else -> navigation.size.coerceAtLeast(1)
+            }
+        val selected = page.visibleSelection(navigation)
+        Column(Modifier.fillMaxWidth().selectableGroup()) {
             androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            navigation.chunked(if (stacked) 2 else navigation.size.coerceAtLeast(1)).forEach { destinations ->
+            navigation.chunked(perRow).forEach { destinations ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     destinations.forEach { item -> NavigationItem(item, selected, select, Modifier.weight(1f)) }
                 }
@@ -487,10 +500,16 @@ private fun RailNavigation(
     select: (ModelPage) -> Unit,
 ) {
     Column(
-        Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.background),
-        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+        Modifier
+            .width(84.dp)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        navigation.forEach { item -> NavigationItem(item, page, select, Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
+        val selected = page.visibleSelection(navigation)
+        navigation.forEach { item -> NavigationItem(item, selected, select, Modifier.fillMaxWidth()) }
     }
 }
 
@@ -511,11 +530,12 @@ private fun SideNavigation(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(bottom = 34.dp),
         )
+        val selected = page.visibleSelection(navigation)
         navigation.forEach { item ->
             SideNavigationItem(
                 item.label,
-                item.name.lowercase(),
-                page == item && (!settingsOpen || item == ModelPage.MORE),
+                item.navigationIcon,
+                selected == item && (!settingsOpen || item == ModelPage.MORE),
                 "model-${item.name}",
             ) {
                 select(item)
@@ -584,7 +604,7 @@ internal fun ModelIcon(
                 line(.5f, .16f, .5f, .84f)
                 line(.16f, .5f, .84f, .5f)
             }
-            "bell" -> {
+            "bell", "alerts" -> {
                 drawPath(
                     Path().apply {
                         moveTo(w * .2f, h * .7f)
@@ -620,6 +640,29 @@ internal fun ModelIcon(
             "search" -> {
                 drawCircle(tint, w * .3f, Offset(w * .4f, h * .4f), style = Stroke(s))
                 line(.63f, .64f, .95f, .97f)
+            }
+            "accounts" -> {
+                drawRoundRect(
+                    tint,
+                    Offset(w * .08f, h * .23f),
+                    Size(w * .84f, h * .54f),
+                    androidx.compose.ui.geometry
+                        .CornerRadius(w * .08f),
+                    style = Stroke(s),
+                )
+                line(.63f, .52f, .77f, .52f)
+            }
+            "favorites" -> {
+                val outline = Path()
+                repeat(10) { index ->
+                    val angle = -PI / 2 + index * PI / 5
+                    val radius = if (index % 2 == 0) .45f else .21f
+                    val x = w * (.5f + radius * cos(angle).toFloat())
+                    val y = h * (.5f + radius * sin(angle).toFloat())
+                    if (index == 0) outline.moveTo(x, y) else outline.lineTo(x, y)
+                }
+                outline.close()
+                drawPath(outline, tint, style = Stroke(s))
             }
             "main" -> {
                 line(.08f, .44f, .5f, .06f)

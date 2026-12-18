@@ -60,6 +60,24 @@ internal fun ModelLayout(
             }
     }
 
+    fun navigate(
+        destination: Page,
+        fromMore: Boolean = false,
+    ) {
+        if ((destination == Page.ACCOUNTS || destination == Page.SETTINGS) && shell.page !in setOf(Page.ACCOUNTS, Page.SETTINGS)) {
+            shell.modelReturnPage = shell.page.name
+        }
+        if (shell.page == Page.SETTINGS && destination != shell.page && shell.settingsFromTools.isNotEmpty()) {
+            shell.settingsFromTools = emptyList()
+            if (!shell.advancedMode) shell.advancedOrigin = emptyList()
+        }
+        if (destination == Page.SETTINGS) shell.settingsSection.value = ""
+        shell.openedFromMore = fromMore
+        shell.selectedAsset = null
+        shell.page = destination
+        if (destination != Page.HOME) shell.marketDisclosure = false
+    }
+
     shell.modelWorkspaceState.SaveableStateProvider("workspace") {
         ModelWorkspace(
             app = app,
@@ -71,7 +89,7 @@ internal fun ModelLayout(
                     shell.page !in setOf(Page.OVERVIEW, Page.REPORTS, Page.ACCOUNTS) ||
                         shell.snapshotFilter.portfolio == shell.selectedPortfolio
                 },
-            selectedPortfolio = if (shell.page == Page.HOME) null else shell.selectedPortfolio,
+            selectedPortfolio = if (shell.page == Page.HOME || shell.page == Page.FAVORITES) null else shell.selectedPortfolio,
             selectedAsset = shell.selectedAsset,
             chart = shell.chart,
             chartLoading = shell.presenter.state.chartLoading,
@@ -91,17 +109,7 @@ internal fun ModelLayout(
                 shell.marketFavorites = updated
                 shell.execute("Favorites saved") { app.market.setFavorites(updated) }
             },
-            onPage = {
-                if ((it == Page.ACCOUNTS || it == Page.SETTINGS) && shell.page !in setOf(Page.ACCOUNTS, Page.SETTINGS)) {
-                    shell.modelReturnPage = shell.page.name
-                }
-                if (shell.page == Page.SETTINGS && it != shell.page && shell.settingsFromTools.isNotEmpty()) {
-                    shell.settingsFromTools = emptyList()
-                    if (!shell.advancedMode) shell.advancedOrigin = emptyList()
-                }
-                shell.page = it
-                if (it != Page.HOME) shell.marketDisclosure = false
-            },
+            onPage = { navigate(it) },
             onBackAux = shell::goBack,
             onPortfolio = { shell.selectedPortfolio = it },
             onAsset = { shell.selectedAsset = it },
@@ -182,7 +190,9 @@ internal fun ModelLayout(
                         current.selectedPortfolio?.value.orEmpty(),
                     )
                 shell.advancedMode = true
-                if (current.page == Page.HOME && current.detailAsset != null) shell.selectedPortfolio = null
+                if ((current.page == Page.HOME || current.page == Page.FAVORITES) && current.detailAsset != null) {
+                    shell.selectedPortfolio = null
+                }
                 val selected = shell.selectedAsset
                 if (destination == Page.ACTIVITY && selected != null) {
                     shell.presenter.dispatch(ProductEvent.AssetActivity(selected.asset))
@@ -197,6 +207,7 @@ internal fun ModelLayout(
             settingsTitle = settingsSectionTitle(shell.settingsSection.value),
             onSyncAttention = {
                 shell.modelReturnPage = shell.page.name
+                shell.openedFromMore = false
                 shell.settingsSection.value = "connections"
                 shell.page = Page.SETTINGS
             },
@@ -206,6 +217,7 @@ internal fun ModelLayout(
             onNewPortfolio = { shell.dialog = "portfolio" },
             onAccountTool = ::openAccountTool,
             onAccountProviderAccess = {
+                shell.openedFromMore = false
                 shell.settingsSection.value = "keys"
                 shell.page = Page.SETTINGS
             },
@@ -227,8 +239,8 @@ internal fun ModelLayout(
                     openAdvanced,
                     SettingsActions(
                         onLoadPriceStatus = { withContext(host.dispatcher) { app.prices.automaticStatus()?.let(::readableTimes) } },
-                        onAccounts = { shell.page = Page.ACCOUNTS },
-                        onInsights = { shell.page = Page.REPORTS },
+                        onDestination = { navigate(it.modelPage.primaryPage(), fromMore = true) },
+                        onNavigation = shell::saveNavigation,
                         onAutomatic = shell::changeAutomaticRefresh,
                         onWifi = { enabled ->
                             val updated = shell.preferences.copy(wifiOnly = enabled).also { shell.preferences = it }
@@ -349,6 +361,8 @@ internal fun ModelLayout(
                 shell.modelManual = true
                 shell.modelAdd = true
             },
+            navigation = shell.generalPreferences.navigation.modelPages,
+            openedFromMore = shell.openedFromMore,
         )
     }
 }

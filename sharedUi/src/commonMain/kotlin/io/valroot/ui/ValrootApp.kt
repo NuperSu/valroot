@@ -115,7 +115,7 @@ internal fun Product(
     LaunchedEffect(app, hostRevision, shell.revision) {
         shell.assetPreference = withContext(host.dispatcher) { app.settings.assetList() }
         shell.marketFavorites = withContext(host.dispatcher) { app.market.favorites() }
-        shell.generalPreferences = withContext(host.dispatcher) { app.settings.general() }
+        shell.reloadGeneralPreferences()
         preferencesReady = true
         shell.biometric = host.biometricUnlock()
     }
@@ -243,12 +243,16 @@ internal fun Product(
             } else {
                 0.dp
             }
-    val modelMode =
-        !shell.advancedMode && shell.page in setOf(Page.HOME, Page.OVERVIEW, Page.ACTIVITY, Page.REPORTS, Page.ACCOUNTS, Page.SETTINGS)
+    val modelMode = !shell.advancedMode && shell.page != Page.MORE
     LaunchedEffect(shell.page, shell.advancedMode) {
         if (shell.page != Page.SETTINGS && !shell.advancedMode) shell.settingsSection.value = ""
     }
-    val canGoBack = shell.advancedMode || shell.selectedAsset != null || shell.page == Page.ACCOUNTS || shell.page == Page.SETTINGS
+    val canGoBack =
+        shell.advancedMode ||
+            shell.selectedAsset != null ||
+            shell.openedFromMore ||
+            shell.page == Page.ACCOUNTS ||
+            shell.page == Page.SETTINGS
     BackHandler(enabled = canGoBack && !shell.modalOpen, onBack = shell::goBack)
     val workspaceUiState = rememberSaveableStateHolder()
     val registerAccountDetailsBack: ((() -> Unit)?) -> Unit = remember(shell) { { shell.accountDetailsBack = it } }

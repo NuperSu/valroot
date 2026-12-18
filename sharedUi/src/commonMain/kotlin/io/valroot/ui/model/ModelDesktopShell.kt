@@ -53,8 +53,6 @@ internal fun ModelDesktopNavigation(
     compact: Boolean,
     onPage: (ModelPage) -> Unit,
     onMenu: (String) -> Unit,
-    onAccounts: (() -> Unit)?,
-    accountsSelected: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = colors.primary
@@ -89,32 +87,21 @@ internal fun ModelDesktopNavigation(
                 }
             }
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val pages =
-                    if (state.pinSettings) {
-                        listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.ACTIVITY, ModelPage.INSIGHTS)
-                    } else {
-                        state.navigation
-                    }
-                pages.forEach { page ->
+                val primary = if (state.pinSettings) state.navigation - ModelPage.MORE else state.navigation
+                val remaining = if (state.pinSettings) ModelPage.entries.filter { it != ModelPage.MORE && it !in primary } else emptyList()
+                (primary + remaining).forEachIndexed { index, page ->
+                    if (index == primary.size) DesktopSidebarDivider()
                     DesktopNavigationItem(
                         page.label,
-                        if (page == ModelPage.MAIN) "markets" else page.name.lowercase(),
+                        page.navigationIcon,
                         "model-${page.name}",
-                        page == state.page && !state.settingsOpen && !accountsSelected,
+                        page == state.page && !state.settingsOpen,
                         compact,
                         accent,
                     ) { onPage(page) }
                 }
-                if (onAccounts != null || (state.pinSettings || "Settings" in state.menuItems)) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                        color = colors.outlineVariant,
-                    )
-                }
-                onAccounts?.let {
-                    DesktopNavigationItem("Accounts", "accounts", "model-ACCOUNTS", accountsSelected, compact, accent, it)
-                }
-                if ((state.pinSettings || "Settings" in state.menuItems)) {
+                if (state.pinSettings || "Settings" in state.menuItems) {
+                    DesktopSidebarDivider()
                     DesktopNavigationItem("Settings", "settings", "model-SETTINGS", state.settingsOpen, compact, accent) {
                         onMenu("Settings")
                     }
@@ -131,6 +118,14 @@ internal fun ModelDesktopNavigation(
         }
         VerticalDivider(color = colors.outlineVariant)
     }
+}
+
+@Composable
+private fun DesktopSidebarDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
 }
 
 @Composable

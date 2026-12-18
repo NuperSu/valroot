@@ -32,7 +32,7 @@ internal fun ComposeUiTest.openInsights() {
         onNodeWithTag("model-INSIGHTS").performClick()
     } else {
         openSettings()
-        openSettingsRow("more-insights")
+        openSettingsRow("more-analysis")
     }
 }
 

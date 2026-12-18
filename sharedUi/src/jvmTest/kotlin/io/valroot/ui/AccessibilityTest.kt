@@ -110,10 +110,10 @@ class AccessibilityTest {
         height: Int,
         screen: String,
     ) {
-        val common = listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.ACTIVITY).map { "model-${it.name}" }
+        val common = listOf(ModelPage.PORTFOLIO, ModelPage.MAIN, ModelPage.INSIGHTS).map { "model-${it.name}" }
         val destinations =
             if (width >= 700) {
-                common + listOf("model-INSIGHTS", "model-ACCOUNTS", "model-SETTINGS")
+                common + listOf("model-ACTIVITY", "model-ACCOUNTS", "model-FAVORITES", "model-ALERTS", "model-SETTINGS")
             } else {
                 common + "model-MORE"
             }

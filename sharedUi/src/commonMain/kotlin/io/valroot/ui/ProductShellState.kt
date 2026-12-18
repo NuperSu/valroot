@@ -16,6 +16,7 @@ import io.valroot.core.application.ActivityFilter
 import io.valroot.core.application.AssetListPreference
 import io.valroot.core.application.GeneralPreferences
 import io.valroot.core.application.HistoryPoint
+import io.valroot.core.application.NavigationPreferences
 import io.valroot.core.application.PortfolioApplication
 import io.valroot.core.application.PortfolioSnapshot
 import io.valroot.core.application.TransactionDraft
@@ -26,8 +27,11 @@ import io.valroot.core.model.AssetId
 import io.valroot.core.model.PortfolioId
 import io.valroot.core.ownership.Account
 import io.valroot.core.ownership.TrackingTarget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -56,6 +60,7 @@ internal class ProductShellState(
     modelEditingIdState: MutableState<String?>,
     modelManualState: MutableState<Boolean>,
     modelReturnPageState: MutableState<String>,
+    openedFromMoreState: MutableState<Boolean>,
     advancedOriginState: MutableState<List<String>>,
     val settingsSection: MutableState<String>,
     settingsFromToolsState: MutableState<List<String>>,
@@ -76,6 +81,7 @@ internal class ProductShellState(
     var modelEditingId by modelEditingIdState
     var modelManual by modelManualState
     var modelReturnPage by modelReturnPageState
+    var openedFromMore by openedFromMoreState
     var advancedOrigin by advancedOriginState
     var settingsFromTools by settingsFromToolsState
 
@@ -98,6 +104,11 @@ internal class ProductShellState(
     var assetPreference by mutableStateOf(AssetListPreference())
     var marketFavorites by mutableStateOf(emptySet<AssetId>())
     var generalPreferences by mutableStateOf(GeneralPreferences())
+        private set
+    private val navigationSave = Mutex()
+    private var savedNavigation = NavigationPreferences()
+    private var pendingNavigation: NavigationPreferences? = null
+    private var navigationChange = 0
     var biometric by mutableStateOf(host.biometricUnlock())
     var lockDelay by mutableStateOf(host.lockDelayMillis)
     var hasCoingeckoKey by mutableStateOf(false)
@@ -187,7 +198,7 @@ internal class ProductShellState(
 
     fun saveGeneral(updated: GeneralPreferences) {
         val previous = generalPreferences
-        generalPreferences = updated
+        generalPreferences = updated.copy(navigation = previous.navigation)
         execute("Settings saved") {
             if (updated.landing != previous.landing) app.settings.setLandingPage(updated.landing)
             if (updated.secondaryCurrency != previous.secondaryCurrency) app.settings.setSecondaryCurrency(updated.secondaryCurrency)
@@ -201,6 +212,40 @@ internal class ProductShellState(
         // A new secondary currency needs its own Bitcoin price; fetch it now when automatic prices are allowed.
         if (updated.secondaryCurrency != null && updated.secondaryCurrency != previous.secondaryCurrency && preferences.automaticRefresh) {
             refreshPrices()
+        }
+    }
+
+    suspend fun reloadGeneralPreferences() {
+        val mayReadNavigation = pendingNavigation == null
+        val change = navigationChange
+        val stored = withContext(host.dispatcher) { app.settings.general() }
+        if (mayReadNavigation && change == navigationChange) savedNavigation = stored.navigation
+        generalPreferences = stored.copy(navigation = pendingNavigation ?: savedNavigation)
+    }
+
+    fun saveNavigation(update: (NavigationPreferences) -> NavigationPreferences) {
+        val updated = update(generalPreferences.navigation)
+        if (updated == generalPreferences.navigation) return
+        navigationChange++
+        pendingNavigation = updated
+        generalPreferences = generalPreferences.copy(navigation = updated)
+        scope.launch {
+            navigationSave.withLock {
+                // Serialize rapid edits and skip intermediate values that never need to reach disk.
+                if (pendingNavigation != updated) return@withLock
+                try {
+                    withContext(host.dispatcher) { app.settings.setNavigation(updated) }
+                    savedNavigation = updated
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    presenter.notify("Could not save navigation on this device.")
+                }
+                if (pendingNavigation == updated) {
+                    pendingNavigation = null
+                    generalPreferences = generalPreferences.copy(navigation = savedNavigation)
+                }
+            }
         }
     }
 
@@ -312,6 +357,11 @@ internal class ProductShellState(
             // Back from a Settings section returns to the Settings list, like the top bar's back.
             page == Page.SETTINGS && settingsSection.value.isNotEmpty() ->
                 settingsSection.value = settingsParentSection(settingsSection.value)
+            openedFromMore -> {
+                openedFromMore = false
+                settingsSection.value = ""
+                page = Page.SETTINGS
+            }
             page == Page.ACCOUNTS || page == Page.SETTINGS -> {
                 advancedMode = page == Page.SETTINGS && settingsFromTools.isNotEmpty()
                 if (advancedMode) settingsSection.value = settingsFromTools[1]
@@ -346,6 +396,7 @@ internal fun rememberProductShellState(
     val modelEditingId = rememberSaveable { mutableStateOf<String?>(null) }
     val modelManual = rememberSaveable { mutableStateOf(false) }
     val modelReturnPage = rememberSaveable { mutableStateOf(Page.OVERVIEW.name) }
+    val openedFromMore = rememberSaveable { mutableStateOf(false) }
     val advancedOrigin = rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     val settingsSection = rememberSaveable { mutableStateOf("") }
     val settingsFromTools = rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -375,6 +426,7 @@ internal fun rememberProductShellState(
             modelEditingIdState = modelEditingId,
             modelManualState = modelManual,
             modelReturnPageState = modelReturnPage,
+            openedFromMoreState = openedFromMore,
             advancedOriginState = advancedOrigin,
             settingsSection = settingsSection,
             settingsFromToolsState = settingsFromTools,

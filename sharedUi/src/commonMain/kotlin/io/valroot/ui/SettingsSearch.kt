@@ -46,12 +46,19 @@ internal enum class SettingsDestination(
     val summary: String,
     keywords: String,
 ) {
+    NAVIGATION(
+        "navigation",
+        "Navigation",
+        SettingsIcon.GENERAL,
+        "Shortcuts, their order and your opening screen",
+        "reorder move tabs sidebar default landing page startup opening screen shortcuts",
+    ),
     GENERAL(
         "general",
         "Display & preferences",
         SettingsIcon.GENERAL,
-        "Currencies, opening screen and prices",
-        "local secondary fiat currency default landing page prices price sources refresh status queued result",
+        "Currencies and prices",
+        "local secondary fiat currency prices price sources refresh status queued result",
     ),
     PORTFOLIO(
         "portfolio",
@@ -86,7 +93,8 @@ internal enum class SettingsDestination(
         "Backup, sync & files",
         SettingsIcon.DATA,
         "Restore, device sync and CSV files",
-        "device name rename encrypted backup restore sync full transaction history csv import exchange exports erase local data remove example",
+        "device name rename encrypted backup restore sync full transaction history activity csv import exchange exports erase local data " +
+            "remove example",
     ),
     PROVIDER_ACCESS(
         "keys",

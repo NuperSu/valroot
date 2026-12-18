@@ -21,7 +21,9 @@ internal enum class Page(
     OVERVIEW("Portfolio", "◈"),
     ACTIVITY("Activity", "⇄"),
     ACCOUNTS("Accounts", "▣"),
-    REPORTS("Insights", "◷"),
+    REPORTS("Analysis", "◷"),
+    FAVORITES("Favorites", "☆"),
+    ALERTS("Alerts", "♢"),
     SETTINGS("Settings", "⚙"),
     MORE("Advanced tools", "⋯"),
 }
@@ -106,7 +108,7 @@ internal data class ProductPresentation(
                 portfolio = selectedPortfolio,
             )
         } else {
-            ActivityFilter(portfolio = if (page == Page.HOME) null else selectedPortfolio)
+            ActivityFilter(portfolio = if (page == Page.HOME || page == Page.FAVORITES) null else selectedPortfolio)
         }
 
     val showsHistory: Boolean get() = page == Page.OVERVIEW || page == Page.REPORTS
