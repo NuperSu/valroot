@@ -180,20 +180,19 @@ object Helius {
         val values = result(text).jsonArray
         require(values.size == addresses.size)
         return addresses.zip(values).map { (address, value) ->
-            val item = value as? JsonObject
-            if (item == null) {
-                SolanaStakeRewards.absent(address, epoch, currentEpoch)
-            } else {
-                SolanaStakeReward(
-                    address,
-                    epoch,
-                    SolanaRewardState.RECORDED,
-                    ExactInteger.parse(item.getValue("amount").jsonPrimitive.content),
-                    item
-                        .getValue("effectiveSlot")
-                        .jsonPrimitive.content
-                        .toLong(),
-                )
+            when (value) {
+                JsonNull -> SolanaStakeRewards.absent(address, epoch, currentEpoch)
+                is JsonObject -> {
+                    val returnedEpoch = (value["epoch"] as? JsonPrimitive)?.content?.toLongOrNull()
+                    val slot = (value["effectiveSlot"] as? JsonPrimitive)?.content?.toLongOrNull()
+                    val lamports = (value["amount"] as? JsonPrimitive)?.content?.toULongOrNull()
+                    if (returnedEpoch == epoch && slot != null && slot >= 0 && lamports != null) {
+                        SolanaStakeReward(address, epoch, SolanaRewardState.RECORDED, ExactInteger.parse(lamports.toString()), slot)
+                    } else {
+                        SolanaStakeReward(address, epoch, SolanaRewardState.TEMPORARILY_UNAVAILABLE)
+                    }
+                }
+                else -> SolanaStakeReward(address, epoch, SolanaRewardState.TEMPORARILY_UNAVAILABLE)
             }
         }
     }

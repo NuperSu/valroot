@@ -331,7 +331,7 @@ class SolanaConnectorTest {
         return app
     }
 
-    @Test fun stakeDiscoveryAndRewardTimeGateTheSavedSnapshot() {
+    @Test fun malformedThenUndatedStakeRewardKeepsSnapshotPending() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = setUp(db)
             val stake = address(11)
@@ -359,9 +359,11 @@ class SolanaConnectorTest {
                             """{"staker":"$wallet","withdrawer":"$wallet"}}}}}}"""
                     chain[stake] = raw
                     stakeAccounts[stake] = raw
-                    rewardResults[0] = """{"epoch":0,"amount":99,"effectiveSlot":121,"postBalance":500000099}"""
+                    rewardResults[0] = "false"
                 }
             val connector = SolanaConnector(helius::post)
+            connector.refresh(app, SourceRefreshOptions())
+            helius.rewardResults[0] = """{"epoch":0,"amount":99,"effectiveSlot":121,"postBalance":500000099}"""
             connector.refresh(app, SourceRefreshOptions())
             assertEquals(SolanaService.PENDING, app.solana.state(wallet).balanceState)
             assertTrue(activities(app).none { it.kind == ActivityKind.REWARD })

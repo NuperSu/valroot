@@ -220,6 +220,26 @@ class SolanaStakeTest {
         assertFalse(reward.copy(blockTimeMillis = null).settled)
     }
 
+    @Test fun invalidRewardRowsDoNotSuppressValidAccountsOrBecomeFinalAbsences() {
+        val addresses = (31..37).map(::address)
+        val rows =
+            Helius.parseRewards(
+                """{"result":[null,false,[],{"epoch":8,"amount":11,"effectiveSlot":601},
+                    {"epoch":7,"amount":18446744073709551616,"effectiveSlot":601},
+                    {"epoch":7,"amount":2,"effectiveSlot":-1},
+                    {"epoch":7,"amount":15,"effectiveSlot":601}]}""",
+                addresses,
+                epoch = 7,
+                currentEpoch = 10,
+            )
+        assertEquals(addresses, rows.map { it.stakeAccount })
+        assertEquals(SolanaRewardState.SETTLED_NONE, rows.first().state)
+        assertTrue(rows.subList(1, 6).all { it.state == SolanaRewardState.TEMPORARILY_UNAVAILABLE && !it.settled })
+        assertEquals(SolanaRewardState.RECORDED, rows.last().state)
+        assertEquals(amount(15), rows.last().amount)
+        assertEquals(601L, rows.last().effectiveSlot)
+    }
+
     @Test fun rewardsBeforeASlotThatWaitsForItsOrderAreKept() {
         val initialize =
             transaction(
