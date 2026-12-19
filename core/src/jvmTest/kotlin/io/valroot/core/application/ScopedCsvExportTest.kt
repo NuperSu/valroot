@@ -25,6 +25,24 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ScopedCsvExportTest {
+    @Test fun chunkedExportMatchesStringExport() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            val app = PortfolioApplication(db) { 15552000000L }
+            app.demo.seed()
+            val chunks = mutableListOf<String>()
+            app.csv.writeExport(write = { chunks.add(it) })
+            assertEquals(app.csv.export(), chunks.joinToString(""))
+            val payments =
+                buildString {
+                    app.csv.writeExport(include = { item, _ -> item.activity.kind == ActivityKind.PAYMENT }) { append(it) }
+                }
+            assertEquals(app.csv.export(activityIds = setOf(ActivityId("demo-payment"))), payments)
+            assertTrue(payments.contains("demo-payment"))
+            assertTrue(chunks.size > 1)
+            assertTrue(chunks.all { it.endsWith("\r\n") })
+        }
+    }
+
     @Test fun networkFilterUsesCurrentRawSourceEvidenceNotAssetOrManualInput() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = fixture(db)
@@ -209,7 +227,7 @@ class ScopedCsvExportTest {
     @Test fun exportOmitsArchivedAccountsAndIncludesEveryMatchDespitePagination() {
         BundledSqliteDatabase(":memory:").use { db ->
             val app = fixture(db)
-            repeat(60) { index ->
+            repeat(140) { index ->
                 val id = "match-$index"
                 app.transactions.saveManualActivity(activity(id, ActivityKind.DEPOSIT, listOf(movement(id, first, btc, "1"))))
             }
@@ -221,8 +239,8 @@ class ScopedCsvExportTest {
 
             assertEquals(1, app.snapshot(filter).activities.size)
             val exported = rows(app.csv.export(filter))
-            assertEquals((0 until 60).map { "match-$it" }.toSet(), exported.map { it[0] }.toSet())
-            assertEquals(60, exported.size)
+            assertEquals((0 until 140).map { "match-$it" }.toSet(), exported.map { it[0] }.toSet())
+            assertEquals(140, exported.size)
             assertFalse(app.csv.export().contains("archived"))
             assertTrue(rows(app.csv.export(ActivityFilter(account = sibling))).isEmpty())
         }

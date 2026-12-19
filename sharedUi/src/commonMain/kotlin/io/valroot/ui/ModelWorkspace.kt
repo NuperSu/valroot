@@ -540,7 +540,6 @@ internal fun ModelWorkspace(
                     amountsHidden = amountsHidden,
                     favorite = selectedAsset.asset in favorites,
                     onToggleFavorite = if (canToggleSelectedFavorite) ({ onFavorite(selectedAsset.asset) }) else null,
-                    transactionScope = transactionScope,
                     onChartStyle = onChartStyle,
                     onAdvanced = onAdvanced,
                     onManual = onManual,

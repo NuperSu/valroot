@@ -55,6 +55,13 @@ class BackupFilesTest {
         try {
             val path = directory.resolve("transactions.csv")
             Files.writeString(path, "old")
+            kotlin.test.assertFailsWith<IllegalStateException> {
+                writePrivately(path) { out ->
+                    out.write("incomplete".toByteArray())
+                    error("Interrupted export")
+                }
+            }
+            assertEquals("old", Files.readString(path))
             writePrivately(path, "date,amount\n".toByteArray())
             assertEquals("date,amount\n", Files.readString(path))
             assertPrivate(path)

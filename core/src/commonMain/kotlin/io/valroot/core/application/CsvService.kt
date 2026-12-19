@@ -1,14 +1,16 @@
 package io.valroot.core.application
 
 import io.valroot.core.ledger.ActivityStatus
+import io.valroot.core.model.AccountId
 import io.valroot.core.model.ActivityId
 import io.valroot.core.model.AssetId
+import io.valroot.core.reconcile.EffectiveActivity
 import io.valroot.core.storage.sha256
 
 /** CSV import (preview, import, receipts, reversal) and CSV export of activities. */
 class CsvService internal constructor(
-    ctx: AppContext,
-) : AppService(ctx) {
+    private val context: AppContext,
+) : AppService(context) {
     /**
      * Reads a CSV file and checks every row without saving anything. Each row becomes a manual entry in
      * [CsvImportOptions.account] with an ID derived from the account and the row (or its reference), so a row imported
@@ -220,7 +222,15 @@ class CsvService internal constructor(
     fun export(
         filter: ActivityFilter = ActivityFilter(),
         activityIds: Set<ActivityId>? = null,
-    ): String {
+    ): String = buildString { writeExport(filter, activityIds) { append(it) } }
+
+    /** Writes CSV chunks under one database snapshot; the consumer must not mutate this database. */
+    fun writeExport(
+        filter: ActivityFilter = ActivityFilter(),
+        activityIds: Set<ActivityId>? = null,
+        include: (EffectiveActivity, Set<AccountId>) -> Boolean = { _, _ -> true },
+        write: (String) -> Unit,
+    ) = db.readTransaction {
         fun cell(
             value: String,
             text: Boolean,
@@ -230,40 +240,45 @@ class CsvService internal constructor(
             val safe = if (text && unsafe) "'" + value else value
             return "\"" + safe.replace("\"", "\"\"") + "\""
         }
-        val lines = mutableListOf("activity_id,occurred_at,kind,status,account,asset,atomic_units,role,label,note")
+        write("activity_id,occurred_at,kind,status,account,asset,atomic_units,role,label,note\r\n")
         val selected = app.assets.scopedAccounts(ownership.load(), filter.portfolio)
-        app.filterActivitiesByNetwork(overlays.replayForLedger(activities.current()).activities, filter.network).forEach { item ->
-            val activity = item.activity
-            if (activityIds != null && activity.id !in activityIds) return@forEach
-            if (filter.kind != null && activity.kind != filter.kind) return@forEach
-            if (filter.status != null && activity.status != filter.status) return@forEach
-            if (filter.search.isNotBlank() &&
-                listOfNotNull(item.label, item.note, activity.id.value, activity.kind.name)
-                    .none { it.contains(filter.search, ignoreCase = true) }
-            ) {
-                return@forEach
-            }
-            activity.movements
-                .filter { movement ->
-                    movement.accountId in selected &&
-                        (filter.account == null || movement.accountId == filter.account) &&
-                        filter.matchesAsset(movement.amount.assetId)
-                }.forEach { movement ->
-                    lines +=
-                        listOf(
-                            item.activity.id.value,
-                            item.activity.occurredAtEpochMillis.toString(),
-                            item.activity.kind.name,
-                            item.activity.status.name,
-                            movement.accountId.value,
-                            movement.amount.assetId.value,
-                            movement.amount.atomicUnits.toString(),
-                            movement.role.name,
-                            item.label.orEmpty(),
-                            item.note.orEmpty(),
-                        ).mapIndexed { index, value -> cell(value, index in setOf(0, 4, 5, 8, 9)) }.joinToString(",")
+        context.boundedLedger.withActivities { pages, _, _ ->
+            for (page in pages) {
+                app.filterActivitiesByNetwork(page, filter.network).forEach { item ->
+                    val activity = item.activity
+                    if (activityIds != null && activity.id !in activityIds) return@forEach
+                    if (filter.kind != null && activity.kind != filter.kind) return@forEach
+                    if (filter.status != null && activity.status != filter.status) return@forEach
+                    if (filter.search.isNotBlank() &&
+                        listOfNotNull(item.label, item.note, activity.id.value, activity.kind.name)
+                            .none { it.contains(filter.search, ignoreCase = true) }
+                    ) {
+                        return@forEach
+                    }
+                    if (!include(item, selected)) return@forEach
+                    activity.movements
+                        .filter { movement ->
+                            movement.accountId in selected &&
+                                (filter.account == null || movement.accountId == filter.account) &&
+                                filter.matchesAsset(movement.amount.assetId)
+                        }.forEach { movement ->
+                            write(
+                                listOf(
+                                    item.activity.id.value,
+                                    item.activity.occurredAtEpochMillis.toString(),
+                                    item.activity.kind.name,
+                                    item.activity.status.name,
+                                    movement.accountId.value,
+                                    movement.amount.assetId.value,
+                                    movement.amount.atomicUnits.toString(),
+                                    movement.role.name,
+                                    item.label.orEmpty(),
+                                    item.note.orEmpty(),
+                                ).mapIndexed { index, value -> cell(value, index in setOf(0, 4, 5, 8, 9)) }.joinToString(",") + "\r\n",
+                            )
+                        }
                 }
+            }
         }
-        return lines.joinToString("\r\n", postfix = "\r\n")
     }
 }

@@ -33,6 +33,18 @@ internal class DesktopBackups(
         name: String,
         bytes: ByteArray,
         onResult: (String) -> Unit,
+    ) = save(name, { it.write(bytes) }, onResult)
+
+    fun saveTextFile(
+        name: String,
+        produce: ((String) -> Unit) -> Unit,
+        onResult: (String) -> Unit,
+    ) = save(name, { out -> produce { out.write(it.encodeToByteArray()) } }, onResult)
+
+    private fun save(
+        name: String,
+        write: (java.io.OutputStream) -> Unit,
+        onResult: (String) -> Unit,
     ) {
         SwingUtilities.invokeLater {
             val destination =
@@ -46,7 +58,7 @@ internal class DesktopBackups(
             }
             try {
                 state.executor.execute {
-                    val result = runCatching { writePrivately(destination, bytes) }
+                    val result = runCatching { writePrivately(destination, write) }
                     SwingUtilities.invokeLater { onResult(if (result.isSuccess) "File saved" else "Could not save file") }
                 }
             } catch (_: java.util.concurrent.RejectedExecutionException) {

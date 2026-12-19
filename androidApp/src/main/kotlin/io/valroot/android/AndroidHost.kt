@@ -105,6 +105,12 @@ internal class AndroidHost(
         }
     }
 
+    override fun saveTextFile(
+        name: String,
+        produce: ((String) -> Unit) -> Unit,
+        onResult: (String) -> Unit,
+    ) = backups.saveTextFile(name, produce, onResult)
+
     override fun saveFile(
         name: String,
         bytes: ByteArray,

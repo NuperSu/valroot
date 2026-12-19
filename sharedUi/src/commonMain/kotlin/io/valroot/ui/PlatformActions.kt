@@ -174,7 +174,17 @@ interface PlatformActions {
         onResult(null, "Exchange export selection is unavailable on this platform")
     }
 
-    /** Saves a small generated file, such as a CSV export, to a location the user chooses. */
+    /** Hosts run [produce] on the database dispatcher after a destination is chosen. */
+    fun saveTextFile(
+        name: String,
+        produce: ((String) -> Unit) -> Unit,
+        onResult: (String) -> Unit,
+    ) {
+        val text = buildString { produce { append(it) } }
+        saveFile(name, text.encodeToByteArray(), onResult)
+    }
+
+    /** Saves a small generated file to a location the user chooses. */
     fun saveFile(
         name: String,
         bytes: ByteArray,

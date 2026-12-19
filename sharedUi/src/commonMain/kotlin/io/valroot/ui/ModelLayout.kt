@@ -261,9 +261,7 @@ internal fun ModelLayout(
                         onAssetPreference = shell::saveAssetPreference,
                         onDialog = { shell.dialog = it },
                         onExportCsv = {
-                            shell.execute("Export ready") {
-                                host.saveFile("valroot-activities.csv", app.csv.export().encodeToByteArray(), shell::notify)
-                            }
+                            host.saveTextFile("valroot-activities.csv", { app.csv.writeExport(write = it) }, shell::notify)
                         },
                         onConnect = {
                             shell.manualAsset = null

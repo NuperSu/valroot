@@ -52,10 +52,7 @@ import io.valroot.ui.model.ModelCoinDetailActions
 import io.valroot.ui.model.ModelCoinDetailState
 import io.valroot.ui.model.ModelCoinTab
 import io.valroot.ui.model.ModelMetric
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -71,7 +68,6 @@ internal fun ColumnScope.ModelCoinBranch(
     amountsHidden: Boolean,
     favorite: Boolean,
     onToggleFavorite: (() -> Unit)?,
-    transactionScope: CoroutineScope,
     onChartStyle: (ChartStyle) -> Unit,
     onAdvanced: (Page) -> Unit,
     onManual: (AssetValuation?) -> Unit,
@@ -545,34 +541,19 @@ internal fun ColumnScope.ModelCoinBranch(
                         "Export as CSV" to {
                             val exportFilter = timelineFilter
                             val exportType = transactionType
-                            transactionScope.launch {
-                                try {
-                                    withContext(host.dispatcher) {
-                                        val accounts = app.transactions.accounts(exportFilter.portfolio)
-                                        val ids =
-                                            app
-                                                .transactions
-                                                .entries(exportFilter)
-                                                .filter {
-                                                    exportType == "All" ||
-                                                        transactionKind(it, setOf(asset.asset) + exportFilter.sameCoin, accounts) ==
-                                                        exportType
-                                                }.map { it.activity.id }
-                                                .toSet()
-                                        val csv = app.csv.export(exportFilter, ids)
-                                        host.saveFile("valroot-${asset.asset.value}-transactions.csv", csv.encodeToByteArray()) {
-                                            exportMessage =
-                                                it
-                                        }
-                                    }
-                                } catch (
-                                    cancelled: CancellationException,
-                                ) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    exportMessage = "Could not export transactions. Try again."
-                                }
-                            }
+                            val coin = setOf(asset.asset) + exportFilter.sameCoin
+                            host.saveTextFile(
+                                "valroot-${asset.asset.value}-transactions.csv",
+                                { write ->
+                                    app.csv.writeExport(
+                                        exportFilter,
+                                        include = { entry, accounts ->
+                                            exportType == "All" || transactionKind(entry, coin, accounts) == exportType
+                                        },
+                                        write = write,
+                                    )
+                                },
+                            ) { exportMessage = it }
                         },
                     ),
                 )

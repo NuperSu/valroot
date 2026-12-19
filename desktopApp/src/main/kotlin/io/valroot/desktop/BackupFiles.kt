@@ -83,10 +83,17 @@ internal fun writePrivately(
     path: Path,
     bytes: ByteArray,
 ) {
+    writePrivately(path) { it.write(bytes) }
+}
+
+internal fun writePrivately(
+    path: Path,
+    write: (java.io.OutputStream) -> Unit,
+) {
     val directory = path.toAbsolutePath().parent
     val temporary = createPrivateExport(directory)
     try {
-        Files.write(temporary, bytes)
+        Files.newOutputStream(temporary).buffered().use(write)
         replaceDurably(temporary, path)
     } finally {
         Files.deleteIfExists(temporary)

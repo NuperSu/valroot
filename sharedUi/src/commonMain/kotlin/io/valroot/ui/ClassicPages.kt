@@ -49,10 +49,8 @@ internal fun LazyListScope.classicReportsItems(
                 fontSize = 13.sp,
             )
             OutlinedButton(onClick = {
-                shell.execute("Export ready") {
-                    val csv = shell.app.csv.export(ActivityFilter(portfolio = shell.selectedPortfolio))
-                    shell.host.saveFile("valroot-activities.csv", csv.encodeToByteArray(), shell::notify)
-                }
+                val filter = ActivityFilter(portfolio = shell.selectedPortfolio)
+                shell.host.saveTextFile("valroot-activities.csv", { shell.app.csv.writeExport(filter, write = it) }, shell::notify)
             }) {
                 Text(
                     if (shell.selectedPortfolio == null) {

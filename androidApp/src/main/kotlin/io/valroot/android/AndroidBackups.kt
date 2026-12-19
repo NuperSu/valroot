@@ -18,6 +18,29 @@ internal class AndroidBackups(
     private val sync: AndroidSync,
     private val applyLockDelay: (Long) -> Unit,
 ) {
+    fun saveTextFile(
+        name: String,
+        produce: ((String) -> Unit) -> Unit,
+        onResult: (String) -> Unit,
+    ) {
+        state.threads.main {
+            if (state.files.isChoosing) {
+                onResult("Another file picker is open")
+                return@main
+            }
+            state.files.chooseDestination(name) { uri ->
+                if (uri == null) {
+                    onResult("File was not saved")
+                } else {
+                    state.threads.data {
+                        val result = runCatching { state.files.write(uri) { out -> produce { out.write(it.encodeToByteArray()) } } }
+                        state.threads.main { onResult(if (result.isSuccess) "File saved" else "File was not saved") }
+                    }
+                }
+            }
+        }
+    }
+
     fun saveFile(
         name: String,
         bytes: ByteArray,
