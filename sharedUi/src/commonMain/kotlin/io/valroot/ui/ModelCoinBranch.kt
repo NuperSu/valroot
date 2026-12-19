@@ -192,9 +192,9 @@ internal fun ColumnScope.ModelCoinBranch(
     val useListing =
         listing != null && marketOverview?.currency == marketQuote && observationCount < 2 && listing.sparkline.size >= 2
     val listingPoints = if (useListing) sparklinePoints(listing.sparkline, 61) else emptyList()
-    // Prices are public, so hidden amounts never mask this chart.
+    // Only public observations contribute to this chart while amounts are hidden.
     val coinChart =
-        remember(useListing, listing, prices, marketQuote, marketOverview?.markets?.observedAtMillis) {
+        remember(useListing, listing, prices, amountsHidden, marketQuote, marketOverview?.markets?.observedAtMillis) {
             if (useListing) {
                 val observedAt = marketOverview?.markets?.observedAtMillis ?: 0L
                 val count = listing.sparkline.size
@@ -338,7 +338,9 @@ internal fun ColumnScope.ModelCoinBranch(
             tab = ModelCoinTab.valueOf(tab),
             price =
                 asset.price?.let {
-                    if (asset.asset.value.startsWith("coingecko:")) {
+                    if (amountsHidden && it.manual) {
+                        HIDDEN_AMOUNT
+                    } else if (asset.asset.value.startsWith("coingecko:")) {
                         marketPrice(it.price.value, it.price.quoteAssetId)
                     } else {
                         quotePrice(it.price.value, it.price.quoteAssetId)
@@ -512,7 +514,7 @@ internal fun ColumnScope.ModelCoinBranch(
                         "Sell",
                         "Transfer",
                         "Deposit",
-                        "Withdrawal",
+                        "Payment",
                         "Reward",
                         "Fee",
                         "Adjustment",

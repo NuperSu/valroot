@@ -99,6 +99,7 @@ internal fun marketMainState(
     favorites: Set<AssetId>,
     nowMillis: Long,
     holdings: List<AssetValuation> = emptyList(),
+    amountsHidden: Boolean = false,
 ): ModelMainState {
     val currency = overview?.currency ?: AssetId("USD")
     val consent = overview?.consent == true
@@ -141,7 +142,7 @@ internal fun marketMainState(
         savedCoins.map { coin ->
             ModelMarketCoin(
                 identity(coin.asset.value, coin.metadata?.symbol, coin.metadata?.name),
-                quotePrice(coin.price.price.value, coin.price.price.quoteAssetId),
+                coin.price.displayQuote(amountsHidden),
                 "—",
                 favorite = coin.asset in favorites,
                 chain = assetPlace(coin.asset),
@@ -165,7 +166,7 @@ internal fun marketMainState(
         holdings.filter { it.asset in favorites }.map { holding ->
             ModelMarketCoin(
                 identity(holding.asset.value, holding.metadata?.symbol, holding.metadata?.name),
-                holding.price?.let { quotePrice(it.price.value, it.price.quoteAssetId) } ?: "Price unavailable",
+                holding.price?.displayQuote(amountsHidden) ?: "Price unavailable",
                 "",
                 favorite = true,
                 chain = assetPlace(holding.asset),

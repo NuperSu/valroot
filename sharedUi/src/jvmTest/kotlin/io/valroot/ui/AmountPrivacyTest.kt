@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.valroot.core.application.LandingPage
 import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.model.AssetId
 import io.valroot.core.onboarding.OnboardingAction
 import io.valroot.core.storage.BundledSqliteDatabase
 import kotlin.test.Test
@@ -37,7 +38,7 @@ class AmountPrivacyTest {
                     onNodeWithTag("balance-visibility").performClick()
                     waitUntil(timeoutMillis = 10_000) { app.settings.general().hideAmounts }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(HIDDEN_AMOUNT).fetchSemanticsNodes().size >= 2 }
-                    // No money amount remains on the Portfolio page; market prices next to quantities stay public.
+                    onNodeWithText("$65,000.00", substring = true).assertDoesNotExist()
                     val dollars =
                         onAllNodesWithText("$", substring = true)
                             .fetchSemanticsNodes()
@@ -63,6 +64,25 @@ class AmountPrivacyTest {
                     onNodeWithTag("balance-visibility").performScrollTo().performClick()
                     waitUntil(timeoutMillis = 10_000) { !app.settings.general().hideAmounts }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(HIDDEN_AMOUNT).fetchSemanticsNodes().isEmpty() }
+                }
+            }
+        }
+    }
+
+    @Test fun unpricedPortfolioShowsTheHoldingWithoutAToggle() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            ModelWorkspaceRestorationTest.RestorationHost().use { host ->
+                val app = PortfolioApplication(db) { 1_800_000_000_000L }
+                app.settings.updateOnboarding(OnboardingAction.Skip)
+                app.demo.seed()
+                app.assets.setCurrency(AssetId("EUR"))
+                app.settings.setLandingPage(LandingPage.PORTFOLIO)
+                runDesktopComposeUiTest(width = 600, height = 1400) {
+                    setContent { ValrootStartup(animate = false) { ValrootApp(app, host) } }
+                    waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-BTC").fetchSemanticsNodes().isNotEmpty() }
+                    onNodeWithText("No holdings yet").assertDoesNotExist()
+                    onNodeWithTag("holdings-unpriced-toggle").assertDoesNotExist()
+                    onNodeWithText("Unpriced").assertExists()
                 }
             }
         }

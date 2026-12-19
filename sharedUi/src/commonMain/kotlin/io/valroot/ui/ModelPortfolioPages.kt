@@ -324,10 +324,11 @@ internal fun ColumnScope.ModelPortfolioPages(
                                 emptyList()
                             }
                         }
+                    val folded = unpriced.takeIf { it.size < listed.size }.orEmpty()
                     val exchanges = remember(data) { exchangePlaces(data) }
                     val holdingsRows =
-                        remember(listed, unpriced, showUnpriced, exchanges, accountingProjection, data.currency, amountsHidden) {
-                            val shown = if (showUnpriced || unpriced.isEmpty()) listed else listed - unpriced.toSet()
+                        remember(listed, folded, showUnpriced, exchanges, accountingProjection, data.currency, amountsHidden) {
+                            val shown = if (showUnpriced || folded.isEmpty()) listed else listed - folded.toSet()
 
                             fun symbolOf(asset: AssetValuation) = (asset.metadata?.symbol ?: asset.asset.value).uppercase()
                             val repeated =
@@ -354,7 +355,7 @@ internal fun ColumnScope.ModelPortfolioPages(
                                     percentChange = gainPercent,
                                     tone = gainTone,
                                     quantityLabel = "${amount.hiddenIf(amountsHidden)} $symbol",
-                                    unitQuote = asset.price?.let { quotePrice(it.price.value, it.price.quoteAssetId) } ?: "—",
+                                    unitQuote = asset.price?.displayQuote(amountsHidden) ?: "—",
                                     location = if (located) holdingPlace(asset.asset, exchanges) else null,
                                 )
                             }
@@ -363,12 +364,18 @@ internal fun ColumnScope.ModelPortfolioPages(
                         ModelPortfolioHoldingsState(
                             holdingsRows,
                             if (assetPreference.sort == AssetSort.VALUE) "Value" else "Name",
+                            emptyMessage =
+                                if (data.valuations.isEmpty() && data.hiddenAssets.isEmpty()) {
+                                    "No holdings yet"
+                                } else {
+                                    "No holdings match your view options"
+                                },
                         ),
                         onHolding = { coin -> onAsset(data.valuations.find { it.asset.value == coin.id }) },
                         onSort = { sortMenu = true },
                         onView = { filterMenu = true },
                         hiddenCount = data.hiddenAssets.size,
-                        unpricedCount = unpriced.size,
+                        unpricedCount = folded.size,
                         unpricedShown = showUnpriced,
                         onUnpriced = { showUnpriced = !showUnpriced },
                         onHidden = { hiddenReview = true },

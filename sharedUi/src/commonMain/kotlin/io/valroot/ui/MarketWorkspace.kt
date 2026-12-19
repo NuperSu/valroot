@@ -47,9 +47,10 @@ internal fun MarketWorkspace(
 ) {
     // Do not re-project the ranking lists, prices and sparklines on every typed search character.
     val now = Clock.System.now().toEpochMilliseconds()
+    val amountsHidden = LocalAmountsHidden.current
     val market =
-        remember(overview, data.marketCoins, data.valuations, favorites, now / 1000) {
-            marketMainState(overview, data.marketCoins, favorites, now, data.valuations)
+        remember(overview, data.marketCoins, data.valuations, favorites, now / 1000, amountsHidden) {
+            marketMainState(overview, data.marketCoins, favorites, now, data.valuations, amountsHidden)
         }
     var heatmapOpen by rememberSaveable { mutableStateOf(false) }
     ModelMain(

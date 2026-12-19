@@ -199,6 +199,7 @@ class NoiseCollapseTest {
                     )
                 }
             }
+            onNodeWithText("No holdings yet").assertDoesNotExist()
             onNodeWithText("Show 1 holding without a current price").performClick()
             assertTrue(toggled == 1)
         }

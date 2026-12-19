@@ -8,6 +8,7 @@ import io.valroot.core.ledger.ActivityKind
 import io.valroot.core.ledger.ActivityStatus
 import io.valroot.core.ledger.MovementRole
 import io.valroot.core.market.PriceStatus
+import io.valroot.core.market.sameReportingUnit
 import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.model.ExactInteger
@@ -38,7 +39,7 @@ internal fun transactionTimeline(
     val accounts = app.transactions.accounts(filter.portfolio)
     val all = app.transactions.entries(filter).filter { entry -> type == "All" || transactionKind(entry, coin, accounts) == type }
     val page = all.drop(filter.offset).take(filter.limit)
-    val catalog = (data.valuations + data.marketCoins.map { it.detailValuation() }).associateBy { it.asset }
+    val catalog = (data.marketCoins.map { it.detailValuation() } + data.valuations).associateBy { it.asset }
 
     fun decimals(id: AssetId) = catalog[id]?.metadata?.decimals ?: if (id.value in listOf("USD", "EUR", "GBP")) 2 else null
 
@@ -50,13 +51,9 @@ internal fun transactionTimeline(
     fun historicPrice(
         id: AssetId,
         atMillis: Long,
-    ): Rational? =
-        // A currency held on an exchange (fiat:USD) is worth one of the same currency, as in valuations.
-        if (id == data.currency ||
-            io.valroot.core.exchange.ExchangeAssets
-                .currencyOf(id) == data.currency
-        ) {
-            Rational.fromDecimal(ExactDecimal.parse("1"))
+    ): ExactDecimal? =
+        if (sameReportingUnit(id, data.currency)) {
+            ExactDecimal.parse("1")
         } else {
             app.analytics
                 .priceSeries(id, data.currency, listOf(atMillis))
@@ -64,8 +61,8 @@ internal fun transactionTimeline(
                 .takeIf { it.priceStatus == PriceStatus.FRESH }
                 ?.price
                 ?.price
+                ?.takeIf { it.quoteAssetId == data.currency }
                 ?.value
-                ?.let(Rational::fromDecimal)
         }
 
     fun magnitude(
@@ -97,7 +94,7 @@ internal fun transactionTimeline(
         if (paid.isEmpty() || side != listOf(leg) || paid.any { it.amount.assetId in coin }) return null
         return paid.fold(Rational.ZERO as Rational?) { sum, m ->
             val quantity = magnitude(m.amount.atomicUnits, m.amount.assetId)
-            val price = historicPrice(m.amount.assetId, entry.activity.occurredAtEpochMillis)
+            val price = historicPrice(m.amount.assetId, entry.activity.occurredAtEpochMillis)?.let(Rational::fromDecimal)
             if (sum == null || quantity == null || price == null) null else sum + quantity * price
         }
     }
@@ -202,30 +199,17 @@ internal fun transactionTimeline(
                     money(ExactDecimal(quantity, requireNotNull(decimals(asset))) * price, data.currency)
                 }
             val now =
-                if (asset == data.currency) {
+                if (sameReportingUnit(asset, data.currency)) {
                     ExactDecimal.parse("1")
                 } else {
                     catalog[asset]
                         ?.takeIf { it.priceStatus == PriceStatus.FRESH }
                         ?.price
                         ?.price
+                        ?.takeIf { it.quoteAssetId == data.currency }
                         ?.value
                 }
-            val historic =
-                if (asset == data.currency) {
-                    ExactDecimal.parse("1")
-                } else {
-                    app
-                        .analytics
-                        .priceSeries(asset, data.currency, listOf(activity.occurredAtEpochMillis))
-                        .single()
-                        .takeIf {
-                            it.priceStatus ==
-                                PriceStatus.FRESH
-                        }?.price
-                        ?.price
-                        ?.value
-                }
+            val historic = historicPrice(asset, activity.occurredAtEpochMillis)
             val executionEvidence =
                 app.transactions.draft(activity.id)?.takeIf {
                     it.quote == data.currency && entry.activity.movements == entry.original.movements
@@ -336,7 +320,7 @@ internal fun transactionKind(
                 "Sell"
             }
         ActivityKind.DEPOSIT -> "Deposit"
-        ActivityKind.PAYMENT -> "Withdrawal"
+        ActivityKind.PAYMENT -> "Payment"
         ActivityKind.REWARD -> "Reward"
         ActivityKind.TRANSFER -> "Transfer"
         ActivityKind.OTHER -> "Other"

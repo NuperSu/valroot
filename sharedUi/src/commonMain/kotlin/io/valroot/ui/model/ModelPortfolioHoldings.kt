@@ -120,7 +120,7 @@ fun ColumnScope.ModelPortfolioHoldings(
                     HorizontalDivider(color = colors.outlineVariant)
                 }
             }
-        } else {
+        } else if (unpricedCount == 0) {
             Text(
                 state.emptyMessage,
                 color = colors.onSurfaceVariant,

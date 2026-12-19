@@ -21,7 +21,8 @@ private val MISSING = PriceResult(PriceStatus.MISSING, null)
 internal fun reportingUnit(asset: AssetId): AssetId =
     ExchangeAssets.currencyOf(asset) ?: if (ExchangeAssets.coinOf(asset) == "bitcoin") BITCOIN_ASSET else asset
 
-internal fun sameReportingUnit(
+/** True when a holding is denominated in the reporting currency, including exchange aliases. */
+fun sameReportingUnit(
     base: AssetId,
     quote: AssetId,
 ): Boolean = reportingUnit(base) == quote
