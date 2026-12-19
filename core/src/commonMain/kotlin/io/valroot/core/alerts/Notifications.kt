@@ -124,7 +124,7 @@ object NotificationText {
         currency: String,
     ): String {
         val one = ExactDecimal.parse("1")
-        val digits = if (value >= one) 2 else 8
+        val digits = if (value >= one && !currency.equals("BTC", ignoreCase = true)) 2 else 8
         val text = value.rescale(digits, Rounding.HALF_UP).toString()
         val whole = text.substringBefore('.')
         val fraction = text.substringAfter('.', "").let { if (value >= one) it else it.trimEnd('0') }

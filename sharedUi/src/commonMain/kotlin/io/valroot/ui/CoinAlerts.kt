@@ -51,11 +51,11 @@ internal fun priceCheckSummary(
     ).joinToString("\n")
 
 internal const val ALERT_TOP_250_NOTE = "Alerts are available for CoinGecko's top 250 coins."
-internal const val ALERT_CONSENT_NOTE = "Alerts use CoinGecko's top 250 coins. Turn on market data on Main first."
+internal const val ALERT_CONSENT_NOTE = "Alerts use CoinGecko's top 250 coins. Turn on market data in Markets first."
 
 /**
- * Why a new alert cannot be added, or null when it can. [listed] says whether the coin is in the cached top-250 list for the
- * display currency. Without a CoinGecko ID the top-250 wording applies too, since market data cannot change that.
+ * Why a new alert cannot be added, or null when it can. [listed] says whether the coin is in the cached
+ * USD top-250 list. Without a CoinGecko ID the top-250 wording applies too, since market data cannot change that.
  */
 internal fun alertBlockReason(
     coinId: String?,

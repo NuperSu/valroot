@@ -42,8 +42,8 @@ internal val helpTopics =
         HelpTopic(
             "Markets",
             listOf(
-                "Main lists the top 250 coins by market cap, trending coins and the day's biggest movers among those 250, " +
-                    "from CoinGecko. Lists refresh when you pull down on Main, and with Auto-sync on, when they are older " +
+                "Markets lists the top 250 coins by market cap, trending coins and the day's biggest movers among those 250, " +
+                    "from CoinGecko. Lists refresh when you pull down on Markets, and with Auto-sync on, when they are older " +
                     "than 15 minutes.",
                 "Without an API key CoinGecko allows only a few requests per minute; when it says to wait, Valroot pauses for " +
                     "a minute and keeps showing the last lists. A free Demo key in Settings › Provider access raises the limit.",

@@ -127,7 +127,7 @@ internal fun ModelLayout(
                     }
                 }
             },
-            // On Main, refresh updates market lists and, when allowed, prices; the load card asks for market consent.
+            // On Markets, refresh updates market lists and, when allowed, prices; the load card asks for market consent.
             onRefresh = {
                 if (shell.page == Page.HOME && shell.selectedAsset == null) {
                     shell.refreshMarkets(60_000L, true)
@@ -142,7 +142,7 @@ internal fun ModelLayout(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Load market data?", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "CoinGecko receives your display currency and IP address for market prices and logos. " +
+                            "CoinGecko receives USD as the market currency and your IP address for market prices and logos. " +
                                 "It does not receive wallet addresses. DefiLlama receives the EVM coins it prices and your IP address. " +
                                 "You can change this in Settings.",
                             style = MaterialTheme.typography.bodyMedium,

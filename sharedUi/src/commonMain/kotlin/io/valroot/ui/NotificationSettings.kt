@@ -122,7 +122,7 @@ internal fun NotificationSettingsSection(
         tag = "notify-extremes",
     ) { on -> change { it.copy(highsAndLows = on) } }
     if (!current.market.consent) {
-        SettingsNote("Price notifications need market data on Main. The daily update still works.")
+        SettingsNote("Price notifications need market data in Markets. The daily update still works.")
     }
 
     SettingsSectionLabel("Price alerts")
@@ -148,7 +148,7 @@ internal fun NotificationSettingsSection(
             ?.items
             .isNullOrEmpty()
     ) {
-        SettingsNote("Load a market list on Main to choose a coin.")
+        SettingsNote("Load a market list in Markets to choose a coin.")
     }
     if (addingAlert) {
         NotificationAlertPicker(app, host, current.market, close = { addingAlert = false }) {

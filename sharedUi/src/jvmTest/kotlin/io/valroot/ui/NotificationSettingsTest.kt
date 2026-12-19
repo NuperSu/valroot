@@ -34,7 +34,7 @@ class NotificationSettingsTest {
                     setContent { Column { NotificationSettingsSection(app, host) } }
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("notify-daily").fetchSemanticsNodes().isNotEmpty() }
                     // Market data is off, so price notifications say what they need.
-                    onNodeWithText("Price notifications need market data on Main. The daily update still works.").assertIsDisplayed()
+                    onNodeWithText("Price notifications need market data in Markets. The daily update still works.").assertIsDisplayed()
 
                     onNodeWithTag("notify-daily").performClick()
                     waitUntil(timeoutMillis = 10_000) { app.notifications.preferences().dailyUpdate }

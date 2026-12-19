@@ -2,15 +2,19 @@ package io.valroot.core.alerts
 
 import io.valroot.core.application.AppContext
 import io.valroot.core.application.AppService
+import io.valroot.core.application.MARKET_QUOTE_CURRENCY
 import io.valroot.core.application.NOTIFICATION_HISTORY_SIZE
 import io.valroot.core.application.NOTIFICATION_MARKET_AGE_MILLIS
 import io.valroot.core.application.SIGNIFICANT_MOVE_PERCENT
+import io.valroot.core.application.displayCurrencyLabel
 import io.valroot.core.model.ExactDecimal
 
 /** Price alerts and notifications: preferences, alert rules, evaluation and delivery history. */
 class NotificationService internal constructor(
     ctx: AppContext,
 ) : AppService(ctx) {
+    private val marketCode = MARKET_QUOTE_CURRENCY.value.lowercase()
+
     fun preferences(): NotificationPreferences =
         NotificationPreferences(
             dailyUpdate = setting("notify_daily") == "true",
@@ -32,8 +36,8 @@ class NotificationService internal constructor(
     fun alerts(coinId: String? = null): List<PriceAlert> = notifications.alerts().filter { coinId == null || it.coinId == coinId }
 
     /**
-     * Saves a new alert, or replaces the condition of [id]. The coin must be in the cached top-250 list for the display
-     * currency, whose price sets the starting state (see [AlertRules.start]).
+     * Saves a new alert, or replaces the condition of [id]. The coin must be in the cached USD top-250 list.
+     * Its price sets the starting state (see [AlertRules.start]).
      */
     fun saveAlert(
         coinId: String,
@@ -43,11 +47,7 @@ class NotificationService internal constructor(
     ): PriceAlert {
         require(threshold.coefficient.sign > 0) { "Enter a positive number" }
         require(condition != AlertCondition.MOVE || threshold <= ExactDecimal.parse("1000")) { "Use a move of at most 1000%" }
-        val code =
-            app.assets
-                .currency()
-                .value
-                .lowercase()
+        val code = marketCode
         val feed = marketFeeds.markets(code)
         val listing = requireNotNull(feed?.items?.firstOrNull { it.coinId == coinId }) { "Alerts need this coin's market price" }
         val fresh = feed.observedAtMillis.takeIf { now() - it <= AlertRules.MAX_PRICE_AGE_MILLIS }
@@ -87,19 +87,11 @@ class NotificationService internal constructor(
 
     fun deleteAlert(id: String) = notifications.delete(id)
 
-    /** Last price evaluation against a usable market list for the current currency on this device. */
-    fun lastPriceCheckMillis(): Long? =
-        marketFeeds.deviceSetting("$LAST_PRICE_CHECK:${app.assets.currency().value.lowercase()}")?.toLongOrNull()
+    /** Last time this device evaluated a usable USD market list. */
+    fun lastPriceCheckMillis(): Long? = marketFeeds.deviceSetting("$LAST_PRICE_CHECK:$marketCode")?.toLongOrNull()
 
     /** Observation time on the currently saved market quote list, independent of when a check was attempted. */
-    fun marketQuoteObservedMillis(): Long? =
-        marketFeeds.observedAt(
-            "markets",
-            app.assets
-                .currency()
-                .value
-                .lowercase(),
-        )
+    fun marketQuoteObservedMillis(): Long? = marketFeeds.observedAt("markets", marketCode)
 
     fun history(limit: Int = 50): List<NotificationMessage> = notifications.history(limit)
 
@@ -157,11 +149,7 @@ class NotificationService internal constructor(
         queueForDevice: Boolean = false,
     ): List<NotificationMessage> {
         val nowMillis = now()
-        val code =
-            app.assets
-                .currency()
-                .value
-                .lowercase()
+        val code = marketCode
         val feed =
             if (app.market.consent()) {
                 marketFeeds.markets(code)?.takeIf { nowMillis - it.observedAtMillis <= AlertRules.MAX_PRICE_AGE_MILLIS }
@@ -318,7 +306,8 @@ class NotificationService internal constructor(
             if (app.settings.general().hideAmounts) {
                 change?.let { "Your portfolio is $it." } ?: "Your portfolio's 24-hour change is not available."
             } else {
-                "Your portfolio is worth ${NotificationText.price(value, result.currency.value)}" + (change?.let { ", $it." } ?: ".")
+                val worth = NotificationText.price(value, displayCurrencyLabel(result.currency))
+                "Your portfolio is worth $worth" + (change?.let { ", $it." } ?: ".")
             }
         return NotificationMessage("daily:$localDay", NotificationKind.DAILY_UPDATE, "Daily portfolio update", body, end)
     }

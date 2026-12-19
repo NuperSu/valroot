@@ -4,11 +4,11 @@ Code: `core/…/market/KrakenOrderBook.kt`, `MarketService.krakenPair` / `orderB
 
 ## Venue and pair
 
-The coin page shows Kraken's book for one pair in the display currency, labelled with the venue and pair. It is never presented as a global order book.
+The coin page shows Kraken's book for one pair in USD, labelled with the venue and pair. It is never presented as a global order book.
 
 - Bitcoin uses Kraken's XBT pair.
 - Other coins use the Kraken markets CoinGecko lists for that coin's ID (one request, cached on the device for a week), so a coin is never matched to a Kraken market by ticker alone.
-- A coin without a Kraken market in the display currency says so.
+- A coin without a Kraken market in USD says so.
 
 ## Requests and consent
 

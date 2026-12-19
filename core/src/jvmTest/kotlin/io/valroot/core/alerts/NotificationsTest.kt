@@ -1,7 +1,9 @@
 package io.valroot.core.alerts
 
 import io.valroot.core.application.PortfolioApplication
+import io.valroot.core.bitcoin.BITCOIN_ASSET
 import io.valroot.core.market.CoingeckoMarkets
+import io.valroot.core.model.AssetId
 import io.valroot.core.model.ExactDecimal
 import io.valroot.core.storage.BundledSqliteDatabase
 import java.nio.file.Files
@@ -75,6 +77,25 @@ class NotificationsTest {
         app: PortfolioApplication,
         payload: String,
     ) = app.market.refreshFeeds({ url, _ -> if (url.contains("/coins/markets")) payload else """{"coins":[]}""" })
+
+    @Test fun alertsUseUsdAcrossReportingCurrencyChanges() {
+        BundledSqliteDatabase(":memory:").use { db ->
+            var now = start
+            val app = PortfolioApplication(db) { now }
+            app.assets.setCurrency(AssetId("EUR"))
+            app.market.setConsent(true)
+            refresh(app, markets("90000"))
+            assertEquals("usd", app.notifications.saveAlert("bitcoin", AlertCondition.ABOVE, d("100000")).currency)
+            app.assets.setCurrency(BITCOIN_ASSET)
+            now += 120_000
+            refresh(app, markets("100500"))
+            val fired = app.notifications.evaluate("2027-01-15", 12)
+            assertEquals("BTC is above 100,000.00 USD", fired.single().title)
+            assertEquals(now, app.notifications.lastPriceCheckMillis())
+            assertEquals(now, app.notifications.marketQuoteObservedMillis())
+            assertEquals("1.00000001 BTC", NotificationText.price(d("1.00000001"), "BTC"))
+        }
+    }
 
     @Test fun lastPriceCheckRecordsAnEligibleEvaluationAndPausesWithoutConsent() {
         BundledSqliteDatabase(":memory:").use { db ->

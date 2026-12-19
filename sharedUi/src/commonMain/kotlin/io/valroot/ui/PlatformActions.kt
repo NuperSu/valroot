@@ -356,7 +356,7 @@ interface PlatformActions {
      */
     fun notificationSettingsChanged() {}
 
-    /** Loads Kraken's order book for [coinId] in the display currency in the background; [onResult] runs on the main thread. */
+    /** Loads Kraken's order book for [coinId] in USD in the background; [onResult] runs on the main thread. */
     fun fetchOrderBook(
         coinId: String,
         onResult: (OrderBookResult) -> Unit,
@@ -364,7 +364,7 @@ interface PlatformActions {
         onResult(OrderBookResult.Failed("Order books are not available here."))
     }
 
-    /** Loads candles of [coinId] for [range] in the display currency in the background; [onResult] runs on the main thread. */
+    /** Loads candles of [coinId] for [range] in USD in the background; [onResult] runs on the main thread. */
     fun fetchCandles(
         coinId: String,
         range: io.valroot.core.market.CandleRange,
@@ -497,7 +497,7 @@ sealed interface OrderBookResult {
         val book: io.valroot.core.market.OrderBookSnapshot,
     ) : OrderBookResult
 
-    /** Kraken has no market for this coin in the display currency. */
+    /** Kraken has no market for this coin in USD. */
     data class NoMarket(
         val message: String,
     ) : OrderBookResult
@@ -520,7 +520,7 @@ fun loadOrderBook(
     try {
         val pair = app.market.krakenPair(coinId, coingecko)
         if (pair == null) {
-            OrderBookResult.NoMarket("Kraken has no ${app.assets.currency().value} market for this coin.")
+            OrderBookResult.NoMarket("Kraken has no USD market for this coin.")
         } else {
             OrderBookResult.Loaded(app.market.orderBook(pair, kraken))
         }

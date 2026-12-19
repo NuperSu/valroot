@@ -2,6 +2,7 @@ package io.valroot.core.exchange
 
 import io.valroot.core.application.AppContext
 import io.valroot.core.application.AppService
+import io.valroot.core.application.MARKET_QUOTE_CURRENCY
 import io.valroot.core.exchange.hyperliquid.HyperliquidPerpPrices
 import io.valroot.core.holdings.ReportedBalance
 import io.valroot.core.ledger.ActivityStatus
@@ -42,12 +43,8 @@ class ExchangeService internal constructor(
 
     private fun rankedCoins(): List<String> =
         marketFeeds
-            .markets(
-                app.assets
-                    .currency()
-                    .value
-                    .lowercase(),
-            )?.items
+            .markets(MARKET_QUOTE_CURRENCY.value.lowercase())
+            ?.items
             .orEmpty()
             .sortedBy { it.rank ?: Int.MAX_VALUE }
             .map { it.coinId }

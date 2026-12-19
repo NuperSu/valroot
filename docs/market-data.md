@@ -1,6 +1,6 @@
-# Market data on Main
+# Market data
 
-Main's market sections come from CoinGecko's public API. CoinGecko is also the first source for every price the app values holdings with; see [Price sources](#price-sources).
+The Markets screen uses CoinGecko's public API. CoinGecko is also the first source for every price the app values holdings with; see [Price sources](#price-sources).
 
 Code: `core/…/market/MarketFeeds.kt` (parsing and cache), `MarketService.refreshFeeds` / `overview` (`app.market`), `sharedUi/…/MarketPresentation.kt` (sections), and `HttpCoingeckoTransport` in `core/src/jvmSharedMain/kotlin/io/valroot/core/market/`.
 
@@ -10,12 +10,12 @@ Code: `core/…/market/MarketFeeds.kt` (parsing and cache), `MarketService.refre
   - `/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=1h,24h,7d` returns the top 250 coins with prices, market caps, changes and 7-day hourly sparklines (about 1 MB);
   - `/search/trending` returns CoinGecko's trending searches.
 - **Rate limit.** The keyless limit is a few requests per minute.
-  - The market list is refetched at most once a minute on manual refresh. With Auto-sync on, the hourly price job and opening Main refresh a list older than 15 minutes.
+  - The market list is refetched at most once a minute on manual refresh. With Auto-sync on, the hourly price job and opening Markets refresh a list older than 15 minutes.
   - Trending is refetched at most every 10 minutes.
   - An HTTP 429 pauses every feed request for one minute, and the saved lists stay on screen.
 - **API key.** An optional CoinGecko Demo key (Settings › Provider access › Market data) is sent as `x-cg-demo-api-key` for feeds and price history. Valroot seals the key in `device_settings` and includes it in password-encrypted portable backups. See [Privacy and threat model](architecture.md#privacy-and-threat-model).
-- **Consent.** CoinGecko receives coin IDs, USD as the market currency and the device's IP address. DefiLlama receives coin IDs and the IP address for USD prices. Market-data consent can be granted on Main or changed under Settings › General › Prices and price sources. The choice is backed up in `application_settings`.
-- **Attribution.** "Data by CoinGecko" appears under the Main sections.
+- **Consent.** CoinGecko receives coin IDs, USD as the market currency and the device's IP address. DefiLlama receives coin IDs and the IP address for USD prices. Market-data consent can be granted on Markets or changed under Settings › Display & preferences › Prices and price sources. The choice is backed up in `application_settings`.
+- **Attribution.** "Data by CoinGecko" appears under the Markets sections.
 
 ## Identity and caching
 
@@ -70,8 +70,8 @@ In **Settings → Display & preferences → Prices and price sources → Import 
 ## Sections and semantics
 
 - **Top Coins:** the first 20 of the top 250 by market cap that are not stablecoins (`isStablecoin` in `MarketPresentation.kt`): a known non-dollar stablecoin, or a coin within 3% of $1 whose hourly prices stayed within 2% of each other over seven days. Each card shows the 24-hour change and a line of the last 24 hourly points.
-- **Search** (the magnifier in Main's header, `CoinSearch.kt`): shows local holdings and saved prices first, with exact matches ahead of prefixes and partial matches. When market data is enabled, a second section searches the cached CoinGecko catalog and omits coins already shown locally. A catalog result without a cached listing requests one on demand under the same consent and rate-limit pause as the market lists. The star adds a favorite and links a catalog coin for prices when needed.
-- **Offline Main:** saved prices use compact rows. Favorites can use saved quotes, cached listings, or the identity of a local holding without a price. One market data control enables the live rankings and discovery sections.
+- **Search** (the magnifier in the Markets header, `CoinSearch.kt`): shows local holdings and saved prices first, with exact matches ahead of prefixes and partial matches. When market data is enabled, a second section searches the cached CoinGecko catalog and omits coins already shown locally. A catalog result without a cached listing requests one on demand under the same consent and rate-limit pause as the market lists. The star adds a favorite and links a catalog coin for prices when needed.
+- **Offline Markets:** saved prices use compact rows. Favorites can use saved quotes, cached listings, or the identity of a local holding without a price. One market data control enables the live rankings and discovery sections.
 - **Trending:** CoinGecko's trending searches; their order is CoinGecko's.
 - **Top Gainers / Top Losers:** the five largest 24-hour rises and falls *within the top 250 by market cap*, labelled "TOP 250 BY MARKET CAP · 24H". They are not whole-market rankings.
 - **Favorites:** a star on any list adds or removes a coin; favorites are stored in `application_settings` as asset IDs.
@@ -95,7 +95,7 @@ Coin charts can show candles: the open, high, low and close prices traded in eac
 - **No guesses:** without candles from either source the chart draws its line for the chosen range and says why. A coin charted by CoinGecko's 7-day sparkline has a line only for 1W; under another range the chart shows just the reason. Candles are never derived from a sampled line.
 - **The chosen range:** the range chip and the price change follow the candles of the chosen range. While another range's candles stay on screen during loading, the price change comes from saved prices for the chosen range.
 - **Loading:** candles load when the Candles style is chosen on a coin's General tab, and for the line of 4H, 12H and 1D, whose line is drawn from the candles: the first open, then each close, with the price change across them and the candle source in the note. Saved prices are hourly at best, too coarse for those ranges; other ranges draw saved prices. Market-only coins with a cached 7-day sparkline open at 1W. Users can switch to a short range and see its loading or failure message while that range stays selected. Recently loaded candles are reused when switching back to a range.
-- **Portfolio and Insights charts** are always lines: a portfolio's value is not traded, so it has no candles, and adding up each coin's highs would overstate its high.
+- **Portfolio and Analysis charts** are always lines: a portfolio's value is not traded, so it has no candles, and adding up each coin's highs would overstate its high.
 
 ### Portfolio value history
 
@@ -108,7 +108,7 @@ The current point uses the latest reported HyperEVM and HyperCore balances, incl
 - **Source:** each coin's logo is the `image` URL from the market list, or `small` from trending, converted to CoinGecko's small size. Only `https://coin-images.coingecko.com` and `https://assets.coingecko.com` image URLs are accepted.
 - **When they load:** logos load only after market-data consent, at most four downloads at a time, without redirects, up to 256 KiB each.
 - **Caching:** logos are files in the host's cache folder, one per URL named by its SHA-256, outside the database and backups: Android's app cache (`logos/`), `~/.cache/valroot/logos` on Linux, `~/Library/Caches/Valroot/logos` on macOS and `%LOCALAPPDATA%\Valroot\Cache\logos` on Windows (`FileLogoStore`). They are refetched after 30 days, or after the system clears the cache. A logo that fails is not retried until the next launch.
-- **Where they appear:** the same logo is used on Main, Portfolio holdings and coin pages, because coins share one asset ID. Coins without a logo URL show a coloured mark with their initial.
+- **Where they appear:** the same logo is used on Markets, Portfolio holdings and coin pages, because coins share one asset ID. Coins without a logo URL show a coloured mark with their initial.
 
 ## Alerts and order books
 

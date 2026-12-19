@@ -34,7 +34,7 @@ import io.valroot.ui.enterKeyboard
 data class ModelAlertEditorState(
     val alertId: String?,
     val currency: String,
-    /** The coin's CoinGecko price in the display currency, or null when it is not on the top 250 list. */
+    /** The coin's CoinGecko price in USD, or null when it is not on the top 250 list. */
     val currentPrice: String?,
     val condition: AlertCondition,
     val threshold: String,

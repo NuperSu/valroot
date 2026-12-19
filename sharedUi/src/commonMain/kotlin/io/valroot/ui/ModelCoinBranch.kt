@@ -218,7 +218,7 @@ internal fun ColumnScope.ModelCoinBranch(
         }
     val coinLoad = coinMarket?.takeIf { it.asset == asset.asset }
     val coinId = coinLoad?.coinId
-    // Alerts and order books need the coin in the cached list for the display currency.
+    // Alerts and order books need the coin in the cached USD market list.
     val listedCoin =
         coinId
             ?.let { id -> marketOverview?.markets?.items?.find { it.coinId == id } }

@@ -378,7 +378,7 @@ internal fun ModelWorkspace(
         selectedAsset != null &&
             coinListing != null &&
             coinListing.sparkline.size >= 2 &&
-            marketOverview?.currency == snapshot?.currency &&
+            marketOverview?.currency == MARKET_QUOTE_CURRENCY &&
             coinHoldings(snapshot?.valuations.orEmpty(), selectedAsset.asset, coinAssets).isEmpty()
     val coinRange = chosenCoinRange ?: if (marketOnlyWithWeek) "1W" else "1D"
     val accountingController =

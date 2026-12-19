@@ -4,18 +4,18 @@ Code: `core/…/alerts/Notifications.kt` (rules, repository, text), `Notificatio
 
 ## Price source
 
-Every alert and notification uses CoinGecko's cached top-250 market list for the display currency, the same list Main shows. A check refreshes that list when it is older than 10 minutes, so alerts add at most two CoinGecko requests per check. A list older than one hour is never evaluated, so stale prices never trigger anything. Alerts are therefore available only for coins in the top 250 and need market data consent.
+Price alerts and price-change notifications use CoinGecko's cached top-250 market list in USD, the same list Markets shows. A check refreshes that list when it is older than 10 minutes, so alerts add at most two CoinGecko requests per check. A list older than one hour is never evaluated, so stale prices never trigger anything. Alerts are therefore available only for coins in the top 250 and need market data consent.
 
 ## Price alerts
 
-An alert watches one coin in one list currency:
+An alert watches one coin in USD.
 
 - **Above / Below:** fires when the price reaches the threshold. A new alert whose condition already holds waits for the next crossing. After firing it disarms and re-arms once the price is back on the other side, so each crossing alerts once.
 - **Moves by %:** fires when the price is the given percentage away from its reference price, which starts at the price when the alert is saved and resets to the price of each alert.
 - **Cooldown:** each alert fires at most once an hour.
 - **Once per snapshot:** an alert records the market snapshot it last evaluated; the same snapshot never changes it twice.
 
-Editing an alert restarts it from the current price. Alerts for another currency than the display currency wait until that currency is shown again.
+Editing an alert restarts it from the current price. The reporting currency affects the daily portfolio value. Price alerts always use the USD market list.
 
 ## Notification settings
 
