@@ -127,7 +127,7 @@ internal fun Product(
         shell.hasOneInchKey = withContext(host.dispatcher) { app.evm.oneInchApiKey() != null }
         shell.hasEtherscanKey = withContext(host.dispatcher) { app.evm.etherscanApiKey() != null }
     }
-    val landingReady = ApplyLandingPage(app, host, shell.page, { shell.page = it }, openPortfolio, onPortfolioOpened)
+    val landingReady = ApplyLandingPage(app, host, { shell.page }, { shell.page = it }, openPortfolio, onPortfolioOpened)
     val ready = presenter.state.snapshot != null && preferencesReady && landingReady
     if (StartupPending(ready || presenter.initialSnapshotFailed)) return
     LaunchedEffect(shell.revision) {

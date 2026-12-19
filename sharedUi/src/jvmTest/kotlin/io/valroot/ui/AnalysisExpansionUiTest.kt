@@ -52,7 +52,7 @@ class AnalysisExpansionUiTest {
                 )
                 app.demo.seed()
                 runDesktopComposeUiTest(width = 390, height = 844) {
-                    setContent { ValrootApp(app, host) }
+                    setContent { ValrootStartup(animate = false) { ValrootApp(app, host) } }
                     waitUntil(timeoutMillis = 10_000) { hasSettingsNavigation() }
                     openSettings()
                     openSettingsRow("more-analysis")
