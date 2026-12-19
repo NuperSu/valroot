@@ -106,7 +106,12 @@ class AnalysisExpansionUiTest {
                         capture("time-machine")
                         onNodeWithTag("time-machine-present").performScrollTo().performClick()
                         onNodeWithTag("analysis-range").assertExists()
-                        onNodeWithTag("analysis-calendar").performScrollTo().performClick()
+                        // The returns panel above the calendar changes the button position when it loads.
+                        waitUntil(timeoutMillis = 10_000) {
+                            onAllNodesWithTag("analysis-investment-performance").fetchSemanticsNodes().isNotEmpty()
+                        }
+                        onNodeWithTag("analysis-calendar").performScrollTo().assertIsDisplayed().performClick()
+                        onNodeWithTag("analysis-calendar-body").assertExists()
                         waitUntil(timeoutMillis = 10_000) {
                             onAllNodesWithTag("analysis-calendar-grid", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
                         }
