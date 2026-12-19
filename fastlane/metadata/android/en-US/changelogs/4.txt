@@ -1,0 +1,1 @@
+Explore past holdings with Time Machine, compare performance with Bitcoin and review daily gains in Analysis. Choose USD, EUR, GBP or BTC for portfolio values and FIFO, LIFO, HIFO or weighted average for cost basis. Customize navigation, explore the market heatmap and hide private price overrides. Activity exports use less memory.

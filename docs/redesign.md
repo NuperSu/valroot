@@ -56,7 +56,7 @@ On headless Linux run the UI tests with a working X display, such as Xvfb. To
 run the standalone bundled JAR, use JDK 25:
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -jar Valroot-linux-x64-1.1.0.jar --demo
+java --enable-native-access=ALL-UNNAMED -jar Valroot-linux-x64-1.2.0.jar --demo
 ```
 
 Use the demo or a disposable profile when comparing screenshots. The debug APK

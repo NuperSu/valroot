@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.valroot.core.ApplicationInfo
 
 /** One help topic; keep the text in step with the behaviour it describes. */
 internal data class HelpTopic(
@@ -90,7 +91,7 @@ internal val helpTopics =
             listOf(
                 "Totals use the latest saved price. Coins without a current price are left out of totals and counted " +
                     "in a note.",
-                "Cost basis and gains use first in, first out, or the average cost of each coin in an account when chosen in " +
+                "Choose FIFO, LIFO, HIFO or weighted average cost in " +
                     "Settings › Portfolio. Coins that arrive without a recorded cost count as bought " +
                     "at their market value then, and coins sent elsewhere as sold at their market value; a transfer " +
                     "between your own accounts keeps the original cost. Valroot is not tax advice.",
@@ -100,6 +101,7 @@ internal val helpTopics =
 
 @Composable
 internal fun ColumnScope.SettingsHelp() {
+    Text("${ApplicationInfo.NAME} ${ApplicationInfo.VERSION}", modifier = Modifier.testTag("help-version"))
     helpTopics.forEach { topic ->
         Text(
             topic.title,

@@ -38,15 +38,15 @@ New source families use the connector registry (`SourceConnector`).
 
 ## Prices and market data
 
-- Values are shown in US dollars only for now ([currencies](market-data.md#currencies)). Prices come from CoinGecko first, with Kraken and then DefiLlama as fallbacks ([price sources](market-data.md#price-sources)). Market lists, trending coins and alerts use CoinGecko's top-250 list without a key; an optional free Demo key raises CoinGecko's limits ([market data](market-data.md)).
+- Portfolio and Analysis support USD, EUR, GBP and BTC using saved rates ([currencies](market-data.md#currencies)). Prices come from CoinGecko first, with Kraken and then DefiLlama as fallbacks ([price sources](market-data.md#price-sources)). Market lists, trending coins and alerts use CoinGecko's top-250 list without a key; an optional free Demo key raises CoinGecko's limits ([market data](market-data.md)).
 - Order books are Kraken's, for one pair, refreshed every 10 seconds while open ([order book](order-book.md)).
-- A missing or stale price is shown as missing, never estimated.
+- Portfolio totals flag stale prices and count unpriced holdings separately. Activity shows current worth only when a fresh rate or an equivalent denomination is available.
 
 ## Accounting
 
 - [FIFO, LIFO, HIFO or weighted average cost](accounting-methods.md) (Settings › Portfolio) per owner, account and asset, in the portfolio currency. Average cost gives every lot in an account's pool the pool's average unit cost whenever coins leave, and an unknown cost in the pool makes the average unknown. Transfers between your own accounts, through reviewed links or links found from a shared on-chain transaction, keep each lot's cost and age; other arrivals and departures count at their market value at the time.
-- Cost basis and gains stay unknown for unclassified transactions or transactions priced in another currency. You can choose to count rewards with zero cost.
-- Insights reports [cost basis and gains](insights.md) using the selected method. It does not apply tax-jurisdiction rules or prepare filings.
+- Cost basis and gains stay unknown when a transaction lacks a classification or a required historical conversion rate. You can choose to count rewards with zero cost.
+- Analysis reports [cost basis and gains](insights.md) using the selected method. It does not apply tax-jurisdiction rules or prepare filings.
 
 ## Notifications
 
