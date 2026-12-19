@@ -1,6 +1,6 @@
-# Insights
+# Analysis
 
-Insights reports on the selected portfolio. Account activity, trade counts, fees and Asset Worth follow the range selected on Portfolio. The cost-basis summary and gains table use the full accounting history of that portfolio.
+Analysis reports on the selected portfolio. Account activity, trade counts, fees and Asset Worth follow the range selected on Portfolio. The cost-basis summary and gains table use the full accounting history of that portfolio.
 
 Code: `AnalyticsService.insights`, `PortfolioPresentation.kt` and `InsightsPresentation.kt`. Tests: `InsightsScreenTest`.
 
@@ -17,4 +17,4 @@ Code: `AnalyticsService.insights`, `PortfolioPresentation.kt` and `InsightsPrese
 
 Hidden amounts (the eye on Portfolio) mask money and quantities everywhere here; percentages and charts stay visible.
 
-If cost basis, account values, or trade counts cannot be calculated, Insights shows the affected figures as unavailable.
+If cost basis, account values, or trade counts cannot be calculated, Analysis shows the affected figures as unavailable.
