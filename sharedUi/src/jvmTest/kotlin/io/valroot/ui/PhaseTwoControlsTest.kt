@@ -49,7 +49,10 @@ class PhaseTwoControlsTest {
                     onNodeWithText("BTC").performScrollTo().performClick()
                     onNodeWithText("All portfolios").assertIsDisplayed()
                     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("coin-accounting-ready").fetchSemanticsNodes().isNotEmpty() }
-                    onAllNodesWithText("93,250.00", substring = true)[0].performScrollTo().assertIsDisplayed()
+                    // Coin metrics are calculated asynchronously after accounting loads.
+                    val costBasis = onAllNodesWithText("93,250.00", substring = true)
+                    waitUntil(timeoutMillis = 10_000) { costBasis.fetchSemanticsNodes().isNotEmpty() }
+                    costBasis[0].performScrollTo().assertIsDisplayed()
                     onNodeWithText("All portfolios").performScrollTo().assertIsDisplayed()
                     onNodeWithTag("model-PORTFOLIO").performClick()
                     onNodeWithText("Second test").assertIsDisplayed()
